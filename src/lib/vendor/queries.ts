@@ -8,6 +8,10 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopSlug } from '@/lib/vendor/slug'
+import {
+  DONE_WORDS, ageText, copyLine, markColumn, printKind, printState, sayStale, unprintedWhere,
+  type PrintOrder, type PrintShop, type PrintState,
+} from '@/lib/vendor/print-rules'
 
 const PAGE_SIZE = 25
 /** Words in a Daraz status that mean the order needs no more work. Same list as the admin Daraz page. */
@@ -146,7 +150,12 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
   return { removed: 'archived' }
 }
 
-export interface OrderFilters { shopId?: string | null; state?: string | null; q?: string | null; page?: number }
+export interface OrderFilters { shopId?: string | null; state?: string | null; q?: string | null; page?: number; unprinted?: string | null }
+
+/** The three print states of an order, by the rules the print itself uses. */
+const printStates = (order: PrintOrder) => ({
+  label: printState('label', order), invoice: printState('invoice', order), pickList: printState('pick-list', order),
+})
 
 /** Daraz orders of the shops the caller may see, newest first. Read-only. */
 export async function listOrders(access: VendorAccess, filters: OrderFilters) {
@@ -157,25 +166,156 @@ export async function listOrders(access: VendorAccess, filters: OrderFilters) {
 
   const q = (filters.q ?? '').trim().slice(0, 60)
   const closed = closedFilter()
+  // "Not printed" is decided item by item. While it is on, Open / Closed is left out: the order's
+  // joined status would hide an order with one cancelled item and one item still to go.
+  const unprinted = printKind(filters.unprinted)
+  const and: Prisma.MarketplaceOrderWhereInput[] = []
+  if (q) {
+    and.push({
+      OR: [
+        { externalId: { contains: q } },
+        { customerName: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q } },
+        { items: { some: { name: { contains: q, mode: 'insensitive' } } } },
+      ],
+    })
+  }
+  if (unprinted) and.push(unprintedWhere(unprinted) as Prisma.MarketplaceOrderWhereInput)
   const where: Prisma.MarketplaceOrderWhereInput = {
     shopId: { in: shopIds },
-    ...(filters.state === 'open' ? { NOT: closed } : filters.state === 'closed' ? { OR: closed } : {}),
-    ...(q ? {
-      AND: [{
-        OR: [
-          { externalId: { contains: q } },
-          { customerName: { contains: q, mode: 'insensitive' } },
-          { phone: { contains: q } },
-          { items: { some: { name: { contains: q, mode: 'insensitive' } } } },
-        ],
-      }],
-    } : {}),
+    ...(unprinted ? {} : filters.state === 'open' ? { NOT: closed } : filters.state === 'closed' ? { OR: closed } : {}),
+    ...(and.length ? { AND: and } : {}),
   }
-  const [orders, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     prisma.marketplaceOrder.findMany({ where, orderBy: { placedAt: 'desc' }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { items: true } }),
     prisma.marketplaceOrder.count({ where }),
   ])
+  const orders = rows.map(row => ({ ...row, print: printStates({ ...row, shopId: row.shopId ?? '', shopName: '' }) }))
   return { orders, total, page, totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)) }
+}
+
+// ── Printing ────────────────────────────────────────────────────────────────
+// Every function narrows the given order ids to the shops the caller may see before it reads or
+// writes, so an id that is not the caller's is simply not there.
+
+const printOrderSelect = {
+  id: true, shopId: true, externalId: true, customerName: true, city: true,
+  labelPrintedAt: true, invoicePrintedAt: true, pickListPrintedAt: true,
+  items: {
+    select: { externalItemId: true, name: true, sku: true, variation: true, image: true, status: true, trackingCode: true, labelPrintedAt: true },
+    orderBy: { id: 'asc' },
+  },
+  shopRef: { select: { id: true, name: true, slug: true, status: true, connection: { select: { status: true, lastSyncAt: true } } } },
+} satisfies Prisma.MarketplaceOrderSelect
+
+/** A shop as the print needs it; the slug is for the server log only. */
+export type PrintShopRow = PrintShop & { slug: string }
+
+/**
+ * The caller's orders among these ids, as the print rules read them, with every shop involved.
+ * By shop name, then oldest first. Empty when none of the ids are the caller's.
+ */
+export async function ordersForPrint(access: VendorAccess, orderIds: string[]): Promise<{ orders: PrintOrder[]; shops: PrintShopRow[] }> {
+  const shopIds = access.shopsWith('orders.view')
+  if (!shopIds.length || !orderIds.length) return { orders: [], shops: [] }
+  const rows = await prisma.marketplaceOrder.findMany({
+    where: { id: { in: orderIds }, shopId: { in: shopIds } },
+    select: printOrderSelect,
+    orderBy: [{ shopRef: { name: 'asc' } }, { shopId: 'asc' }, { placedAt: 'asc' }, { externalId: 'asc' }],
+  })
+  const orders: PrintOrder[] = []
+  const shops = new Map<string, PrintShopRow>()
+  for (const { shopRef, ...row } of rows) {
+    if (!shopRef) continue
+    orders.push({ ...row, shopId: shopRef.id, shopName: shopRef.name })
+    if (!shops.has(shopRef.id)) {
+      shops.set(shopRef.id, {
+        id: shopRef.id, name: shopRef.name, slug: shopRef.slug, status: shopRef.status,
+        connectionStatus: shopRef.connection?.status ?? null, lastSyncAt: shopRef.connection?.lastSyncAt ?? null,
+      })
+    }
+  }
+  return { orders, shops: [...shops.values()] }
+}
+
+/** The ids among these that are orders of the caller's shops. */
+async function ownOrderIds(access: VendorAccess, orderIds: string[]): Promise<string[]> {
+  const shopIds = access.shopsWith('orders.view')
+  if (!shopIds.length || !orderIds.length) return []
+  const rows = await prisma.marketplaceOrder.findMany({ where: { id: { in: orderIds }, shopId: { in: shopIds } }, select: { id: true } })
+  return rows.map(r => r.id)
+}
+
+/** Sets (or with null clears) the invoice or pick list mark on the caller's orders among these ids. Returns how many. */
+export async function markPrinted(access: VendorAccess, orderIds: string[], kind: 'invoice' | 'pick-list', at: Date | null): Promise<number> {
+  const shopIds = access.shopsWith('orders.view')
+  if (!shopIds.length || !orderIds.length) return 0
+  const { count } = await prisma.marketplaceOrder.updateMany({
+    where: { id: { in: orderIds }, shopId: { in: shopIds } },
+    data: { [markColumn(kind)]: at },
+  })
+  return count
+}
+
+/** After a label print: the orders, and of each the items whose label was in Daraz's answer. Returns the order count. */
+export async function markLabels(access: VendorAccess, labels: { orderId: string; externalItemIds: string[] }[], at: Date): Promise<number> {
+  const ids = await ownOrderIds(access, labels.map(l => l.orderId))
+  if (!ids.length) return 0
+  const own = new Set(ids)
+  await prisma.$transaction([
+    prisma.marketplaceOrder.updateMany({ where: { id: { in: ids } }, data: { labelPrintedAt: at } }),
+    ...labels.filter(l => own.has(l.orderId) && l.externalItemIds.length > 0).map(l =>
+      prisma.marketplaceOrderItem.updateMany({ where: { orderId: l.orderId, externalItemId: { in: l.externalItemIds } }, data: { labelPrintedAt: at } })),
+  ])
+  return ids.length
+}
+
+/**
+ * The label mark set or cleared by hand. Setting it marks the orders and every item of them that
+ * is still to go; clearing it clears the orders and every item. Returns the order count.
+ */
+export async function markLabelsByHand(access: VendorAccess, orderIds: string[], at: Date | null): Promise<number> {
+  const ids = await ownOrderIds(access, orderIds)
+  if (!ids.length) return 0
+  const stillToGo: Prisma.MarketplaceOrderItemWhereInput = at
+    ? { NOT: DONE_WORDS.map(word => ({ status: { contains: word, mode: 'insensitive' as const } })) }
+    : {}
+  await prisma.$transaction([
+    prisma.marketplaceOrder.updateMany({ where: { id: { in: ids } }, data: { labelPrintedAt: at } }),
+    prisma.marketplaceOrderItem.updateMany({ where: { orderId: { in: ids }, ...stillToGo }, data: { labelPrintedAt: at } }),
+  ])
+  return ids.length
+}
+
+const iso = (at: Date | null) => (at ? at.toISOString() : null)
+
+/**
+ * What the print dialog says about ticked orders: each one's marks and its state for each paper,
+ * and per shop how old its copy of Daraz's orders is. A read. Orders that are not the caller's
+ * are simply absent.
+ */
+export async function tickedState(access: VendorAccess, orderIds: string[], now = new Date()): Promise<{
+  now: string
+  orders: {
+    id: string; shopId: string; externalId: string; labelPrintedAt: string | null; invoicePrintedAt: string | null; pickListPrintedAt: string | null
+    print: { label: PrintState; invoice: PrintState; pickList: PrintState }
+  }[]
+  shops: { id: string; name: string; copy: string; age: string; warning: string | null }[]
+}> {
+  const { orders, shops } = await ordersForPrint(access, orderIds)
+  return {
+    now: now.toISOString(),
+    orders: orders.map(o => ({
+      id: o.id, shopId: o.shopId, externalId: o.externalId,
+      labelPrintedAt: iso(o.labelPrintedAt), invoicePrintedAt: iso(o.invoicePrintedAt), pickListPrintedAt: iso(o.pickListPrintedAt),
+      print: printStates(o),
+    })),
+    shops: shops.map(shop => {
+      const copy = copyLine(shop, now)
+      const age = ageText(shop.lastSyncAt, now)
+      return { id: shop.id, name: shop.name, copy: copy.text, age, warning: copy.stale ? sayStale(shop.name, age) : null }
+    }),
+  }
 }
 
 export async function getOrder(access: VendorAccess, orderId: string) {

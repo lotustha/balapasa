@@ -2,6 +2,8 @@ import { jwtVerify } from 'jose'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { apiMinRole, hasRole, pageMinRole } from '@/lib/admin-access'
+import { messagePage, printHeaders } from '@/lib/vendor/print-html'
+import { SAY } from '@/lib/vendor/print-rules'
 
 const AUTH_COOKIE = 'auth-token'
 
@@ -57,10 +59,16 @@ export async function middleware(request: NextRequest) {
   // touch needs the database, so that is src/lib/vendor/context.ts, called by every vendor route.
   if (pathname.startsWith('/api/vendor/') || pathname === '/api/vendor') {
     const role = await roleOf(tokenFrom(request))
-    if (!role) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+    if (!role) {
+      // A print opens in its own tab, so its refusal is a page a seller can read. It is still a refusal.
+      if (pathname === '/api/vendor/orders/print') {
+        return new NextResponse(messagePage({ title: 'Signed out', text: SAY.signedOut }), { status: 401, headers: printHeaders(crypto.randomUUID()) })
+      }
+      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+    }
     return NextResponse.next()
   }
-  if (pathname === '/vendor' || pathname.startsWith('/vendor/')) {
+  if (pathname === '/vendor'|| pathname.startsWith('/vendor/')) {
     const role = await roleOf(request.cookies.get(AUTH_COOKIE)?.value)
     if (role) return NextResponse.next()
     // The login page reads `returnTo`, so a seller lands back on the panel after signing in.

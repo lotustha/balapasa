@@ -27,3 +27,33 @@ test('the only Daraz path in documents.mjs is the document read', () => {
 test('the orders job does not write the printed marks', () => {
   assert.ok(!source('./orders-sync.mjs').includes('printed_at'))
 })
+
+const WEB_FORBIDDEN = ['tokens.mjs', 'darazPost', 'getAccessToken', 'push-price', 'tokensEnc', 'DARAZ_TOKEN_RENEW', 'document.write']
+const PRINT_SERVICE = '../../src/lib/vendor/print.ts'
+const WEB_PRINT_FILES = [
+  PRINT_SERVICE,
+  '../../src/app/api/vendor/orders/print/route.ts',
+  '../../src/app/api/vendor/orders/print-marks/route.ts',
+  '../../src/app/api/vendor/orders/ticked/route.ts',
+]
+
+test('the web print code reaches Daraz only through the two read-only modules', () => {
+  for (const file of WEB_PRINT_FILES) {
+    const text = source(file)
+    for (const word of WEB_FORBIDDEN) assert.ok(!text.includes(word), `${file} contains ${word}`)
+  }
+  const service = source(PRINT_SERVICE)
+  assert.ok(service.includes('token-read.mjs'), 'print.ts does not use the read-only token reader')
+  assert.ok(service.includes('documents.mjs'), 'print.ts does not use the document fetcher')
+  // Everything print.ts takes from scripts/daraz, by import: those two files and no other.
+  const imported = [...service.matchAll(/from\s+['"]([^'"]*scripts\/daraz\/[^'"]+)['"]/g)].map(m => m[1].split('/').pop()).sort()
+  assert.deepEqual(imported, ['documents.mjs', 'token-read.mjs'])
+  // One clock for the whole request: the signal is made once, not once per shop.
+  assert.equal(service.split('AbortSignal.timeout(').length - 1, 1)
+})
+
+test('the still-to-go words are written in one place', () => {
+  const text = source('../../src/lib/vendor/queries.ts')
+  assert.ok(text.includes('DONE_WORDS'), 'queries.ts does not use DONE_WORDS')
+  for (const word of ["'shipped'", "'deliver'"]) assert.ok(!text.includes(word), `queries.ts spells out ${word}`)
+})
