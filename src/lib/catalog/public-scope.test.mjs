@@ -17,7 +17,8 @@ const LIST = [
   'src/app/api/deals/route.ts',
   'src/app/api/promotions/route.ts',
   'src/app/(shop)/layout.tsx',
-  'src/app/(shop)/products/page.tsx',
+  'src/components/shop/ProductsListing.tsx',   // the body of /products
+  'src/lib/catalog/listing.ts',                // the ranked lists
   'src/app/(shop)/products/[slug]/page.tsx',
   'src/app/(shop)/deals/page.tsx',
   'src/components/home/NewlyAddedProducts.tsx',
@@ -98,7 +99,7 @@ test('the search can be limited to shops, in the ranked statement and in the fal
 })
 
 test('public search callers pass the listable shops', () => {
-  for (const file of ['src/app/api/products/route.ts', 'src/app/(shop)/products/page.tsx']) {
+  for (const file of ['src/app/api/products/route.ts', 'src/components/shop/ProductsListing.tsx']) {
     assert.match(src(file), /searchProductIds\([^)]*\{ shopIds: scope\.listShopIds, noShop: scope\.noShop\.listable \}\)/, file)
   }
 })

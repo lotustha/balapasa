@@ -4,10 +4,39 @@ import ProductCard from '@/components/ui/ProductCard'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
+
+const ROW = 8
+// With the marketplace on: at most this many featured products are read to pick the row from.
+const CANDIDATES = 200
 
 async function getProducts() {
   try {
     const scope = await getShopScope()
+    if (scope.marketplace) {
+      // Featured by a shop's own catalog run or picked by the admin, of every open shop; then
+      // the best eight in ranked order, at most three of one shop. Under four, the fallback below.
+      const candidates = await prisma.product.findMany({
+        where:   { isActive: true, OR: [{ isFeatured: true }, { featuredByAdmin: true }], AND: listWhere(scope) },
+        orderBy: [{ rankScore: 'desc' }, { id: 'asc' }],
+        select:  { id: true },
+        take:    CANDIDATES,
+      })
+      if (candidates.length >= 4) {
+        const ids = await rankedRow(candidates.map(p => p.id), { scope, take: ROW })
+        const rows = await prisma.product.findMany({
+          where:  { id: { in: ids }, isActive: true, AND: listWhere(scope) },
+          select: PUBLIC_CARD_SELECT,
+        })
+        return inOrderOf(ids, rows)
+      }
+      return await prisma.product.findMany({
+        where:   { isActive: true, AND: listWhere(scope) },
+        orderBy: [{ isNew: 'desc' }, { createdAt: 'desc' }],
+        select:  PUBLIC_CARD_SELECT,
+        take: ROW,
+      })
+    }
     const featured = await prisma.product.findMany({
       where:   { isActive: true, isFeatured: true, AND: listWhere(scope) },
       orderBy: { createdAt: 'desc' },

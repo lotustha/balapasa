@@ -16,6 +16,9 @@ const SORT_OPTIONS = [
   { value: 'rating',     label: 'Top Rated'           },
 ]
 
+// With other sellers' shops in the store the default order is the ranking, offered first.
+const BEST_MATCH = { value: 'best', label: 'Best match' }
+
 const PRICE_MAX = 50000
 
 // ── Dual range slider ────────────────────────────────────────────────────────
@@ -116,7 +119,7 @@ function Section({
 
 // ── Main sidebar ─────────────────────────────────────────────────────────────
 
-export default function ProductSidebar({ totalCount }: { totalCount: number }) {
+export default function ProductSidebar({ totalCount, bestMatch = false }: { totalCount: number; bestMatch?: boolean }) {
   const router       = useRouter()
   const searchParams = useSearchParams()
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -130,7 +133,8 @@ export default function ProductSidebar({ totalCount }: { totalCount: number }) {
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const activeSort     = searchParams.get('sort') ?? 'newest'
+  const sortOptions    = bestMatch ? [BEST_MATCH, ...SORT_OPTIONS] : SORT_OPTIONS
+  const activeSort     = searchParams.get('sort') ?? (bestMatch ? BEST_MATCH.value : 'newest')
   const onSale         = searchParams.get('onSale') === 'true'
   const flash          = searchParams.get('flash')  === 'true'
   const isNew          = searchParams.get('isNew')  === 'true'
@@ -216,7 +220,7 @@ export default function ProductSidebar({ totalCount }: { totalCount: number }) {
       {/* Sort */}
       <Section title="Sort By" accent="#06B6D4">
         <div className="space-y-1.5">
-          {SORT_OPTIONS.map(({ value, label }) => (
+          {sortOptions.map(({ value, label }) => (
             <label key={value}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-2xl cursor-pointer transition-all duration-150 text-sm ${
                 activeSort === value

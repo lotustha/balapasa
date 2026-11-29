@@ -4,10 +4,31 @@ import ProductCard from '@/components/ui/ProductCard'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
+
+const ROW = 8
+// With the marketplace on: the newest listable products the row is picked from.
+const CANDIDATES = 40
 
 async function getNewProducts() {
   try {
     const scope = await getShopScope()
+    if (scope.marketplace) {
+      // The newest products of every open shop, then the best eight of them in ranked order,
+      // at most three of one shop.
+      const newest = await prisma.product.findMany({
+        where:   { isActive: true, AND: listWhere(scope) },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select:  { id: true },
+        take:    CANDIDATES,
+      })
+      const ids = await rankedRow(newest.map(p => p.id), { scope, take: ROW })
+      const rows = await prisma.product.findMany({
+        where:  { id: { in: ids }, isActive: true, AND: listWhere(scope) },
+        select: PUBLIC_CARD_SELECT,
+      })
+      return inOrderOf(ids, rows)
+    }
     return await prisma.product.findMany({
       where:   { isActive: true, AND: listWhere(scope) },
       orderBy: [{ isNew: 'desc' }, { createdAt: 'desc' }],

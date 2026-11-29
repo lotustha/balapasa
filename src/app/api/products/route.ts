@@ -6,6 +6,8 @@ import type { Prisma } from '@prisma/client'
 import { searchProductIds } from '@/lib/product-search'
 import { getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
 import { blockFor } from '@/lib/catalog/shop-state'
+import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
+import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
 import {
   PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, type ProductRow,
 } from '@/lib/catalog/public-product'
@@ -64,6 +66,14 @@ export async function GET(req: NextRequest) {
       return Response.json({ products: normalized })
     }
 
+    // The ranking (`sort=best`, or no sort at all) is honoured only with the marketplace on,
+    // and only for a plain browsing list: never in staff mode, for a lookup by ids, or with
+    // the stock filter, which keep today's query. With the marketplace off `best` is an unknown
+    // sort value like any other, so it means newest. `sort=newest` always means newest.
+    const ranked = !admin && !idsParam && !stock && !supplierId
+      && Number.isFinite(limit) && limit > 0
+      && usesRanking({ marketplace: scope.marketplace, sort: searchParams.get('sort') })
+
     // Shop always sees only active; admin can filter by status
     if (admin) {
       if (status === 'active') where.isActive = true
@@ -110,7 +120,9 @@ export async function GET(req: NextRequest) {
     // Shoppers get the shared ranked search. The admin product list keeps plain matching, because
     // it must also find drafts, which the storefront search leaves out.
     let matchIds: string[] | null = null
-    if (search && admin) {
+    if (ranked) {
+      // The ranked branch below does its own search.
+    } else if (search && admin) {
       where.OR = [
         { name:        { contains: search, mode: 'insensitive' } },
         { description: { contains: search, mode: 'insensitive' } },
@@ -141,7 +153,22 @@ export async function GET(req: NextRequest) {
       : PUBLIC_PRODUCT_SELECT
 
     let rawProducts: ProductRow[], total: number
-    if (matchIds && !searchParams.get('sort')) {
+    if (ranked) {
+      // The marketplace's order: in stock first, then the stored score (in a search the match
+      // decides before the score). Paging and the total come from the same filter.
+      // Task 17 passes the shops this viewer follows; until then nobody follows anything.
+      const list = await rankedIds({
+        category: category || undefined,
+        featured: featured === 'true',
+        flash:    flash === 'true',
+        search:   search || undefined,
+      }, { scope, page, pageSize: limit, followedShopIds: [] })
+      const rows: ProductRow[] = list.ids.length
+        ? await prisma.product.findMany({ where: { id: { in: list.ids }, isActive: true, AND: listWhere(scope) }, select })
+        : []
+      rawProducts = inOrderOf(list.ids, rows)
+      total = list.total
+    } else if (matchIds && !searchParams.get('sort')) {
       // No explicit sort: keep the search's own order (best match first).
       const all: ProductRow[] = await prisma.product.findMany({ where, select })
       const rank = new Map(matchIds.map((id, i) => [id, i]))

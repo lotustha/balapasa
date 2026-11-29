@@ -4,7 +4,15 @@ import { prisma } from '@/lib/prisma'
 import { getSiteSettings } from '@/lib/site-settings'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { inOrderOf } from '@/lib/catalog/listing'
+import { PER_SHOP_IN_ROW } from '../../../../scripts/catalog/rank.mjs'
+import { spreadShops } from '../../../../scripts/catalog/listing-rules.mjs'
 import DealsGrid from './DealsGrid'
+
+const DEALS_SHOWN = 60
+// With the marketplace on, the page holds at most three deals of one shop while others have
+// deals. It is picked from the ids of the live sales, at most this many.
+const SPREAD_POOL = 1000
 
 export const revalidate = 60   // refresh every minute so live deals stay fresh
 
@@ -23,8 +31,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function DealsPage() {
   const now = new Date()
 
-  const deals = await getShopScope().then(scope => prisma.product.findMany({
-    where: {
+  const deals = await getShopScope().then(async scope => {
+    const where = {
       isActive:  true,
       salePrice: { not: null },
       AND: [
@@ -32,14 +40,33 @@ export default async function DealsPage() {
         { OR: [{ salePriceStartsAt:  null }, { salePriceStartsAt:  { lte: now } }] },
         listWhere(scope),
       ],
-    },
+    }
+    if (scope.marketplace) {
+      // The same deals in the same order (ending soonest first), one shop kept to three places.
+      const pool = await prisma.product.findMany({
+        where,
+        orderBy: [
+          { salePriceExpiresAt: { sort: 'asc', nulls: 'last' } },
+          { updatedAt: 'desc' },
+          { id: 'asc' },
+        ],
+        select: { id: true, shopId: true },
+        take: SPREAD_POOL,
+      })
+      const ids = spreadShops(pool, { take: DEALS_SHOWN, houseShopId: scope.houseShopId, perShop: PER_SHOP_IN_ROW }).map(p => p.id)
+      const rows = await prisma.product.findMany({ where: { id: { in: ids }, AND: where }, select: PUBLIC_CARD_SELECT })
+      return inOrderOf(ids, rows)
+    }
+    return prisma.product.findMany({
+    where,
     orderBy: [
       { salePriceExpiresAt: { sort: 'asc',  nulls: 'last' } },  // ending soonest first
       { updatedAt:          'desc' },
     ],
     select: PUBLIC_CARD_SELECT,
-    take: 60,
-  })).catch(() => [])
+    take: DEALS_SHOWN,
+    })
+  }).catch(() => [])
 
   // The card's fields as this grid always had them (it does not know whether stock is
   // tracked), plus the sale's end as text for the countdown.
