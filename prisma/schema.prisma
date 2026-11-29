@@ -990,8 +990,10 @@ model SyncRun {
   summary    String    @default("") @db.Text
   startedAt  DateTime  @default(now()) @map("started_at")
   finishedAt DateTime? @map("finished_at")
+  shopId     String?   @map("shop_id") // set by jobs that work shop by shop (orders)
 
   @@index([job, startedAt])
+  @@index([shopId, startedAt])
   @@map("sync_runs")
 }
 
@@ -1000,7 +1002,8 @@ model SyncRun {
 // courier actions, none of which apply to an order Daraz fulfils.
 model MarketplaceOrder {
   id            String   @id @default(cuid())
-  shop          String // balapasa | trendwave
+  shop          String // the shop's slug; kept beside shop_id for the readers that still use it
+  shopId        String?  @map("shop_id")
   externalId    String   @map("external_id")
   status        String
   itemsCount    Int      @default(0) @map("items_count")
@@ -1016,9 +1019,12 @@ model MarketplaceOrder {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
-  items MarketplaceOrderItem[]
+  items   MarketplaceOrderItem[]
+  shopRef Shop?                  @relation(fields: [shopId], references: [id])
 
   @@unique([shop, externalId])
+  @@unique([shopId, externalId])
+  @@index([shopId, status])
   @@index([placedAt])
   @@index([shop, status])
   @@map("marketplace_orders")
@@ -1027,7 +1033,7 @@ model MarketplaceOrder {
 model MarketplaceOrderItem {
   id             String  @id @default(cuid())
   orderId        String  @map("order_id")
-  externalItemId String  @unique @map("external_item_id")
+  externalItemId String  @map("external_item_id")
   name           String
   sku            String  @default("")
   variation      String  @default("")
@@ -1041,6 +1047,151 @@ model MarketplaceOrderItem {
 
   order MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
+  // Per order, not global: the same Daraz item can only ever belong to one shop's copy of an order.
+  @@unique([orderId, externalItemId])
   @@index([orderId])
   @@map("marketplace_order_items")
+}
+
+// ── Vendors ─────────────────────────────────────────────────────────────────
+// A vendor is a business selling through the platform. It owns shops; each shop can be connected
+// to one Daraz seller account. Bala Pasa's own firms are the vendor with is_platform = true.
+// Who may see what is decided in src/lib/vendor/access.ts, never from Profile.role.
+
+enum VendorStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
+
+enum ShopStatus {
+  ACTIVE
+  PAUSED // Daraz orders are not copied
+  ARCHIVED // removed by the vendor; kept because it has order history
+}
+
+enum DarazConnectionStatus {
+  CONNECTED
+  REAUTH_NEEDED // the refresh token is dead: the seller must authorize again
+  DISCONNECTED
+}
+
+enum ShopRoleName {
+  MANAGER
+  PACKER
+}
+
+model Vendor {
+  id           String       @id @default(cuid())
+  name         String
+  contactName  String       @default("") @map("contact_name")
+  phone        String       @default("")
+  email        String       @default("")
+  pan          String       @default("")
+  status       VendorStatus @default(PENDING)
+  isPlatform   Boolean      @default(false) @map("is_platform")
+  notes        String?      @db.Text // admin's private notes
+  decisionNote String?      @map("decision_note") @db.Text // shown to the applicant
+  submittedAt  DateTime?    @map("submitted_at") // set once the applicant's email is verified
+  approvedAt   DateTime?    @map("approved_at")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at")
+
+  shops   Shop[]
+  members VendorMember[]
+  invites VendorInvite[]
+
+  @@index([status])
+  @@map("vendors")
+}
+
+model Shop {
+  id            String     @id @default(cuid())
+  vendorId      String     @map("vendor_id")
+  name          String
+  slug          String     @unique
+  logo          String?
+  pickupAddress String?    @map("pickup_address") @db.Text
+  phone         String?
+  status        ShopStatus @default(ACTIVE)
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
+
+  vendor     Vendor             @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  connection DarazConnection?
+  roles      ShopRole[]
+  orders     MarketplaceOrder[]
+
+  @@index([vendorId])
+  @@map("shops")
+}
+
+// tokens_enc is sealed by scripts/daraz/secretbox.mjs and must never be sent to a browser.
+model DarazConnection {
+  id               String                @id @default(cuid())
+  shopId           String                @unique @map("shop_id")
+  sellerId         String?               @map("seller_id") // set at first connect, never changed after
+  accountName      String                @default("") @map("account_name")
+  tokensEnc        String?               @map("tokens_enc") @db.Text
+  expiresAt        DateTime?             @map("expires_at")
+  refreshExpiresAt DateTime?             @map("refresh_expires_at")
+  status           DarazConnectionStatus @default(DISCONNECTED)
+  ordersCursor     DateTime?             @map("orders_cursor")
+  ordersFrom       DateTime?             @map("orders_from") // orders placed before this are not copied
+  lastSyncAt       DateTime?             @map("last_sync_at")
+  reauthEmailedAt  DateTime?             @map("reauth_emailed_at")
+  connectedAt      DateTime?             @map("connected_at")
+  updatedAt        DateTime              @default(now()) @updatedAt @map("updated_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([sellerId])
+  @@map("daraz_connections")
+}
+
+model VendorMember {
+  id        String   @id @default(cuid())
+  vendorId  String   @map("vendor_id")
+  profileId String   @map("profile_id")
+  isOwner   Boolean  @default(false) @map("is_owner")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  vendor Vendor     @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  roles  ShopRole[]
+
+  @@unique([vendorId, profileId])
+  @@index([profileId])
+  @@map("vendor_members")
+}
+
+// shop_id null = every shop of the vendor, including ones added later.
+model ShopRole {
+  id       String       @id @default(cuid())
+  memberId String       @map("member_id")
+  shopId   String?      @map("shop_id")
+  role     ShopRoleName
+
+  member VendorMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  shop   Shop?        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([memberId])
+  @@map("shop_roles")
+}
+
+model VendorInvite {
+  id         String    @id @default(cuid())
+  vendorId   String    @map("vendor_id")
+  email      String
+  grants     Json // [{ shopId: string | null, role: 'MANAGER' | 'PACKER' }]
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  acceptedAt DateTime? @map("accepted_at")
+  invitedBy  String    @map("invited_by")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_invites")
 }
