@@ -4,7 +4,7 @@
 
 export type Kind = 'label' | 'invoice' | 'pick-list'
 export type State = 'due' | 'printed' | 'waiting' | 'none'
-export type Paper = 'printer' | '115x160' | 'a4'
+export type Paper = 'printer' | '115x160' | 'a4' | 'a4x2'
 
 export interface TickedOrder {
   id: string; shopId: string; externalId: string
@@ -18,12 +18,15 @@ export const MAX_SEND = 200
 export const TOO_MANY = 'Print up to 200 orders at a time.'
 
 export const PAPERS: readonly { value: Paper; label: string }[] = [
+  { value: 'a4', label: 'A4, one label a sheet' },
+  { value: 'a4x2', label: 'A4, two labels a sheet' },
+  { value: '115x160', label: '115 × 160 mm label roll' },
   { value: 'printer', label: 'My label printer\'s own size' },
-  { value: '115x160', label: '115 × 160 mm' },
-  { value: 'a4', label: 'A4' },
 ]
+/** The paper when nothing is remembered on this device: most shops print on an office printer. */
+export const DEFAULT_PAPER: Paper = 'a4'
 export function paperOf(value: unknown): Paper {
-  return value === '115x160' || value === 'a4' ? value : 'printer'
+  return value === '115x160' || value === 'a4' || value === 'a4x2' || value === 'printer' ? value : DEFAULT_PAPER
 }
 
 export const KIND_TITLE: Readonly<Record<Kind, string>> = { label: 'Shipping labels', invoice: 'Invoices', 'pick-list': 'Pick list' }

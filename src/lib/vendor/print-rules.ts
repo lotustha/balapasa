@@ -7,7 +7,7 @@
 // the database.
 
 export type PrintKind = 'label' | 'invoice' | 'pick-list'
-export type Paper = 'printer' | '115x160' | 'a4'
+export type Paper = 'printer' | '115x160' | 'a4' | 'a4x2'
 export type PrintState = 'due' | 'printed' | 'waiting' | 'none'
 
 export const MAX_PRINT_ORDERS = 200
@@ -18,7 +18,7 @@ export const STALE_AFTER_MS = 30 * 60_000
 export const DONE_WORDS = ['cancel', 'return', 'fail', 'lost', 'damage', 'shipped', 'deliver'] as const
 
 const KINDS: readonly PrintKind[] = ['label', 'invoice', 'pick-list']
-const PAPERS: readonly Paper[] = ['printer', '115x160', 'a4']
+const PAPERS: readonly Paper[] = ['printer', '115x160', 'a4', 'a4x2']
 const ORDER_ID = /^[a-z0-9]{8,40}$/i
 
 // ── Sentences ───────────────────────────────────────────────────────────────

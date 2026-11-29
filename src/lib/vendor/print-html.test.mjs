@@ -243,6 +243,24 @@ test('paper sets the page rule', () => {
   for (const s of [printer, box, a4, invoice]) assert.equal(count(s, '@page'), 1)
 })
 
+test('two labels a sheet: A4 on its side, labels side by side, a new sheet after every second one', () => {
+  const two = styleOf(daraz({ paper: 'a4x2' }))
+  assert.match(two, /@page\s*\{\s*size:\s*A4 landscape;/)
+  assert.equal(count(two, '@page'), 1)
+  const print = two.slice(two.indexOf('@media print'))
+  assert.match(print, /\.cn-html-body\s*\{[^}]*display:\s*inline-block/)
+  // the separator after the first, third, ... label is taken out, so its neighbour stays on the sheet
+  assert.match(print, /hr:nth-of-type\(odd\)\s*\{[^}]*display:\s*none/)
+  // the others still break the page
+  assert.match(print, /\bhr\s*\{[^}]*page-break-after:\s*always/)
+  assert.ok(daraz({ paper: 'a4x2' }).includes('Prints two labels on each A4 sheet, turned on its side.'))
+  // none of it on the other papers, nor on invoices
+  for (const s of [styleOf(daraz({ paper: 'a4' })), styleOf(daraz({ paper: 'printer' })), styleOf(daraz({ kind: 'invoice', paper: 'a4x2' }))]) {
+    assert.ok(!s.includes('nth-of-type'))
+    assert.ok(!s.includes('landscape'))
+  }
+})
+
 test('the Daraz page starts with whatever DARAZ_DOCTYPE says', () => {
   assert.ok(daraz().startsWith(DARAZ_DOCTYPE + '<meta'))
   assert.ok(DARAZ_DOCTYPE === '' || DARAZ_DOCTYPE === '<!DOCTYPE html>')

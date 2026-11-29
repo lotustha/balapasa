@@ -128,10 +128,21 @@ function leftOutCss(): string {
 }`
 }
 
-type DarazPaper = 'printer' | '115x160' | 'a4'
+type DarazPaper = 'printer' | '115x160' | 'a4' | 'a4x2'
+
+// Two labels a sheet. Each Daraz label is one .cn-html-body box of 115 by 160 mm with a separator
+// after it. Side by side, and with the separator after every odd label taken out, the second
+// label stays on the sheet and the separator after it starts the next one.
+function twoUpCss(): string {
+  return `
+  .cn-html-body { display: inline-block; vertical-align: top; margin: 0 5mm 0 0; }
+  hr:nth-of-type(odd) { display: none; }`
+}
 
 function pageRule(kind: 'label' | 'invoice', paper: DarazPaper): string {
   if (kind === 'invoice' || paper === 'a4') return '@page { size: A4; margin: 8mm; }'
+  // Two 115 by 160 mm labels side by side need 235 by 160 mm; A4 on its side leaves 281 by 194.
+  if (paper === 'a4x2') return '@page { size: A4 landscape; margin: 8mm; }'
   if (paper === '115x160') return '@page { size: 115mm 160mm; margin: 0; }'
   // The seller's own label stock: no size, so the browser's print dialog keeps its paper picker.
   return '@page { margin: 0; }'
@@ -139,6 +150,7 @@ function pageRule(kind: 'label' | 'invoice', paper: DarazPaper): string {
 
 function paperLine(kind: 'label' | 'invoice', paper: DarazPaper): string {
   if (kind === 'invoice' || paper === 'a4') return 'Prints on A4.'
+  if (paper === 'a4x2') return 'Prints two labels on each A4 sheet, turned on its side.'
   if (paper === '115x160') return 'Page size is set to 115 by 160 mm.'
   return 'Choose your label size in the print dialog.'
 }
@@ -166,7 +178,7 @@ export function darazPage(input: {
 @media print {
   body { margin: 0; }
   .bp-bar { display: none; }
-  hr { visibility: hidden; height: 0; margin: 0; padding: 0; border: 0 !important; page-break-after: always; break-after: page; }
+  hr { visibility: hidden; height: 0; margin: 0; padding: 0; border: 0 !important; page-break-after: always; break-after: page; }${kind === 'label' && paper === 'a4x2' ? twoUpCss() : ''}
 }`
   // Two meta tags, both ours: the charset, and the viewport, without which a phone lays the page
   // out some 980px wide and shrinks the bar past reading. Neither is http-equiv; every <meta> of

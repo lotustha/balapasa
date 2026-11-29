@@ -52,6 +52,7 @@ test('a print request is read from a form or from JSON', () => {
   assert.equal(parsePrintRequest({ kind: 'label', ids: ['ckaaaaaaaa1'], reprint: 'true' }).data.reprint, false)
   assert.equal(parsePrintRequest({ kind: 'label', ids: ['ckaaaaaaaa1'], reprint: 1 }).data.reprint, false)
   assert.equal(parsePrintRequest({ kind: 'label', ids: ' ckaaaaaaaa1 ,', paper: '115x160' }).data.paper, '115x160')
+  assert.equal(parsePrintRequest({ kind: 'label', ids: 'ckaaaaaaaa1', paper: 'a4x2' }).data.paper, 'a4x2')
   assert.deepEqual(parsePrintRequest({ kind: 'invoice', ids: ' ckaaaaaaaa1 ,, ' }).data.orderIds, ['ckaaaaaaaa1'])
 })
 

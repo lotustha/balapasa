@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_PRINT_ORDERS } from './print-rules.ts'
-import { MAX_SEND, TOO_MANY, PAPERS, choices, markOf, stateOf, outcome, resultLine, paperOf, listView } from './print-choices.ts'
+import { MAX_SEND, TOO_MANY, PAPERS, DEFAULT_PAPER, choices, markOf, stateOf, outcome, resultLine, paperOf, listView } from './print-choices.ts'
 
 // Invented fixtures only.
 let next = 1
@@ -22,13 +22,17 @@ test('the ceiling is the server\'s own', () => {
   assert.equal(TOO_MANY, 'Print up to 200 orders at a time.')
 })
 
-test('the three papers are the server\'s exact strings, the printer\'s own size first', () => {
-  assert.deepEqual(PAPERS.map(p => p.value), ['printer', '115x160', 'a4'])
-  assert.equal(PAPERS[0].label, 'My label printer\'s own size')
+test('the four papers are the server\'s exact strings, A4 first and the one chosen when nothing is remembered', () => {
+  assert.deepEqual(PAPERS.map(p => p.value), ['a4', 'a4x2', '115x160', 'printer'])
+  assert.equal(PAPERS[0].label, 'A4, one label a sheet')
+  assert.equal(PAPERS[1].label, 'A4, two labels a sheet')
+  assert.equal(DEFAULT_PAPER, 'a4')
   assert.equal(paperOf('a4'), 'a4')
+  assert.equal(paperOf('a4x2'), 'a4x2')
   assert.equal(paperOf('115x160'), '115x160')
-  assert.equal(paperOf('letter'), 'printer')
-  assert.equal(paperOf(null), 'printer')
+  assert.equal(paperOf('printer'), 'printer')
+  assert.equal(paperOf('letter'), 'a4')
+  assert.equal(paperOf(null), 'a4')
 })
 
 test('stateOf and markOf read the column of the paper asked for', () => {

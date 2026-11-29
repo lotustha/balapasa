@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Loader2, Printer } from 'lucide-react'
 import { api, Button, Dialog, ErrorNote, OkNote } from '@/components/vendor/ui'
 import {
-  KIND_TITLE, PAPERS, choices, markOf, outcome, paperOf, resultLine,
+  DEFAULT_PAPER, KIND_TITLE, PAPERS, choices, markOf, outcome, paperOf, resultLine,
   type Choice, type Kind, type Paper, type TickedOrder, type TickedShop,
 } from '@/lib/vendor/print-choices'
 
@@ -56,7 +56,7 @@ export default function PrintBar({ ticked, visibleIds, onTicked, onReload }: {
   const [open, setOpen] = useState(false)
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [paper, setPaper] = useState<Paper>('printer')
+  const [paper, setPaper] = useState<Paper>(DEFAULT_PAPER)
   const [locked, setLocked] = useState(false)
   const [sentNote, setSentNote] = useState(false)
   const [wait, setWait] = useState<Wait | null>(null)
