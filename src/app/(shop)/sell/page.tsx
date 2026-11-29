@@ -33,6 +33,11 @@ export default async function SellPage() {
           <p className="mt-5 text-lg leading-relaxed text-slate-700 max-w-[52ch]">
             No second catalog to build and no new stock list to keep. Daraz stays where you manage your products. We add a second place to sell them.
           </p>
+          {!access && (
+            <a href="#apply" className="mt-6 inline-flex lg:hidden items-center justify-center min-h-11 px-5 rounded-xl bg-primary text-white text-sm font-bold cursor-pointer hover:bg-primary-dark transition-colors duration-200">
+              Apply to sell
+            </a>
+          )}
 
           <ol className="mt-10 space-y-6">
             {STEPS.map((step, i) => (
@@ -48,7 +53,7 @@ export default async function SellPage() {
           </ol>
         </div>
 
-        <div className="lg:pt-2">
+        <div id="apply" className="lg:pt-2 scroll-mt-24">
           <div className="bg-white rounded-3xl border border-slate-100 p-5 sm:p-7 lg:sticky lg:top-24">
             {access ? (
               <>

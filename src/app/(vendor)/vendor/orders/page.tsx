@@ -88,7 +88,7 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
                           <span className="font-bold text-slate-900 tabular-nums">#{o.externalId}</span>
                           <OrderStatus status={o.status} />
                         </span>
-                        <span className="mt-1 block text-sm text-slate-800 truncate">
+                        <span className="mt-1 block text-sm text-slate-800 line-clamp-2 break-words">
                           {o.items[0]?.name ?? 'Items not loaded yet'}{o.items.length > 1 && <span className="text-slate-500"> and {o.items.length - 1} more</span>}
                         </span>
                         <span className="mt-0.5 block text-sm text-slate-600 truncate">
