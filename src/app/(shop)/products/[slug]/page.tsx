@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import type { Metadata } from 'next'
 import ProductDetailClient from './ProductDetailClient'
 import type { ClientProduct, ClientReview, ClientSlimProduct } from './types'
+import { PUBLIC_CARD_SELECT, PUBLIC_DETAIL_SELECT, toCard, type CardRow } from '@/lib/catalog/public-product'
 
 // Product pages are built on first visit and reused for five minutes, so price and stock are
 // never more than five minutes old. Saving a product in admin rebuilds its page at once.
@@ -22,7 +23,12 @@ const getProduct = cache(async (slug: string) => {
   try {
     return await prisma.product.findUnique({
       where: { slug },
-      include: { category: true, options: { orderBy: { position: 'asc' } }, variants: { where: { isActive: true } }, plan: true },
+      // The public detail columns; as before, options in their order and only the variants on sale.
+      select: {
+        ...PUBLIC_DETAIL_SELECT,
+        options:  { ...PUBLIC_DETAIL_SELECT.options,  orderBy: { position: 'asc' } },
+        variants: { ...PUBLIC_DETAIL_SELECT.variants, where: { isActive: true } },
+      },
     })
   } catch { return null }
 })
@@ -60,24 +66,34 @@ export default async function ProductDetailPage({ params }: PageProps) {
   const bundleComps = product?.kind === 'BUNDLE' ? await getBundleComponents(product.id) : []
   const bundleStock = product?.kind === 'BUNDLE' ? bundleAvailability(bundleComps) : 0
 
+  // The three related rows are read with the card select and sent as the slim product they
+  // always were (no stock, no flags): the same nine fields.
+  const slim = (rows: CardRow[]): ClientSlimProduct[] => rows.map(row => {
+    const c = toCard(row, { marketplace: false, tracked: false })
+    return {
+      id: c.id, name: c.name, slug: c.slug, price: c.price, salePrice: c.salePrice ?? null,
+      rating: c.rating, reviewCount: c.reviewCount, images: c.images, brand: c.brand,
+    }
+  })
+
   const [similar, shopsChoice, boughtTogether, rawReviews] = await Promise.all([
     product ? prisma.product.findMany({
       where: { categoryId: product.categoryId, id: { not: product.id }, isActive: true },
-      select: { id: true, name: true, slug: true, price: true, salePrice: true, rating: true, reviewCount: true, images: true, brand: true },
+      select: PUBLIC_CARD_SELECT,
       orderBy: { reviewCount: 'desc' }, take: 6,
-    }).catch(() => []) : Promise.resolve([]),
+    }).then(slim).catch(() => []) : Promise.resolve([]),
 
     prisma.product.findMany({
       where: { isFeatured: true, isActive: true },
-      select: { id: true, name: true, slug: true, price: true, salePrice: true, rating: true, reviewCount: true, images: true, brand: true },
+      select: PUBLIC_CARD_SELECT,
       take: 2,
-    }).catch(() => []),
+    }).then(slim).catch(() => []),
 
     product?.boughtTogetherIds?.length
       ? prisma.product.findMany({
           where: { id: { in: product.boughtTogetherIds }, isActive: true },
-          select: { id: true, name: true, slug: true, price: true, salePrice: true, images: true, rating: true, reviewCount: true, brand: true },
-        }).catch(() => [])
+          select: PUBLIC_CARD_SELECT,
+        }).then(slim).catch(() => [])
       : Promise.resolve([]),
 
     product ? prisma.review.findMany({
@@ -197,9 +213,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
       {faqLd        && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }} />}
       <ProductDetailClient
         initialProduct={clientProduct}
-        similar={similar as ClientSlimProduct[]}
-        shopsChoice={shopsChoice as ClientSlimProduct[]}
-        boughtTogether={boughtTogether as ClientSlimProduct[]}
+        similar={similar}
+        shopsChoice={shopsChoice}
+        boughtTogether={boughtTogether}
         reviews={reviews}
       />
     </>

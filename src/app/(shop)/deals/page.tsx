@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Flame, Clock } from 'lucide-react'
 import { prisma } from '@/lib/prisma'
 import { getSiteSettings } from '@/lib/site-settings'
+import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import DealsGrid from './DealsGrid'
 
 export const revalidate = 60   // refresh every minute so live deals stay fresh
@@ -34,18 +35,14 @@ export default async function DealsPage() {
       { salePriceExpiresAt: { sort: 'asc',  nulls: 'last' } },  // ending soonest first
       { updatedAt:          'desc' },
     ],
-    select: {
-      id: true, name: true, slug: true, price: true, salePrice: true,
-      salePriceExpiresAt: true,
-      images: true, brand: true, stock: true, rating: true, reviewCount: true,
-      isNew: true, isFeatured: true,
-    },
+    select: PUBLIC_CARD_SELECT,
     take: 60,
   }).catch(() => [])
 
-  // Serialise dates for the client grid.
+  // The card's fields as this grid always had them (it does not know whether stock is
+  // tracked), plus the sale's end as text for the countdown.
   const serialised = deals.map(p => ({
-    ...p,
+    ...toCard(p, { marketplace: false, tracked: false }),
     salePriceExpiresAt: p.salePriceExpiresAt ? p.salePriceExpiresAt.toISOString() : null,
   }))
 

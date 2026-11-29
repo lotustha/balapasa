@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
 
 /**
  * GET /api/promotions
@@ -24,7 +25,12 @@ export async function GET(req: NextRequest) {
           { salePriceExpiresAt: { gt: now } },
         ],
       },
-      include: { category: { select: { name: true, slug: true } } },
+      select: {
+        id: true, name: true, slug: true, price: true, salePrice: true, salePriceExpiresAt: true,
+        images: true, stock: true, trackInventory: true,
+        category: { select: { name: true, slug: true } },
+        shop: { select: PUBLIC_SHOP_SELECT },
+      },
       orderBy: { salePriceExpiresAt: 'asc' }, // soonest-expiring first
       take: limit,
     }),
@@ -64,6 +70,8 @@ export async function GET(req: NextRequest) {
       category:          p.category,
       stock:             p.stock,
       trackInventory:    p.trackInventory,
+      shop:              p.shop,
+      takingOrders:      true,
     })),
     coupons: coupons.map(c => ({
       ...c,

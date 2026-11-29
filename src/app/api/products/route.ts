@@ -3,6 +3,9 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import { searchProductIds } from '@/lib/product-search'
+import {
+  PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, type ProductRow,
+} from '@/lib/catalog/public-product'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -36,14 +39,22 @@ export async function GET(req: NextRequest) {
           id: true, name: true, slug: true,
           price: true, salePrice: true, salePriceExpiresAt: true,
           images: true, rating: true, reviewCount: true, brand: true,
+          shop: { select: PUBLIC_SHOP_SELECT },
         },
       })
+      // This branch hides a sale that has ended, and only that (not one yet to start), as before.
       const now = new Date()
-      const normalized = products.map(p =>
-        p.salePriceExpiresAt && p.salePriceExpiresAt <= now
-          ? { ...p, salePrice: null, salePriceExpiresAt: null }
-          : p
-      )
+      const normalized = products.map(p => {
+        const ended = !!p.salePriceExpiresAt && p.salePriceExpiresAt <= now
+        return {
+          id: p.id, name: p.name, slug: p.slug,
+          price: p.price,
+          salePrice: ended ? null : p.salePrice,
+          salePriceExpiresAt: ended ? null : p.salePriceExpiresAt,
+          images: p.images, rating: p.rating, reviewCount: p.reviewCount, brand: p.brand,
+          shop: p.shop, takingOrders: true,
+        }
+      })
       return Response.json({ products: normalized })
     }
 
@@ -59,7 +70,8 @@ export async function GET(req: NextRequest) {
     if (idsParam)            where.id          = { in: idsParam.split(',').map(s => s.trim()).filter(Boolean).slice(0, 50) }
     if (category)            where.category    = { slug: category }
     if (featured === 'true') where.isFeatured  = true
-    if (supplierId)          where.supplierId  = supplierId
+    // The supplier is private: only staff may filter by it.
+    if (supplierId && admin) where.supplierId  = supplierId
     if (stock === 'out')  where.stock = 0
     if (stock === 'low')  Object.assign(where, { trackInventory: true, stock: { gt: 0, lte: 10 } })
     if (flash === 'true') {
@@ -99,44 +111,35 @@ export async function GET(req: NextRequest) {
       sort === 'rating'      ? { rating:    'desc' } :
                                { createdAt: 'desc' }
 
-    const include = admin
-      ? { category: { select: { name: true, slug: true } }, supplier: { select: { id: true, name: true, email: true } } }
-      : { category: { select: { name: true, slug: true } } }
+    // Columns are named, never the whole row. Staff mode reads the private ones and the supplier on top.
+    const select = admin
+      ? { ...STAFF_PRODUCT_SELECT, supplier: { select: { id: true, name: true, email: true } } }
+      : PUBLIC_PRODUCT_SELECT
 
-    let rawProducts, total
+    let rawProducts: ProductRow[], total: number
     if (matchIds && !searchParams.get('sort')) {
       // No explicit sort: keep the search's own order (best match first).
-      const all = await prisma.product.findMany({ where, include })
+      const all: ProductRow[] = await prisma.product.findMany({ where, select })
       const rank = new Map(matchIds.map((id, i) => [id, i]))
       all.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
       total = all.length
       rawProducts = all.slice(skip, skip + limit)
     } else {
       ;[rawProducts, total] = await Promise.all([
-        prisma.product.findMany({ where, orderBy, include, take: limit, skip }),
+        prisma.product.findMany({ where, orderBy, select, take: limit, skip }),
         prisma.product.count({ where }),
       ])
     }
 
-    // Null out salePrice when the sale is not currently live (expired OR
-    // scheduled for the future). Admin requests with admin=true bypass this
-    // masking so the editor can show what's saved.
-    const now = new Date()
-    // Shoppers never get the cost price.
-    const products = admin ? rawProducts : rawProducts.map(raw => {
-      const p = { ...raw, costPrice: null }
-      const expired   = p.salePriceExpiresAt && p.salePriceExpiresAt <= now
-      const scheduled = p.salePriceStartsAt  && p.salePriceStartsAt  >  now
-      if (expired || scheduled) {
-        return { ...p, salePrice: null, salePriceExpiresAt: expired ? null : p.salePriceExpiresAt }
-      }
-      return p
-    })
-
+    // Shoppers get the public shape: private keys empty, internal tags dropped, and the sale
+    // price hidden when the sale is not currently live (expired OR scheduled for the future).
     // slim=1: lists and cards do not show the description, which is most of the payload.
-    const out = searchParams.get('slim') === '1' && !admin
-      ? products.map(p => ({ ...p, description: '' }))
-      : products
+    // Admin requests with admin=true get the rows as read, so the editor can show what's saved.
+    const now = new Date()
+    const slim = searchParams.get('slim') === '1'
+    const out = admin
+      ? rawProducts
+      : rawProducts.map(row => toPublicProduct(row, { now, slim, takingOrders: true, maskEndedSale: true }))
     return Response.json({ products: out, total, page, totalPages: Math.ceil(total / limit) })
   } catch {
     return Response.json({ error: 'Failed to fetch products' }, { status: 500 })

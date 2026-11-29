@@ -9,22 +9,10 @@ import { useCart } from '@/context/CartContext'
 import { formatPrice, discountPercent } from '@/lib/utils'
 import { isSoldOut } from '@/lib/stock'
 import { useTheme } from '@/components/theme/ThemeProvider'
+import type { CardProduct } from '@/lib/catalog/public-product'
 
-export interface Product {
-  id: string
-  name: string
-  slug: string
-  price: number
-  salePrice?: number | null
-  images: string[]
-  rating: number
-  reviewCount: number
-  isNew?: boolean
-  isFeatured?: boolean
-  brand?: string | null
-  stock: number
-  category?: { name: string }
-}
+// What a card receives is defined with the public product shape (toCard builds it).
+export type Product = CardProduct
 
 export default function ProductCard({ product: p, priority = false }: { product: Product; priority?: boolean }) {
   const router = useRouter()

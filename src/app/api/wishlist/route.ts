@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { verifyToken, AUTH_COOKIE } from '@/lib/auth'
+import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
 
 async function getUserId(req: NextRequest): Promise<string | null> {
   const raw = req.headers.get('authorization')?.replace('Bearer ', '')
@@ -27,11 +28,15 @@ export async function GET(req: NextRequest) {
   const products = productIds.length > 0
     ? await prisma.product.findMany({
         where: { id: { in: productIds }, isActive: true },
-        include: { category: { select: { name: true, slug: true } } },
+        select: PUBLIC_PRODUCT_SELECT,
       })
     : []
 
-  return NextResponse.json({ wishlist: products })
+  // The sale price is sent as stored: this list never checked the sale window.
+  const now = new Date()
+  return NextResponse.json({
+    wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: true, maskEndedSale: false })),
+  })
 }
 
 // POST /api/wishlist — toggle (add if missing, remove if exists)

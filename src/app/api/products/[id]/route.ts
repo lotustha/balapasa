@@ -4,20 +4,16 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import { hasDeliveredPurchase } from '@/lib/review-eligibility'
+import {
+  PUBLIC_DETAIL_SELECT, PUBLIC_REVIEWS_SELECT, STAFF_ONLY_SELECT, toPublicDetail, type DetailRow,
+} from '@/lib/catalog/public-product'
 
 export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[id]'>) {
   const { id } = await ctx.params
   try {
     const product = await prisma.product.findUnique({
       where: { id },
-      include: {
-        category: true,
-        supplier: true,
-        options:  true,
-        variants: true,
-        plan:     true,
-        reviews: { include: { user: { select: { name: true, avatar: true } } }, orderBy: { createdAt: 'desc' }, take: 10 },
-      },
+      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT },
     })
     if (!product) return Response.json({ error: 'Not found' }, { status: 404 })
     // canReview: logged-in (bearer/cookie) customer who has had an order for this
@@ -58,11 +54,14 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       }
     }
 
-    // The cost price is for staff only (the admin edit form reads it from here).
-    const costPrice = hasRole(me?.role, 'STAFF') ? product.costPrice : null
-    // A review copied from Daraz has no account: give it the same `user` shape the apps read.
-    const reviews = product.reviews.map(r => ({ ...r, user: r.user ?? { name: r.authorName ?? 'Daraz buyer', avatar: null } }))
-    return Response.json({ ...product, reviews, costPrice, canReview, bundleComponents })
+    // The cost price, the supplier and the other private columns are for staff only (the admin
+    // edit form reads them from here): a second read that a customer's request never makes.
+    const staff = hasRole(me?.role, 'STAFF')
+    const staffOnly = staff
+      ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true } })
+      : null
+    const row: DetailRow = { ...product, ...staffOnly }
+    return Response.json(toPublicDetail(row, { takingOrders: true, staff, canReview, bundleComponents, route: 'id' }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })
   }

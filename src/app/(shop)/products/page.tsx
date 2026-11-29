@@ -7,6 +7,7 @@ import ProductSidebar from '@/components/ui/ProductSidebar'
 import CategoryChips, { type ChipCategory } from '@/components/ui/CategoryChips'
 import { prisma } from '@/lib/prisma'
 import { searchProductIds, logSearch } from '@/lib/product-search'
+import { PUBLIC_CARD_SELECT, toCard, type CardRow } from '@/lib/catalog/public-product'
 import { PackageOpen, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }): Promise<Metadata> {
@@ -131,24 +132,27 @@ async function getProducts(params: Params): Promise<{ products: Product[]; total
       // 'newest' (explicit) + any unknown value falls through to createdAt desc
                                      { createdAt: 'desc' }
 
-    const include = { category: { select: { name: true } } }
+    // Only what a card shows reaches the page (and so the HTML): this grid's cards know
+    // whether stock is tracked, as before.
+    const select = PUBLIC_CARD_SELECT
+    const card = (row: CardRow) => toCard(row, { marketplace: false, tracked: true })
 
     // With a search and no explicit sort, keep the search's own order (best match first).
     if (matchIds && !params.sort) {
-      const all = await prisma.product.findMany({ where, include })
+      const all = await prisma.product.findMany({ where, select })
       const rank = new Map(matchIds.map((id, i) => [id, i]))
       all.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
       if (page === 1) logSearch(params.search!, all.length)
-      return { products: all.slice(skip, skip + PAGE_SIZE) as unknown as Product[], total: all.length }
+      return { products: all.slice(skip, skip + PAGE_SIZE).map(card), total: all.length }
     }
 
     const [rows, total] = await prisma.$transaction([
-      prisma.product.findMany({ where, orderBy, include, skip, take: PAGE_SIZE }),
+      prisma.product.findMany({ where, orderBy, select, skip, take: PAGE_SIZE }),
       prisma.product.count({ where }),
     ])
     if (matchIds && page === 1) logSearch(params.search!, total)
 
-    return { products: rows as unknown as Product[], total }
+    return { products: rows.map(card), total }
   } catch {
     let list = [...ALL_MOCK]
     if (params.category) list = list.filter(p => p.category?.name.toLowerCase() === params.category?.toLowerCase())

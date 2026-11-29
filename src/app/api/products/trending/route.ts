@@ -17,6 +17,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
 
 const W_SALES_7D    = 3.0   // 7-day velocity — strongest signal
 const W_SALES_30D   = 1.2   // 30-day momentum
@@ -54,7 +55,7 @@ export async function GET() {
     const [products, sales7dRows, sales30dRows, salesAllRows] = await Promise.all([
       prisma.product.findMany({
         where: { isActive: true, stock: { gt: 0 } },
-        include: { category: { select: { name: true } } },
+        select: PUBLIC_PRODUCT_SELECT,
       }),
 
       prisma.$queryRaw<{ product_id: string; qty: bigint }[]>`
@@ -107,13 +108,14 @@ export async function GET() {
         recency     * W_RECENCY     +
         hasDeal     * W_DEAL
 
-      return { ...p, _score: score }
+      return { row: p, score }
     })
 
+    // The sale price is sent as stored: this list never checked the sale window.
     const trending = scored
-      .sort((a, b) => b._score - a._score)
+      .sort((a, b) => b.score - a.score)
       .slice(0, TOP_N)
-      .map(({ _score, ...p }) => p)
+      .map(({ row }) => toPublicProduct(row, { now, takingOrders: true, maskEndedSale: false }))
 
     return Response.json({ products: trending, source: 'live' })
   } catch {

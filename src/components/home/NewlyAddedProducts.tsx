@@ -2,12 +2,14 @@ import Link from 'next/link'
 import { ArrowRight, Sparkles } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
 import { prisma } from '@/lib/prisma'
+import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 
 async function getNewProducts() {
   try {
     return await prisma.product.findMany({
       where:   { isActive: true },
       orderBy: [{ isNew: 'desc' }, { createdAt: 'desc' }],
+      select: PUBLIC_CARD_SELECT,
       take: 8,
     })
   } catch { return [] }
@@ -59,19 +61,8 @@ export default async function NewlyAddedProducts() {
         <div className="th-grid th-grid-fill">
           {products.map((p, i) => (
             <div key={p.id} className="animate-fade-in-up" style={{ animationDelay: `${Math.min(i * 0.05, 0.3)}s` }}>
-              <ProductCard product={{
-                id:          p.id,
-                name:        p.name,
-                slug:        p.slug,
-                price:       p.price,
-                salePrice:   p.salePrice  ?? undefined,
-                images:      p.images,
-                rating:      p.rating,
-                reviewCount: p.reviewCount,
-                brand:       p.brand      ?? undefined,
-                stock:       p.stock,
-                isNew:       p.isNew,
-              }} />
+              {/* As before, this section's cards are not told whether stock is tracked. */}
+              <ProductCard product={toCard(p, { marketplace: false, tracked: false })} />
             </div>
           ))}
         </div>

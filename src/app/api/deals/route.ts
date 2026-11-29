@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
 
 /**
  * Returns the current Deal of the Day — the product flagged with
@@ -24,6 +25,7 @@ export async function GET() {
         salePriceStartsAt: true, salePriceExpiresAt: true,
         stock: true, saleInitialStock: true, maxPerCustomerOnSale: true,
         images: true, brand: true, description: true,
+        shop: { select: PUBLIC_SHOP_SELECT },
       },
     })
 
@@ -36,7 +38,8 @@ export async function GET() {
       return discount > bestDiscount ? p : best
     })
 
-    return Response.json({ deal })
+    // Only a live sale is picked above, so the price is sent as stored.
+    return Response.json({ deal: { ...deal, takingOrders: true } })
   } catch {
     return Response.json({ deal: null }, { status: 500 })
   }
