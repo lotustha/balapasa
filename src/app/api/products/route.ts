@@ -7,6 +7,7 @@ import { searchProductIds } from '@/lib/product-search'
 import { getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
 import { blockFor } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
+import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
 import {
   PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, type ProductRow,
@@ -156,13 +157,16 @@ export async function GET(req: NextRequest) {
     if (ranked) {
       // The marketplace's order: in stock first, then the stored score (in a search the match
       // decides before the score). Paging and the total come from the same filter.
-      // Task 17 passes the shops this viewer follows; until then nobody follows anything.
+      // A signed-in customer's search lifts the shops they follow (cookie or Bearer token);
+      // a read that fails costs the lift, not the answer.
+      const viewer = search ? await getCurrentUser().catch(() => null) : null
+      const followed = viewer ? await followedShopIds(viewer.sub).catch(() => [] as string[]) : undefined
       const list = await rankedIds({
         category: category || undefined,
         featured: featured === 'true',
         flash:    flash === 'true',
         search:   search || undefined,
-      }, { scope, page, pageSize: limit, followedShopIds: [] })
+      }, { scope, page, pageSize: limit, followedShopIds: followed })
       const rows: ProductRow[] = list.ids.length
         ? await prisma.product.findMany({ where: { id: { in: list.ids }, isActive: true, AND: listWhere(scope) }, select })
         : []

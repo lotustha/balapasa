@@ -11,6 +11,7 @@ import { PUBLIC_CARD_SELECT, toCard, type CardRow } from '@/lib/catalog/public-p
 import { listWhere } from '@/lib/catalog/scope'
 import type { ShopScope } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
+import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../scripts/catalog/listing-rules.mjs'
 import { PackageOpen, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
@@ -81,10 +82,11 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
     // The marketplace's own order: ranked, when no other sort was asked for. Everything
     // below this block is the single-seller listing, untouched.
     if (usesRanking({ marketplace: scope.marketplace, sort: params.sort })) {
-      // The follower lift is for a signed-in customer's search. Task 17 reads the shops this
-      // viewer follows here (from viewerId); until then nobody follows anything.
-      const followedShopIds: string[] = []
-      void viewerId
+      // The follower lift is for a signed-in customer's search: the page shell hands the
+      // viewer over only then. A read that fails costs the lift, not the page.
+      const followed = params.search && viewerId
+        ? await followedShopIds(viewerId).catch(() => [] as string[])
+        : undefined
       const { ids, total } = await rankedIds({
         category: params.category || undefined,
         featured: params.featured === 'true',
@@ -95,7 +97,7 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
         minPrice: minP,
         maxPrice: maxP,
         search:   params.search || undefined,
-      }, { scope, page, pageSize: PAGE_SIZE, followedShopIds })
+      }, { scope, page, pageSize: PAGE_SIZE, followedShopIds: followed })
       const rows = ids.length
         ? await prisma.product.findMany({ where: { id: { in: ids }, isActive: true, AND: listWhere(scope) }, select })
         : []

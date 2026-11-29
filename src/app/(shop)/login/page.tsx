@@ -7,13 +7,7 @@ import { Mail, Lock, Eye, EyeOff, Loader2, ArrowLeft, CheckCircle2 } from 'lucid
 import { useRouter, useSearchParams } from 'next/navigation'
 import BrandText from '@/components/ui/BrandText'
 import { STORE_NAME } from '@/lib/config'
-
-function safeReturnTo(raw: string | null): string | null {
-  if (!raw) return null
-  if (raw.startsWith('//') || /^https?:/i.test(raw)) return null
-  if (!raw.startsWith('/')) return null
-  return raw
-}
+import { safeReturnTo } from '@/lib/catalog/pending-action'
 
 export default function LoginPage() {
   return (

@@ -332,6 +332,23 @@ export function blockFor(scope: ShopScope, shopId: string | null): OrderBlock | 
 }
 
 /**
+ * What the public may know about a shop's ordering: null for a shop that is not visible;
+ * otherwise whether it takes orders and, when it does not, why. A closed shop gives its
+ * closed reason, a seller's shop too; an open shop of an outside seller gives `not-open`.
+ * It agrees with blockFor on "may be ordered" by construction.
+ */
+export function shopTaking(
+  scope: ShopScope,
+  shopId: string,
+): { takingOrders: boolean; reason: ClosedReason | 'not-open' | null } | null {
+  if (!scope.pageShopIds.includes(shopId)) return null
+  const closed = scope.closed[shopId]
+  if (closed) return { takingOrders: false, reason: closed }
+  if (blockFor(scope, shopId) === null) return { takingOrders: true, reason: null }
+  return { takingOrders: false, reason: 'not-open' }
+}
+
+/**
  * Whether one product's page or lookup may answer. Its shop must be visible; a product of
  * a shop that is not the platform's must also be active. A platform product opens whether
  * active or not, as it does today.

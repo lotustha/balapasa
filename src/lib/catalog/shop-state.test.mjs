@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   LIVE_KEY, TIER_LIMITS, TIER_LABELS, STALE_AFTER_DAYS, BUYER_DAILY_CAP,
   nepalDay, isOverLimit, isStale, shopState, orderBlock, nextPublicSince, orderIsReal,
-  parseShopCatalogPatch, buildScope, blockFor, canOpen,
+  parseShopCatalogPatch, buildScope, blockFor, canOpen, shopTaking,
 } from './shop-state.ts'
 
 const now = new Date('2026-11-29T06:00:00Z')
@@ -448,4 +448,55 @@ test('keys the admin may not set here are ignored', () => {
     parseShopCatalogPatch({ featured: true, pricePercent: 20, status: 'ARCHIVED', name: 'x', publicSince: null, catalogBackfilledAt: null }, SELLER),
     { patch: { featured: true } },
   )
+})
+
+// ── What the state route says about a shop ───────────────────────────────────
+
+test('a hidden shop has no public state; an open platform shop takes orders', () => {
+  const scope = buildScope([house(), seller('v1'), seller('v2', { listed: false })], { live: true, now })
+  assert.equal(shopTaking(scope, 'v2'), null)
+  assert.equal(shopTaking(scope, 'nobody'), null)
+  assert.deepEqual(shopTaking(scope, 'house'), { takingOrders: true, reason: null })
+})
+
+test('an open shop of an outside seller is not taking orders for the reason not-open', () => {
+  const scope = buildScope([house(), seller('v1')], { live: true, now })
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'not-open' })
+})
+
+test('a closed shop reports why it is closed, a seller\'s shop included', () => {
+  const shops = [
+    house({ dailyOrderLimit: 10, ordersToday: 10 }),
+    seller('v1', { dailyOrderLimit: 2, ordersToday: 2 }), seller('v2', { status: 'PAUSED' }), seller('v3', { catalogSyncedAt: null }),
+  ]
+  const scope = buildScope(shops, { live: true, now })
+  assert.deepEqual(shopTaking(scope, 'house'), { takingOrders: false, reason: 'limit' })
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'limit' })
+  assert.deepEqual(shopTaking(scope, 'v2'), { takingOrders: false, reason: 'paused' })
+  assert.deepEqual(shopTaking(scope, 'v3'), { takingOrders: false, reason: 'stale' })
+})
+
+test('with listings not live the house shop takes orders and every other shop has no state', () => {
+  const shops = [house({ dailyOrderLimit: 10, ordersToday: 99 }), seller('v1')]
+  for (const scope of [buildScope(shops, { live: false, now }), buildScope([house({}, { catalogBackfilledAt: null }), seller('v1')], { live: true, now })]) {
+    assert.deepEqual(shopTaking(scope, 'house'), { takingOrders: true, reason: null })
+    assert.equal(shopTaking(scope, 'v1'), null)
+  }
+})
+
+test('a shop shown only to the admin preview is not taking orders', () => {
+  const scope = buildScope([house(), seller('v2', { listed: false })], { live: false, now, forceLive: true, alsoVisible: ['v2'] })
+  assert.deepEqual(shopTaking(scope, 'v2'), { takingOrders: false, reason: 'not-open' })
+})
+
+test('the answer about taking orders agrees with the order gate', () => {
+  const shops = [house(), second({ dailyOrderLimit: 1, ordersToday: 3 }), seller('v1'), seller('v2', { status: 'PAUSED' }), seller('v3', { listed: false })]
+  for (const live of [false, true]) {
+    const scope = buildScope(shops, { live, now })
+    for (const s of shops) {
+      const taking = shopTaking(scope, s.id)
+      assert.equal(taking === null, blockFor(scope, s.id) === 'hidden', `${s.id} live=${live}`)
+      if (taking) assert.equal(taking.takingOrders, blockFor(scope, s.id) === null, `${s.id} live=${live}`)
+    }
+  }
 })

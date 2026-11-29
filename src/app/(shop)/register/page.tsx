@@ -7,6 +7,7 @@ import { Mail, Lock, User, Phone, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import BrandText from '@/components/ui/BrandText'
 import { STORE_NAME } from '@/lib/config'
+import { returnAfterRegister } from '@/lib/catalog/pending-action'
 
 export default function RegisterPage() {
   const router = useRouter()
@@ -37,7 +38,14 @@ export default function RegisterPage() {
       return
     }
 
-    router.push('/account')
+    // Back to the shop or product the visitor left to sign up, when and only when they
+    // pressed Follow or Save for later there (the action is still pending in this tab and
+    // this page was opened for that address). Otherwise the account page, as always.
+    let next = '/account'
+    try {
+      next = returnAfterRegister(window.sessionStorage, new URLSearchParams(window.location.search).get('returnTo'))
+    } catch { /* no storage: the account page */ }
+    router.push(next)
     router.refresh()
   }
 

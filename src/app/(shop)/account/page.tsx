@@ -3,13 +3,14 @@ import Image from 'next/image'
 import {
   User, ShoppingBag, MapPin, Heart, ChevronRight, Package, Star,
   Settings, ArrowRight, Shield, Clock, Repeat, Wallet, Sparkles, Users,
-  Gift, Trophy, FileText,
+  Gift, Trophy, FileText, Store,
 } from 'lucide-react'
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getLoyaltyConfig } from '@/lib/loyalty'
 import { formatPrice } from '@/lib/utils'
 import SignOutButton from './SignOutButton'
+import { getShopScope } from '@/lib/catalog/scope'
 
 const NAV = [
   { href: '/account/orders',        icon: ShoppingBag, label: 'My Orders',          desc: 'Track & manage orders'     },
@@ -22,6 +23,9 @@ const NAV = [
   { href: '/account/referrals', icon: Users,       label: 'Refer & Earn',       desc: 'Invite friends for credit' },
   { href: '/account/profile',   icon: Settings,    label: 'Profile & Security', desc: 'Edit your info & password' },
 ]
+
+// Shown only while other sellers' listings are live: before that there is no shop to follow.
+const FOLLOWING_ENTRY = { href: '/account/following', icon: Store, label: 'Shops you follow', desc: 'Shops you chose to keep up with' }
 
 const STATUS_CLS: Record<string, string> = {
   PENDING:    'bg-yellow-100 text-yellow-700 border-yellow-200',
@@ -52,6 +56,9 @@ function initials(name: string | null | undefined, email: string) {
 
 export default async function AccountPage() {
   const auth = await getCurrentUser()
+  const marketplace = (await getShopScope().catch(() => null))?.marketplace === true
+  const wishlistAt = NAV.findIndex(n => n.href === '/account/wishlist')
+  const nav = marketplace ? [...NAV.slice(0, wishlistAt + 1), FOLLOWING_ENTRY, ...NAV.slice(wishlistAt + 1)] : NAV
 
   // Load profile + counts + recent orders + reward balances in parallel for
   // signed-in users. Loyalty points & store-credit balance power the rewards
@@ -177,11 +184,11 @@ export default async function AccountPage() {
             </div>
 
             <div className="glass-card overflow-hidden animate-fade-in-up" style={{ animationDelay: '0.05s' }}>
-              {NAV.map(({ href, icon: Icon, label, desc }, i) => (
+              {nav.map(({ href, icon: Icon, label, desc }, i) => (
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-3.5 px-5 py-4 hover:bg-slate-50/80 transition-colors group cursor-pointer ${i < NAV.length - 1 ? 'border-b border-slate-50' : ''}`}
+                  className={`flex items-center gap-3.5 px-5 py-4 hover:bg-slate-50/80 transition-colors group cursor-pointer ${i < nav.length - 1 ? 'border-b border-slate-50' : ''}`}
                 >
                   <div className="w-9 h-9 rounded-xl bg-primary-bg flex items-center justify-center shrink-0 group-hover:bg-primary group-hover:text-white transition-all duration-200">
                     <Icon size={16} className="text-primary group-hover:text-white transition-colors" />
