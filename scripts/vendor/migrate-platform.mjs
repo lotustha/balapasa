@@ -13,6 +13,7 @@
  * Needs DARAZ_TOKEN_KEY (32 random bytes, base64) in .env.local:
  *   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
  */
+import { useUtc } from '../daraz/utc.mjs'
 import { config } from 'dotenv'
 import pg from 'pg'
 import { createId } from '@paralleldrive/cuid2'
@@ -35,6 +36,7 @@ const url = (process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '').replace(/
 if (!url) { console.error('DIRECT_URL / DATABASE_URL not set'); process.exit(2) }
 const db = new pg.Client({ connectionString: url })
 await db.connect()
+await useUtc(db) // now() must land in the columns as UTC, which is how the site reads them
 
 const one = async (sql, params = []) => (await db.query(sql, params)).rows[0] ?? null
 const setting = async key => (await one('SELECT value FROM app_settings WHERE key = $1', [key]))?.value ?? null

@@ -1,0 +1,20 @@
+import { requireVendor } from '@/lib/vendor/context'
+import { createShop, listShops } from '@/lib/vendor/queries'
+import { body } from '@/lib/vendor/http'
+
+export const dynamic = 'force-dynamic'
+
+export async function GET() {
+  const gate = await requireVendor()
+  if ('error' in gate) return gate.error
+  return Response.json({ shops: await listShops(gate.access), canAdd: gate.access.can('shops.manage') })
+}
+
+export async function POST(req: Request) {
+  const gate = await requireVendor('shops.manage')
+  if ('error' in gate) return gate.error
+  const shop = await createShop(gate.access, await body(req))
+  if (!shop) return Response.json({ error: 'Forbidden' }, { status: 403 })
+  if ('error' in shop) return Response.json({ error: shop.error }, { status: 400 })
+  return Response.json(shop, { status: 201 })
+}

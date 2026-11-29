@@ -191,3 +191,35 @@ export async function listRuns(access: VendorAccess, filters: { shopId?: string 
   if (!shopIds.length) return []
   return prisma.syncRun.findMany({ where: { shopId: { in: shopIds } }, orderBy: { startedAt: 'desc' }, take: 40 })
 }
+
+const accountSelect = {
+  id: true, name: true, contactName: true, phone: true, email: true, pan: true, status: true, approvedAt: true,
+} satisfies Prisma.VendorSelect
+
+/** The vendor's business details. Owners only. */
+export async function getAccount(access: VendorAccess) {
+  if (!access.can('account.manage')) return null
+  return prisma.vendor.findUnique({ where: { id: access.vendorId }, select: accountSelect })
+}
+
+/** Contact details only: the business name and PAN are what the admin approved. */
+export async function updateAccount(access: VendorAccess, input: { contactName?: unknown; phone?: unknown; email?: unknown }) {
+  if (!access.can('account.manage')) return null
+  const data: Prisma.VendorUpdateInput = {}
+  if (input.contactName !== undefined) {
+    const v = clean(input.contactName, 80)
+    if (!v) return { error: 'Contact name is required' }
+    data.contactName = v
+  }
+  if (input.phone !== undefined) {
+    const v = clean(input.phone, 30)
+    if (v.replace(/\D/g, '').length < 7) return { error: 'Enter a valid phone number' }
+    data.phone = v
+  }
+  if (input.email !== undefined) {
+    const v = clean(input.email, 120)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { error: 'Enter a valid email address' }
+    data.email = v
+  }
+  return prisma.vendor.update({ where: { id: access.vendorId }, data, select: accountSelect })
+}

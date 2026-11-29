@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { verifyMagicToken } from '@/lib/magic-link'
 import { getSiteSettings } from '@/lib/site-settings'
+import { markSubmittedIfVerified } from '@/lib/vendor/apply'
 
 // GET /api/auth/verify-email?token=...
 // Consumes a one-time email-verification token, marks the profile as verified,
@@ -28,5 +29,11 @@ export async function GET(req: NextRequest) {
     console.warn('[verify-email] update failed (column may be missing pre-migration):', e)
     return NextResponse.redirect(new URL('/account?verify=error', origin))
   }
-  return NextResponse.redirect(new URL('/account?verify=ok', origin))
+  // A seller's application waits for this: it reaches the admin only once the address is proven.
+  const released = await markSubmittedIfVerified(payload.email).catch(e => {
+    console.warn('[verify-email] could not release a waiting vendor application:', e)
+    return 0
+  })
+  // A seller lands back on their panel, which now says "we are reviewing your application".
+  return NextResponse.redirect(new URL(released ? '/vendor' : '/account?verify=ok', origin))
 }
