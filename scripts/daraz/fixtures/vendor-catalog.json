@@ -1,0 +1,498 @@
+{
+ "products": [
+  {
+   "item_id": 9910000001,
+   "status": "Active",
+   "primary_category": 991001,
+   "created_time": "1790985600000",
+   "updated_time": "1790985600000",
+   "images": [
+    "https://img.example.invalid/v/item-1-a.jpg",
+    "https://img.example.invalid/v/item-1-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010001,
+     "SellerSku": "VENDOR-SKU-1",
+     "ShopSku": "9910010001_NP-INVENTED",
+     "Status": "active",
+     "price": 950,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 12,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Bamboo Cutting Board",
+    "name_en": "Bamboo Cutting Board",
+    "short_description": "<ul><li>Invented point about vendor item 1</li></ul>",
+    "description": "<p>Invented description of vendor item 1.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000002,
+   "status": "Active",
+   "primary_category": 991001,
+   "created_time": "1791072000000",
+   "updated_time": "1791072000000",
+   "images": [
+    "https://img.example.invalid/v/item-2-a.jpg",
+    "https://img.example.invalid/v/item-2-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010002,
+     "SellerSku": "VENDOR-SKU-2",
+     "ShopSku": "9910010002_NP-INVENTED",
+     "Status": "active",
+     "price": 1200,
+     "special_price": 990,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": "2099-01-01 00:00:00",
+     "quantity": 6,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Glass Spice Jar Set",
+    "name_en": "Glass Spice Jar Set",
+    "short_description": "<ul><li>Invented point about vendor item 2</li></ul>",
+    "description": "<p>Invented description of vendor item 2.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000003,
+   "status": "Active",
+   "primary_category": 991001,
+   "created_time": "1791158400000",
+   "updated_time": "1791158400000",
+   "images": [
+    "https://img.example.invalid/v/item-3-a.jpg",
+    "https://img.example.invalid/v/item-3-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010003,
+     "SellerSku": "VENDOR-SKU-3",
+     "ShopSku": "9910010003_NP-INVENTED",
+     "Status": "active",
+     "price": 350,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 30,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Silicone Spatula",
+    "name_en": "Silicone Spatula",
+    "short_description": "<ul><li>Invented point about vendor item 3</li></ul>",
+    "description": "<p onclick=\"alert(1)\">Invented description of vendor item 3.</p><script>alert(2)</script><p>Heat safe.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000004,
+   "status": "Active",
+   "primary_category": 991003,
+   "created_time": "1791244800000",
+   "updated_time": "1791244800000",
+   "images": [
+    "https://img.example.invalid/v/item-4-a.jpg",
+    "https://img.example.invalid/v/item-4-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010004,
+     "SellerSku": "VENDOR-SKU-4",
+     "ShopSku": "9910010004_NP-INVENTED",
+     "Status": "active",
+     "price": 800,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 9,
+     "Images": [],
+     "saleProp": {
+      "color_family": "Black"
+     },
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Travel Mug : Black",
+    "name_en": "Travel Mug : Black",
+    "short_description": "<ul><li>Invented point about vendor item 4</li></ul>",
+    "description": "<p>Invented description of vendor item 4.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000005,
+   "status": "Active",
+   "primary_category": 991003,
+   "created_time": "1791331200000",
+   "updated_time": "1791331200000",
+   "images": [
+    "https://img.example.invalid/v/item-5-a.jpg",
+    "https://img.example.invalid/v/item-5-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010005,
+     "SellerSku": "VENDOR-SKU-5",
+     "ShopSku": "9910010005_NP-INVENTED",
+     "Status": "active",
+     "price": 820,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 4,
+     "Images": [],
+     "saleProp": {
+      "color_family": "Blue"
+     },
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Travel Mug : Blue",
+    "name_en": "Travel Mug : Blue",
+    "short_description": "<ul><li>Invented point about vendor item 5</li></ul>",
+    "description": "<p>Invented description of vendor item 5.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000006,
+   "status": "Active",
+   "primary_category": 991001,
+   "created_time": "1791417600000",
+   "updated_time": "1791417600000",
+   "images": [
+    "https://img.example.invalid/v/item-6-a.jpg",
+    "https://img.example.invalid/v/item-6-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010006,
+     "SellerSku": "VENDOR-SKU-6",
+     "ShopSku": "9910010006_NP-INVENTED",
+     "Status": "active",
+     "price": 600,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 5,
+     "Images": [
+      "https://img.example.invalid/v/item-6-adult.jpg"
+     ],
+     "saleProp": {
+      "size": "Adult"
+     },
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    },
+    {
+     "SkuId": 9910010007,
+     "SellerSku": "VENDOR-SKU-7",
+     "ShopSku": "9910010007_NP-INVENTED",
+     "Status": "active",
+     "price": 450,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 7,
+     "Images": [
+      "https://img.example.invalid/v/item-6-kids.jpg"
+     ],
+     "saleProp": {
+      "size": "Kids"
+     },
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Cotton Apron",
+    "name_en": "Cotton Apron",
+    "short_description": "<ul><li>Invented point about vendor item 6</li></ul>",
+    "description": "<p>Invented description of vendor item 6.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000007,
+   "status": "Active",
+   "primary_category": 991002,
+   "created_time": "1791504000000",
+   "updated_time": "1791504000000",
+   "images": [
+    "https://img.example.invalid/v/item-7-a.jpg",
+    "https://img.example.invalid/v/item-7-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010008,
+     "SellerSku": "VENDOR-SKU-8",
+     "ShopSku": "9910010008_NP-INVENTED",
+     "Status": "active",
+     "price": 1500,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 0,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "USB Desk Fan",
+    "name_en": "USB Desk Fan",
+    "short_description": "<ul><li>Invented point about vendor item 7</li></ul>",
+    "description": "<p>Invented description of vendor item 7.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000008,
+   "status": "Active",
+   "primary_category": 991002,
+   "created_time": "1791590400000",
+   "updated_time": "1791590400000",
+   "images": [
+    "https://img.example.invalid/v/item-8-a.jpg",
+    "https://img.example.invalid/v/item-8-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010009,
+     "SellerSku": "VENDOR-SKU-9",
+     "ShopSku": "9910010009_NP-INVENTED",
+     "Status": "active",
+     "price": 400,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 25,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Phone Stand",
+    "name_en": "Phone Stand",
+    "short_description": "<ul><li>Invented point about vendor item 8</li></ul>",
+    "description": "<p>Invented description of vendor item 8.</p>",
+    "brand": "No Brand"
+   }
+  },
+  {
+   "item_id": 9910000009,
+   "status": "Active",
+   "primary_category": 991002,
+   "created_time": "1791676800000",
+   "updated_time": "1791676800000",
+   "images": [
+    "https://img.example.invalid/v/item-9-a.jpg",
+    "https://img.example.invalid/v/item-9-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010010,
+     "SellerSku": "VENDOR-SKU-10",
+     "ShopSku": "9910010010_NP-INVENTED",
+     "Status": "active",
+     "price": 250,
+     "special_price": 199,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": "2099-01-01 00:00:00",
+     "quantity": 40,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Cable Organizer Clips",
+    "name_en": "Cable Organizer Clips",
+    "short_description": "<ul><li>Invented point about vendor item 9</li></ul>",
+    "description": "<p>Invented description of vendor item 9.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000010,
+   "status": "Active",
+   "primary_category": 991003,
+   "created_time": "1791763200000",
+   "updated_time": "1791763200000",
+   "images": [
+    "https://img.example.invalid/v/item-10-a.jpg",
+    "https://img.example.invalid/v/item-10-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010011,
+     "SellerSku": "VENDOR-SKU-11",
+     "ShopSku": "9910010011_NP-INVENTED",
+     "Status": "active",
+     "price": 300,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 18,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Luggage Tag Pair",
+    "name_en": "Luggage Tag Pair",
+    "short_description": "<ul><li>Invented point about vendor item 10</li></ul>",
+    "description": "<p>Invented description of vendor item 10.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000011,
+   "status": "Active",
+   "primary_category": 991004,
+   "created_time": "1791849600000",
+   "updated_time": "1791849600000",
+   "images": [
+    "https://img.example.invalid/v/item-11-a.jpg",
+    "https://img.example.invalid/v/item-11-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010012,
+     "SellerSku": "VENDOR-SKU-12",
+     "ShopSku": "9910010012_NP-INVENTED",
+     "Status": "active",
+     "price": 280,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 11,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Coin Pouch",
+    "name_en": "Coin Pouch",
+    "short_description": "<ul><li>Invented point about vendor item 11</li></ul>",
+    "description": "<p>Invented description of vendor item 11.</p>",
+    "brand": "Vendoro"
+   }
+  },
+  {
+   "item_id": 9910000012,
+   "status": "Active",
+   "primary_category": 991004,
+   "created_time": "1791936000000",
+   "updated_time": "1791936000000",
+   "images": [
+    "https://img.example.invalid/v/item-12-a.jpg",
+    "https://img.example.invalid/v/item-12-b.jpg"
+   ],
+   "skus": [
+    {
+     "SkuId": 9910010013,
+     "SellerSku": "VENDOR-SKU-13",
+     "ShopSku": "9910010013_NP-INVENTED",
+     "Status": "active",
+     "price": 220,
+     "special_price": 0,
+     "special_from_time": "2026-01-08 12:00:01",
+     "special_to_time": null,
+     "quantity": 16,
+     "Images": [],
+     "saleProp": {},
+     "package_weight": "0.2",
+     "package_length": "15.000",
+     "package_width": "10.000",
+     "package_height": "5.000"
+    }
+   ],
+   "attributes": {
+    "name": "Key Ring Holder",
+    "name_en": "Key Ring Holder",
+    "short_description": "<ul><li>Invented point about vendor item 12</li></ul>",
+    "description": "<p>Invented description of vendor item 12.</p>",
+    "brand": "Vendoro"
+   }
+  }
+ ],
+ "categoryPaths": {
+  "991001": [
+   "Home & Kitchen",
+   "Kitchen & Dining",
+   "Kitchen Storage"
+  ],
+  "991002": [
+   "Electronics Accessories",
+   "Gadgets",
+   "Small Gadgets"
+  ],
+  "991003": [
+   "Sports & Outdoor",
+   "Travel",
+   "Travel Accessories"
+  ],
+  "991004": [
+   "Fashion Accessories",
+   "Bags & Small Items"
+  ]
+ }
+}
