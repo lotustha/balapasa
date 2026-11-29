@@ -8,6 +8,7 @@ import { invalidatePaymentConfigCache } from '@/lib/payment'
 import { invalidateEnabledPaymentMethodsCache } from '@/lib/payment-methods-server'
 import { invalidateReturnWindowCache } from '@/lib/return-eligibility'
 import { invalidateFcmConfigCache } from '@/lib/push'
+import { LIVE_KEY } from '@/lib/catalog/shop-state'
 
 const SECRET_KEYS = new Set([
   'ANTHROPIC_API_KEY', 'GEMINI_API_KEY',
@@ -38,9 +39,11 @@ const PUBLIC_SITE_KEYS = new Set([
   'MAINTENANCE_JSON',
   // Tracking & Analytics — GA4 ID + custom head snippet (public; G-id is client-exposed)
   'GA_MEASUREMENT_ID', 'CUSTOM_HEAD_CODE',
+  // Other sellers' listings on or off: every list, product page and the home page follow
+  LIVE_KEY,
 ])
 
-const ADMIN_ONLY_KEYS = ['MAINTENANCE_JSON', 'DARAZ_CONTROL_JSON']
+const ADMIN_ONLY_KEYS = ['MAINTENANCE_JSON', 'DARAZ_CONTROL_JSON', LIVE_KEY]
 
 function mask(key: string, value: string) {
   if (!SECRET_KEYS.has(key)) return value

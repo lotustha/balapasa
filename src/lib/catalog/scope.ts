@@ -1,0 +1,136 @@
+import 'server-only'
+import { cache } from 'react'
+import { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import {
+  LIVE_KEY, buildScope, nepalDay,
+  type ScopeShop, type ShopFacts, type ShopScope,
+} from '@/lib/catalog/shop-state'
+
+// The per-request scope: which shops are visible, listable and orderable right now, and
+// the filter every public product query takes from it. The rules are in shop-state.ts;
+// this file only reads the rows and turns the scope into `where` fragments.
+//
+// If a query here throws, the error propagates. There is no "show everything" fallback,
+// and legacy mode is not one: it is decided from rows that were read.
+
+interface ShopRow {
+  id: string
+  slug: string
+  status: ShopFacts['status']
+  listed: boolean
+  daily_order_limit: number | null
+  catalog_synced_at: Date | null
+  catalog_backfilled_at: Date | null
+  vendor_status: ShopFacts['vendorStatus']
+  is_platform: boolean
+  orders_today: number
+}
+
+/**
+ * Loads the scope, uncached. Two queries: every shop that can matter with its vendor and
+ * today's count, and the setting. The admin preview passes `forceLive` and `alsoVisible`;
+ * everything public uses getShopScope().
+ */
+export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: string[] } = {}): Promise<ShopScope> {
+  const now = new Date()
+  const day = nepalDay(now)
+  const [rows, setting] = await Promise.all([
+    // Archived shops are never public, so they are not read. The house shop is read
+    // whatever its status: leaving it out would put the store in legacy mode.
+    prisma.$queryRaw<ShopRow[]>`
+      SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
+             s.catalog_synced_at, s.catalog_backfilled_at,
+             v.status::text AS vendor_status, v.is_platform,
+             (SELECT COUNT(*)::int FROM shop_day_orders d
+               WHERE d.shop_id = s.id AND d.day = ${day} AND d.counted) AS orders_today
+        FROM shops s
+        JOIN vendors v ON v.id = s.vendor_id
+       WHERE s.status <> 'ARCHIVED' OR s.slug = 'trendwave'
+       ORDER BY s.created_at, s.id
+    `,
+    prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`,
+  ])
+
+  const shops: ScopeShop[] = rows.map(r => ({
+    id: r.id,
+    slug: r.slug,
+    catalogBackfilledAt: r.catalog_backfilled_at,
+    facts: {
+      status: r.status,
+      listed: r.listed,
+      vendorStatus: r.vendor_status,
+      isPlatform: r.is_platform,
+      dailyOrderLimit: r.daily_order_limit,
+      ordersToday: Number(r.orders_today) || 0,
+      catalogSyncedAt: r.catalog_synced_at,
+    },
+  }))
+
+  return buildScope(shops, {
+    live: setting[0]?.value === 'true',
+    now,
+    forceLive: opts.forceLive,
+    alsoVisible: opts.alsoVisible,
+  })
+}
+
+/** The scope of this request: one load however many queries ask for it. */
+export const getShopScope: () => Promise<ShopScope> = cache(() => loadShopScope())
+
+// ── Filters ──────────────────────────────────────────────────────────────────
+// Each is an addition: callers put it beside the `where` they already have with AND.
+// `shopId: null` is in the OR exactly when a product with no shop gets that answer.
+
+function shopIn(ids: string[], noShop: boolean): Prisma.ProductWhereInput[] {
+  const or: Prisma.ProductWhereInput[] = [{ shopId: { in: ids } }]
+  if (noShop) or.push({ shopId: null })
+  return or
+}
+
+/** A browsing list: active, and its shop open. */
+export function listWhere(scope: ShopScope): Prisma.ProductWhereInput {
+  return { isActive: true, OR: shopIn(scope.listShopIds, scope.noShop.listable) }
+}
+
+/** Things already held (wishlist, lookups by several ids, a shop's own page): active, shop open or closed. */
+export function visibleWhere(scope: ShopScope): Prisma.ProductWhereInput {
+  return { isActive: true, OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
+}
+
+/** One product by id or slug: its shop is visible. Says nothing about active; see canOpen. */
+export function pageWhere(scope: ShopScope): Prisma.ProductWhereInput {
+  return { OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
+}
+
+/** What may be ordered (the feed): active, and its shop a platform shop that is open. */
+export function orderableWhere(scope: ShopScope): Prisma.ProductWhereInput {
+  return { isActive: true, OR: shopIn(scope.orderShopIds, scope.noShop.orderable) }
+}
+
+/** No shop, or a platform shop: what staff tools may write. Says nothing about active. */
+export function platformProductWhere(scope: ShopScope): Prisma.ProductWhereInput {
+  return { OR: shopIn(scope.platformShopIds, true) }
+}
+
+function shopSql(ids: string[], noShop: boolean, alias?: string): Prisma.Sql {
+  if (alias !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw new Error(`Bad table alias: ${alias}`)
+  const column = Prisma.raw(alias ? `${alias}.shop_id` : 'shop_id')
+  if (ids.length === 0) return noShop ? Prisma.sql`(${column} IS NULL)` : Prisma.sql`(FALSE)`
+  return noShop
+    ? Prisma.sql`(${column} IN (${Prisma.join(ids)}) OR ${column} IS NULL)`
+    : Prisma.sql`(${column} IN (${Prisma.join(ids)}))`
+}
+
+/**
+ * The raw twin of listWhere's shop part, in brackets, for `AND ${listSql(scope, 'p')}`.
+ * It does not test is_active: the statement keeps its own.
+ */
+export function listSql(scope: ShopScope, alias?: string): Prisma.Sql {
+  return shopSql(scope.listShopIds, scope.noShop.listable, alias)
+}
+
+/** The raw twin of visibleWhere's shop part. */
+export function visibleSql(scope: ShopScope, alias?: string): Prisma.Sql {
+  return shopSql(scope.pageShopIds, scope.noShop.visible, alias)
+}

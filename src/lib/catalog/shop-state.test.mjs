@@ -1,0 +1,451 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  LIVE_KEY, TIER_LIMITS, TIER_LABELS, STALE_AFTER_DAYS, BUYER_DAILY_CAP,
+  nepalDay, isOverLimit, isStale, shopState, orderBlock, nextPublicSince, orderIsReal,
+  parseShopCatalogPatch, buildScope, blockFor, canOpen,
+} from './shop-state.ts'
+
+const now = new Date('2026-11-29T06:00:00Z')
+const daysAgo = n => new Date(now.getTime() - n * 86_400_000)
+
+/** A listed, active shop of an active outside vendor, copied an hour ago, with no limit. */
+const vendorShop = (over = {}) => ({
+  status: 'ACTIVE', listed: true, vendorStatus: 'ACTIVE', isPlatform: false,
+  dailyOrderLimit: null, ordersToday: 0, catalogSyncedAt: daysAgo(1 / 24), ...over,
+})
+/** The platform's own shop: listed, never copied by the vendor job. */
+const platformShop = (over = {}) => vendorShop({ isPlatform: true, catalogSyncedAt: null, ...over })
+
+const state = (facts, live) => shopState(facts, live, now)
+
+test('the exact strings and numbers other code depends on', () => {
+  assert.equal(LIVE_KEY, 'VENDOR_LISTINGS_LIVE')
+  assert.deepEqual(TIER_LIMITS, { NEW: 10, RISING: 30, TRUSTED: 100, TOP: null })
+  assert.deepEqual(TIER_LABELS, { NEW: 'New seller', RISING: 'Rising seller', TRUSTED: 'Trusted seller', TOP: 'Top seller' })
+  assert.equal(STALE_AFTER_DAYS, 3)
+  assert.equal(BUYER_DAILY_CAP, 2)
+})
+
+// ── The day and the limit ────────────────────────────────────────────────────
+
+test('18:14 UTC is still the same Nepal day and 18:15 UTC is the next one', () => {
+  assert.equal(nepalDay(new Date('2026-11-29T18:14:59Z')), '2026-11-29')
+  assert.equal(nepalDay(new Date('2026-11-29T18:15:00Z')), '2026-11-30')
+})
+
+test('no limit is never over, nine of ten is not, ten of ten is', () => {
+  assert.equal(isOverLimit(null, 0), false)
+  assert.equal(isOverLimit(null, 5000), false)
+  assert.equal(isOverLimit(10, 9), false)
+  assert.equal(isOverLimit(10, 10), true)
+  assert.equal(isOverLimit(10, 11), true)
+})
+
+// ── Shop state ───────────────────────────────────────────────────────────────
+
+test('a vendor shop is hidden while listings are not live, whatever else is true', () => {
+  for (const over of [{}, { dailyOrderLimit: 10, ordersToday: 10 }, { status: 'PAUSED' }, { catalogSyncedAt: null }, { dailyOrderLimit: 100 }]) {
+    assert.deepEqual(state(vendorShop(over), false), { state: 'hidden', reason: null })
+    assert.equal(orderBlock(vendorShop(over), false, now), 'hidden')
+  }
+})
+
+test('the platform shop is open with listings not live', () => {
+  assert.deepEqual(state(platformShop(), false), { state: 'open', reason: null })
+})
+
+test('the platform shop at its limit stays open while listings are not live', () => {
+  const f = platformShop({ dailyOrderLimit: 10, ordersToday: 10 })
+  assert.deepEqual(state(f, false), { state: 'open', reason: null })
+  assert.equal(orderBlock(f, false, now), null)
+})
+
+test('the platform shop at its limit is closed once listings are live', () => {
+  const f = platformShop({ dailyOrderLimit: 10, ordersToday: 10 })
+  assert.deepEqual(state(f, true), { state: 'closed', reason: 'limit' })
+  assert.equal(orderBlock(f, true, now), 'closed')
+})
+
+test('no shop is ever closed while listings are not live', () => {
+  const table = []
+  for (const make of [vendorShop, platformShop]) {
+    for (const status of ['ACTIVE', 'PAUSED', 'ARCHIVED']) {
+      for (const listed of [true, false]) {
+        for (const limit of [[null, 0], [10, 10], [10, 50], [1, 0]]) {
+          for (const catalogSyncedAt of [null, daysAgo(10), daysAgo(1)]) {
+            table.push(make({ status, listed, dailyOrderLimit: limit[0], ordersToday: limit[1], catalogSyncedAt }))
+          }
+        }
+      }
+    }
+  }
+  assert.equal(table.length, 144)
+  for (const f of table) assert.notEqual(state(f, false).state, 'closed', JSON.stringify(f))
+  // And the table is not vacuous: with listings live some of these are closed.
+  assert.ok(table.some(f => state(f, true).state === 'closed'))
+})
+
+test('an unlisted shop, an archived shop and a shop of a suspended vendor are hidden with listings live', () => {
+  for (const make of [vendorShop, platformShop]) {
+    assert.equal(state(make({ listed: false }), true).state, 'hidden')
+    assert.equal(state(make({ status: 'ARCHIVED' }), true).state, 'hidden')
+    assert.equal(state(make({ vendorStatus: 'SUSPENDED' }), true).state, 'hidden')
+    assert.equal(state(make({ vendorStatus: 'PENDING' }), true).state, 'hidden')
+    assert.equal(state(make({ vendorStatus: 'REJECTED' }), true).state, 'hidden')
+  }
+  assert.equal(state(platformShop({ listed: false }), false).state, 'hidden')
+})
+
+test('a shop at its limit is closed for the reason limit', () => {
+  assert.deepEqual(state(vendorShop({ dailyOrderLimit: 10, ordersToday: 10 }), true), { state: 'closed', reason: 'limit' })
+  assert.deepEqual(state(vendorShop({ dailyOrderLimit: 10, ordersToday: 9 }), true), { state: 'open', reason: null })
+})
+
+test('a paused vendor shop is closed for the reason paused', () => {
+  assert.deepEqual(state(vendorShop({ status: 'PAUSED' }), true), { state: 'closed', reason: 'paused' })
+})
+
+test('a paused platform shop stays open', () => {
+  assert.deepEqual(state(platformShop({ status: 'PAUSED' }), true), { state: 'open', reason: null })
+  assert.deepEqual(state(platformShop({ status: 'PAUSED' }), false), { state: 'open', reason: null })
+})
+
+test('a shop both paused and at its limit reports limit', () => {
+  assert.deepEqual(state(vendorShop({ status: 'PAUSED', dailyOrderLimit: 10, ordersToday: 12 }), true), { state: 'closed', reason: 'limit' })
+})
+
+test('a vendor shop not copied for 4 days is closed for the reason stale', () => {
+  const f = vendorShop({ catalogSyncedAt: daysAgo(4) })
+  assert.equal(isStale(f, now), true)
+  assert.deepEqual(state(f, true), { state: 'closed', reason: 'stale' })
+})
+
+test('a vendor shop copied 2 days ago is open', () => {
+  const f = vendorShop({ catalogSyncedAt: daysAgo(2) })
+  assert.equal(isStale(f, now), false)
+  assert.deepEqual(state(f, true), { state: 'open', reason: null })
+})
+
+test('a vendor shop never copied is stale', () => {
+  const f = vendorShop({ catalogSyncedAt: null })
+  assert.equal(isStale(f, now), true)
+  assert.deepEqual(state(f, true), { state: 'closed', reason: 'stale' })
+})
+
+test('the platform shop is never stale', () => {
+  assert.equal(isStale(platformShop(), now), false)
+  assert.equal(isStale(platformShop({ catalogSyncedAt: daysAgo(400) }), now), false)
+  assert.deepEqual(state(platformShop(), true), { state: 'open', reason: null })
+})
+
+test('a paused and stale shop reports paused', () => {
+  assert.deepEqual(state(vendorShop({ status: 'PAUSED', catalogSyncedAt: daysAgo(9) }), true), { state: 'closed', reason: 'paused' })
+})
+
+// ── What may be ordered ──────────────────────────────────────────────────────
+
+test('a vendor product cannot be ordered even when its shop is open and listings are live', () => {
+  assert.equal(state(vendorShop(), true).state, 'open')
+  assert.equal(orderBlock(vendorShop(), true, now), 'not-open')
+  // A closed vendor shop is still "not open for orders yet", not "closed today".
+  assert.equal(orderBlock(vendorShop({ status: 'PAUSED' }), true, now), 'not-open')
+})
+
+test('a platform product can be ordered when its shop is open and not when it is at its limit with listings live', () => {
+  assert.equal(orderBlock(platformShop(), true, now), null)
+  assert.equal(orderBlock(platformShop(), false, now), null)
+  assert.equal(orderBlock(platformShop({ dailyOrderLimit: 5, ordersToday: 5 }), true, now), 'closed')
+  assert.equal(orderBlock(platformShop({ listed: false }), true, now), 'hidden')
+})
+
+// ── Public since ─────────────────────────────────────────────────────────────
+
+test('a shop that becomes public is stamped once', () => {
+  assert.equal(nextPublicSince(null, 'open', now), now)
+  assert.equal(nextPublicSince(null, 'closed', now), now)
+  assert.equal(nextPublicSince(null, 'hidden', now), null)
+})
+
+test('unlisting and relisting does not restart it', () => {
+  const earlier = daysAgo(40)
+  assert.equal(nextPublicSince(earlier, 'open', now), earlier)
+  assert.equal(nextPublicSince(earlier, 'hidden', now), earlier)
+  assert.equal(nextPublicSince(earlier, 'closed', now), earlier)
+})
+
+// ── Which orders count ───────────────────────────────────────────────────────
+
+test('a placed, unpaid, unconfirmed order is not counted', () => {
+  assert.equal(orderIsReal({ status: 'PENDING', paymentStatus: 'UNPAID' }), false)
+  assert.equal(orderIsReal({ status: 'PENDING', paymentStatus: 'FAILED' }), false)
+  assert.equal(orderIsReal({ status: 'PENDING', paymentStatus: 'REFUNDED' }), false)
+})
+
+test('a paid order is counted', () => {
+  assert.equal(orderIsReal({ status: 'PENDING', paymentStatus: 'PAID' }), true)
+})
+
+test('a confirmed cash-on-delivery order is counted', () => {
+  for (const status of ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED']) {
+    assert.equal(orderIsReal({ status, paymentStatus: 'UNPAID' }), true, status)
+  }
+})
+
+test('a cancelled order is never counted, paid or not', () => {
+  assert.equal(orderIsReal({ status: 'CANCELLED', paymentStatus: 'PAID' }), false)
+  assert.equal(orderIsReal({ status: 'CANCELLED', paymentStatus: 'UNPAID' }), false)
+  assert.equal(orderIsReal({ status: 'CANCELLED', paymentStatus: 'REFUNDED' }), false)
+})
+
+// ── Scope ────────────────────────────────────────────────────────────────────
+
+const backfilled = daysAgo(5)
+const house = (factsOver = {}, over = {}) =>
+  ({ id: 'house', slug: 'trendwave', catalogBackfilledAt: backfilled, facts: platformShop(factsOver), ...over })
+const second = (factsOver = {}) =>
+  ({ id: 'bala', slug: 'balapasa', catalogBackfilledAt: null, facts: platformShop(factsOver) })
+const seller = (id, factsOver = {}) =>
+  ({ id, slug: `shop-${id}`, catalogBackfilledAt: null, facts: vendorShop(factsOver) })
+
+test('a database with products and no vendors is in legacy mode', () => {
+  const scope = buildScope([], { live: true, now })
+  assert.equal(scope.legacy, true)
+  assert.equal(scope.marketplace, false)
+  assert.equal(scope.houseShopId, null)
+  assert.deepEqual(scope.noShop, { visible: true, listable: true, orderable: true })
+  assert.deepEqual([scope.pageShopIds, scope.listShopIds, scope.orderShopIds, scope.platformShopIds], [[], [], [], []])
+  assert.deepEqual(scope.closed, {})
+  assert.equal(blockFor(scope, null), null)
+  assert.equal(blockFor(scope, 'anything'), 'hidden')
+})
+
+test('a house shop that is not backfilled is in legacy mode, and its schema defaults do not close it', () => {
+  const shops = [house({ listed: false, dailyOrderLimit: 10, ordersToday: 50 }, { catalogBackfilledAt: null })]
+  for (const live of [false, true]) {
+    const scope = buildScope(shops, { live, now })
+    assert.equal(scope.legacy, true)
+    assert.equal(scope.marketplace, false)
+    assert.equal(scope.houseShopId, 'house')
+    assert.deepEqual(scope.pageShopIds, ['house'])
+    assert.deepEqual(scope.listShopIds, ['house'])
+    assert.deepEqual(scope.orderShopIds, ['house'])
+    assert.deepEqual(scope.noShop, { visible: true, listable: true, orderable: true })
+    assert.deepEqual(scope.closed, {})
+    assert.equal(blockFor(scope, 'house'), null)
+    assert.equal(blockFor(scope, null), null)
+  }
+})
+
+test('in legacy mode every other shop is hidden even with the switch on', () => {
+  const shops = [house({}, { catalogBackfilledAt: null }), seller('v1'), second()]
+  const scope = buildScope(shops, { live: true, now, forceLive: true, alsoVisible: ['v1'] })
+  assert.equal(scope.legacy, true)
+  assert.equal(scope.marketplace, false)
+  assert.deepEqual(scope.pageShopIds, ['house'])
+  assert.deepEqual(scope.listShopIds, ['house'])
+  assert.deepEqual(scope.orderShopIds, ['house'])
+  assert.deepEqual(scope.platformShopIds.sort(), ['bala', 'house'])
+  assert.equal(blockFor(scope, 'v1'), 'hidden')
+  assert.equal(blockFor(scope, 'bala'), 'hidden')
+  // The same with no house shop at all: the vendors exist, the store is today's.
+  const none = buildScope([seller('v1'), second()], { live: true, now })
+  assert.equal(none.legacy, true)
+  assert.deepEqual(none.pageShopIds, [])
+  assert.deepEqual(none.platformShopIds, ['bala'])
+  assert.equal(blockFor(none, null), null)
+  assert.equal(blockFor(none, 'bala'), 'hidden')
+})
+
+test('a shop named trendwave that is not the platform\'s is not the house shop', () => {
+  const impostor = { id: 'x', slug: 'trendwave', catalogBackfilledAt: backfilled, facts: vendorShop() }
+  const scope = buildScope([impostor], { live: true, now })
+  assert.equal(scope.legacy, true)
+  assert.equal(scope.houseShopId, null)
+  assert.deepEqual(scope.pageShopIds, [])
+})
+
+test('a paused house shop is still the house shop', () => {
+  const legacy = buildScope([house({ status: 'PAUSED' }, { catalogBackfilledAt: null })], { live: false, now })
+  assert.equal(legacy.houseShopId, 'house')
+  assert.deepEqual(legacy.orderShopIds, ['house'])
+  for (const live of [false, true]) {
+    const scope = buildScope([house({ status: 'PAUSED' })], { live, now })
+    assert.equal(scope.legacy, false)
+    assert.equal(scope.houseShopId, 'house')
+    assert.deepEqual(scope.orderShopIds, ['house'])
+    assert.deepEqual(scope.noShop, { visible: true, listable: true, orderable: true })
+    assert.equal(blockFor(scope, null), null)
+  }
+})
+
+test('once backfilled, an unlisted house shop hides its products and the products with no shop', () => {
+  const scope = buildScope([house({ listed: false })], { live: false, now })
+  assert.equal(scope.legacy, false)
+  assert.deepEqual(scope.noShop, { visible: false, listable: false, orderable: false })
+  assert.deepEqual([scope.pageShopIds, scope.listShopIds, scope.orderShopIds], [[], [], []])
+  assert.equal(blockFor(scope, null), 'hidden')
+  assert.equal(blockFor(scope, 'house'), 'hidden')
+})
+
+test('with listings not live the scope holds the house shop alone', () => {
+  const shops = [house({ dailyOrderLimit: 10, ordersToday: 99 }), second({ listed: false }), seller('v1'), seller('v2', { status: 'PAUSED' })]
+  const scope = buildScope(shops, { live: false, now })
+  assert.equal(scope.legacy, false)
+  assert.equal(scope.marketplace, false)
+  assert.deepEqual(scope.pageShopIds, ['house'])
+  assert.deepEqual(scope.listShopIds, ['house'])
+  assert.deepEqual(scope.orderShopIds, ['house'])
+  assert.deepEqual(scope.platformShopIds.sort(), ['bala', 'house'])
+  assert.deepEqual(scope.noShop, { visible: true, listable: true, orderable: true })
+  assert.deepEqual(scope.closed, {})
+  assert.deepEqual(Object.keys(scope.facts).sort(), ['bala', 'house', 'v1', 'v2'])
+  assert.equal(blockFor(scope, 'v1'), 'hidden')
+})
+
+test('with listings live a closed shop is visible, not listable and not orderable', () => {
+  const shops = [
+    house({ dailyOrderLimit: 10, ordersToday: 10 }),
+    seller('v1'), seller('v2', { status: 'PAUSED' }), seller('v3', { catalogSyncedAt: null }), seller('v4', { listed: false }),
+  ]
+  const scope = buildScope(shops, { live: true, now })
+  assert.equal(scope.marketplace, true)
+  assert.deepEqual(scope.pageShopIds.sort(), ['house', 'v1', 'v2', 'v3'])
+  assert.deepEqual(scope.listShopIds, ['v1'])
+  assert.deepEqual(scope.orderShopIds, [])
+  assert.deepEqual(scope.closed, { house: 'limit', v2: 'paused', v3: 'stale' })
+  assert.deepEqual(scope.noShop, { visible: true, listable: false, orderable: false })
+  assert.equal(blockFor(scope, 'house'), 'closed')
+  assert.equal(blockFor(scope, null), 'closed')
+  assert.equal(blockFor(scope, 'v1'), 'not-open')
+  assert.equal(blockFor(scope, 'v2'), 'not-open')
+  assert.equal(blockFor(scope, 'v4'), 'hidden')
+  assert.equal(blockFor(scope, 'nobody'), 'hidden')
+})
+
+test('the scope\'s answer for each shop agrees with orderBlock', () => {
+  const shops = [
+    house(), second({ dailyOrderLimit: 1, ordersToday: 3 }),
+    seller('v1'), seller('v2', { status: 'PAUSED' }), seller('v3', { listed: false }), seller('v4', { vendorStatus: 'SUSPENDED' }),
+  ]
+  for (const live of [false, true]) {
+    const scope = buildScope(shops, { live, now })
+    for (const s of shops) assert.equal(blockFor(scope, s.id), orderBlock(s.facts, live, now), `${s.id} live=${live}`)
+  }
+})
+
+test('forceLive shows a listed vendor shop without the setting, and alsoVisible adds one unlisted shop to the visible list only', () => {
+  const shops = [house(), seller('v1'), seller('v2', { listed: false })]
+  const scope = buildScope(shops, { live: false, now, forceLive: true, alsoVisible: ['v2'] })
+  assert.equal(scope.marketplace, true)
+  assert.deepEqual(scope.pageShopIds.sort(), ['house', 'v1', 'v2'])
+  assert.deepEqual(scope.listShopIds.sort(), ['house', 'v1'])
+  assert.deepEqual(scope.orderShopIds, ['house'])
+  assert.equal(scope.closed.v2, undefined)
+  // Without either, the same shops give the house shop alone.
+  assert.deepEqual(buildScope(shops, { live: false, now }).pageShopIds, ['house'])
+})
+
+test('a vendor product opens only while active; a platform product opens active or not', () => {
+  const scope = buildScope([house(), seller('v1'), seller('v2', { listed: false })], { live: true, now })
+  assert.equal(canOpen(scope, { shopId: 'v1', isActive: true }), true)
+  assert.equal(canOpen(scope, { shopId: 'v1', isActive: false }), false)
+  assert.equal(canOpen(scope, { shopId: 'v2', isActive: true }), false)
+  assert.equal(canOpen(scope, { shopId: 'house', isActive: false }), true)
+  assert.equal(canOpen(scope, { shopId: null, isActive: false }), true)
+  const hidden = buildScope([house({ listed: false })], { live: true, now })
+  assert.equal(canOpen(hidden, { shopId: null, isActive: true }), false)
+  assert.equal(canOpen(hidden, { shopId: 'house', isActive: true }), false)
+  const legacy = buildScope([], { live: true, now })
+  assert.equal(canOpen(legacy, { shopId: null, isActive: false }), true)
+  assert.equal(canOpen(legacy, { shopId: 'v1', isActive: true }), false)
+})
+
+// ── The admin's patch ────────────────────────────────────────────────────────
+
+const SELLER = { isPlatform: false, name: 'Gadget House', listed: true }
+const PLATFORM = { isPlatform: true, name: 'TrendWave', listed: true }
+const UNLIST_MESSAGE = 'Your own store will disappear from the site: its products leave every list, their pages stop opening and no order can be placed. Type the shop\'s name to confirm.'
+const LIMIT_ERROR = 'The daily limit must be a whole number of 1 or more, or empty for no limit'
+
+test('for a seller\'s shop choosing a tier fills in that tier\'s limit unless one is sent', () => {
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'TRUSTED' }, SELLER), { patch: { tier: 'TRUSTED', dailyOrderLimit: 100 } })
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'TOP' }, SELLER), { patch: { tier: 'TOP', dailyOrderLimit: null } })
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'NEW', dailyOrderLimit: 25 }, SELLER), { patch: { tier: 'NEW', dailyOrderLimit: 25 } })
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'NEW', dailyOrderLimit: null }, SELLER), { patch: { tier: 'NEW', dailyOrderLimit: null } })
+})
+
+test('changing the platform shop\'s tier leaves its limit alone', () => {
+  const r = parseShopCatalogPatch({ tier: 'NEW' }, PLATFORM)
+  assert.deepEqual(r, { patch: { tier: 'NEW' } })
+  assert.equal('dailyOrderLimit' in r.patch, false)
+})
+
+test('unlisting the platform shop needs its name typed', () => {
+  assert.deepEqual(parseShopCatalogPatch({ listed: false }, PLATFORM), { confirm: 'unlist', message: UNLIST_MESSAGE })
+  assert.deepEqual(parseShopCatalogPatch({ listed: false, confirm: 'TrendWav' }, PLATFORM), { confirm: 'unlist', message: UNLIST_MESSAGE })
+  assert.deepEqual(parseShopCatalogPatch({ listed: false, confirm: 42 }, PLATFORM), { confirm: 'unlist', message: UNLIST_MESSAGE })
+  assert.deepEqual(parseShopCatalogPatch({ listed: false, confirm: '  trendwave ' }, PLATFORM), { patch: { listed: false } })
+  // A platform shop that is already unlisted has nothing left to lose.
+  assert.deepEqual(parseShopCatalogPatch({ listed: false }, { ...PLATFORM, listed: false }), { patch: { listed: false } })
+})
+
+test('giving the platform shop a limit needs its name typed and the message carries the number', () => {
+  const r = parseShopCatalogPatch({ dailyOrderLimit: 40 }, PLATFORM)
+  assert.deepEqual(r, {
+    confirm: 'limit',
+    message: 'With other sellers\' listings live, your own store stops taking orders after 40 orders a day and leaves search and the home page until midnight. While listings are not live the limit is not applied to your own shop. Type the shop\'s name to confirm.',
+  })
+  assert.equal(parseShopCatalogPatch({ dailyOrderLimit: 40, confirm: 'no' }, PLATFORM).confirm, 'limit')
+  assert.deepEqual(parseShopCatalogPatch({ dailyOrderLimit: 40, confirm: 'TRENDWAVE' }, PLATFORM), { patch: { dailyOrderLimit: 40 } })
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'NEW', dailyOrderLimit: 40, confirm: 'TrendWave' }, PLATFORM), { patch: { tier: 'NEW', dailyOrderLimit: 40 } })
+})
+
+test('clearing the platform shop\'s limit, listing it, and featuring it need no confirmation', () => {
+  assert.deepEqual(parseShopCatalogPatch({ dailyOrderLimit: null }, PLATFORM), { patch: { dailyOrderLimit: null } })
+  assert.deepEqual(parseShopCatalogPatch({ listed: true }, { ...PLATFORM, listed: false }), { patch: { listed: true } })
+  assert.deepEqual(parseShopCatalogPatch({ featured: true }, PLATFORM), { patch: { featured: true } })
+  assert.deepEqual(parseShopCatalogPatch({ catalogSync: false }, PLATFORM), { patch: { catalogSync: false } })
+})
+
+test('a seller\'s shop is unlisted and limited without confirmation', () => {
+  assert.deepEqual(parseShopCatalogPatch({ listed: false }, SELLER), { patch: { listed: false } })
+  assert.deepEqual(parseShopCatalogPatch({ dailyOrderLimit: 5 }, SELLER), { patch: { dailyOrderLimit: 5 } })
+  assert.deepEqual(parseShopCatalogPatch({ listed: false, dailyOrderLimit: 5, catalogSync: true, featured: false }, SELLER),
+    { patch: { listed: false, catalogSync: true, dailyOrderLimit: 5, featured: false } })
+})
+
+test('a limit of 0, -1 or 1.5 is refused with the message', () => {
+  for (const bad of [0, -1, 1.5, '10', '', NaN, Infinity, true]) {
+    assert.deepEqual(parseShopCatalogPatch({ dailyOrderLimit: bad }, SELLER), { error: LIMIT_ERROR }, String(bad))
+    // A bad number is refused before any confirmation is asked for.
+    assert.deepEqual(parseShopCatalogPatch({ dailyOrderLimit: bad }, PLATFORM), { error: LIMIT_ERROR }, String(bad))
+  }
+})
+
+test('an unknown tier is refused', () => {
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'GOLD' }, SELLER), { error: 'Unknown tier' })
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'new' }, SELLER), { error: 'Unknown tier' })
+  assert.deepEqual(parseShopCatalogPatch({ tier: null }, SELLER), { error: 'Unknown tier' })
+  assert.deepEqual(parseShopCatalogPatch({ tier: 'toString' }, SELLER), { error: 'Unknown tier' })
+})
+
+test('a switch that is not true or false is refused', () => {
+  for (const key of ['listed', 'catalogSync', 'featured']) {
+    for (const bad of ['true', 1, null]) assert.ok('error' in parseShopCatalogPatch({ [key]: bad }, SELLER), `${key}=${bad}`)
+  }
+})
+
+test('an empty patch is refused', () => {
+  assert.deepEqual(parseShopCatalogPatch({}, SELLER), { error: 'Nothing to change' })
+  assert.deepEqual(parseShopCatalogPatch({ confirm: 'TrendWave' }, PLATFORM), { error: 'Nothing to change' })
+  for (const raw of [null, undefined, 'x', 7, []]) assert.deepEqual(parseShopCatalogPatch(raw, SELLER), { error: 'Nothing to change' })
+})
+
+test('keys the admin may not set here are ignored', () => {
+  assert.deepEqual(parseShopCatalogPatch({ pricePercent: 20, status: 'ARCHIVED', name: 'x' }, SELLER), { error: 'Nothing to change' })
+  assert.deepEqual(
+    parseShopCatalogPatch({ featured: true, pricePercent: 20, status: 'ARCHIVED', name: 'x', publicSince: null, catalogBackfilledAt: null }, SELLER),
+    { patch: { featured: true } },
+  )
+})
