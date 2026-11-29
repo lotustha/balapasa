@@ -1,0 +1,73 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import ApplyForm from '@/components/vendor/ApplyForm'
+import { getCurrentUser } from '@/lib/auth'
+import { getSiteSettings } from '@/lib/site-settings'
+import { accessForProfile } from '@/lib/vendor/context'
+
+export async function generateMetadata(): Promise<Metadata> {
+  const s = await getSiteSettings()
+  return { title: 'Sell with us', description: `Sell on ${s.siteName} from your Daraz shop, without managing a second catalog.` }
+}
+
+// How joining works, in order. It is a real sequence, so it is numbered; the last two steps say
+// plainly that they are not open yet.
+const STEPS: { title: string; body: string; soon?: string }[] = [
+  { title: 'Apply', body: 'Tell us about your business. We review every application ourselves.' },
+  { title: 'Add your shops and team', body: 'One account holds all your shops. Give each person their own login, as a manager or a packer, per shop.' },
+  { title: 'Connect each shop to Daraz', body: 'You approve the link on Daraz\'s own page. Your Daraz orders then appear in your panel every 15 minutes.', soon: 'Opening shortly. We email you when it is ready.' },
+  { title: 'Sell here too', body: 'Your Daraz catalog appears on our store and stays in sync. You keep managing products in Daraz, and pay a much smaller cut on what sells here.', soon: 'Coming next.' },
+]
+
+export default async function SellPage() {
+  const [settings, user] = await Promise.all([getSiteSettings(), getCurrentUser()])
+  const access = user ? await accessForProfile(user.sub).catch(() => null) : null
+
+  return (
+    <div className="bg-slate-50">
+      <div className="mx-auto max-w-6xl px-4 py-10 md:py-16 grid gap-10 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
+        <div>
+          <h1 className="font-heading font-extrabold text-4xl md:text-5xl leading-[1.08] text-slate-900 text-balance">
+            Sell on {settings.siteName} straight from your Daraz shop
+          </h1>
+          <p className="mt-5 text-lg leading-relaxed text-slate-700 max-w-[52ch]">
+            No second catalog to build and no new stock list to keep. Daraz stays where you manage your products. We add a second place to sell them.
+          </p>
+
+          <ol className="mt-10 space-y-6">
+            {STEPS.map((step, i) => (
+              <li key={step.title} className="flex gap-4">
+                <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-full bg-slate-900 text-white font-heading font-extrabold flex items-center justify-center tabular-nums">{i + 1}</span>
+                <div className="min-w-0">
+                  <h2 className="font-heading font-bold text-lg text-slate-900">{step.title}</h2>
+                  <p className="mt-1 text-slate-700 leading-relaxed max-w-[56ch]">{step.body}</p>
+                  {step.soon && <p className="mt-1.5 text-sm font-semibold text-amber-800">{step.soon}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="lg:pt-2">
+          <div className="bg-white rounded-3xl border border-slate-100 p-5 sm:p-7 lg:sticky lg:top-24">
+            {access ? (
+              <>
+                <h2 className="font-heading font-extrabold text-xl text-slate-900">You already have a seller account</h2>
+                <p className="mt-2 text-slate-700">{access.vendorName} is on file.</p>
+                <Link href="/vendor" className="mt-5 inline-flex items-center justify-center min-h-11 px-5 rounded-xl bg-primary text-white text-sm font-bold cursor-pointer hover:bg-primary-dark transition-colors duration-200">
+                  Open your seller panel
+                </Link>
+              </>
+            ) : (
+              <>
+                <h2 className="font-heading font-extrabold text-xl text-slate-900">Apply to sell</h2>
+                <p className="mt-1 mb-5 text-sm text-slate-600">Takes two minutes. We reply by email.</p>
+                <ApplyForm user={user ? { name: user.name ?? null, email: user.email } : null} />
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

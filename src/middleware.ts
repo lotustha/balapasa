@@ -62,7 +62,11 @@ export async function middleware(request: NextRequest) {
   }
   if (pathname === '/vendor' || pathname.startsWith('/vendor/')) {
     const role = await roleOf(request.cookies.get(AUTH_COOKIE)?.value)
-    return role ? NextResponse.next() : toLogin(request, pathname)
+    if (role) return NextResponse.next()
+    // The login page reads `returnTo`, so a seller lands back on the panel after signing in.
+    const loginUrl = new URL('/login', request.url)
+    loginUrl.searchParams.set('returnTo', pathname)
+    return NextResponse.redirect(loginUrl)
   }
 
   const isAdmin   = pathname.startsWith('/admin')
