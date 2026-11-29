@@ -20,6 +20,8 @@ import { getSiteSettings } from '@/lib/site-settings'
 import { resolveOrderCodePrefix, assignOrderCode } from '@/lib/order-code'
 import { getBundleItemRows } from '@/lib/bundle'
 import { isKtmValley, expressEligibility, EXPRESS_FEE } from '@/lib/delivery-zone'
+import { getShopScope, platformSql } from '@/lib/catalog/scope'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 // Tag used to distinguish coupon-race aborts from generic Prisma errors so we
 // can surface a 409 to the client instead of a 500.
@@ -82,7 +84,9 @@ export async function POST(req: NextRequest) {
     // ── Prices come from the database, never from the request ─────────────
     // `items` and `subtotal` below are the server's own figures. The prices the client sent are only
     // compared against them, to stop an order going through at numbers the customer did not see.
-    const priced = await priceOrderLines(clientItems)
+    // One scope for the whole request: the gate in the pricing and the stock statement below agree.
+    const scope = await getShopScope()
+    const priced = await priceOrderLines(clientItems, new Date(), scope)
     if (!priced.ok) return Response.json({ error: priced.error }, { status: priced.status })
     const items = priced.lines
     const subtotal = priced.subtotal
@@ -344,6 +348,7 @@ export async function POST(req: NextRequest) {
           WHERE id = ${productId}
             AND is_active = true
             AND (track_inventory = false OR stock >= ${qty})
+            AND ${platformSql(scope)}
           RETURNING id, stock, track_inventory, name
         `
         if (rows.length === 0) {
@@ -354,13 +359,17 @@ export async function POST(req: NextRequest) {
           // vs. inactive vs. out of stock all get tailored copy.
           const present = await tx.product.findUnique({
             where: { id: productId },
-            select: { name: true, stock: true, trackInventory: true, isActive: true },
+            select: { name: true, stock: true, trackInventory: true, isActive: true, shopId: true },
           })
           if (!present) {
             throw new StockRaceError(`Sorry — "${label}" is no longer available. Please remove it from your cart.`)
           }
           if (!present.isActive) {
             throw new StockRaceError(`Sorry — "${present.name}" was just taken off sale. Please remove it from your cart.`)
+          }
+          // Nothing of a seller's shop is sold here (a bundle part, or a product that changed hands mid-checkout).
+          if (present.shopId !== null && !scope.platformShopIds.includes(present.shopId)) {
+            throw new StockRaceError(`Sorry — "${present.name}" is no longer available. Please remove it from your cart.`)
           }
           throw new StockRaceError(`Sorry — only ${present.stock} of "${present.name}" left in stock. Please update the quantity and try again.`)
         }
@@ -739,8 +748,14 @@ export async function POST(req: NextRequest) {
     // (COD has no gateway and falls through to the success return below.)
     if (total <= 0 && (paymentMethod === 'ESEWA' || paymentMethod === 'KHALTI')) {
       await prisma.order.update({ where: { id: order.id }, data: { paymentStatus: 'PAID' } }).catch(() => {})
+      // Paid in full from credit: this order counts for its shop's day at once.
+      void settleOrderCount(order.id)
       return Response.json({ orderId: order.id, orderCode, status: 'success', magicLinkToken }, { status: 201 })
     }
+
+    // The day count follows the order, not the click: a placed cash-on-delivery or unpaid
+    // online order is not counted yet, so this records nothing for it. It never throws.
+    void settleOrderCount(order.id)
 
     if (paymentMethod === 'ESEWA') {
       // Charge the discounted server total (coupon + gift card + autoDiscount

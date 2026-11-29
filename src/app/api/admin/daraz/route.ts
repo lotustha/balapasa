@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { DARAZ_JOBS, getDarazControls, getHeldPrices, getPlatformShops, type DarazJob } from '@/lib/daraz-admin'
 import { isJobRunning } from './run/jobs'
+import { getShopScope } from '@/lib/catalog/scope'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,11 +16,14 @@ export async function GET() {
   const shops = await getPlatformShops()
   const slugs = shops.map(s => s.slug)
   const shopIds = shops.map(s => s.id).filter((id): id is string => Boolean(id))
+  // Price changes shown here are the house shop's (rows with no shop are its own, from before).
+  const { houseShopId } = await getShopScope()
+  const houseRows = { OR: [{ shopId: null }, ...(houseShopId ? [{ shopId: houseShopId }] : [])] }
   const [controls, runs, held, prices, orderStats, quiet] = await Promise.all([
     getDarazControls(),
     prisma.syncRun.findMany({ where: { OR: [{ shopId: null }, { shopId: { in: shopIds } }] }, orderBy: { startedAt: 'desc' }, take: 40 }),
     getHeldPrices(),
-    prisma.priceHistory.findMany({ where: { status: 'APPLIED' }, orderBy: { createdAt: 'desc' }, take: 40 }),
+    prisma.priceHistory.findMany({ where: { status: 'APPLIED', AND: houseRows }, orderBy: { createdAt: 'desc' }, take: 40 }),
     prisma.$queryRaw<{ shop: string; total: bigint; open: bigint; today: bigint }[]>`
       SELECT shop, count(*) AS total,
              count(*) FILTER (WHERE status !~* 'cancel|returned|failed|delivered|lost|damaged|shipped_back') AS open,

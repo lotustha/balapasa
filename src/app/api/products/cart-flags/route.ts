@@ -3,8 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { getBundleComponents, bundleAvailability } from '@/lib/bundle'
 import { getCurrentUser } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
-import { canOpen } from '@/lib/catalog/shop-state'
-import { getShopScope } from '@/lib/catalog/scope'
+import { blockFor, canOpen, cartFlagBlock } from '@/lib/catalog/shop-state'
+import { getShopScope, shopNameFor } from '@/lib/catalog/scope'
 
 // Lightweight lookup used by checkout to know which cart items qualify for
 // free delivery without dragging full product detail into the cart context.
@@ -26,7 +26,12 @@ export async function POST(req: NextRequest) {
     const rows = staff ? found : found.filter(r => canOpen(scope, r))
     const flags: Record<string, boolean> = {}
     const taxable: Record<string, boolean> = {}
-    const validity: Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string }> = {}
+    // `reason` and `shopName` are present only for a product that is visible and cannot be
+    // ordered (a shop closed for the day, a seller's shop): the four other keys never change type.
+    const validity: Record<string, {
+      active: boolean; stock: number; trackInventory: boolean; name: string
+      reason?: 'not-open' | 'closed'; shopName?: string
+    }> = {}
     for (const r of rows) {
       flags[r.id]    = !!r.freeDelivery
       taxable[r.id]  = !!r.isTaxable
@@ -39,6 +44,17 @@ export async function POST(req: NextRequest) {
     for (const r of rows.filter(r => r.kind === 'BUNDLE')) {
       const avail = bundleAvailability(await getBundleComponents(r.id))
       validity[r.id] = { active: r.isActive, stock: avail, trackInventory: true, name: r.name }
+    }
+    // The order gate, said the way the order route will say it: a product that cannot be
+    // ordered is not active, with the reason when there is one to tell the customer.
+    const names = new Map<string | null, string | null>()
+    for (const r of rows) {
+      const block = blockFor(scope, r.shopId)
+      if (!block) continue
+      validity[r.id].active = false
+      if (block === 'hidden') continue
+      if (!names.has(r.shopId)) names.set(r.shopId, await shopNameFor(scope, r.shopId))
+      Object.assign(validity[r.id], cartFlagBlock(block, names.get(r.shopId)))
     }
     // ids the lookup couldn't find at all = deleted between add-to-cart and now
     for (const id of ids) {

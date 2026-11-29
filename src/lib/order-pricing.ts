@@ -1,4 +1,6 @@
 import { prisma } from '@/lib/prisma'
+import { getShopScope, shopNameFor } from '@/lib/catalog/scope'
+import { blockFor, orderRefusal, ITEM_UNAVAILABLE, type ShopScope } from '@/lib/catalog/shop-state'
 
 // Prices an order from the database. The browser and the mobile app send prices with the cart, but
 // those are only ever used to notice that the customer was looking at stale numbers: what is
@@ -34,7 +36,7 @@ function productPrice(p: { price: number; salePrice: number | null; salePriceSta
   return saleLive ? p.salePrice! : p.price
 }
 
-export async function priceOrderLines(raw: unknown, now: Date = new Date()): Promise<PricingResult> {
+export async function priceOrderLines(raw: unknown, now: Date = new Date(), givenScope?: ShopScope): Promise<PricingResult> {
   if (!Array.isArray(raw) || raw.length === 0) return fail(400, 'Your cart is empty.')
 
   const incoming: { id: string; quantity: number; variantId: string | null; sentPrice: number | null }[] = []
@@ -56,16 +58,22 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date()): Pro
     where:  { id: { in: [...new Set(incoming.map(l => l.id))] } },
     select: {
       id: true, name: true, price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
-      isActive: true, images: true,
+      isActive: true, images: true, shopId: true,
       variants: { where: { isActive: true }, select: { id: true, title: true, price: true, image: true } },
     },
   })
   const byId = new Map(products.map(p => [p.id, p]))
+  // The order gate: whose product this is decides whether it may be ordered at all.
+  const scope = givenScope ?? await getShopScope()
 
   const lines: PricedLine[] = []
   for (const l of incoming) {
     const p = byId.get(l.id)
-    if (!p || !p.isActive) return fail(409, 'An item in your cart is no longer available. Please remove it and try again.')
+    if (!p || !p.isActive) return fail(409, ITEM_UNAVAILABLE)
+    // A hidden shop's product and a seller's product get the same answer as a missing one;
+    // a shop closed for the day is named, so the customer knows which items to take out.
+    const block = blockFor(scope, p.shopId)
+    if (block) return fail(409, orderRefusal(block, block === 'closed' ? await shopNameFor(scope, p.shopId) : null)!)
 
     const base = productPrice(p, now)
     let variant = l.variantId ? p.variants.find(v => v.id === l.variantId) ?? null : null

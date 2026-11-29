@@ -36,6 +36,12 @@ export interface ClientProduct {
   }> | null
 }
 
+/**
+ * Whether the page shows its buy buttons. 'not-open' is a product of a seller's shop, which
+ * cannot be ordered yet: the buttons give way to one plain line and the wishlist stays.
+ */
+export type ProductOrdering = 'open' | 'not-open'
+
 export interface ClientReview {
   id: string; rating: number; comment: string | null; createdAt: string
   user: { name: string | null; avatar: string | null }

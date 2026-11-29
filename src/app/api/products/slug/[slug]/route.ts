@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { hasDeliveredPurchase } from '@/lib/review-eligibility'
 import { PUBLIC_DETAIL_SELECT, toPublicDetail } from '@/lib/catalog/public-product'
-import { callerCanOpen } from '@/lib/catalog/scope'
+import { callerCanOpen, getShopScope } from '@/lib/catalog/scope'
+import { blockFor } from '@/lib/catalog/shop-state'
 
 export async function GET(_: NextRequest, ctx: RouteContext<'/api/products/slug/[slug]'>) {
   const { slug } = await ctx.params
@@ -18,7 +19,8 @@ export async function GET(_: NextRequest, ctx: RouteContext<'/api/products/slug/
     const me = await getCurrentUser().catch(() => null)
     const canReview = me ? await hasDeliveredPurchase(me.sub, product.id) : false
     // This route has no staff mode: the private keys stay in the answer and are empty.
-    return Response.json(toPublicDetail(product, { takingOrders: true, staff: false, canReview, route: 'slug' }))
+    const takingOrders = blockFor(await getShopScope(), product.shopId) === null
+    return Response.json(toPublicDetail(product, { takingOrders, staff: false, canReview, route: 'slug' }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })
   }

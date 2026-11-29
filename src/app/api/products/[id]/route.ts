@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import { hasDeliveredPurchase } from '@/lib/review-eligibility'
-import { callerCanOpen, getShopScope, listShopWhere } from '@/lib/catalog/scope'
+import { callerCanOpen, getShopScope, listShopWhere, platformProductWhere } from '@/lib/catalog/scope'
+import { blockFor, isPlatformProduct, sellerProductPatch, SELLER_PRODUCT_READ_ONLY } from '@/lib/catalog/shop-state'
 import {
   PUBLIC_DETAIL_SELECT, PUBLIC_REVIEWS_SELECT, STAFF_ONLY_SELECT, toPublicDetail, type DetailRow,
 } from '@/lib/catalog/public-product'
@@ -70,7 +71,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true } })
       : null
     const row: DetailRow = { ...product, ...staffOnly }
-    return Response.json(toPublicDetail(row, { takingOrders: true, staff, canReview, bundleComponents, route: 'id' }))
+    const takingOrders = blockFor(await getShopScope(), product.shopId) === null
+    return Response.json(toPublicDetail(row, { takingOrders, staff, canReview, bundleComponents, route: 'id' }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })
   }
@@ -83,6 +85,28 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
   const { id } = await ctx.params
   try {
     const body = await req.json()
+
+    // Whose product is this. A product copied from a seller's Daraz shop is the seller's to
+    // change, on Daraz: here it takes one thing only, the admin's own "featured" pick.
+    const scope = await getShopScope()
+    const owner = await prisma.product.findUnique({ where: { id }, select: { shopId: true } })
+    if (!owner) return Response.json({ error: 'Product not found' }, { status: 404 })
+    const isAdmin = hasRole(guard.user.role, 'ADMIN')
+    if (!isPlatformProduct(scope, owner.shopId)) {
+      const patch = sellerProductPatch(body, isAdmin)
+      if ('error' in patch) return Response.json({ error: patch.error }, { status: patch.status })
+      const updated = await prisma.product.update({ where: { id }, data: patch.data })
+      // Featuring changes home sections and lists everywhere, not this one page.
+      revalidatePath('/', 'layout')
+      return Response.json(updated)
+    }
+    if (body?.featuredByAdmin !== undefined && (!isAdmin || typeof body.featuredByAdmin !== 'boolean')) {
+      return Response.json(
+        isAdmin ? { error: 'featuredByAdmin must be true or false' } : { error: 'Only an admin can feature a product' },
+        { status: isAdmin ? 400 : 403 },
+      )
+    }
+
     const {
       name, slug, description, price, salePrice,
       salePriceStartsAt, salePriceExpiresAt, maxPerCustomerOnSale, isDealOfTheDay,
@@ -134,6 +158,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
     if (planId !== undefined) data.planId = planId || null
     // Editable SEO FAQ → aiFaqJson (admin form can now edit, not just AI-generate).
     if (faqs   !== undefined) data.aiFaqJson = Array.isArray(faqs) ? faqs : null
+    if (body.featuredByAdmin !== undefined) data.featuredByAdmin = body.featuredByAdmin
 
     // If the body includes variant fields, treat them as the full desired state
     // and replace existing rows. The admin form always sends the complete list,
@@ -209,7 +234,8 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
         await tx.bundleItem.deleteMany({ where: { bundleProductId: id } })
         const wanted = (bundleComponents ?? []).filter(c => c.componentProductId && c.componentProductId !== id)
         const kinds = wanted.length
-          ? await tx.product.findMany({ where: { id: { in: wanted.map(c => c.componentProductId) } }, select: { id: true, kind: true } })
+          // A part must be one of the platform's own products: nothing of a seller's is sold here.
+          ? await tx.product.findMany({ where: { id: { in: wanted.map(c => c.componentProductId) }, AND: platformProductWhere(scope) }, select: { id: true, kind: true } })
           : []
         const allowed = new Set(kinds.filter(k => k.kind !== 'BUNDLE').map(k => k.id))
         const rows = wanted
@@ -228,6 +254,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
 
     // The product page is cached; rebuild it so the change shows immediately.
     revalidatePath(`/products/${product.slug}`)
+    if (data.featuredByAdmin !== undefined) revalidatePath('/', 'layout')
     return Response.json(product)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
@@ -241,6 +268,12 @@ export async function DELETE(_req: NextRequest, ctx: RouteContext<'/api/products
 
   const { id } = await ctx.params
   try {
+    // A seller's product is not deleted from here: the next copy of their Daraz shop would
+    // only bring it back. (A product that does not exist falls through to today's answer.)
+    const owner = await prisma.product.findUnique({ where: { id }, select: { shopId: true } })
+    if (owner && !isPlatformProduct(await getShopScope(), owner.shopId)) {
+      return Response.json({ error: SELLER_PRODUCT_READ_ONLY }, { status: 409 })
+    }
     // Hard delete — OrderItem.productId has no FK constraint and snapshots name/image,
     // so order history survives. Cascade child rows that have RESTRICT FKs.
     await prisma.$transaction([

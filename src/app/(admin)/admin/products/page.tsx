@@ -312,7 +312,7 @@ export default function ProductsPage() {
       }
       setProducts(prev => prev.map(p => p.id === id ? { ...p, ...updated } : p))
       if ('price' in data || 'salePrice' in data) {
-        const note = await offerDarazPriceSync({ id, sku: updated.sku, name: updated.name })
+        const note = await offerDarazPriceSync({ id, sku: updated.sku, name: updated.name, shopId: updated.shopId })
         if (note) alert(note)
       }
     } catch (e) {

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
+import { getShopScope, platformProductWhere, platformSql } from '@/lib/catalog/scope'
 
 // Nepal is UTC+5:45 — there is no DST. We compute calendar-day boundaries in NPT
 // explicitly (shift into NPT, truncate to midnight, shift back to the UTC
@@ -52,6 +53,10 @@ export async function GET(req: NextRequest) {
     const winLen   = end.getTime() - start.getTime()
     const prevStart = new Date(start.getTime() - winLen)
     const prevEnd   = start
+    // Product counts and the low-stock list are about the platform's own stock: a seller's
+    // catalog is theirs to restock.
+    const scope = await getShopScope()
+    const own = platformProductWhere(scope)
 
     const [
       revenueAgg, prevRevenueAgg,
@@ -82,8 +87,8 @@ export async function GET(req: NextRequest) {
       prisma.order.count({ where: { status: 'PROCESSING' } }),
       prisma.order.count({ where: { status: 'SHIPPED' } }),
 
-      prisma.product.count({ where: { isActive: true } }),
-      prisma.product.count({ where: { isActive: true, trackInventory: true, stock: 0 } }),
+      prisma.product.count({ where: { isActive: true, AND: own } }),
+      prisma.product.count({ where: { isActive: true, trackInventory: true, stock: 0, AND: own } }),
 
       prisma.order.findMany({
         orderBy: { createdAt: 'desc' }, take: 8,
@@ -109,7 +114,7 @@ export async function GET(req: NextRequest) {
 
       // Low & out of stock — live.
       prisma.product.findMany({
-        where: { isActive: true, trackInventory: true, stock: { lte: 10 } },
+        where: { isActive: true, trackInventory: true, stock: { lte: 10 }, AND: own },
         orderBy: { stock: 'asc' },
         take: 5,
         select: { id: true, name: true, stock: true, lowStockThreshold: true, images: true, category: { select: { name: true } } },
@@ -130,6 +135,7 @@ export async function GET(req: NextRequest) {
     const lowStockCount = await prisma.$queryRaw<[{ count: bigint }]>`
       SELECT COUNT(*) as count FROM products
       WHERE is_active = true AND track_inventory = true AND stock > 0 AND stock <= low_stock_threshold
+        AND ${platformSql(scope)}
     `.then(r => Number(r[0].count)).catch(() => 0)
 
     const revenue  = revenueAgg._sum.total ?? 0

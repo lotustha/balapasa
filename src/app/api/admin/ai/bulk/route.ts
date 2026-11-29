@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
+import { getShopScope, platformProductWhere } from '@/lib/catalog/scope'
 import {
   generateProductDescription,
   generateProductFaq,
@@ -31,9 +32,12 @@ export async function POST(req: NextRequest) {
   const results: Array<{ id: string; name: string; ok: boolean; error?: string }> = []
 
   try {
+    // The bulk writer rewrites the platform's own products only: a seller's description
+    // comes from their Daraz shop and would be overwritten by the next copy.
+    const own = platformProductWhere(await getShopScope())
     if (type === 'product-description') {
       const products = await prisma.product.findMany({
-        where:  { isActive: true, aiDescAt: null },
+        where:  { isActive: true, aiDescAt: null, AND: own },
         select: { id: true, name: true, brand: true, tags: true, description: true, price: true, salePrice: true, category: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         take: limit,
@@ -53,7 +57,7 @@ export async function POST(req: NextRequest) {
       }
     } else if (type === 'product-faq') {
       const products = await prisma.product.findMany({
-        where:  { isActive: true, aiFaqAt: null },
+        where:  { isActive: true, aiFaqAt: null, AND: own },
         select: { id: true, name: true, brand: true, tags: true, category: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         take: limit,
@@ -110,14 +114,15 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const own = platformProductWhere(await getShopScope())
     let pending: number
     let total:   number
     if (type === 'product-description') {
-      pending = await prisma.product.count({ where: { isActive: true, aiDescAt: null } })
-      total   = await prisma.product.count({ where: { isActive: true } })
+      pending = await prisma.product.count({ where: { isActive: true, aiDescAt: null, AND: own } })
+      total   = await prisma.product.count({ where: { isActive: true, AND: own } })
     } else if (type === 'product-faq') {
-      pending = await prisma.product.count({ where: { isActive: true, aiFaqAt: null } })
-      total   = await prisma.product.count({ where: { isActive: true } })
+      pending = await prisma.product.count({ where: { isActive: true, aiFaqAt: null, AND: own } })
+      total   = await prisma.product.count({ where: { isActive: true, AND: own } })
     } else {
       pending = await prisma.category.count({ where: { seoIntro: null } })
       total   = await prisma.category.count()

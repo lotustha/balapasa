@@ -1,8 +1,12 @@
 import { prisma } from '@/lib/prisma'
 import * as XLSX from 'xlsx'
+import { getShopScope, platformProductWhere } from '@/lib/catalog/scope'
 
 export async function GET() {
+  // The platform's own products only: the sheet carries cost prices and suppliers, and it
+  // is what the import reads back, which never rewrites a seller's product.
   const products = await prisma.product.findMany({
+    where: { AND: platformProductWhere(await getShopScope()) },
     include: { category: true, supplier: true },
     orderBy: { createdAt: 'desc' },
   })

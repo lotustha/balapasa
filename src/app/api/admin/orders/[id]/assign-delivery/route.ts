@@ -6,6 +6,7 @@ import { getPicknDropConfig } from '@/lib/logistics-config'
 import { aggregateOrderPackage } from '@/lib/order-package'
 import { notifyDeliveryDispatched } from '@/lib/notify-delivery-dispatched'
 import { computeOrderTotal } from '@/lib/order-total'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -121,6 +122,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         },
         include: { items: true },
       })
+      // Confirmed: the order now counts for its shop's day. Never throws.
+      await settleOrderCount(updated.id)
       notifyDeliveryDispatched({
         orderId:        updated.id,
         courierName:    'Pathao',
@@ -212,6 +215,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         },
         include: { items: true },
       })
+      // Confirmed: the order now counts for its shop's day. Never throws.
+      await settleOrderCount(updated.id)
       notifyDeliveryDispatched({
         orderId:        updated.id,
         courierName:    'Pick & Drop',
@@ -238,6 +243,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         },
         include: { items: true },
       })
+      // Confirmed: the order now counts for its shop's day. Never throws.
+      await settleOrderCount(updated.id)
       notifyDeliveryDispatched({
         orderId:        updated.id,
         courierName:    updated.shippingOption ?? 'Manual courier',

@@ -20,7 +20,8 @@ import { useRegisterProduct, useProductContext } from '@/context/ProductContext'
 import { formatPrice, discountPercent } from '@/lib/utils'
 import { getClaimedPercent } from '@/lib/sale-status'
 import { estimateDelivery, estimateDeliveryByCoords, isInValleyCoords, DELIVERY_CITIES, type DeliveryEstimate } from '@/lib/delivery-zone'
-import type { ClientProduct, ClientReview, ClientSlimProduct } from './types'
+import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } from './types'
+import { ORDERING_NOT_OPEN } from '@/lib/catalog/shop-state'
 import OrderOnWhatsApp from '@/components/product/OrderOnWhatsApp'
 
 // ── Countdown hook ──────────────────────────────────────────────────────────
@@ -236,6 +237,8 @@ interface Props {
   shopsChoice: ClientSlimProduct[]
   boughtTogether: ClientSlimProduct[]
   reviews: ClientReview[]
+  /** 'open' renders the page exactly as before; 'not-open' has no buy buttons. */
+  ordering?: ProductOrdering
 }
 
 // Reviews block (incl. its modal) is the largest below-the-fold chunk and is
@@ -243,7 +246,7 @@ interface Props {
 // DeferOnVisible below, the chunk only downloads when the user scrolls near it.
 const ProductReviews = dynamic(() => import('./ProductReviews'))
 
-export default function ProductDetailClient({ initialProduct, similar, shopsChoice, boughtTogether, reviews }: Props) {
+export default function ProductDetailClient({ initialProduct, similar, shopsChoice, boughtTogether, reviews, ordering = 'open' }: Props) {
   const { addItem, setBuyNow } = useCart()
   const router = useRouter()
   const p = initialProduct
@@ -1041,7 +1044,10 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 </div>
               )}
 
-              {p.kind === 'SUBSCRIPTION' && p.plan ? (
+              {ordering === 'not-open' ? (
+                /* ── A seller's product: nothing to buy yet, the wishlist stays ── */
+                <p className="text-sm font-semibold text-slate-600">{ORDERING_NOT_OPEN}</p>
+              ) : p.kind === 'SUBSCRIPTION' && p.plan ? (
                 /* ── Subscription product ── */
                 <div className="space-y-4">
                   <div className="rounded-2xl p-4 space-y-2" style={{ background:'rgba(var(--th-surface-rgb),0.55)', border:'1px solid rgba(var(--th-surface-rgb),0.72)', backdropFilter:'blur(8px)' }}>
@@ -1702,10 +1708,14 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
               <p className="font-bold text-slate-900 text-sm truncate">{p.name}</p>
               <span className="text-primary font-extrabold">{formatPrice(effectivePrice)}</span>
             </div>
+            {ordering === 'not-open' ? (
+              <p className="text-xs font-semibold text-slate-600 text-right max-w-[11rem]">{ORDERING_NOT_OPEN}</p>
+            ) : (
             <button onClick={handleAdd} disabled={variantStock===0}
               className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-2xl text-sm cursor-pointer transition-colors shadow-lg shadow-primary/20 shrink-0">
               <ShoppingCart size={16} /> {added ? 'Added!' : 'Add to Cart'}
             </button>
+            )}
           </div>
         </div>
       )}

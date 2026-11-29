@@ -1,25 +1,33 @@
 // Admin, in the browser: after a price change on the website, ask whether Daraz should get it too.
 
-let enabled: Promise<boolean> | null = null
+interface PushState { enabled: boolean; houseShopId: string | null }
 
-function pushEnabled(): Promise<boolean> {
-  enabled ??= fetch('/api/admin/daraz/push-price')
+let state: Promise<PushState> | null = null
+
+function pushState(): Promise<PushState> {
+  state ??= fetch('/api/admin/daraz/push-price')
     .then(r => (r.ok ? r.json() : { enabled: false }))
-    .then(d => d.enabled === true)
-    .catch(() => false)
-  return enabled
+    .then(d => ({ enabled: d.enabled === true, houseShopId: typeof d.houseShopId === 'string' ? d.houseShopId : null }))
+    .catch(() => ({ enabled: false, houseShopId: null }))
+  return state
 }
 
 const isDarazSku = (sku?: string | null) => /^DZ-\d+$/.test(sku ?? '')
 
 /**
  * Call after a price or sale price was saved. Does nothing for products that did not come from
- * Daraz, for staff who are not admins, or when the feature is switched off in Settings → Daraz.
+ * Daraz, for products of any shop but the website's own (the house shop, or no shop at all), for
+ * staff who are not admins, or when the feature is switched off in Settings → Daraz.
  * Returns the text to show the admin, or null when nothing was asked.
  */
-export async function offerDarazPriceSync(product: { id: string; sku?: string | null; name?: string }): Promise<string | null> {
+export async function offerDarazPriceSync(
+  product: { id: string; sku?: string | null; name?: string; shopId: string | null | undefined },
+): Promise<string | null> {
   if (!isDarazSku(product.sku)) return null
-  if (!(await pushEnabled())) return null
+  const { enabled, houseShopId } = await pushState()
+  if (!enabled) return null
+  // Another shop's product carries a DZ- SKU too: it is not ours to change on Daraz.
+  if (product.shopId != null && product.shopId !== houseShopId) return null
 
   const yes = window.confirm(
     `Also update this price on Daraz?\n\n${product.name ? `${product.name.slice(0, 80)}\n\n` : ''}` +

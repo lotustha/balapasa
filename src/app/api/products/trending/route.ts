@@ -19,6 +19,7 @@
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { blockFor } from '@/lib/catalog/shop-state'
 
 const W_SALES_7D    = 3.0   // 7-day velocity — strongest signal
 const W_SALES_30D   = 1.2   // 30-day momentum
@@ -118,7 +119,7 @@ export async function GET() {
     const trending = scored
       .sort((a, b) => b.score - a.score)
       .slice(0, TOP_N)
-      .map(({ row }) => toPublicProduct(row, { now, takingOrders: true, maskEndedSale: false }))
+      .map(({ row }) => toPublicProduct(row, { now, takingOrders: blockFor(scope, row.shopId) === null, maskEndedSale: false }))
 
     return Response.json({ products: trending, source: 'live' })
   } catch {

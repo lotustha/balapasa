@@ -12,6 +12,7 @@ import { notifyAdminStatusChange } from '@/lib/notify-admin-status'
 import { awardLoyaltyForOrder } from '@/lib/loyalty'
 import { rewardReferralForOrder } from '@/lib/referral'
 import { requireRole } from '@/lib/auth'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
@@ -28,6 +29,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       where: { id }, data,
       include: { items: true },
     })
+
+    // Keep the shop's day count in line with the order: a confirmation or a payment counts
+    // it, a cancellation on the same Nepal day gives the place back. Saving twice changes
+    // nothing. It never throws and never changes this answer.
+    if (body.status !== undefined || body.paymentStatus !== undefined) await settleOrderCount(order.id)
 
     // Push + WhatsApp + Email on status changes. Settings fetched once and
     // shared across any email this PATCH triggers.

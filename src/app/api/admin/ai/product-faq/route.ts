@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
+import { getShopScope } from '@/lib/catalog/scope'
+import { isPlatformProduct, SELLER_PRODUCT_READ_ONLY } from '@/lib/catalog/shop-state'
 import { generateProductFaq } from '@/lib/ai-seo'
 
 // POST /api/admin/ai/product-faq { productId, save?: boolean = true }
@@ -17,9 +19,13 @@ export async function POST(req: NextRequest) {
 
   const product = await prisma.product.findUnique({
     where: { id: productId },
-    select: { id: true, name: true, brand: true, tags: true, category: { select: { name: true } } },
+    select: { id: true, name: true, brand: true, tags: true, shopId: true, category: { select: { name: true } } },
   })
   if (!product) return Response.json({ error: 'Product not found' }, { status: 404 })
+  // A seller's words are the seller's: the next copy of their Daraz shop would undo a rewrite.
+  if (!isPlatformProduct(await getShopScope(), product.shopId)) {
+    return Response.json({ error: SELLER_PRODUCT_READ_ONLY }, { status: 409 })
+  }
 
   try {
     const faqs = await generateProductFaq({

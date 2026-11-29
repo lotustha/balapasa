@@ -286,3 +286,82 @@ export function canOpen(scope: ShopScope, product: { shopId: string | null; isAc
   if (!scope.platformShopIds.includes(product.shopId)) return product.isActive
   return true
 }
+
+// ── The order gate, in words ─────────────────────────────────────────────────
+// What a block means to each door. The sentences are here once so the order route,
+// cart-flags, the web cart and the staff routes cannot drift apart.
+
+export const ITEM_UNAVAILABLE = 'An item in your cart is no longer available. Please remove it and try again.'
+export const ORDERING_NOT_OPEN = 'Ordering from this shop has not opened yet.'
+export const SELLER_PRODUCT_READ_ONLY = "This product is copied from the seller's Daraz shop and cannot be edited here"
+export const SELLER_PRODUCT_NOT_SOLD_HERE = "That product belongs to a seller's shop and cannot be sold from here"
+export const NOT_HOUSE_DARAZ = "Only products of the website's own Daraz shop can be updated on Daraz"
+
+const shopLabel = (name: string | null | undefined) => (name && name.trim() ? name.trim() : 'This shop')
+
+/** A product with no shop, or of a platform shop: what staff tools may write and sell. */
+export function isPlatformProduct(scope: ShopScope, shopId: string | null): boolean {
+  return shopId === null || scope.platformShopIds.includes(shopId)
+}
+
+/** A product with no shop, or of the house shop: what the website's own Daraz tools act on. */
+export function isHouseProduct(scope: ShopScope, shopId: string | null): boolean {
+  return shopId === null || (scope.houseShopId !== null && shopId === scope.houseShopId)
+}
+
+/** The 409 message of an order that names a blocked product; null when it may be ordered. */
+export function orderRefusal(block: OrderBlock | null, shopName: string | null | undefined): string | null {
+  if (block === null) return null
+  if (block === 'closed') return `${shopLabel(shopName)} is not taking orders right now. Please remove its items and try again.`
+  return ITEM_UNAVAILABLE
+}
+
+/**
+ * The two keys cart-flags adds for a product that is visible and cannot be ordered. A hidden
+ * product gets none: the caller reports it like an id that does not exist.
+ */
+export function cartFlagBlock(
+  block: OrderBlock | null,
+  shopName: string | null | undefined,
+): { reason: 'not-open' | 'closed'; shopName: string } | null {
+  if (block !== 'closed' && block !== 'not-open') return null
+  return { reason: block, shopName: shopName && shopName.trim() ? shopName.trim() : '' }
+}
+
+/**
+ * What the web cart and checkout say for a cart-flags entry that carries a reason. Null
+ * when it carries none: the two existing texts stay as they are.
+ */
+export function cartNotice(v: { reason?: unknown; shopName?: unknown } | null | undefined): string | null {
+  if (!v) return null
+  if (v.reason === 'closed') {
+    const name = typeof v.shopName === 'string' ? v.shopName : null
+    return `${shopLabel(name)} is not taking orders today. Keep it in your cart for tomorrow, or remove it to check out the rest.`
+  }
+  if (v.reason === 'not-open') return ORDERING_NOT_OPEN
+  return null
+}
+
+/**
+ * What the cached product page may bake in. Only "a seller's product" does not vary by
+ * viewer or hour; a shop closed for the day is never written into shared HTML.
+ */
+export function orderingFor(block: OrderBlock | null): 'open' | 'not-open' {
+  return block === 'not-open' ? 'not-open' : 'open'
+}
+
+/**
+ * A staff edit of a product copied from a seller's Daraz shop: only `featuredByAdmin`, and
+ * only from an admin. Anything else in the body refuses the whole request.
+ */
+export function sellerProductPatch(
+  body: unknown,
+  isAdmin: boolean,
+): { data: { featuredByAdmin: boolean } } | { status: number; error: string } {
+  const keys = body && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body as object) : []
+  if (keys.length !== 1 || keys[0] !== 'featuredByAdmin') return { status: 409, error: SELLER_PRODUCT_READ_ONLY }
+  const value = (body as { featuredByAdmin: unknown }).featuredByAdmin
+  if (typeof value !== 'boolean') return { status: 400, error: 'featuredByAdmin must be true or false' }
+  if (!isAdmin) return { status: 403, error: 'Only an admin can feature a product' }
+  return { data: { featuredByAdmin: value } }
+}

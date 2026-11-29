@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payment'
 import { markInvoicePaid } from '@/lib/billing'
 import { pushOrderEvent } from '@/lib/push'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
@@ -63,6 +64,8 @@ export default async function CheckoutVerifyPage({
         title:   '💳 eSewa Payment Confirmed',
         body:    `Rs. ${Math.round(order.total).toLocaleString('en-IN')} received for order #${order.id.slice(0, 8).toUpperCase()}`,
       }).catch(() => {})
+      // A paid order counts for its shop's day. Never throws.
+      await settleOrderCount(order.id)
     } catch { /* already paid or order not found — don't block redirect */ }
 
     redirect(`/account/orders?payment=success&method=esewa&id=${transaction_uuid}`)
@@ -107,6 +110,7 @@ export default async function CheckoutVerifyPage({
           title:   '💳 Khalti Payment Confirmed',
           body:    `Rs. ${Math.round(order.total).toLocaleString('en-IN')} received for order #${order.id.slice(0, 8).toUpperCase()}`,
         }).catch(() => {})
+        await settleOrderCount(order.id)
       }
     } catch { /* non-fatal */ }
 

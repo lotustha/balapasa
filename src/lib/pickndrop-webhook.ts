@@ -11,6 +11,7 @@ import { restoreStockForOrder } from '@/lib/restore-stock'
 import { notifyAdminStatusChange } from '@/lib/notify-admin-status'
 import { awardLoyaltyForOrder } from '@/lib/loyalty'
 import { rewardReferralForOrder } from '@/lib/referral'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 import type { DeliveryExceptionKind } from '@/lib/emails/types'
 
 // ── PnD event shape ─────────────────────────────────────────────────────────
@@ -177,6 +178,9 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
   }
   if (Object.keys(dataUpdate).length > 0) {
     await prisma.order.update({ where: { id: order.id }, data: dataUpdate })
+    // The courier moved the order on (or cancelled it, or it was paid on delivery): keep the
+    // shop's day count in line. Never throws.
+    await settleOrderCount(order.id)
   }
 
   // When PnD cancels the order, restore stock so the inventory ledger stays

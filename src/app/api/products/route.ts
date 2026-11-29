@@ -4,7 +4,8 @@ import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import type { Prisma } from '@prisma/client'
 import { searchProductIds } from '@/lib/product-search'
-import { getShopScope, listWhere, visibleWhere } from '@/lib/catalog/scope'
+import { getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
+import { blockFor } from '@/lib/catalog/shop-state'
 import {
   PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, type ProductRow,
 } from '@/lib/catalog/public-product'
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest) {
         select: {
           id: true, name: true, slug: true,
           price: true, salePrice: true, salePriceExpiresAt: true,
-          images: true, rating: true, reviewCount: true, brand: true,
+          images: true, rating: true, reviewCount: true, brand: true, shopId: true,
           shop: { select: PUBLIC_SHOP_SELECT },
         },
       })
@@ -57,7 +58,7 @@ export async function GET(req: NextRequest) {
           salePrice: ended ? null : p.salePrice,
           salePriceExpiresAt: ended ? null : p.salePriceExpiresAt,
           images: p.images, rating: p.rating, reviewCount: p.reviewCount, brand: p.brand,
-          shop: p.shop, takingOrders: true,
+          shop: p.shop, takingOrders: blockFor(scope, p.shopId) === null,
         }
       })
       return Response.json({ products: normalized })
@@ -90,8 +91,20 @@ export async function GET(req: NextRequest) {
     }
     // The shop filter, added to whatever the request asked for. A lookup by ids is of things
     // already held (the cart, a coupon's products), so a closed shop's stay; everything else
-    // is a browsing list. Staff mode is not filtered here.
+    // is a browsing list.
     if (!admin) and.push(idsParam ? visibleWhere(scope) : listWhere(scope))
+    // Staff mode: the platform's own products (and those with no shop), which is what every
+    // admin screen lists, sells and edits. `shop=<id or slug>` shows one shop instead, a
+    // seller's included; an unknown shop shows nothing.
+    if (admin) {
+      const shopParam = searchParams.get('shop')
+      if (shopParam) {
+        const shop = await prisma.shop.findFirst({ where: { OR: [{ id: shopParam }, { slug: shopParam }] }, select: { id: true } })
+        and.push(shop ? { shopId: shop.id } : { id: { in: [] } })
+      } else {
+        and.push(platformProductWhere(scope))
+      }
+    }
     if (and.length) where.AND = and
 
     // Shoppers get the shared ranked search. The admin product list keeps plain matching, because
@@ -150,7 +163,10 @@ export async function GET(req: NextRequest) {
     const slim = searchParams.get('slim') === '1'
     const out = admin
       ? rawProducts
-      : rawProducts.map(row => toPublicProduct(row, { now, slim, takingOrders: true, maskEndedSale: true }))
+      : rawProducts.map(row => toPublicProduct(row, {
+          now, slim, maskEndedSale: true,
+          takingOrders: blockFor(scope, (row as { shopId?: string | null }).shopId ?? null) === null,
+        }))
     return Response.json({ products: out, total, page, totalPages: Math.ceil(total / limit) })
   } catch {
     return Response.json({ error: 'Failed to fetch products' }, { status: 500 })
@@ -185,8 +201,12 @@ export async function POST(req: NextRequest) {
     }
     const isBundle = kind === 'BUNDLE'
 
+    // A product made by hand belongs to the house shop (none before that shop exists).
+    const scope = await getShopScope()
+
     const product = await prisma.product.create({
       data: {
+        shopId: scope.houseShopId,
         name, slug, description,
         price:             Number(price),
         salePrice:         salePrice  ? Number(salePrice)  : null,
@@ -262,7 +282,8 @@ export async function POST(req: NextRequest) {
     if (isBundle && Array.isArray(bundleComponents) && bundleComponents.length) {
       const wanted = bundleComponents.filter(c => c.componentProductId && c.componentProductId !== product.id)
       const kinds = wanted.length
-        ? await prisma.product.findMany({ where: { id: { in: wanted.map(c => c.componentProductId) } }, select: { id: true, kind: true } })
+        // A part must be one of the platform's own products: nothing of a seller's is sold here.
+        ? await prisma.product.findMany({ where: { id: { in: wanted.map(c => c.componentProductId) }, AND: platformProductWhere(scope) }, select: { id: true, kind: true } })
         : []
       const allowed = new Set(kinds.filter(k => k.kind !== 'BUNDLE').map(k => k.id))
       const rows = wanted

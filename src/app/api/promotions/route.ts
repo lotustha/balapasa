@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { blockFor } from '@/lib/catalog/shop-state'
 
 /**
  * GET /api/promotions
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
       },
       select: {
         id: true, name: true, slug: true, price: true, salePrice: true, salePriceExpiresAt: true,
-        images: true, stock: true, trackInventory: true,
+        images: true, stock: true, trackInventory: true, shopId: true,
         category: { select: { name: true, slug: true } },
         shop: { select: PUBLIC_SHOP_SELECT },
       },
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest) {
       stock:             p.stock,
       trackInventory:    p.trackInventory,
       shop:              p.shop,
-      takingOrders:      true,
+      takingOrders:      blockFor(scope, p.shopId) === null,
     })),
     coupons: coupons.map(c => ({
       ...c,

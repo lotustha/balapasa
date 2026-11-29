@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getShopScope } from '@/lib/catalog/scope'
+import { isPlatformProduct, SELLER_PRODUCT_NOT_SOLD_HERE } from '@/lib/catalog/shop-state'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -37,6 +39,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (action === 'add') {
       if (!productId || !name || !price || !quantity) {
         return Response.json({ error: 'productId, name, price, quantity required' }, { status: 400 })
+      }
+      // Staff add the platform's own products to an order, never a seller's.
+      const owner = await prisma.product.findUnique({ where: { id: String(productId) }, select: { shopId: true } })
+      if (owner && !isPlatformProduct(await getShopScope(), owner.shopId)) {
+        return Response.json({ error: SELLER_PRODUCT_NOT_SOLD_HERE }, { status: 400 })
       }
       // If item for this product already exists, increment qty
       const existing = await prisma.orderItem.findFirst({ where: { orderId: id, productId } })

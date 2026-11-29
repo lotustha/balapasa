@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { cancelParcel } from '@/lib/pathao'
 import { cancelPndOrder } from '@/lib/pickndrop'
 import { computeOrderTotal } from '@/lib/order-total'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
@@ -62,6 +63,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       },
       include: { items: true },
     })
+    // Back to PENDING: unless it is paid, the order no longer counts for its shop's day.
+    await settleOrderCount(updated.id)
 
     return Response.json({
       ok: true,

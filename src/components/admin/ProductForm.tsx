@@ -1212,7 +1212,7 @@ export default function ProductForm({ initial, mode, productId }: Props) {
     if (!res.ok) { setError(data.error ?? 'Failed to save product'); setSaving(false); return }
     setSaved(true)
     if (mode === 'edit' && productId && priceChanged(initial ?? {}, payload)) {
-      const note = await offerDarazPriceSync({ id: productId, sku: payload.sku, name: payload.name })
+      const note = await offerDarazPriceSync({ id: productId, sku: payload.sku, name: payload.name, shopId: data.shopId })
       if (note) alert(note)
     }
     setTimeout(() => router.push('/admin/products'), 1000)

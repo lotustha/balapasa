@@ -6,7 +6,7 @@ import ProductDetailClient from './ProductDetailClient'
 import type { ClientProduct, ClientReview, ClientSlimProduct } from './types'
 import { PUBLIC_CARD_SELECT, PUBLIC_DETAIL_SELECT, toCard, type CardRow } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
-import { canOpen } from '@/lib/catalog/shop-state'
+import { blockFor, canOpen, orderingFor } from '@/lib/catalog/shop-state'
 import { cleanHtml } from '../../../../../scripts/daraz/clean-html.mjs'
 
 // Product pages are built on first visit and reused for five minutes, so price and stock are
@@ -42,13 +42,15 @@ const readProduct = cache(async (slug: string) => {
 // streamed, and the page says the same for safety. This page is shared cached HTML, so
 // it reads no login and has no staff exception (staff look at such a product in the admin).
 // `platform` says the description was written here; a seller's is cleaned before it is shown.
+// `ordering` is 'not-open' for a seller's product: a fact that does not vary by viewer or by
+// the hour, so it may be written into the cached page. A shop closed for the day is not.
 const getProduct = cache(async (slug: string) => {
   const product = await readProduct(slug)
-  if (!product) return { product: null, hidden: false, platform: true }
+  if (!product) return { product: null, hidden: false, platform: true, ordering: 'open' as const }
   const scope = await getShopScope()
-  if (!canOpen(scope, product)) return { product: null, hidden: true, platform: true }
+  if (!canOpen(scope, product)) return { product: null, hidden: true, platform: true, ordering: 'open' as const }
   const platform = product.shopId === null || scope.platformShopIds.includes(product.shopId)
-  return { product, hidden: false, platform }
+  return { product, hidden: false, platform, ordering: orderingFor(blockFor(scope, product.shopId)) }
 })
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -76,7 +78,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function ProductDetailPage({ params }: PageProps) {
   const { slug } = await params
-  const { product, hidden, platform } = await getProduct(slug)
+  const { product, hidden, platform, ordering } = await getProduct(slug)
   if (hidden) notFound()
   const { STORE_URL: appUrl, STORE_NAME } = await import('@/lib/config')
 
@@ -241,6 +243,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
         shopsChoice={shopsChoice}
         boughtTogether={boughtTogether}
         reviews={reviews}
+        ordering={ordering}
       />
     </>
   )

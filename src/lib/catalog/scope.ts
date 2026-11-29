@@ -26,13 +26,16 @@ interface ShopRow {
   catalog_backfilled_at: Date | null
   vendor_status: ShopFacts['vendorStatus']
   is_platform: boolean
-  orders_today: number
 }
 
 /**
- * Loads the scope, uncached. Two queries: every shop that can matter with its vendor and
- * today's count, and the setting. The admin preview passes `forceLive` and `alsoVisible`;
- * everything public uses getShopScope().
+ * Loads the scope, uncached. Two queries: every shop that can matter with its vendor, and
+ * the setting; and a third, today's counts, only when listings are live (or the preview
+ * forces them live). While they are not, no count changes any answer (shop-state.ts: no shop
+ * is closed then; order-gate.test.mjs pins it), so the store that customers see with the
+ * switch off does not depend on the day table at all. When the counts are needed and cannot
+ * be read, the error propagates like any other here. The admin preview passes `forceLive`
+ * and `alsoVisible`; everything public uses getShopScope().
  */
 export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: string[] } = {}): Promise<ShopScope> {
   const now = new Date()
@@ -43,9 +46,7 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
     prisma.$queryRaw<ShopRow[]>`
       SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
              s.catalog_synced_at, s.catalog_backfilled_at,
-             v.status::text AS vendor_status, v.is_platform,
-             (SELECT COUNT(*)::int FROM shop_day_orders d
-               WHERE d.shop_id = s.id AND d.day = ${day} AND d.counted) AS orders_today
+             v.status::text AS vendor_status, v.is_platform
         FROM shops s
         JOIN vendors v ON v.id = s.vendor_id
        WHERE s.status <> 'ARCHIVED' OR s.slug = 'trendwave'
@@ -53,6 +54,18 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
     `,
     prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`,
   ])
+
+  const live = setting[0]?.value === 'true'
+  const today = new Map<string, number>()
+  if (live || opts.forceLive === true) {
+    const counts = await prisma.$queryRaw<{ shop_id: string; orders: number }[]>`
+      SELECT shop_id, COUNT(*)::int AS orders
+        FROM shop_day_orders
+       WHERE day = ${day} AND counted
+       GROUP BY shop_id
+    `
+    for (const c of counts) today.set(c.shop_id, Number(c.orders) || 0)
+  }
 
   const shops: ScopeShop[] = rows.map(r => ({
     id: r.id,
@@ -64,13 +77,13 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
       vendorStatus: r.vendor_status,
       isPlatform: r.is_platform,
       dailyOrderLimit: r.daily_order_limit,
-      ordersToday: Number(r.orders_today) || 0,
+      ordersToday: today.get(r.id) ?? 0,
       catalogSyncedAt: r.catalog_synced_at,
     },
   }))
 
   return buildScope(shops, {
-    live: setting[0]?.value === 'true',
+    live,
     now,
     forceLive: opts.forceLive,
     alsoVisible: opts.alsoVisible,
@@ -144,6 +157,27 @@ export function listSql(scope: ShopScope, alias?: string): Prisma.Sql {
 /** The raw twin of visibleWhere's shop part. */
 export function visibleSql(scope: ShopScope, alias?: string): Prisma.Sql {
   return shopSql(scope.pageShopIds, scope.noShop.visible, alias)
+}
+
+/** The raw twin of platformProductWhere: no shop, or a platform shop. */
+export function platformSql(scope: ShopScope, alias?: string): Prisma.Sql {
+  return shopSql(scope.platformShopIds, true, alias)
+}
+
+/** The raw twin of "the house shop's, or no shop's": what the website's own Daraz tools read. */
+export function houseSql(scope: ShopScope, alias?: string): Prisma.Sql {
+  return shopSql(scope.houseShopId ? [scope.houseShopId] : [], true, alias)
+}
+
+/**
+ * The name a sentence about a blocked product uses: its shop's, or the house shop's for a
+ * product with no shop. Read only on the refusal path, so an ordinary order pays nothing.
+ */
+export async function shopNameFor(scope: ShopScope, shopId: string | null): Promise<string | null> {
+  const id = shopId ?? scope.houseShopId
+  if (!id) return null
+  const shop = await prisma.shop.findUnique({ where: { id }, select: { name: true } }).catch(() => null)
+  return shop?.name ?? null
 }
 
 // ── One product ──────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { restoreStockForOrder } from '@/lib/restore-stock'
 import { notifyOrderCancelled } from '@/lib/notify-order-cancelled'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 // Customer-initiated pre-shipped cancellation. Allowed only while the order
 // hasn't left the store (PENDING / CONFIRMED / PROCESSING). For wallet-paid
@@ -63,6 +64,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       },
     }),
   ])
+
+  // A cancelled order gives its place in the shop's day back. Never throws.
+  await settleOrderCount(order.id)
 
   // Stock restore + email run after the tx (best-effort).
   restoreStockForOrder(order.id, 'SYSTEM').catch(e =>

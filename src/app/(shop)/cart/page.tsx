@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useCart, cartLineKey } from "@/context/CartContext";
 import { formatPrice, discountPercent } from "@/lib/utils";
 import { computeAutoDiscounts, type DiscountRule } from "@/lib/discounts";
+import { cartNotice } from "@/lib/catalog/shop-state";
 import {
   ShoppingBag,
   Trash2,
@@ -80,7 +81,7 @@ export default function CartPage() {
   // is shown only when at least one taxable item is in the cart, and stale
   // items (deleted, deactivated, or out of stock) get a warning banner.
   const [taxableFlags, setTaxableFlags] = useState<Record<string, boolean>>({})
-  const [validity, setValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string }>>({})
+  const [validity, setValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string }>>({})
   // Admin-configured automatic promotions (the same rules checkout applies) so
   // the cart total reflects them instead of showing a raw subtotal.
   const [autoRules, setAutoRules] = useState<DiscountRule[]>([])
@@ -120,6 +121,9 @@ export default function CartPage() {
   const staleItems = items.flatMap(it => {
     const v = validity[it.id]
     if (!v) return []
+    // A shop closed for the day, or one not open for ordering yet: say which, not "taken off sale".
+    const notice = cartNotice(v)
+    if (notice)                                              return [{ id: it.id, name: v.name || it.name, reason: notice }]
     if (!v.active && !v.name)                                return [{ id: it.id, name: it.name, reason: 'No longer available' }]
     if (!v.active)                                           return [{ id: it.id, name: v.name || it.name, reason: 'Was taken off sale' }]
     if (v.trackInventory && v.stock < it.quantity)           return [{ id: it.id, name: v.name || it.name, reason: v.stock <= 0 ? 'Out of stock' : `Only ${v.stock} left` }]

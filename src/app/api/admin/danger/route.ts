@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
+import { getShopScope, platformProductWhere } from '@/lib/catalog/scope'
 
 // Destructive bulk-clear endpoint for the admin Settings → Danger Zone.
 // ADMIN only. Every action requires the client to echo back the target
@@ -22,7 +23,8 @@ export async function GET() {
 
   try {
     const [products, orders, expenses, invoices, redemptions, staff, customers] = await Promise.all([
-      prisma.product.count(),
+      // What "clear all products" would remove: the platform's own, never a seller's catalog.
+      prisma.product.count({ where: { AND: platformProductWhere(await getShopScope()) } }),
       prisma.order.count(),
       prisma.expense.count(),
       prisma.invoice.count(),
@@ -59,10 +61,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const own = platformProductWhere(await getShopScope())
     const deleted = await prisma.$transaction(
       async (tx) => {
         switch (target) {
-          case 'products':  return clearProducts(tx)
+          case 'products':  return clearProducts(tx, own)
           case 'orders':    return clearOrders(tx)
           case 'transactions': return clearTransactions(tx)
           case 'staff':     return clearStaff(tx, selfId)
@@ -71,7 +74,10 @@ export async function POST(req: NextRequest) {
       },
       { timeout: 30_000, maxWait: 10_000 },
     )
-    return Response.json({ ok: true, target, deleted })
+    return Response.json({
+      ok: true, target, deleted,
+      ...(target === 'products' ? { note: "Sellers' catalogs were not touched." } : {}),
+    })
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : 'Delete failed' }, { status: 500 })
   }
@@ -83,13 +89,19 @@ type Tx = Prisma.TransactionClient
 // cascade. Wishlist/Q&A reference products by plain column (no FK) — cleared
 // to avoid orphans. Order items keep their productId on purpose (orders
 // survive product deletion), so they are NOT touched here.
-async function clearProducts(tx: Tx) {
-  await tx.review.deleteMany()
-  await tx.inventoryLog.deleteMany()
-  await tx.wishlistItem.deleteMany()
-  await tx.productAnswer.deleteMany()
-  await tx.productQuestion.deleteMany()
-  const { count } = await tx.product.deleteMany()
+//
+// Only the platform's own products (its shops' and those with no shop) and the rows that
+// hang off them: every statement is limited to their ids. A seller's catalog is a copy of
+// the seller's Daraz shop and is not the platform's to clear.
+async function clearProducts(tx: Tx, own: Prisma.ProductWhereInput) {
+  const ids = (await tx.product.findMany({ where: { AND: own }, select: { id: true } })).map(p => p.id)
+  const ofOwn = { productId: { in: ids } }
+  await tx.review.deleteMany({ where: ofOwn })
+  await tx.inventoryLog.deleteMany({ where: ofOwn })
+  await tx.wishlistItem.deleteMany({ where: ofOwn })
+  await tx.productAnswer.deleteMany({ where: { question: ofOwn } })
+  await tx.productQuestion.deleteMany({ where: ofOwn })
+  const { count } = await tx.product.deleteMany({ where: { id: { in: ids }, AND: own } })
   return { products: count }
 }
 

@@ -1,0 +1,163 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  buildScope, blockFor,
+  ITEM_UNAVAILABLE, ORDERING_NOT_OPEN, SELLER_PRODUCT_READ_ONLY, SELLER_PRODUCT_NOT_SOLD_HERE, NOT_HOUSE_DARAZ,
+  isPlatformProduct, isHouseProduct, orderRefusal, cartFlagBlock, cartNotice, sellerProductPatch, orderingFor,
+} from './shop-state.ts'
+
+// The order gate: what a block means in words, to the order route, to cart-flags, to the web
+// cart, and to the staff doors. The scope itself is tested in shop-state.test.mjs.
+
+const now = new Date('2026-11-29T06:00:00Z')
+const facts = (over = {}) => ({
+  status: 'ACTIVE', listed: true, vendorStatus: 'ACTIVE', isPlatform: false,
+  dailyOrderLimit: null, ordersToday: 0, catalogSyncedAt: new Date(now.getTime() - 3_600_000), ...over,
+})
+const house = (over = {}) => ({ id: 'house', slug: 'trendwave', catalogBackfilledAt: now, facts: facts({ isPlatform: true, ...over }) })
+const second = () => ({ id: 'bala', slug: 'balapasa', catalogBackfilledAt: null, facts: facts({ isPlatform: true }) })
+const seller = () => ({ id: 'v1', slug: 'seller', catalogBackfilledAt: null, facts: facts() })
+const scopeOf = (shops, live) => buildScope(shops, { live, now })
+
+test('the exact sentences other code and the apps depend on', () => {
+  assert.equal(ITEM_UNAVAILABLE, 'An item in your cart is no longer available. Please remove it and try again.')
+  assert.equal(ORDERING_NOT_OPEN, 'Ordering from this shop has not opened yet.')
+  assert.equal(SELLER_PRODUCT_READ_ONLY, "This product is copied from the seller's Daraz shop and cannot be edited here")
+  assert.equal(SELLER_PRODUCT_NOT_SOLD_HERE, "That product belongs to a seller's shop and cannot be sold from here")
+  assert.equal(NOT_HOUSE_DARAZ, "Only products of the website's own Daraz shop can be updated on Daraz")
+})
+
+test('an order naming a hidden product or a seller product is refused with today\'s message', () => {
+  assert.equal(orderRefusal('hidden', 'Gadget House'), ITEM_UNAVAILABLE)
+  assert.equal(orderRefusal('not-open', 'Gadget House'), ITEM_UNAVAILABLE)
+})
+
+test('an order naming a product of a closed shop is refused with the shop\'s name', () => {
+  assert.equal(orderRefusal('closed', 'TrendWave'), 'TrendWave is not taking orders right now. Please remove its items and try again.')
+  assert.equal(orderRefusal('closed', null), 'This shop is not taking orders right now. Please remove its items and try again.')
+  assert.equal(orderRefusal('closed', '  '), 'This shop is not taking orders right now. Please remove its items and try again.')
+})
+
+test('a product with no block is not refused', () => {
+  assert.equal(orderRefusal(null, 'TrendWave'), null)
+})
+
+test('cart-flags gives a reason and the shop name for a closed shop and a seller shop, and nothing for a hidden one', () => {
+  assert.deepEqual(cartFlagBlock('closed', 'TrendWave'), { reason: 'closed', shopName: 'TrendWave' })
+  assert.deepEqual(cartFlagBlock('not-open', 'Gadget House'), { reason: 'not-open', shopName: 'Gadget House' })
+  assert.deepEqual(cartFlagBlock('not-open', null), { reason: 'not-open', shopName: '' })
+  assert.equal(cartFlagBlock('hidden', 'Gadget House'), null)
+  assert.equal(cartFlagBlock(null, 'TrendWave'), null)
+})
+
+test('the cart says why for a closed shop and a shop not open for ordering', () => {
+  assert.equal(
+    cartNotice({ reason: 'closed', shopName: 'TrendWave' }),
+    'TrendWave is not taking orders today. Keep it in your cart for tomorrow, or remove it to check out the rest.',
+  )
+  assert.equal(
+    cartNotice({ reason: 'closed' }),
+    'This shop is not taking orders today. Keep it in your cart for tomorrow, or remove it to check out the rest.',
+  )
+  assert.equal(cartNotice({ reason: 'not-open', shopName: 'Gadget House' }), 'Ordering from this shop has not opened yet.')
+})
+
+test('without a reason the cart keeps its two existing texts', () => {
+  assert.equal(cartNotice({}), null)
+  assert.equal(cartNotice({ active: false, name: '' }), null)
+  assert.equal(cartNotice({ reason: 'something-else' }), null)
+  assert.equal(cartNotice(undefined), null)
+})
+
+test('a product with no shop and a product of any platform shop are the platform\'s; a seller\'s is not', () => {
+  const scope = scopeOf([house(), second(), seller()], true)
+  assert.equal(isPlatformProduct(scope, null), true)
+  assert.equal(isPlatformProduct(scope, 'house'), true)
+  assert.equal(isPlatformProduct(scope, 'bala'), true)
+  assert.equal(isPlatformProduct(scope, 'v1'), false)
+  assert.equal(isPlatformProduct(scope, 'gone'), false)
+})
+
+test('a shop the scope did not read (archived) is not the platform\'s', () => {
+  const scope = scopeOf([house()], false)
+  assert.equal(isPlatformProduct(scope, 'archived-seller-shop'), false)
+})
+
+test('only the house shop and products with no shop are the website\'s own Daraz shop', () => {
+  const scope = scopeOf([house(), second(), seller()], true)
+  assert.equal(isHouseProduct(scope, null), true)
+  assert.equal(isHouseProduct(scope, 'house'), true)
+  assert.equal(isHouseProduct(scope, 'bala'), false)
+  assert.equal(isHouseProduct(scope, 'v1'), false)
+})
+
+test('with no house shop only a product with no shop is the website\'s own', () => {
+  const scope = scopeOf([seller()], true)
+  assert.equal(isHouseProduct(scope, null), true)
+  assert.equal(isHouseProduct(scope, 'v1'), false)
+  assert.equal(isPlatformProduct(scope, null), true)
+})
+
+test('a seller product accepts only featuredByAdmin, and only from an admin', () => {
+  assert.deepEqual(sellerProductPatch({ featuredByAdmin: true }, true), { data: { featuredByAdmin: true } })
+  assert.deepEqual(sellerProductPatch({ featuredByAdmin: false }, true), { data: { featuredByAdmin: false } })
+  assert.deepEqual(sellerProductPatch({ featuredByAdmin: true }, false), { status: 403, error: 'Only an admin can feature a product' })
+})
+
+test('anything else sent for a seller product is refused, also beside featuredByAdmin', () => {
+  const refused = { status: 409, error: SELLER_PRODUCT_READ_ONLY }
+  assert.deepEqual(sellerProductPatch({ price: 1 }, true), refused)
+  assert.deepEqual(sellerProductPatch({ featuredByAdmin: true, price: 1 }, true), refused)
+  assert.deepEqual(sellerProductPatch({ isActive: false }, true), refused)
+  assert.deepEqual(sellerProductPatch({}, true), refused)
+  assert.deepEqual(sellerProductPatch(null, true), refused)
+  assert.deepEqual(sellerProductPatch({ featuredByAdmin: 'yes' }, true), { status: 400, error: 'featuredByAdmin must be true or false' })
+})
+
+test('the product page shows buy buttons unless the product is a seller\'s', () => {
+  assert.equal(orderingFor(null), 'open')
+  assert.equal(orderingFor('not-open'), 'not-open')
+  // A closed shop varies by the hour, so it is never baked into the cached page.
+  assert.equal(orderingFor('closed'), 'open')
+  assert.equal(orderingFor('hidden'), 'open')
+})
+
+test('with listings not live the house shop at its limit has no block and a seller product is hidden', () => {
+  const scope = scopeOf([house({ dailyOrderLimit: 1, ordersToday: 1 }), seller()], false)
+  assert.equal(blockFor(scope, 'house'), null)
+  assert.equal(blockFor(scope, null), null)
+  assert.equal(orderRefusal(blockFor(scope, 'v1'), 'Seller'), ITEM_UNAVAILABLE)
+})
+
+test('with listings live the house shop at its limit is refused by name and a seller product is not open', () => {
+  const scope = scopeOf([house({ dailyOrderLimit: 1, ordersToday: 1 }), seller()], true)
+  assert.equal(orderRefusal(blockFor(scope, 'house'), 'TrendWave'), 'TrendWave is not taking orders right now. Please remove its items and try again.')
+  assert.equal(blockFor(scope, null), 'closed')
+  assert.deepEqual(cartFlagBlock(blockFor(scope, 'v1'), 'Seller'), { reason: 'not-open', shopName: 'Seller' })
+})
+
+// scope.ts reads today's counts only when listings are live (or the preview forces them
+// live). These two tests are why that is safe: otherwise the counts change nothing.
+
+test('with listings not live the scope is the same whatever today\'s counts are', () => {
+  const shops = n => [house({ dailyOrderLimit: 1, ordersToday: n }), second(), { ...seller(), facts: facts({ dailyOrderLimit: 1, ordersToday: n }) }]
+  assert.deepEqual(
+    { ...scopeOf(shops(0), false), facts: null },
+    { ...scopeOf(shops(50), false), facts: null },
+  )
+})
+
+test('in legacy mode the scope is the same whatever today\'s counts are, with the switch on too', () => {
+  const shops = n => [{ ...house({ dailyOrderLimit: 1, ordersToday: n }), catalogBackfilledAt: null }, seller()]
+  for (const live of [false, true]) {
+    assert.deepEqual(
+      { ...scopeOf(shops(0), live), facts: null },
+      { ...scopeOf(shops(50), live), facts: null },
+    )
+  }
+})
+
+test('with listings live the counts decide: the same shop is open at zero and closed at its limit', () => {
+  assert.deepEqual(scopeOf([house({ dailyOrderLimit: 1, ordersToday: 0 })], true).orderShopIds, ['house'])
+  assert.deepEqual(scopeOf([house({ dailyOrderLimit: 1, ordersToday: 1 })], true).orderShopIds, [])
+})

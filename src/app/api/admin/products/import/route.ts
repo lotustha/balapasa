@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import * as XLSX from 'xlsx'
+import { getShopScope } from '@/lib/catalog/scope'
+import { isPlatformProduct } from '@/lib/catalog/shop-state'
 
 function slugify(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -23,6 +25,9 @@ export async function POST(req: NextRequest) {
   if (!rows.length) return Response.json({ error: 'Spreadsheet is empty' }, { status: 400 })
 
   const results = { created: 0, updated: 0, skipped: 0, errors: [] as string[] }
+  // Rows of the spreadsheet become the house shop's products; a seller's product is never
+  // rewritten from a spreadsheet, whatever SKU the row names.
+  const scope = await getShopScope()
 
   for (const row of rows) {
     const name = String(row['Name'] ?? '').trim()
@@ -84,16 +89,19 @@ export async function POST(req: NextRequest) {
       if (sku) {
         // Try upsert by SKU
         const existing = await prisma.product.findUnique({ where: { sku } })
-        if (existing) {
+        if (existing && !isPlatformProduct(scope, existing.shopId)) {
+          results.errors.push(`"${name}": SKU ${sku} belongs to a product copied from a seller's Daraz shop and was not changed`)
+          results.skipped++
+        } else if (existing) {
           await prisma.product.update({ where: { sku }, data: { ...data, slug: existing.slug } })
           results.updated++
         } else {
-          await prisma.product.create({ data: { ...data, sku, slug: slugify(name) + '-' + Date.now() } })
+          await prisma.product.create({ data: { ...data, sku, slug: slugify(name) + '-' + Date.now(), shopId: scope.houseShopId } })
           results.created++
         }
       } else {
         // Create without SKU
-        await prisma.product.create({ data })
+        await prisma.product.create({ data: { ...data, shopId: scope.houseShopId } })
         results.created++
       }
     } catch (e: unknown) {

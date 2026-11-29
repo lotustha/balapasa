@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getShopScope } from '@/lib/catalog/scope'
+import { isPlatformProduct, SELLER_PRODUCT_NOT_SOLD_HERE } from '@/lib/catalog/shop-state'
 
 interface POSItem { id: string; name: string; price: number; quantity: number; image?: string }
 
@@ -15,6 +17,17 @@ export async function POST(req: NextRequest) {
     const { items, subtotal, total, paymentMethod, customerName, customerPhone, discount, notes } = body
 
     if (!items?.length) return Response.json({ error: 'No items' }, { status: 400 })
+
+    // The till sells the platform's own stock. A line naming a seller's product is refused
+    // before anything is written. (An id that matches no product is left to today's handling.)
+    const scope = await getShopScope()
+    const owners = await prisma.product.findMany({
+      where: { id: { in: items.map(i => i.id).filter((id): id is string => typeof id === 'string') } },
+      select: { shopId: true },
+    })
+    if (owners.some(o => !isPlatformProduct(scope, o.shopId))) {
+      return Response.json({ error: SELLER_PRODUCT_NOT_SOLD_HERE }, { status: 400 })
+    }
 
     const order = await prisma.order.create({
       data: {

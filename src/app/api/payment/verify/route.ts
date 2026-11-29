@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payment'
 import { notifyPaymentReceipt } from '@/lib/notify-payment-receipt'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
 
@@ -56,6 +57,8 @@ export async function GET(req: NextRequest) {
         },
       })
       notifyPaymentReceipt({ orderId: transaction_uuid, method: 'ESEWA', transactionId: esewaTxn })
+      // A paid order counts for its shop's day. Never throws, never changes the redirect.
+      await settleOrderCount(transaction_uuid)
     } catch (e) {
       console.error('[eSewa] Failed to update order:', e)
     }
@@ -104,6 +107,7 @@ export async function GET(req: NextRequest) {
           },
         })
         notifyPaymentReceipt({ orderId: purchaseOrderId, method: 'KHALTI', transactionId: khaltiTxn })
+        await settleOrderCount(purchaseOrderId)
       }
     } catch (e) {
       console.error('[Khalti] Failed to update order:', e)

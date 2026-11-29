@@ -29,6 +29,7 @@ import SavedAddressPicker, { type SavedAddress } from '@/components/checkout/Sav
 import SaveMyInfoCheckbox from '@/components/checkout/SaveMyInfoCheckbox'
 import LoginPromptLink from '@/components/checkout/LoginPromptLink'
 import { matchBranchForAddress, rankBranches, type PndBranchLite } from '@/lib/pndBranchMatch'
+import { cartNotice } from '@/lib/catalog/shop-state'
 
 // PaymentMethod union lives in @/lib/features now; we import it as KnownPaymentMethod.
 
@@ -348,7 +349,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   // Per-item validation: detect products that were deleted, deactivated, or
   // ran out of stock between when the customer added them and now. Surfaced
   // as a banner so they fix the cart before the order POST returns 409.
-  const [cartValidity, setCartValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string }>>({})
+  const [cartValidity, setCartValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string }>>({})
   // Initialise with COD only so we never momentarily show eSewa/Khalti tiles
   // that then disappear when /api/store-config resolves with them disabled.
   // The fetch below adds wallets if the admin has them enabled.
@@ -929,7 +930,11 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
           for (const it of items) {
             const v = cartValidity[it.id]
             if (!v) continue
-            if (!v.active && !v.name) {
+            // A shop closed for the day, or one not open for ordering yet: say which.
+            const notice = cartNotice(v)
+            if (notice) {
+              stale.push({ id: it.id, name: v.name || it.name, reason: notice })
+            } else if (!v.active && !v.name) {
               stale.push({ id: it.id, name: it.name, reason: 'No longer available' })
             } else if (!v.active) {
               stale.push({ id: it.id, name: v.name || it.name, reason: 'Was taken off sale' })

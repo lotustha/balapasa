@@ -1101,7 +1101,7 @@ const DANGER_ACTIONS: {
 }[] = [
   { target: 'orders',       icon: ShoppingCart, title: 'Clear all orders',       desc: 'Deletes every order with its items, status history, return requests and order-code counters.' },
   { target: 'transactions', icon: Receipt,      title: 'Clear all transactions', desc: 'Deletes all financial records — the expense ledger, subscription invoices and gift-card redemptions.' },
-  { target: 'products',     icon: Package,      title: 'Clear all products',     desc: 'Deletes every product with its variants, options, inventory logs, reviews, Q&A and wishlist entries.' },
+  { target: 'products',     icon: Package,      title: 'Clear all products',     desc: 'Deletes every product of your own shops with its variants, options, inventory logs, reviews, Q&A and wishlist entries. Sellers’ catalogs are not touched.' },
   { target: 'customers',    icon: Users,        title: 'Clear all customers',    desc: 'Deletes all customer accounts AND every order they placed, plus their addresses, reviews and wishlists.' },
   { target: 'staff',        icon: UserCog,      title: 'Clear all staff',        desc: 'Deletes all staff, manager and admin accounts — except the one you are signed in with.' },
 ]
@@ -1216,6 +1216,7 @@ function DangerZone() {
               This permanently deletes{' '}
               <span className="font-bold text-slate-700">{counts?.[confirmFor] ?? 0} {confirmFor}</span>
               {confirmFor === 'customers' && ' and every order those customers placed'}
+              {confirmFor === 'products' && ' of your own shops (sellers’ catalogs are not touched)'}
               {' '}from the database. This cannot be undone.
             </p>
             <Label>Type <span className="font-mono text-red-600 lowercase">{confirmFor}</span> to confirm</Label>

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { blockFor } from '@/lib/catalog/shop-state'
 
 /**
  * Returns the current Deal of the Day — the product flagged with
@@ -27,7 +28,7 @@ export async function GET() {
         id: true, name: true, slug: true, price: true, salePrice: true,
         salePriceStartsAt: true, salePriceExpiresAt: true,
         stock: true, saleInitialStock: true, maxPerCustomerOnSale: true,
-        images: true, brand: true, description: true,
+        images: true, brand: true, description: true, shopId: true,
         shop: { select: PUBLIC_SHOP_SELECT },
       },
     })
@@ -42,7 +43,9 @@ export async function GET() {
     })
 
     // Only a live sale is picked above, so the price is sent as stored.
-    return Response.json({ deal: { ...deal, takingOrders: true } })
+    // The owner's id is read for the order gate only; the answer keeps the keys it had.
+    const { shopId, ...sent } = deal
+    return Response.json({ deal: { ...sent, takingOrders: blockFor(scope, shopId) === null } })
   } catch {
     return Response.json({ deal: null }, { status: 500 })
   }

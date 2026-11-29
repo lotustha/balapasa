@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { verifyToken, AUTH_COOKIE } from '@/lib/auth'
 import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
 import { getShopScope, visibleWhere } from '@/lib/catalog/scope'
+import { blockFor } from '@/lib/catalog/shop-state'
 
 async function getUserId(req: NextRequest): Promise<string | null> {
   const raw = req.headers.get('authorization')?.replace('Bearer ', '')
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
   // The sale price is sent as stored: this list never checked the sale window.
   const now = new Date()
   return NextResponse.json({
-    wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: true, maskEndedSale: false })),
+    wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: blockFor(scope, p.shopId) === null, maskEndedSale: false })),
   })
 }
 

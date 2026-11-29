@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { getShopScope, houseSql } from '@/lib/catalog/scope'
 import { CONTROL_KEY, parseControls } from '../../scripts/daraz/controls.mjs'
 
 export async function getDarazControls() {
@@ -40,17 +41,22 @@ export interface HeldPrice {
   changePercent: number; createdAt: Date
 }
 
-/** Price moves the sync is holding back: the newest hold per product that is still not the live price. */
-export function getHeldPrices(): Promise<HeldPrice[]> {
+/**
+ * Price moves the house shop's sync is holding back: the newest hold per product that is still
+ * not the live price. Rows and products of other shops are not read (a seller's shop has no hold).
+ */
+export async function getHeldPrices(): Promise<HeldPrice[]> {
+  const scope = await getShopScope()
   return prisma.$queryRaw<HeldPrice[]>`
     SELECT DISTINCT ON (h.sku)
            h.id, h.sku, h.name, h.old_price AS "oldPrice", h.new_price AS "newPrice",
            h.old_sale_price AS "oldSalePrice", h.new_sale_price AS "newSalePrice",
            h.change_percent AS "changePercent", h.created_at AS "createdAt"
       FROM price_history h
-      JOIN products p ON p.sku = h.sku
+      JOIN products p ON p.sku = h.sku AND ${houseSql(scope, 'p')}
      WHERE h.status = 'HELD'
-       AND NOT EXISTS (SELECT 1 FROM price_history n WHERE n.sku = h.sku AND n.created_at > h.created_at)
+       AND ${houseSql(scope, 'h')}
+       AND NOT EXISTS (SELECT 1 FROM price_history n WHERE n.sku = h.sku AND ${houseSql(scope, 'n')} AND n.created_at > h.created_at)
        AND (p.price <> h.new_price OR p.sale_price IS DISTINCT FROM h.new_sale_price)
      ORDER BY h.sku, h.created_at DESC
   `
