@@ -1,7 +1,8 @@
 /**
  * Proves, over HTTP against a running dev server, that one vendor's login cannot reach another
  * vendor's data, that each role is held to its abilities, and that suspending a vendor or removing
- * a member takes effect on the very next request.
+ * a member takes effect on the very next request. The same for printing: labels, invoices, pick
+ * lists, the printed marks and the "Not printed" list.
  *
  *   npm run dev                                   (in another terminal)
  *   node scripts/vendor/isolation-check.mjs [--base http://localhost:3000] [--keep]
@@ -9,6 +10,10 @@
  * It seeds two throwaway vendors (ISO Alpha, ISO Beta) with *.invalid email addresses, which the
  * app never sends mail to, and removes them at the end (--keep leaves them for inspection).
  * It refuses to run against anything but a local database.
+ *
+ * It never reaches Daraz. ISO Alpha's shops have no Daraz connection and ISO Beta's holds a marker
+ * that cannot be opened, so every label or invoice request here ends before a Daraz call; no
+ * check sends "ask", and no label or invoice is ever requested for a shop the check did not seed.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { config } from 'dotenv'
@@ -53,17 +58,43 @@ async function tokenFor(profile) {
   }
   return tokens.get(profile.id)
 }
-async function call(profile, method, path, body) {
-  const headers = {}
+async function send(profile, method, path, headers, body) {
   if (profile) headers.Authorization = `Bearer ${await tokenFor(profile)}`
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual' })
+  const res = await fetch(`${BASE}${path}`, { method, headers, body, redirect: 'manual' })
   const text = await res.text()
   bodies.push({ path: `${method} ${path}`, text })
   let json = null
   try { json = JSON.parse(text) } catch { /* not JSON */ }
-  return { status: res.status, json, text }
+  return { status: res.status, json, text, headers: res.headers }
 }
+async function call(profile, method, path, body, extraHeaders = {}) {
+  const headers = { ...extraHeaders }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  return send(profile, method, path, headers, body === undefined ? undefined : JSON.stringify(body))
+}
+/** A POST as the panel's hidden form sends it. */
+async function callForm(profile, path, fields, extraHeaders = {}) {
+  const headers = { ...extraHeaders, 'Content-Type': 'application/x-www-form-urlencoded' }
+  return send(profile, 'POST', path, headers, new URLSearchParams(fields).toString())
+}
+
+// ── Printing ────────────────────────────────────────────────────────────────
+const PRINT = '/api/vendor/orders/print', MARKS = '/api/vendor/orders/print-marks', TICKED = '/api/vendor/orders/ticked'
+const KINDS = ['label', 'invoice', 'pick-list']
+const header = (r, name) => r.headers.get(name) ?? ''
+/** An HTML page under the print headers, as every answer of the print route must be. */
+const isPage = r => header(r, 'content-type').startsWith('text/html') && header(r, 'content-security-policy').startsWith('sandbox')
+const print = (profile, kind, ids, more = {}) => call(profile, 'POST', PRINT, { kind, ids, ...more })
+const mark = (profile, orderIds, kind, printed) => call(profile, 'POST', MARKS, { orderIds, kind, printed })
+const marks = orderId => one('SELECT label_printed_at, invoice_printed_at, pick_list_printed_at FROM marketplace_orders WHERE id = $1', [orderId])
+const itemMarks = async orderId => (await q('SELECT label_printed_at FROM marketplace_order_items WHERE order_id = $1 ORDER BY external_item_id', [orderId])).map(i => i.label_printed_at)
+const unmarked = m => m !== null && m.label_printed_at === null && m.invoice_printed_at === null && m.pick_list_printed_at === null
+async function clearMarks(shopId) {
+  await db.query('UPDATE marketplace_orders SET label_printed_at = NULL, invoice_printed_at = NULL, pick_list_printed_at = NULL WHERE shop_id = $1', [shopId])
+  await db.query('UPDATE marketplace_order_items SET label_printed_at = NULL WHERE order_id IN (SELECT id FROM marketplace_orders WHERE shop_id = $1)', [shopId])
+}
+/** The Daraz order numbers on the "Not printed" list (or any orders list), sorted. */
+const numbers = r => (r.json?.orders ?? []).map(o => o.externalId).sort().join(' ')
 
 // ── Seed ────────────────────────────────────────────────────────────────────
 const TAG = 'isocheck'
@@ -101,12 +132,17 @@ async function member(vendorId, profileId, isOwner, grants = []) {
   for (const g of grants) await db.query('INSERT INTO shop_roles (id, member_id, shop_id, role) VALUES ($1, $2, $3, $4)', [createId(), m.id, g.shopId, g.role])
   return m
 }
-async function order(s, externalId) {
+async function order(s, externalId, { status = 'ready_to_ship', items } = {}) {
+  const list = items ?? [{ status }]
   const o = await one(
     `INSERT INTO marketplace_orders (id, shop, shop_id, external_id, status, items_count, total, customer_name, phone, city, address, placed_at, changed_at, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, 'pending', 1, 500, 'ISO Customer', '9811111111', 'Kathmandu', 'ISO Street', now(), now(), now(), now()) RETURNING id`,
-    [createId(), s.slug, s.id, externalId])
-  await db.query(`INSERT INTO marketplace_order_items (id, order_id, external_item_id, name, status) VALUES ($1, $2, $3, 'ISO item', 'pending')`, [createId(), o.id, `${externalId}-1`])
+     VALUES ($1, $2, $3, $4, $5, $6, 500, 'ISO Customer', '9811111111', 'Kathmandu', 'ISO Street', now(), now(), now(), now()) RETURNING id`,
+    [createId(), s.slug, s.id, externalId, items ? list.map(i => i.status).join(', ') : status, list.length])
+  for (const [n, item] of list.entries()) {
+    await db.query(
+      `INSERT INTO marketplace_order_items (id, order_id, external_item_id, name, sku, variation, status, tracking_code) VALUES ($1, $2, $3, 'ISO item', 'ISO-SKU', 'Red', $4, $5)`,
+      [createId(), o.id, `${externalId}-${n + 1}`, item.status, items ? `${externalId}-TRK${n + 1}` : `${externalId}-TRK`])
+  }
   return o
 }
 async function invite(vendorId, email, grants, invitedBy) {
@@ -137,7 +173,6 @@ try {
   await member(B.id, bOwner.id, true)
   const bManagerSeat = await member(B.id, bManager.id, false, [{ shopId: B1.id, role: 'MANAGER' }])
   const oA1 = await order(A1, 'ISO-A1-1'), oA2 = await order(A2, 'ISO-A2-1'), oB1 = await order(B1, 'ISO-B1-1')
-  void oA1
   const bInvite = await invite(B.id, mail('b-invitee'), [{ shopId: B1.id, role: 'PACKER' }], bOwner.id)
   // A sealed-looking token on B's shop: if any response ever carries it, that is a leak.
   const SECRET_MARK = `v1.${TAG}leak.${randomBytes(6).toString('hex')}`
@@ -150,19 +185,32 @@ try {
     members: await q('SELECT id, is_owner FROM vendor_members WHERE vendor_id = $1 ORDER BY id', [B.id]),
     roles: await q('SELECT r.shop_id, r.role FROM shop_roles r JOIN vendor_members m ON m.id = r.member_id WHERE m.vendor_id = $1 ORDER BY r.id', [B.id]),
     invites: await q('SELECT id, accepted_at FROM vendor_invites WHERE vendor_id = $1 ORDER BY id', [B.id]),
-    orders: await q('SELECT id, status FROM marketplace_orders WHERE shop_id = $1', [B1.id]),
+    orders: await q('SELECT id, status, label_printed_at, invoice_printed_at, pick_list_printed_at FROM marketplace_orders WHERE shop_id = $1', [B1.id]),
+    items: await q('SELECT i.id, i.label_printed_at FROM marketplace_order_items i JOIN marketplace_orders o ON o.id = i.order_id WHERE o.shop_id = $1 ORDER BY i.id', [B1.id]),
   })
   const beforeB = await snapshotB()
 
   // ── 1. Signed out, and people with no vendor ──────────────────────────────
   check('signed-out caller gets 401', (await call(null, 'GET', '/api/vendor/shops')).status === 401)
+  // A print opens in its own tab, so its refusal is a page a seller can read; the other two answer JSON.
+  for (const [how, r] of [['JSON', await print(null, 'pick-list', [oB1.id])], ['form', await callForm(null, PRINT, { kind: 'pick-list', ids: oB1.id })]]) {
+    check('signed-out print gets a readable page, not JSON', r.status === 401 && isPage(r) && r.json === null && r.text.includes('signed out'), `${how}: ${r.status} ${header(r, 'content-type')}`)
+  }
+  for (const [path, body] of [[MARKS, { orderIds: [oB1.id], kind: 'label', printed: true }], [TICKED, { orderIds: [oB1.id] }]]) {
+    const r = await call(null, 'POST', path, body)
+    check('signed-out caller gets 401', r.status === 401 && typeof r.json?.error === 'string', `POST ${path}: ${r.status}`)
+  }
   for (const [method, path, body] of [
     ['GET', '/api/vendor/shops'], ['POST', '/api/vendor/shops', { name: 'Nope' }], ['GET', '/api/vendor/orders'], ['GET', `/api/vendor/orders/${oB1.id}`],
     ['GET', '/api/vendor/sync-log'], ['GET', '/api/vendor/team'], ['POST', '/api/vendor/team/invites', { email: mail('x'), grants: [{ shopId: null, role: 'PACKER' }] }],
     ['GET', '/api/vendor/account'], ['PATCH', '/api/vendor/account', { phone: '9800000001' }], ['GET', `/api/vendor/shops/${B1.id}`],
     ['PATCH', `/api/vendor/shops/${B1.id}`, { name: 'Hijack' }], ['DELETE', `/api/vendor/shops/${B1.id}`], ['DELETE', `/api/vendor/team/members/${bManagerSeat.id}`],
+    ...KINDS.map(kind => ['POST', PRINT, { kind, ids: [oB1.id] }]),
+    ['POST', MARKS, { orderIds: [oB1.id], kind: 'label', printed: true }], ['POST', TICKED, { orderIds: [oB1.id] }],
   ]) {
-    check(`a customer with no vendor is refused ${method} ${path}`, (await call(outsider, method, path, body)).status === 403)
+    const r = await call(outsider, method, path, body)
+    // The print route's refusal is a page, as every answer of it is.
+    check(`a customer with no vendor is refused ${method} ${path}`, r.status === 403 && (path !== PRINT || (isPage(r) && !r.text.includes('ISO-B1-1'))), `${body?.kind ?? ''} ${r.status}`)
   }
   const outsiderMe = await call(outsider, 'GET', '/api/vendor/me')
   check('a customer with no vendor sees no vendor in /me', outsiderMe.status === 200 && outsiderMe.json?.vendor === null)
@@ -196,6 +244,92 @@ try {
   check('owner of A cannot switch into B', (await call(aOwner, 'POST', '/api/vendor/switch', { vendorId: B.id })).status === 403)
   const aTeam = await call(aOwner, 'GET', '/api/vendor/team')
   check('owner of A: the team list holds only A\'s people', aTeam.status === 200 && aTeam.json.members.length === 2 && !aTeam.text.includes(mail('b-')))
+
+  // Printing. None of this reaches Daraz: A's shops are not connected, and B's tokens cannot be opened.
+  for (const kind of KINDS) {
+    const r = await print(aOwner, kind, [oB1.id])
+    check('owner of A cannot print B\'s order', r.status === 404 && isPage(r) && !r.text.includes('ISO-B1-1'), `${kind}: ${r.status}`)
+  }
+  const mixedIds = [oA1.id, oA2.id, oB1.id]
+  const onlyA = r => r.status === 200 && r.text.includes('ISO-A1-1') && r.text.includes('ISO-A2-1') && !r.text.includes('ISO-B1-1') && !r.text.includes(B1.name) && !r.text.includes('ISO Street')
+  const pick = await print(aOwner, 'pick-list', mixedIds)
+  check('owner of A printing a mixed pick list gets only A\'s orders', onlyA(pick), `${pick.status}`)
+  const csp = header(pick, 'content-security-policy')
+  // Our pick list carries two <meta> tags of its own, the character set and the viewport: those two and no other.
+  const metas = pick.text.match(/<meta[^>]*>/gi) ?? []
+  check('a pick list is served locked down',
+    csp.startsWith('sandbox') && !csp.includes('allow-same-origin') && csp.includes('script-src \'nonce-') && header(pick, 'cache-control') === 'no-store'
+    && pick.text.split(/<meta/i).length - 1 === 2 && metas.join('') === '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' && !/http-equiv/i.test(pick.text),
+    `${csp.slice(0, 40)} | ${header(pick, 'cache-control')} | ${metas.join('')}`)
+  check('printing marks only the caller\'s orders',
+    (await marks(oA1.id)).pick_list_printed_at !== null && (await marks(oA2.id)).pick_list_printed_at !== null && unmarked(await marks(oB1.id)) && (await itemMarks(oB1.id)).every(m => m === null))
+  const repeat = await print(aOwner, 'pick-list', [oA1.id])
+  const reprinted = await print(aOwner, 'pick-list', [oA1.id], { reprint: '1' })
+  check('an order already printed is left out unless "print again" is chosen',
+    repeat.status === 409 && isPage(repeat) && repeat.text.includes('Already printed at') && reprinted.status === 200 && reprinted.text.includes('ISO-A1-1'), `${repeat.status} then ${reprinted.status}`)
+  const byForm = await callForm(aOwner, PRINT, { kind: 'pick-list', ids: mixedIds.join(','), paper: '', reprint: '1', ask: '' })
+  check('a pick list by form post works the same', onlyA(byForm) && isPage(byForm), `${byForm.status}`)
+
+  const markB = await mark(aOwner, [oB1.id], 'label', true)
+  const markMixed = await mark(aOwner, [oA2.id, oB1.id], 'label', true)
+  const a2Items = await itemMarks(oA2.id)
+  check('owner of A cannot mark B\'s order',
+    markB.status === 404 && markMixed.status === 200 && markMixed.json?.updated === 1 && a2Items.length === 1 && a2Items.every(m => m !== null) && (await marks(oA2.id)).label_printed_at !== null
+    && unmarked(await marks(oB1.id)) && (await itemMarks(oB1.id)).every(m => m === null), `${markB.status} then ${markMixed.status} ${markMixed.text.slice(0, 60)}`)
+  for (const kind of ['invoice', 'pick-list']) {
+    check('owner of A cannot mark B\'s order', (await mark(aOwner, [oB1.id], kind, true)).status === 404 && (await mark(aOwner, [oB1.id], kind, false)).status === 404, kind)
+  }
+  const ticked = await call(aOwner, 'POST', TICKED, { orderIds: [oA1.id, oB1.id] })
+  check('owner of A asking about ticked orders sees only their own',
+    ticked.status === 200 && ticked.json?.orders?.length === 1 && ticked.json.orders[0].id === oA1.id && ticked.json.shops.every(sh => sh.id === A1.id)
+    && !ticked.text.includes('ISO-B1-1') && !ticked.text.includes(B1.name) && !ticked.text.includes(B1.id), `${ticked.status}`)
+  for (const kind of KINDS) {
+    const r = await call(aOwner, 'GET', `/api/vendor/orders?unprinted=${kind}&shopId=${B1.id}`)
+    check('owner of A filtering "not printed" by B\'s shop gets nothing', r.status === 200 && r.json.total === 0 && r.json.orders.length === 0, `${kind}: ${r.status}`)
+  }
+
+  // Two more orders in A1, seeded only now so the counts above are untouched; removed again below.
+  await clearMarks(A1.id)
+  const oA1s = await order(A1, 'ISO-A1-SHIPPED', { status: 'shipped' })
+  const oA1m = await order(A1, 'ISO-A1-MIXED', { items: [{ status: 'ready_to_ship' }, { status: 'canceled' }] })
+  const todo = kind => call(aOwner, 'GET', `/api/vendor/orders?unprinted=${kind}&shopId=${A1.id}`)
+  const TODO = 'ISO-A1-1 ISO-A1-MIXED'
+  const todoLabel = await todo('label')
+  check('"not printed" is a to-do list', todoLabel.status === 200 && todoLabel.json.total === 2 && numbers(todoLabel) === TODO, `label: ${numbers(todoLabel)}`)
+  // The mixed order's status contains "cancel", so Open alone would hide it: while "Not printed" is on, Open is ignored.
+  const todoOpen = await call(aOwner, 'GET', `/api/vendor/orders?unprinted=label&shopId=${A1.id}&state=open`)
+  const openOnly = await call(aOwner, 'GET', `/api/vendor/orders?shopId=${A1.id}&state=open`)
+  check('"not printed" is a to-do list', todoOpen.status === 200 && numbers(todoOpen) === TODO && !numbers(openOnly).includes('ISO-A1-MIXED'), `label with state=open: ${numbers(todoOpen)} | open alone: ${numbers(openOnly)}`)
+  for (const kind of ['pick-list', 'invoice']) {
+    const r = await todo(kind)
+    check('"not printed" is a to-do list', r.status === 200 && numbers(r) === TODO, `${kind}: ${numbers(r)}`)
+  }
+  const handOn = await mark(aOwner, [oA1.id], 'label', true)
+  const afterOn = await todo('label')
+  const handOff = await mark(aOwner, [oA1.id], 'label', false)
+  const afterOff = await todo('label')
+  check('marking a label by hand takes the order off the to-do list and unmarking brings it back',
+    handOn.status === 200 && numbers(afterOn) === 'ISO-A1-MIXED' && handOff.status === 200 && numbers(afterOff) === TODO
+    && (await itemMarks(oA1.id)).every(m => m === null) && (await marks(oA1.id)).label_printed_at === null, `${handOn.status} "${numbers(afterOn)}" then ${handOff.status} "${numbers(afterOff)}"`)
+
+  for (const kind of ['label', 'invoice']) {
+    const r = await print(aOwner, kind, [oA1.id])
+    check(`a${kind === 'label' ? '' : 'n'} ${kind} for a shop that is not connected ends before Daraz`,
+      r.status === 409 && isPage(r) && r.text.includes('not connected to Daraz') && unmarked(await marks(oA1.id)) && (await itemMarks(oA1.id)).every(m => m === null), `${r.status}`)
+  }
+  const shippedLabel = await print(aOwner, 'label', [oA1s.id])
+  check('a label for an order that already shipped is not asked for', shippedLabel.status === 409 && shippedLabel.text.includes('already been shipped') && unmarked(await marks(oA1s.id)), `${shippedLabel.status}`)
+  for (const kind of ['label', 'invoice']) {
+    const r = await print(bOwner, kind, [oB1.id])
+    check(`a shop whose tokens cannot be opened fails closed${kind === 'label' ? '' : ' (invoice)'}`,
+      r.status === 503 && isPage(r) && r.text.includes('not set up on this server') && !r.text.includes(SECRET_MARK) && unmarked(await marks(oB1.id)) && (await itemMarks(oB1.id)).every(m => m === null), `${r.status}`)
+  }
+  const fromElsewhere = await call(aOwner, 'POST', PRINT, { kind: 'pick-list', ids: [oA1.id] }, { 'Sec-Fetch-Site': 'cross-site' })
+  check('a print request from another site is refused',
+    fromElsewhere.status === 403 && isPage(fromElsewhere) && fromElsewhere.text.includes('not started from the orders list') && (await marks(oA1.id)).pick_list_printed_at === null, `${fromElsewhere.status}`)
+  await db.query('DELETE FROM marketplace_orders WHERE id = ANY($1::text[])', [[oA1s.id, oA1m.id]])
+  await clearMarks(A1.id)
+  // Also proves that no printed mark reached B's orders or items.
   check('nothing of B changed', (await snapshotB()) === beforeB)
 
   // ── 3. A packer held to "orders of my shop" ───────────────────────────────
@@ -217,6 +351,29 @@ try {
   check('packer cannot promote themselves', (await call(aPacker, 'PATCH', `/api/vendor/team/members/${aPackerSeat.id}`, { isOwner: true })).status === 403)
   check('packer cannot read the account', (await call(aPacker, 'GET', '/api/vendor/account')).status === 403)
   check('packer cannot change the account', (await call(aPacker, 'PATCH', '/api/vendor/account', { phone: '9800000002' })).status === 403)
+  const a2Marks = async () => JSON.stringify([await marks(oA2.id), await itemMarks(oA2.id)])
+  const a2Before = await a2Marks()
+  const packerPick = await print(aPacker, 'pick-list', [oA1.id])
+  check('packer can print a pick list for their shop', packerPick.status === 200 && packerPick.text.includes('ISO-A1-1') && (await marks(oA1.id)).pick_list_printed_at !== null, `${packerPick.status}`)
+  const packerMark = await mark(aPacker, [oA1.id], 'invoice', true)
+  check('packer can mark their shop\'s order', packerMark.status === 200 && packerMark.json?.updated === 1 && (await marks(oA1.id)).invoice_printed_at !== null, `${packerMark.status}`)
+  for (const kind of KINDS) {
+    const r = await print(aPacker, kind, [oA2.id])
+    check('packer cannot print an order of the other shop', r.status === 404 && isPage(r) && !r.text.includes('ISO-A2-1'), `${kind}: ${r.status}`)
+  }
+  const packerMixed = await print(aPacker, 'pick-list', [oA1.id, oA2.id], { reprint: '1' })
+  check('packer printing a mixed pick list gets only their shop', packerMixed.status === 200 && packerMixed.text.includes('ISO-A1-1') && !packerMixed.text.includes('ISO-A2-1') && !packerMixed.text.includes(A2.name), `${packerMixed.status}`)
+  for (const kind of KINDS) {
+    const r = await mark(aPacker, [oA2.id], kind, true)
+    check('packer cannot mark an order of the other shop', r.status === 404 && (await a2Marks()) === a2Before, `${kind}: ${r.status}`)
+  }
+  const packerBoth = await mark(aPacker, [oA1.id, oA2.id], 'label', true)
+  check('packer cannot mark an order of the other shop', packerBoth.status === 200 && packerBoth.json?.updated === 1 && (await a2Marks()) === a2Before, `mixed: ${packerBoth.status} ${packerBoth.text.slice(0, 60)}`)
+  const packerTicked = await call(aPacker, 'POST', TICKED, { orderIds: [oA2.id] })
+  check('packer asking about a ticked order of the other shop gets nothing',
+    packerTicked.status === 200 && packerTicked.json?.orders?.length === 0 && packerTicked.json.shops.length === 0 && !packerTicked.text.includes('ISO-A2-1') && !packerTicked.text.includes(A2.name), `${packerTicked.status}`)
+  const packerTodo = await call(aPacker, 'GET', `/api/vendor/orders?unprinted=pick-list&shopId=${A2.id}`)
+  check('packer filtering "not printed" by the other shop gets nothing', packerTodo.status === 200 && packerTodo.json.total === 0, `${packerTodo.status}`)
   const a1Now = await one('SELECT name, status FROM shops WHERE id = $1', [A1.id])
   check('the packer\'s attempts changed nothing', a1Now.name === 'ISO A1' && a1Now.status === 'ACTIVE' && (await q('SELECT 1 FROM shops WHERE vendor_id = $1', [A.id])).length === 2)
 
@@ -310,6 +467,14 @@ try {
   check('a suspended vendor\'s owner is refused at once', locked.status === 403 && locked.json?.status === 'SUSPENDED')
   check('a suspended vendor\'s packer is refused at once', (await call(aPacker, 'GET', '/api/vendor/orders')).status === 403)
   check('a suspended vendor\'s owner cannot add a shop', (await call(aOwner, 'POST', '/api/vendor/shops', { name: 'While suspended' })).status === 403)
+  await clearMarks(A1.id)
+  for (const kind of KINDS) {
+    const r = await print(aPacker, kind, [oA1.id], { reprint: '1' })
+    check('a suspended vendor\'s packer cannot print', r.status === 403 && isPage(r) && !r.text.includes('ISO-A1-1'), `${kind}: ${r.status}`)
+  }
+  check('a suspended vendor\'s packer cannot mark', (await mark(aPacker, [oA1.id], 'pick-list', true)).status === 403)
+  check('a suspended vendor\'s packer cannot ask about ticked orders', (await call(aPacker, 'POST', TICKED, { orderIds: [oA1.id] })).status === 403)
+  check('nothing was marked while A was suspended', unmarked(await marks(oA1.id)) && (await itemMarks(oA1.id)).every(m => m === null))
   const syncable = await q(
     `SELECT s.id FROM shops s JOIN vendors v ON v.id = s.vendor_id JOIN daraz_connections c ON c.shop_id = s.id
       WHERE c.status = 'CONNECTED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE' AND v.id = ANY($1::text[])`, [[A.id, B.id]])
@@ -320,6 +485,12 @@ try {
   check('before removal the packer is let in', (await call(aPacker, 'GET', '/api/vendor/orders')).status === 200)
   check('the owner removes the packer', (await call(aOwner, 'DELETE', `/api/vendor/team/members/${aPackerSeat.id}`)).status === 200)
   check('a removed member is refused at once', (await call(aPacker, 'GET', '/api/vendor/orders')).status === 403)
+  for (const kind of KINDS) {
+    const r = await print(aPacker, kind, [oA1.id], { reprint: '1' })
+    check('a removed member cannot print', r.status === 403 && isPage(r) && !r.text.includes('ISO-A1-1'), `${kind}: ${r.status}`)
+  }
+  check('a removed member cannot mark or ask about ticked orders',
+    (await mark(aPacker, [oA1.id], 'pick-list', true)).status === 403 && (await call(aPacker, 'POST', TICKED, { orderIds: [oA1.id] })).status === 403 && unmarked(await marks(oA1.id)))
 
   // ── 9. The admin API shows vendors but never their tokens ─────────────────
   const adminView = await call(admin, 'GET', `/api/admin/vendors/${B.id}`)
