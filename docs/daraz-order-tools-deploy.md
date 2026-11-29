@@ -153,10 +153,12 @@ number here, and watch the Sync log on the first busy day:
 Signed in as an admin, on the live site. This step reads real labels from Daraz and changes
 nothing there.
 
-The check against the real Daraz shop on a developer machine (Task 9 of the plan, which also
-tries the label printer, A4 and a phone) had not been done when this note was written. If it is
-still not done, this step is the first time a real Daraz document goes through this code: do it
-with one order, before telling anyone who packs.
+On 2026-11-30 real TrendWave labels and invoices were put through this code on a developer
+machine, on screen and as PDF: the layout, the barcodes and the printed marks were right on A4,
+one label a sheet and two a sheet. What has not been done is paper: this step is the first time
+a label goes through your printer. Do it with one order, scan the barcode from the paper with a
+phone, and only then tell anyone who packs. Try "A4, two labels a sheet" with two orders as
+well; if your printer cuts a label off at the edge, use "A4, one label a sheet".
 
 1. Open `/vendor/orders`. The line under the title says when the orders were last copied.
 2. Tick one ready-to-ship order of TrendWave or Bala Pasa. Press **Print**, choose Shipping

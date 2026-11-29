@@ -195,6 +195,29 @@ shop (Task 9) or, for the three about the server (9, 10 and 14), by the deployme
 15. **The size of the owner's label stock.** Until it is known, the label printer's own page
     size is used and no size is forced.
 
+#### Checked on 2026-11-30 against TrendWave (read-only, on screen and as PDF)
+
+Run through the print route on a developer machine with four ready-to-ship orders. Nothing was
+changed on Daraz, the two connection rows were identical before and after, and no fetched
+document was kept.
+
+- **2, settled:** an order with two items packed together gave one label. No switch needed.
+- **5 and 7, partly:** the labels drew completely with Daraz's script blocked: both barcodes and
+  the QR code are ready-made images. With no doctype the layout is right, so `DARAZ_DOCTYPE`
+  stays empty. Not yet done: paper through a real printer, a barcode scanned from paper, an
+  Android phone.
+- **11, settled for this courier template:** labels were matched by tracking number and invoices
+  by order number, and the orders were marked by themselves.
+- **15, answered by the owner:** printing is mostly on A4. A4 is now the paper chosen first, and
+  "A4, two labels a sheet" was added: A4 on its side, two labels side by side, a new sheet
+  after every second label. Three labels came out on two sheets; one a sheet gave three.
+- **The print page:** two meta tags, both ours; one script, ours; reading `document.cookie`
+  is refused; `fetch` to the site is blocked.
+
+Still open: 1 (more than a handful of ids in one call), 3, 4, 6, 12 and 13, which need more open
+orders than the local copy held, a cancelled order or a pending one; and 9, 10 and 14, which are
+answered on the server.
+
 ## Approaches considered
 
 ### (a) How the web server gets a Daraz document without becoming a token renewer
