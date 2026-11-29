@@ -9,7 +9,7 @@ import { prisma } from '@/lib/prisma'
 import { signToken } from '@/lib/auth'
 import { searchProductIds } from '@/lib/product-search'
 import { parseMaintenance } from '@/lib/site-settings-shared'
-import { getHeldPrices } from '@/lib/daraz-admin'
+import { getHeldPrices, getPlatformShops } from '@/lib/daraz-admin'
 
 export interface BotReply { text: string; confirm?: boolean }
 
@@ -167,16 +167,18 @@ async function statusCommand(verb: string, arg: string, confirmed: boolean, orig
 }
 
 async function darazCommand(): Promise<string> {
+  // The owner's own shops only: other vendors' orders are not the bot's to report.
+  const platformShops = await getPlatformShops()
   const [stats, held, runs] = await Promise.all([
     prisma.$queryRaw<{ shop: string; open: bigint; today: bigint }[]>`
       SELECT shop,
              count(*) FILTER (WHERE status !~* 'cancel|returned|failed|delivered|lost|damaged|shipped_back') AS open,
              count(*) FILTER (WHERE placed_at >= ${new Date(Date.now() - DAY_MS)}) AS today
-        FROM marketplace_orders GROUP BY shop ORDER BY shop`,
+        FROM marketplace_orders WHERE shop = ANY(${platformShops.map(s => s.slug)}) GROUP BY shop ORDER BY shop`,
     getHeldPrices(),
     prisma.syncRun.findMany({ where: { status: 'FAILED', startedAt: { gte: new Date(Date.now() - DAY_MS) } }, select: { job: true } }),
   ])
-  const label: Record<string, string> = { balapasa: 'Bala Pasa', trendwave: 'TrendWave' }
+  const label: Record<string, string> = Object.fromEntries(platformShops.map(s => [s.slug, s.name]))
   return [
     'Daraz',
     ...stats.map(s => `${label[s.shop] ?? s.shop}: ${Number(s.open)} open order${Number(s.open) === 1 ? '' : 's'}, ${Number(s.today)} in the last 24 hours`),

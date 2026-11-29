@@ -13,14 +13,15 @@ interface Job { job: JobId; label: string; schedule: string; enabled: boolean; r
 interface Run { id: string; job: JobId; status: string; trigger: string; changes: number; summary: string; startedAt: string }
 interface Held { id: string; sku: string; name: string; oldPrice: number; newPrice: number; oldSalePrice: number | null; newSalePrice: number | null; changePercent: number; createdAt: string }
 interface PriceRow extends Held { status: string; source: string }
-interface Overview { canAct: boolean; jobs: Job[]; runs: Run[]; held: Held[]; prices: PriceRow[]; orderStats: { shop: string; total: number; open: number; today: number }[] }
+interface Overview { canAct: boolean; jobs: Job[]; runs: Run[]; held: Held[]; prices: PriceRow[]; orderStats: { shop: string; total: number; open: number; today: number }[]; shopLabels?: Record<string, string> }
 interface OrderItem { id: string; name: string; variation: string; image: string | null; paidPrice: number; status: string; trackingCode: string; cancelReason: string; productUrl: string | null }
 interface Order { id: string; shop: string; externalId: string; status: string; total: number; shippingFee: number; paymentMethod: string; customerName: string; phone: string; city: string; address: string; placedAt: string; items: OrderItem[] }
-interface OrderPage { orders: Order[]; total: number; page: number; totalPages: number; shops: string[] }
+interface OrderPage { orders: Order[]; total: number; page: number; totalPages: number; shops: string[]; shopLabels?: Record<string, string> }
 
 const TABS = [['overview', 'Overview'], ['prices', 'Prices'], ['orders', 'Orders']] as const
 type Tab = typeof TABS[number][0]
-const SHOP_LABEL: Record<string, string> = { balapasa: 'Bala Pasa', trendwave: 'TrendWave' }
+// Shop names come from the server (the shops table); a slug is shown only if one is missing.
+const shopName = (labels: Record<string, string> | undefined, slug: string) => labels?.[slug] ?? slug
 const JOB_LABEL: Record<JobId, string> = { website: 'Website sync', mirror: 'Daraz shop sync', orders: 'Daraz orders' }
 const POLL_MS = 4000
 
@@ -138,7 +139,7 @@ export default function DarazPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               {data.orderStats.map(s => (
                 <button key={s.shop} onClick={() => setTab('orders')} className={`${card} p-5 text-left hover:border-primary/40 cursor-pointer`}>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{SHOP_LABEL[s.shop] ?? s.shop} orders</p>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{shopName(data.shopLabels, s.shop)} orders</p>
                   <p className="mt-1 text-sm text-slate-700"><span className="font-heading font-extrabold text-2xl text-slate-900">{s.open}</span> open · {s.today} in the last 24 hours · {s.total} stored</p>
                 </button>
               ))}
@@ -267,7 +268,7 @@ function OrdersTab() {
       <div className="flex flex-col lg:flex-row lg:items-center gap-3">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Shop">
           <button onClick={() => pick(() => setShop(''))} aria-pressed={shop === ''} className={chip(shop === '')}>All shops</button>
-          {(data?.shops ?? []).map(s => <button key={s} onClick={() => pick(() => setShop(s))} aria-pressed={shop === s} className={chip(shop === s)}>{SHOP_LABEL[s] ?? s}</button>)}
+          {(data?.shops ?? []).map(s => <button key={s} onClick={() => pick(() => setShop(s))} aria-pressed={shop === s} className={chip(shop === s)}>{shopName(data?.shopLabels, s)}</button>)}
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Order state">
           {[['', 'Any state'], ['open', 'Open'], ['closed', 'Closed']].map(([id, label]) => (
@@ -286,14 +287,14 @@ function OrdersTab() {
 
       {data && (
         <section className={card} aria-label="Daraz orders">
-          {data.shops.length === 0 ? <p className="px-5 py-10 text-center text-sm text-slate-400">Daraz orders are switched off for both shops in Settings → Daraz.</p>
+          {data.shops.length === 0 ? <p className="px-5 py-10 text-center text-sm text-slate-400">Daraz orders are paused for every shop. Resume a shop from Vendors.</p>
             : data.orders.length === 0 ? <p className="px-5 py-10 text-center text-sm text-slate-400">No Daraz orders match.</p> : (
               <ul className="divide-y divide-slate-50">
                 {data.orders.map(o => (
                   <li key={o.id}>
                     <button onClick={() => setOpen(open === o.id ? null : o.id)} aria-expanded={open === o.id}
                       className="w-full grid grid-cols-[1fr_auto] sm:grid-cols-[9rem_1fr_auto_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 text-left hover:bg-slate-50 cursor-pointer">
-                      <span className="text-xs text-slate-500"><span className="block font-bold text-slate-700">{SHOP_LABEL[o.shop] ?? o.shop}</span>{when(o.placedAt)}</span>
+                      <span className="text-xs text-slate-500"><span className="block font-bold text-slate-700">{shopName(data.shopLabels, o.shop)}</span>{when(o.placedAt)}</span>
                       <span className="min-w-0 order-3 sm:order-none col-span-2 sm:col-span-1">
                         <span className="block text-sm font-semibold text-slate-800 truncate">{o.items[0]?.name ?? `Order ${o.externalId}`}{o.items.length > 1 && <span className="text-slate-400 font-normal"> +{o.items.length - 1} more</span>}</span>
                         <span className="block text-[11px] text-slate-400 truncate">#{o.externalId} · {o.customerName || 'No name'}{o.city && ` · ${o.city}`}</span>

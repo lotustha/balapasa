@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
-import { DARAZ_JOBS, getDarazControls, getHeldPrices, type DarazJob } from '@/lib/daraz-admin'
+import { DARAZ_JOBS, getDarazControls, getHeldPrices, getPlatformShops, type DarazJob } from '@/lib/daraz-admin'
 import { isJobRunning } from './run/jobs'
 
 export const dynamic = 'force-dynamic'
@@ -11,16 +11,20 @@ export async function GET() {
   const guard = await requireRole('MANAGER')
   if ('error' in guard) return guard.error
 
+  // Only the platform's own shops: runs and orders of other vendors' shops belong to their panel.
+  const shops = await getPlatformShops()
+  const slugs = shops.map(s => s.slug)
+  const shopIds = shops.map(s => s.id).filter((id): id is string => Boolean(id))
   const [controls, runs, held, prices, orderStats, quiet] = await Promise.all([
     getDarazControls(),
-    prisma.syncRun.findMany({ orderBy: { startedAt: 'desc' }, take: 40 }),
+    prisma.syncRun.findMany({ where: { OR: [{ shopId: null }, { shopId: { in: shopIds } }] }, orderBy: { startedAt: 'desc' }, take: 40 }),
     getHeldPrices(),
     prisma.priceHistory.findMany({ where: { status: 'APPLIED' }, orderBy: { createdAt: 'desc' }, take: 40 }),
     prisma.$queryRaw<{ shop: string; total: bigint; open: bigint; today: bigint }[]>`
       SELECT shop, count(*) AS total,
              count(*) FILTER (WHERE status !~* 'cancel|returned|failed|delivered|lost|damaged|shipped_back') AS open,
              count(*) FILTER (WHERE placed_at >= ${new Date(Date.now() - 86_400_000)}) AS today
-        FROM marketplace_orders GROUP BY shop`,
+        FROM marketplace_orders WHERE shop = ANY(${slugs}) GROUP BY shop`,
     prisma.appSetting.findUnique({ where: { key: 'daraz.orders.lastQuietRun' } }).catch(() => null),
   ])
 
@@ -45,5 +49,6 @@ export async function GET() {
     held,
     prices,
     orderStats: orderStats.map(s => ({ shop: s.shop, total: Number(s.total), open: Number(s.open), today: Number(s.today) })),
+    shopLabels: Object.fromEntries(shops.map(s => [s.slug, s.name])),
   })
 }

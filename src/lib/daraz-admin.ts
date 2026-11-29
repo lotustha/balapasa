@@ -6,6 +6,26 @@ export async function getDarazControls() {
   return parseControls(row?.value)
 }
 
+export interface PlatformShop { id: string | null; slug: string; name: string; paused: boolean }
+
+/**
+ * The platform's own Daraz shops, for the admin Daraz page and the WhatsApp bot. They are the shops
+ * of the vendor flagged is_platform; before scripts/vendor/migrate-platform.mjs has created those
+ * rows, the two original shops are answered from the old per-shop switches.
+ */
+export async function getPlatformShops(): Promise<PlatformShop[]> {
+  const shops = await prisma.shop.findMany({
+    where: { vendor: { isPlatform: true }, status: { not: 'ARCHIVED' } },
+    select: { id: true, slug: true, name: true, status: true }, orderBy: { name: 'asc' },
+  }).catch(() => [])
+  if (shops.length) return shops.map(s => ({ id: s.id, slug: s.slug, name: s.name, paused: s.status === 'PAUSED' }))
+  const controls = await getDarazControls()
+  return [
+    { id: null, slug: 'balapasa', name: 'Bala Pasa', paused: !controls.ordersBalapasa },
+    { id: null, slug: 'trendwave', name: 'TrendWave', paused: !controls.ordersTrendwave },
+  ]
+}
+
 export const DARAZ_JOBS = {
   website: { label: 'Website sync',    script: 'daily-sync.mjs',  schedule: 'Daily, 06:15' },
   mirror:  { label: 'Daraz shop sync', script: 'mirror-sync.mjs', schedule: 'Daily, 06:30' },

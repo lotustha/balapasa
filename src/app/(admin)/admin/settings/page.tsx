@@ -1853,8 +1853,6 @@ const DARAZ_MIRROR: [DarazSwitch, string, string][] = [
 ]
 
 const DARAZ_ORDERS: [DarazSwitch, string, string][] = [
-  ['ordersBalapasa',  'Bala Pasa shop orders',  'Copy and show orders placed in your Bala Pasa shop on Daraz.'],
-  ['ordersTrendwave', 'TrendWave shop orders',  'Copy and show orders placed in the TrendWave shop on Daraz.'],
   ['ordersAlert',     'WhatsApp message for a new Daraz order', 'One message when new orders arrive. Off: orders still appear on the Daraz page.'],
 ]
 
@@ -1941,12 +1939,16 @@ function DarazSection({ saving, saved, onSave }: {
 
       <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
         <DarazSwitchRow first title="Daraz orders" checked={c.ordersSync} onChange={v => set('ordersSync', v)}
-          hint="Master switch. Off: no Daraz orders are copied, for either shop. Orders already copied stay." />
+          hint="Master switch. Off: no Daraz orders are copied, for any shop of any vendor. Orders already copied stay." />
         <fieldset disabled={!c.ordersSync} className="space-y-5 pt-5 border-t border-slate-100 disabled:opacity-50">
           <legend className="sr-only">Which Daraz orders to copy</legend>
           {DARAZ_ORDERS.map(([key, title, hint], i) => (
             <DarazSwitchRow key={key} first={i === 0} title={title} hint={hint} checked={c[key]} onChange={v => set(key, v)} />
           ))}
+          <p className="pt-5 border-t border-slate-100 text-sm text-slate-500">
+            To stop copying one shop&apos;s Daraz orders, pause that shop from{' '}
+            <a href="/admin/vendors" className="font-semibold text-primary underline underline-offset-2">Vendors</a>.
+          </p>
         </fieldset>
       </div>
 

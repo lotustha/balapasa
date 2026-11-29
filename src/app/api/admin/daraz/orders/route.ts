@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
-import { getDarazControls } from '@/lib/daraz-admin'
+import { getPlatformShops } from '@/lib/daraz-admin'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,9 +15,11 @@ export async function GET(req: NextRequest) {
   if ('error' in guard) return guard.error
 
   const sp = req.nextUrl.searchParams
-  const controls = await getDarazControls()
-  // A shop whose orders are switched off is hidden here too, not just left unsynced.
-  const shops = [controls.ordersBalapasa && 'balapasa', controls.ordersTrendwave && 'trendwave'].filter((s): s is string => Boolean(s))
+  // The platform's own shops only: other vendors' orders belong to their panel. A paused shop is
+  // hidden here too, not just left unsynced.
+  const live = (await getPlatformShops()).filter(s => !s.paused)
+  const shops = live.map(s => s.slug)
+  const shopLabels = Object.fromEntries(live.map(s => [s.slug, s.name]))
   const shop = sp.get('shop')
   const state = sp.get('state') // open | closed | null
   const q = (sp.get('q') ?? '').trim().slice(0, 60)
@@ -45,5 +47,5 @@ export async function GET(req: NextRequest) {
     }),
     prisma.marketplaceOrder.count({ where }),
   ])
-  return Response.json({ orders, total, page, totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)), shops })
+  return Response.json({ orders, total, page, totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)), shops, shopLabels })
 }
