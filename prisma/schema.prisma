@@ -120,17 +120,31 @@ model Product {
   rating               Float       @default(0)
   reviewCount          Int         @default(0) @map("review_count")
   reviewsCheckedAt     DateTime?   @map("reviews_checked_at")
+  // The shop that sells it. Empty = not moved across yet: treated everywhere as the house shop's.
+  shopId               String?     @map("shop_id")
+  // Daraz's own ids for a copied product. The SKU (DZ-<item id>) stays the unique key.
+  darazItemId          String?     @map("daraz_item_id")
+  darazCategoryId      String?     @map("daraz_category_id")
+  contentHash          String?     @map("content_hash") // what the catalog job last wrote, to skip unchanged rows
+  featuredByAdmin      Boolean     @default(false) @map("featured_by_admin")
+  rankScore            Float       @default(0) @map("rank_score") // written by the rank refresh job
   createdAt            DateTime    @default(now()) @map("created_at")
   updatedAt            DateTime    @updatedAt @map("updated_at")
 
   category      Category         @relation(fields: [categoryId], references: [id])
   supplier      Supplier?        @relation(fields: [supplierId], references: [id])
   plan          Plan?            @relation(fields: [planId], references: [id])
+  shop          Shop?            @relation(fields: [shopId], references: [id], onDelete: Restrict)
   reviews       Review[]
   inventoryLogs InventoryLog[]
   options       ProductOption[]
   variants      ProductVariant[]
 
+  // An index, not a unique: the SKU is already unique, and `prisma db push` stops for
+  // confirmation when a unique constraint is added to a table that has rows.
+  @@index([shopId, darazItemId])
+  @@index([shopId, isActive])
+  @@index([rankScore])
   @@map("products")
 }
 
@@ -166,10 +180,12 @@ model PriceHistory {
   changePercent Float    @map("change_percent")
   status        String   @default("APPLIED") // APPLIED | HELD
   source        String   @default("daraz-sync")
+  shopId        String?  @map("shop_id") // empty = the house shop, like a product with no shop
   createdAt     DateTime @default(now()) @map("created_at")
 
   @@index([productId, createdAt])
   @@index([status, createdAt])
+  @@index([shopId, status])
   @@map("price_history")
 }
 
@@ -208,6 +224,9 @@ model ProductVariant {
   image     String?
   options   Json
   isActive  Boolean  @default(true) @map("is_active")
+  // Daraz's own ids for a copied variant: its SKU id, and the item it belongs to on Daraz.
+  darazSkuId  String? @map("daraz_sku_id")
+  darazItemId String? @map("daraz_item_id")
   createdAt DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -1086,6 +1105,14 @@ enum ShopRoleName {
   PACKER
 }
 
+// Set by an admin only. Decides the default daily order limit and feeds the ranking.
+enum ShopTier {
+  NEW
+  RISING
+  TRUSTED
+  TOP
+}
+
 model Vendor {
   id           String       @id @default(cuid())
   name         String
@@ -1119,6 +1146,21 @@ model Shop {
   pickupAddress String?    @map("pickup_address") @db.Text
   phone         String?
   status        ShopStatus @default(ACTIVE)
+  // ── The shop's catalog on the storefront. Written by admin routes and the catalog job only. ──
+  listed              Boolean   @default(false) // an admin has put the shop on the storefront
+  publicSince         DateTime? @map("public_since") // first moment it was not hidden: "Joined", the new-shop lift
+  catalogSync         Boolean   @default(false) @map("catalog_sync") // copy its Daraz catalog; off until someone turns it on
+  catalogBackfilledAt DateTime? @map("catalog_backfilled_at") // house shop: existing products were moved across
+  pricePercent        Float     @default(0) @map("price_percent") // the shop's price rule over its Daraz prices
+  tier                ShopTier  @default(NEW)
+  dailyOrderLimit     Int?      @default(10) @map("daily_order_limit") // null = no limit
+  featured            Boolean   @default(false)
+  catalogSyncedAt     DateTime? @map("catalog_synced_at")
+  catalogStatus       String?   @map("catalog_status") // OK | FAILED | SKIPPED
+  catalogNote         String?   @map("catalog_note") @db.Text
+  productCount        Int       @default(0) @map("product_count")
+  ratingAvg           Float     @default(0) @map("rating_avg")
+  ratingCount         Int       @default(0) @map("rating_count")
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 
@@ -1126,9 +1168,44 @@ model Shop {
   connection DarazConnection?
   roles      ShopRole[]
   orders     MarketplaceOrder[]
+  products   Product[]
+  follows    ShopFollow[]
+  dayOrders  ShopDayOrder[]
 
   @@index([vendorId])
+  @@index([listed, status])
   @@map("shops")
+}
+
+// A customer follows a shop. No relation to Profile, like WishlistItem.
+model ShopFollow {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  shopId    String   @map("shop_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, shopId])
+  @@index([shopId])
+  @@map("shop_follows")
+}
+
+// One row per order that holds something of a shop, for the shop's daily order limit.
+// No relation to Order: a later piece's vendor orders may live in another table.
+model ShopDayOrder {
+  shopId    String   @map("shop_id")
+  orderId   String   @map("order_id")
+  day       String // YYYY-MM-DD, the date in Nepal
+  buyerKey  String?  @map("buyer_key")
+  counted   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@id([shopId, orderId])
+  @@index([day, shopId])
+  @@map("shop_day_orders")
 }
 
 // tokens_enc is sealed by scripts/daraz/secretbox.mjs and must never be sent to a browser.

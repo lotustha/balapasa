@@ -9,7 +9,7 @@
  *
  * It seeds two throwaway vendors (ISO Alpha, ISO Beta) with *.invalid email addresses, which the
  * app never sends mail to, and removes them at the end (--keep leaves them for inspection).
- * It refuses to run against anything but a local database.
+ * It refuses to run anywhere but a developer machine with a local database (local-only.mjs).
  *
  * It never reaches Daraz. ISO Alpha's shops have no Daraz connection and ISO Beta's holds a marker
  * that cannot be opened, so every label or invoice request here ends before a Daraz call; no
@@ -21,6 +21,7 @@ import pg from 'pg'
 import { SignJWT } from 'jose'
 import { createId } from '@paralleldrive/cuid2'
 import { useUtc } from '../daraz/utc.mjs'
+import { assertLocalOnly, databaseUrl } from './local-only.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -28,8 +29,8 @@ const arg = name => (process.argv.includes(name) ? process.argv[process.argv.ind
 const BASE = (arg('--base') ?? 'http://localhost:3000').replace(/\/+$/, '')
 const KEEP = process.argv.includes('--keep')
 
-const url = (process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '').replace(/\?.*$/, '')
-if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) { console.error('refusing: this check only runs against a local database'); process.exit(2) }
+assertLocalOnly('the isolation check')
+const url = databaseUrl()
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) { console.error('refusing: --base must be a local server'); process.exit(2) }
 
 const db = new pg.Client({ connectionString: url })
