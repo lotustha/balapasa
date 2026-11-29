@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDarazTime, darazTimeParam, mapOrder, mapItem, ordersToAlert, alertText } from './orders-lib.mjs'
+import { parseDarazTime, darazTimeParam, mapOrder, mapItem, ordersToAlert, alertText, afterFloor, legacyTargets } from './orders-lib.mjs'
 
 test('Daraz timestamps carry their own offset', () => {
   assert.equal(parseDarazTime('2026-11-20 01:05:00 +0800').toISOString(), '2026-11-19T17:05:00.000Z')
@@ -70,4 +70,35 @@ test('the alert names the shop, the orders and their items', () => {
   assert.match(text, /New Daraz order in Bala Pasa: 1/)
   assert.match(text, /#77 {2}Rs 500 {2}COD {2}Pokhara/)
   assert.match(text, /- Water Bottle \(Blue\)/)
+})
+
+// ── Orders older than a shop's floor are not copied ─────────────────────────
+const at = iso => ({ externalId: iso, placedAt: new Date(iso) })
+
+test('afterFloor: keeps an order placed exactly at the floor and drops one a second earlier', () => {
+  const floor = new Date('2026-11-20T10:00:00Z')
+  const kept = afterFloor([at('2026-11-20T10:00:00Z'), at('2026-11-20T09:59:59Z'), at('2026-11-21T00:00:00Z')], floor)
+  assert.deepEqual(kept.map(o => o.externalId), ['2026-11-20T10:00:00Z', '2026-11-21T00:00:00Z'])
+})
+
+test('afterFloor: no floor keeps everything', () => {
+  const orders = [at('2020-01-01T00:00:00Z'), at('2026-11-21T00:00:00Z')]
+  assert.deepEqual(afterFloor(orders, null), orders)
+})
+
+// ── The two platform shops before they have been moved onto the shops table ──
+const ON = { ordersBalapasa: true, ordersTrendwave: true }
+
+test('legacyTargets: with no shop rows yet, both platform shops sync the old way', () => {
+  assert.deepEqual(legacyTargets([], ON).map(t => t.slug), ['balapasa', 'trendwave'])
+  assert.equal(legacyTargets([], ON).every(t => t.legacy && t.isPlatform && t.shopId === null), true)
+})
+
+test('legacyTargets: a shop that has a row is never synced the old way, even when paused', () => {
+  assert.deepEqual(legacyTargets(['trendwave'], ON).map(t => t.slug), ['balapasa'])
+  assert.deepEqual(legacyTargets(['trendwave', 'balapasa'], ON), [])
+})
+
+test('legacyTargets: a shop switched off in settings is skipped', () => {
+  assert.deepEqual(legacyTargets([], { ordersBalapasa: false, ordersTrendwave: true }).map(t => t.slug), ['trendwave'])
 })

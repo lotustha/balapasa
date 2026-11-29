@@ -1,9 +1,14 @@
-// Daraz access tokens live in app_settings so a renewed token survives restarts and redeploys.
-// The first run seeds them from the environment (DARAZ_ACCESS_TOKEN / DARAZ_REFRESH_TOKEN / *_EXPIRES_AT).
+// Daraz access tokens for a shop.
+//
+// They live sealed on the shop's row in daraz_connections (connections.mjs). The platform's own
+// two shops used to keep theirs in app_settings (daraz.tokens.<slug>), seeded from the environment
+// (DARAZ_ACCESS_TOKEN / DARAZ_REFRESH_TOKEN / *_EXPIRES_AT); those are still read when a shop has
+// no connection yet, so the jobs keep working until scripts/vendor/migrate-platform.mjs has run.
 //
 // Renewing rotates the refresh token, so only ONE place may do it: the server sets DARAZ_TOKEN_RENEW=1.
 // A developer machine without that flag only ever reads, and cannot rotate production's token away.
 import { darazPost } from './api.mjs'
+import { loadConnection, saveTokens, markReauthNeeded } from './connections.mjs'
 
 const RENEW_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 const keyFor = shop => `daraz.tokens.${shop}`
@@ -30,7 +35,15 @@ export function chooseToken(tokens, now, canRenew) {
   return 'renew'
 }
 
-async function save(db, shop, tokens) {
+/** Where a shop's tokens are read from: 'connection' | 'legacy' (app_settings) | 'env' | null. */
+export function pickSource({ connection, legacyRow, env }) {
+  if (connection?.tokens) return 'connection'
+  if (legacyRow) return 'legacy'
+  if (env) return 'env'
+  return null
+}
+
+async function saveLegacy(db, shop, tokens) {
   await db.query(
     `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
@@ -39,7 +52,7 @@ async function save(db, shop, tokens) {
 
 const ENV_PREFIX = { trendwave: 'DARAZ', balapasa: 'DARAZ_SHOP2' }
 
-function fromEnv(shop) {
+export function tokensFromEnv(shop) {
   const prefix = ENV_PREFIX[shop]
   const env = name => process.env[`${prefix}_${name}`]
   if (!prefix || !env('ACCESS_TOKEN') || !env('REFRESH_TOKEN')) return null
@@ -51,24 +64,32 @@ function fromEnv(shop) {
   }
 }
 
-// Call outside any transaction: a renewed token must be kept even if the sync later rolls back.
-export async function getAccessToken(db, shop = 'trendwave', now = Date.now()) {
-  const row = (await db.query('SELECT value FROM app_settings WHERE key = $1', [keyFor(shop)])).rows[0]
-  const tokens = row ? JSON.parse(row.value) : fromEnv(shop)
-  if (!tokens) throw new Error(`No Daraz tokens for "${shop}" in app_settings or the environment`)
-  if (!row) await save(db, shop, tokens)
+/** The shop's connection, or null where the vendor tables do not exist yet (code deployed before the schema). */
+async function connectionOrNull(db, where) {
+  try {
+    return await loadConnection(db, where)
+  } catch (err) {
+    if (err.code === '42P01') return null // undefined_table
+    throw err
+  }
+}
 
+// Shared by both entry points: use the token, or renew it and keep the renewed one via `save`.
+async function usable(tokens, now, { label, save, onReauthorize }) {
   const canRenew = process.env.DARAZ_TOKEN_RENEW === '1'
   const action = process.env.DARAZ_TOKEN_FORCE_RENEW === '1' && canRenew ? 'renew' : chooseToken(tokens, now, canRenew)
 
   if (action === 'use') return tokens.accessToken
-  if (action === 'expired') throw new Error(`Daraz access token for "${shop}" has expired and this machine may not renew it (DARAZ_TOKEN_RENEW is not 1)`)
-  if (action === 'reauthorize') throw new Error(`Daraz refresh token for "${shop}" has expired: the seller must authorize the app again`)
+  if (action === 'expired') throw new Error(`Daraz access token for "${label}" has expired and this machine may not renew it (DARAZ_TOKEN_RENEW is not 1)`)
+  if (action === 'reauthorize') {
+    await onReauthorize?.()
+    throw new Error(`Daraz refresh token for "${label}" has expired: the seller must authorize the app again`)
+  }
 
   try {
     const renewed = parseTokenResponse(await darazPost('/auth/token/refresh', { refresh_token: tokens.refreshToken }), now)
-    await save(db, shop, renewed)
-    console.log(`token renewed for ${shop}, valid until ${new Date(renewed.expiresAt).toISOString().slice(0, 10)}`)
+    await save(renewed)
+    console.log(`token renewed for ${label}, valid until ${new Date(renewed.expiresAt).toISOString().slice(0, 10)}`)
     return renewed.accessToken
   } catch (err) {
     if (tokens.expiresAt > now) {
@@ -77,4 +98,38 @@ export async function getAccessToken(db, shop = 'trendwave', now = Date.now()) {
     }
     throw new Error(`Daraz token renewal failed and the current token has expired: ${err.message}`)
   }
+}
+
+/**
+ * Access token for a shop, by slug. Call outside any transaction: a renewed token must be kept
+ * even if the sync later rolls back.
+ */
+export async function getAccessToken(db, shop = 'trendwave', now = Date.now()) {
+  const connection = await connectionOrNull(db, { slug: shop })
+  const legacyRow = connection?.tokens ? null : (await db.query('SELECT value FROM app_settings WHERE key = $1', [keyFor(shop)])).rows[0] ?? null
+  const env = connection?.tokens || legacyRow ? null : tokensFromEnv(shop)
+  const source = pickSource({ connection, legacyRow, env })
+  if (!source) throw new Error(`No Daraz tokens for "${shop}": the shop is not connected, and nothing is in app_settings or the environment`)
+
+  if (source === 'connection') {
+    return usable(connection.tokens, now, {
+      label: shop,
+      save: renewed => saveTokens(db, connection.shopId, renewed),
+      onReauthorize: () => markReauthNeeded(db, connection.shopId),
+    })
+  }
+  const tokens = source === 'legacy' ? JSON.parse(legacyRow.value) : env
+  if (source === 'env') await saveLegacy(db, shop, tokens)
+  return usable(tokens, now, { label: shop, save: renewed => saveLegacy(db, shop, renewed) })
+}
+
+/** Access token for a connected shop, by shop id. There is no fallback: a vendor's shop only ever has a connection. */
+export async function getAccessTokenForShop(db, shopId, now = Date.now()) {
+  const connection = await loadConnection(db, { shopId })
+  if (!connection?.tokens) throw new Error('This shop is not connected to Daraz')
+  return usable(connection.tokens, now, {
+    label: connection.slug,
+    save: renewed => saveTokens(db, shopId, renewed),
+    onReauthorize: () => markReauthNeeded(db, shopId),
+  })
 }

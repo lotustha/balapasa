@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseTokenResponse, chooseToken } from './tokens.mjs'
+import { parseTokenResponse, chooseToken, pickSource } from './tokens.mjs'
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
@@ -29,4 +29,24 @@ test('chooseToken: close to expiry renews only where renewal is allowed', () => 
 test('chooseToken: expired access token with renewal off, or expired refresh token, is a clear dead end', () => {
   assert.equal(chooseToken({ expiresAt: NOW - DAY, refreshExpiresAt: NOW + 100 * DAY }, NOW, false), 'expired')
   assert.equal(chooseToken({ expiresAt: NOW - DAY, refreshExpiresAt: NOW - DAY }, NOW, true), 'reauthorize')
+})
+
+// ── Where a shop's tokens come from ─────────────────────────────────────────
+const TOKENS = { accessToken: 'a', refreshToken: 'r', expiresAt: NOW + 30 * DAY, refreshExpiresAt: 0 }
+
+test('pickSource: a connection with tokens wins over everything else', () => {
+  assert.equal(pickSource({ connection: { tokens: TOKENS }, legacyRow: { value: '{}' }, env: TOKENS }), 'connection')
+})
+
+test('pickSource: a connection without tokens falls through to the legacy settings row', () => {
+  assert.equal(pickSource({ connection: { tokens: null }, legacyRow: { value: '{}' }, env: TOKENS }), 'legacy')
+  assert.equal(pickSource({ connection: null, legacyRow: { value: '{}' }, env: null }), 'legacy')
+})
+
+test('pickSource: the environment is the last resort', () => {
+  assert.equal(pickSource({ connection: null, legacyRow: null, env: TOKENS }), 'env')
+})
+
+test('pickSource: nothing anywhere is null', () => {
+  assert.equal(pickSource({ connection: null, legacyRow: null, env: null }), null)
 })

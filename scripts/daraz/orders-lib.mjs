@@ -1,8 +1,25 @@
 // Pure helpers for copying Daraz orders: shaping API rows for the database and wording alerts.
 
-export const SHOPS = {
-  balapasa:  { label: 'Bala Pasa', control: 'ordersBalapasa' },
-  trendwave: { label: 'TrendWave', control: 'ordersTrendwave' },
+// The platform's own two shops as they were synced before shops had rows of their own. Only used
+// until scripts/vendor/migrate-platform.mjs has created those rows in an environment.
+const LEGACY_SHOPS = [
+  { slug: 'balapasa', name: 'Bala Pasa', control: 'ordersBalapasa' },
+  { slug: 'trendwave', name: 'TrendWave', control: 'ordersTrendwave' },
+]
+
+/** Platform shops that still sync the old way: no row in shops yet, and switched on in settings. */
+export function legacyTargets(existingSlugs, controls) {
+  const have = new Set(existingSlugs)
+  return LEGACY_SHOPS
+    .filter(s => !have.has(s.slug) && controls[s.control])
+    .map(s => ({ shopId: null, slug: s.slug, name: s.name, isPlatform: true, legacy: true }))
+}
+
+/** Orders placed before a shop's floor are not copied (a Daraz account that moved here from another shop). */
+export function afterFloor(orders, ordersFrom) {
+  if (!ordersFrom) return orders
+  const floor = new Date(ordersFrom).getTime()
+  return orders.filter(o => o.placedAt.getTime() >= floor)
 }
 
 /** "2026-11-20 01:05:00 +0800" → Date. Returns null for anything unparseable. */
