@@ -1016,6 +1016,9 @@ model MarketplaceOrder {
   address       String   @default("") @db.Text
   placedAt      DateTime @map("placed_at")
   changedAt     DateTime @map("changed_at")
+  labelPrintedAt    DateTime? @map("label_printed_at")
+  invoicePrintedAt  DateTime? @map("invoice_printed_at")
+  pickListPrintedAt DateTime? @map("pick_list_printed_at")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at")
 
@@ -1044,6 +1047,7 @@ model MarketplaceOrderItem {
   trackingCode   String  @default("") @map("tracking_code")
   cancelReason   String  @default("") @map("cancel_reason")
   productUrl     String? @map("product_url")
+  labelPrintedAt DateTime? @map("label_printed_at")
 
   order MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
