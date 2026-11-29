@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planMigration, dropLegacyAllowed } from './migrate-platform-plan.mjs'
+import { planMigration, dropLegacyAllowed, reconnectCheck } from './migrate-platform-plan.mjs'
 
 const ON = { ordersBalapasa: true, ordersTrendwave: true }
 const empty = () => ({
@@ -81,4 +81,10 @@ test('legacy rows stay while either shop has not synced since connecting', () =>
 test('legacy rows stay while a shop is missing or not connected', () => {
   assert.equal(dropLegacyAllowed({ trendwave: connected(T0, T1), balapasa: null }), false)
   assert.equal(dropLegacyAllowed({ trendwave: connected(T0, T1), balapasa: { ...connected(T0, T1), status: 'REAUTH_NEEDED' } }), false)
+})
+
+test('reconnecting needs the shop to exist and fresh tokens in the environment', () => {
+  assert.deepEqual(reconnectCheck({ shopExists: true, envTokens: true }), { ok: true })
+  assert.deepEqual(reconnectCheck({ shopExists: false, envTokens: true }), { ok: false, error: 'no such platform shop' })
+  assert.equal(reconnectCheck({ shopExists: true, envTokens: false }).ok, false)
 })

@@ -116,3 +116,17 @@ test('a member of two vendors can pick one, and sees the other listed', () => {
   assert.equal(picked.isOwner, false)
   assert.equal(picked.can('orders.view', 'a1'), false)
 })
+
+test('on the platform vendor a stored owner row only counts for a platform admin', () => {
+  const row = [{ vendorId: 'vP', isOwner: true, shopRoles: [{ shopId: 'p1', role: 'PACKER' }] }]
+  const demoted = resolve(row, [PLATFORM], { platformRole: 'CUSTOMER' })
+  assert.equal(demoted.isOwner, false)
+  assert.equal(demoted.can('team.manage'), false)
+  assert.equal(demoted.can('daraz.connect', 'p1'), false)
+  assert.equal(demoted.can('orders.view', 'p1'), true) // their packer role still stands
+  assert.equal(resolve(row, [PLATFORM], { platformRole: 'ADMIN' }).isOwner, true)
+})
+
+test('a stored owner row on an ordinary vendor counts whatever the platform role', () => {
+  assert.equal(resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [A], { platformRole: 'CUSTOMER' }).isOwner, true)
+})

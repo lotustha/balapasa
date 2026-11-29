@@ -43,6 +43,25 @@ export function pickSource({ connection, legacyRow, env }) {
   return null
 }
 
+/**
+ * Where a renewed token is written. Renewing rotates the refresh token, so while a shop's old
+ * settings row still exists it is kept current too: a rollback to the previous build must find a
+ * token Daraz still accepts. (--drop-legacy removes the row once rolling back is off the table.)
+ */
+export function renewalTargets(source, hasLegacyRow) {
+  if (source !== 'connection') return ['legacy']
+  return hasLegacyRow ? ['connection', 'legacy'] : ['connection']
+}
+
+const legacyRowExists = async (db, shop) =>
+  (await db.query('SELECT 1 FROM app_settings WHERE key = $1', [keyFor(shop)])).rows.length > 0
+
+// Saves a connection's renewed tokens everywhere renewalTargets says.
+async function saveRenewed(db, connection, renewed) {
+  await saveTokens(db, connection.shopId, renewed)
+  if (renewalTargets('connection', await legacyRowExists(db, connection.slug)).includes('legacy')) await saveLegacy(db, connection.slug, renewed)
+}
+
 async function saveLegacy(db, shop, tokens) {
   await db.query(
     `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now())
@@ -114,7 +133,7 @@ export async function getAccessToken(db, shop = 'trendwave', now = Date.now()) {
   if (source === 'connection') {
     return usable(connection.tokens, now, {
       label: shop,
-      save: renewed => saveTokens(db, connection.shopId, renewed),
+      save: renewed => saveRenewed(db, connection, renewed),
       onReauthorize: () => markReauthNeeded(db, connection.shopId),
     })
   }
@@ -129,7 +148,7 @@ export async function getAccessTokenForShop(db, shopId, now = Date.now()) {
   if (!connection?.tokens) throw new Error('This shop is not connected to Daraz')
   return usable(connection.tokens, now, {
     label: connection.slug,
-    save: renewed => saveTokens(db, shopId, renewed),
+    save: renewed => saveRenewed(db, connection, renewed),
     onReauthorize: () => markReauthNeeded(db, shopId),
   })
 }

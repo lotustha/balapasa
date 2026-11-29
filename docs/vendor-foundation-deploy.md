@@ -3,8 +3,9 @@
 What this release adds: vendors, shops, team roles, the `/vendor` panel, the admin Vendors area,
 and TrendWave and Bala Pasa moved onto that structure. Customers see no change.
 
-Every schema change is additive, and the old Daraz settings rows are left in place until the last
-step. Up to that step the previous build keeps working, so you can roll back by redeploying it.
+No table or column is dropped, and the old Daraz settings rows are left in place (and kept
+current) until the last step. Up to that step you can roll back, following "Rolling back" below:
+it is a redeploy plus one SQL statement, not a redeploy alone.
 
 Run these on the server, in `/www/wwwroot/balapasa`, in this order.
 
@@ -36,6 +37,12 @@ machine.
 
 ## 3. Pull the code and update the schema
 
+First switch **Daraz orders** off in admin, Settings, Daraz (the master switch). The orders job
+runs every 15 minutes, and between pulling the code and updating the schema the new job does not
+match the old tables. With the switch off it skips its run. You switch it back on in step 5.
+The website sync and the shop mirror are not affected and can stay on, but do not start this
+between 06:10 and 06:45, when they run.
+
 ```bash
 git pull origin master
 npm install
@@ -62,7 +69,7 @@ npx prisma db push
 If it asks for `--accept-data-loss`, read the warning. It is expected only for the new unique
 indexes listed above; anything about dropping data is a reason to stop.
 
-The jobs keep running during this step: until step 4 they read tokens from the old settings rows.
+Until step 4 the jobs read tokens from the old settings rows, as before.
 
 ## 4. Move the two firms across
 
@@ -85,6 +92,8 @@ node scripts/daraz/orders-sync.mjs --dry-run
 
 See: one segment each for Bala Pasa and TrendWave with counts, exit code 0. `FAILED
 DARAZ_TOKEN_KEY is missing or not 32 bytes` means step 2 was skipped or the key is malformed.
+
+Then switch **Daraz orders** back on in Settings, Daraz.
 
 ## 6. Build and restart
 
@@ -114,9 +123,43 @@ will not roll back.
 
 ## Rolling back (before step 7)
 
-Redeploy the previous commit, build, restart. The new tables and columns stay in the database and
-are ignored by the old code. Orders copied in the meantime are kept: they are still keyed by the
-shop's text label.
+1. Switch **Daraz orders** off in Settings, Daraz.
+2. Redeploy the previous commit, build, restart.
+3. Put back the one index this release replaced. The previous orders job needs it, and without it
+   every new or changed Daraz order fails to copy:
+
+   ```sql
+   CREATE UNIQUE INDEX IF NOT EXISTS marketplace_order_items_external_item_id_key
+     ON marketplace_order_items (external_item_id);
+   ```
+
+4. Switch **Daraz orders** back on.
+
+The new tables and columns stay in the database and are ignored by the old code. Orders copied in
+the meantime are kept: they are still keyed by the shop's text label.
+
+Daraz tokens survive a rollback: while the old settings rows exist, every token renewal is
+written to them as well as to the shop's connection, so the previous build always finds a token
+Daraz still accepts.
+
+## If a shop says "Daraz must be re-authorized"
+
+A shop's refresh token lasts about six months. When it expires the orders job fails on every run
+with `FAILED Daraz must be re-authorized`, and the shop page shows "Reconnect Daraz". Until
+connecting from the panel is opened:
+
+1. Authorize the app again on Daraz for that seller account, the way the shop was first set up.
+2. Put the new tokens in `.env.local` (`DARAZ_ACCESS_TOKEN`, `DARAZ_REFRESH_TOKEN`,
+   `DARAZ_TOKEN_EXPIRES_AT`, `DARAZ_REFRESH_EXPIRES_AT` for TrendWave; the same names with
+   `DARAZ_SHOP2_` for Bala Pasa).
+3. Run:
+
+   ```bash
+   node scripts/vendor/migrate-platform.mjs --reconnect trendwave     # or balapasa
+   ```
+
+   See: `reconnected trendwave: new tokens sealed, connection marked connected`. The next orders
+   run picks the shop up again.
 
 ## Checking isolation on a developer machine
 

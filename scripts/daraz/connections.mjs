@@ -53,6 +53,18 @@ export async function saveOrdersCursor(db, shopId, date) {
   await db.query(`UPDATE daraz_connections SET orders_cursor = $2, last_sync_at = now(), updated_at = now() WHERE shop_id = $1`, [shopId, date])
 }
 
+/** Live shops whose connection needs the seller to authorize again. They are not synced, only reported. */
+export async function listReauthShops(db) {
+  const rows = (await db.query(
+    `SELECT s.id AS shop_id, s.slug, s.name, v.is_platform
+       FROM shops s
+       JOIN vendors v ON v.id = s.vendor_id
+       JOIN daraz_connections c ON c.shop_id = s.id
+      WHERE c.status = 'REAUTH_NEEDED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE'
+      ORDER BY s.slug`)).rows
+  return rows.map(r => ({ shopId: r.shop_id, slug: r.slug, name: r.name, isPlatform: r.is_platform }))
+}
+
 /** Shops the orders job works on: connected, not paused or archived, vendor active. */
 export async function listSyncableShops(db) {
   const rows = (await db.query(

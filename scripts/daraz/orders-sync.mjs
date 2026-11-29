@@ -15,11 +15,11 @@ import pg from 'pg'
 import { createId } from '@paralleldrive/cuid2'
 import { darazGet } from './api.mjs'
 import { getAccessToken, getAccessTokenForShop } from './tokens.mjs'
-import { loadConnection, listSyncableShops, saveOrdersCursor } from './connections.mjs'
+import { loadConnection, listSyncableShops, listReauthShops, saveOrdersCursor } from './connections.mjs'
 import { notify } from './notify.mjs'
 import { loadControls } from './controls.mjs'
 import { recordRun } from './runs.mjs'
-import { darazTimeParam, mapOrder, mapItem, ordersToAlert, alertText, afterFloor, legacyTargets } from './orders-lib.mjs'
+import { darazTimeParam, mapOrder, mapItem, ordersToAlert, alertText, afterFloor, legacyTargets, reauthReport } from './orders-lib.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -180,6 +180,24 @@ try {
   if (!DRY_RUN) await recordRun(db, { job: 'orders', status: 'FAILED', summary: lines.join('\n'), startedAt })
 }
 if (!shops.length && !exitCode) lines.push('no connected shops')
+
+// A shop that needs re-authorizing has dropped out of the list above. Say so on every run, and
+// fail the run for the platform's own shops, or it would look healthy while orders stop arriving.
+try {
+  const stuck = await listReauthShops(db)
+  const waiting = reauthReport(stuck)
+  lines.push(...waiting.lines)
+  if (waiting.failed) exitCode = 1
+  // Recorded each run, as a failing shop was before shops had connections: the admin Daraz page
+  // must not show the orders job as healthy.
+  if (!DRY_RUN) {
+    for (const [i, s] of stuck.entries()) {
+      if (s.isPlatform) await recordRun(db, { job: 'orders', status: 'FAILED', summary: waiting.lines[i], startedAt, shopId: s.shopId })
+    }
+  }
+} catch (err) {
+  if (err.code !== '42P01') { exitCode = 1; lines.push(`could not check for shops needing re-authorization: ${err.message.slice(0, 160)}`) }
+}
 
 for (const target of shops) {
   const shopStarted = new Date()

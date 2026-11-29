@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
-import { canChangeOwner, canRemoveMember, inviteMatches, validGrants, type Grant } from '@/lib/vendor/team-rules'
+import { canChangeOwner, canGrantOwnership, canRemoveMember, inviteMatches, validGrants, type Grant } from '@/lib/vendor/team-rules'
 import { sendInviteEmail } from '@/lib/vendor/emails'
 
 const INVITE_DAYS = 7
@@ -68,15 +68,16 @@ export async function createInvite(access: VendorAccess, input: { email?: unknow
   }
 
   const token = randomBytes(32).toString('hex')
-  const [, invite, inviter] = await Promise.all([
-    // A newer invite replaces an unanswered older one for the same address.
+  // A newer invite replaces an unanswered older one for the same address. In order, in one
+  // transaction: run side by side, the delete could remove the invite just created.
+  const [, invite] = await prisma.$transaction([
     prisma.vendorInvite.deleteMany({ where: { vendorId: access.vendorId, email, acceptedAt: null } }),
     prisma.vendorInvite.create({
       data: { vendorId: access.vendorId, email, grants: grants as object[], tokenHash: hash(token), invitedBy: access.profileId, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) },
       select: { id: true },
     }),
-    prisma.profile.findUnique({ where: { id: access.profileId }, select: { name: true, email: true } }),
   ])
+  const inviter = await prisma.profile.findUnique({ where: { id: access.profileId }, select: { name: true, email: true } })
   await sendInviteEmail({
     email, token, vendorName: access.vendorName, inviterName: inviter?.name || inviter?.email || 'The owner', roles: describeGrants(grants, shops),
   })
@@ -102,6 +103,10 @@ export async function updateMember(access: VendorAccess, memberId: string, input
   }
   if (input.isOwner !== undefined) {
     if (typeof input.isOwner !== 'boolean') return fail('isOwner must be true or false')
+    if (input.isOwner) {
+      const allowed = canGrantOwnership({ isPlatform: access.isPlatform })
+      if (!allowed.ok) return fail(allowed.error, 409)
+    }
     // On the platform's own vendor the admins are owners without rows, so a row owner may always step down.
     const verdict = access.isPlatform && !input.isOwner ? { ok: true as const } : canChangeOwner(members, memberId, input.isOwner)
     if (!verdict.ok) return fail(verdict.error, 409)

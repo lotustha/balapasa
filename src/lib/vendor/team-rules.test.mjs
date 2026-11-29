@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canChangeOwner, canRemoveMember, validGrants, inviteMatches, validApplication } from './team-rules.ts'
+import { canChangeOwner, canRemoveMember, validGrants, inviteMatches, validApplication, canGrantOwnership } from './team-rules.ts'
 
 const OWNER_ERROR = 'A vendor needs at least one owner'
 const one = [{ id: 'm1', isOwner: true }, { id: 'm2', isOwner: false }]
@@ -101,4 +101,9 @@ test('an application with a missing field names it', () => {
 test('an application with a bad email or phone is refused', () => {
   assert.deepEqual(validApplication({ ...application, email: 'not-an-email' }), { ok: false, error: 'Enter a valid email address' })
   assert.deepEqual(validApplication({ ...application, phone: '12' }), { ok: false, error: 'Enter a valid phone number' })
+})
+
+test('ownership of the platform\'s own vendor cannot be handed out: its owners are the platform admins', () => {
+  assert.deepEqual(canGrantOwnership({ isPlatform: true }), { ok: false, error: 'Owners of this account are the platform admins' })
+  assert.deepEqual(canGrantOwnership({ isPlatform: false }), { ok: true })
 })

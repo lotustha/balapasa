@@ -5,6 +5,7 @@
  *
  *   node scripts/vendor/migrate-platform.mjs [--dry-run]
  *   node scripts/vendor/migrate-platform.mjs --drop-legacy     after a day of clean runs
+ *   node scripts/vendor/migrate-platform.mjs --reconnect <slug>  after re-authorizing a shop on Daraz
  *
  * The old app_settings rows (daraz.tokens.*, daraz.orders.cursor.*) are left alone so the previous
  * build keeps working; --drop-legacy removes them, and refuses until both shops have completed an
@@ -22,12 +23,13 @@ import { saveTokens } from '../daraz/connections.mjs'
 import { seal } from '../daraz/secretbox.mjs'
 import { tokensFromEnv } from '../daraz/tokens.mjs'
 import { loadControls } from '../daraz/controls.mjs'
-import { planMigration, dropLegacyAllowed, PLATFORM_SHOPS } from './migrate-platform-plan.mjs'
+import { planMigration, dropLegacyAllowed, reconnectCheck, PLATFORM_SHOPS } from './migrate-platform-plan.mjs'
 
 config({ path: '.env.local', quiet: true })
 
 const DRY_RUN = process.argv.includes('--dry-run')
 const DROP_LEGACY = process.argv.includes('--drop-legacy')
+const RECONNECT = process.argv.includes('--reconnect') ? process.argv[process.argv.indexOf('--reconnect') + 1] ?? '' : null
 const INDEX = 'daraz_connections_live_seller'
 const tokenKey = slug => `daraz.tokens.${slug}`
 const cursorKey = slug => `daraz.orders.cursor.${slug}`
@@ -144,8 +146,30 @@ async function dropLegacy() {
   console.log(`deleted ${r.rowCount} legacy settings row${r.rowCount === 1 ? '' : 's'}`)
 }
 
+/**
+ * One of the platform's shops lost its Daraz authorization (the refresh token expired). After
+ * authorizing again on Daraz and putting the new tokens in .env.local, this seals them into the
+ * shop's connection and marks it connected, so the orders job picks it up on its next run.
+ */
+async function reconnect(slug) {
+  const known = PLATFORM_SHOPS.some(s => s.slug === slug)
+  const shop = known ? await one('SELECT id FROM shops WHERE slug = $1', [slug]) : null
+  const tokens = known ? tokensFromEnv(slug) : null
+  const verdict = reconnectCheck({ shopExists: Boolean(shop), envTokens: Boolean(tokens) })
+  if (!verdict.ok) {
+    console.error(`cannot reconnect "${slug}": ${verdict.error}`)
+    process.exitCode = 1
+    return
+  }
+  if (DRY_RUN) return console.log(`dry run, would seal the tokens from the environment into ${slug} and mark it connected`)
+  await saveTokens(db, shop.id, tokens)
+  // Keep the old settings row in step while it exists, as a renewal would.
+  await db.query('UPDATE app_settings SET value = $2, updated_at = now() WHERE key = $1', [tokenKey(slug), JSON.stringify(tokens)])
+  console.log(`reconnected ${slug}: new tokens sealed, connection marked connected`)
+}
+
 try {
-  await (DROP_LEGACY ? dropLegacy() : migrate())
+  await (RECONNECT !== null ? reconnect(RECONNECT) : DROP_LEGACY ? dropLegacy() : migrate())
 } catch (err) {
   console.error(`FAILED: ${err.message}`)
   process.exitCode = 1

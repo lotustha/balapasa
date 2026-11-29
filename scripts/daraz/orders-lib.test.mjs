@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDarazTime, darazTimeParam, mapOrder, mapItem, ordersToAlert, alertText, afterFloor, legacyTargets } from './orders-lib.mjs'
+import { parseDarazTime, darazTimeParam, mapOrder, mapItem, ordersToAlert, alertText, afterFloor, legacyTargets, reauthReport } from './orders-lib.mjs'
 
 test('Daraz timestamps carry their own offset', () => {
   assert.equal(parseDarazTime('2026-11-20 01:05:00 +0800').toISOString(), '2026-11-19T17:05:00.000Z')
@@ -101,4 +101,21 @@ test('legacyTargets: a shop that has a row is never synced the old way, even whe
 
 test('legacyTargets: a shop switched off in settings is skipped', () => {
   assert.deepEqual(legacyTargets([], { ordersBalapasa: false, ordersTrendwave: true }).map(t => t.slug), ['trendwave'])
+})
+
+// ── Shops whose Daraz authorization has died must stay visible on every run ──
+test('reauthReport: a platform shop that needs re-authorizing fails the run, every run', () => {
+  const r = reauthReport([{ name: 'TrendWave', slug: 'trendwave', isPlatform: true }])
+  assert.equal(r.failed, true)
+  assert.deepEqual(r.lines, ['TrendWave: FAILED Daraz must be re-authorized (node scripts/vendor/migrate-platform.mjs --reconnect trendwave)'])
+})
+
+test('reauthReport: another vendor\'s shop is listed but does not fail the platform\'s run', () => {
+  const r = reauthReport([{ name: 'Ram Gadgets', slug: 'ram-gadgets', isPlatform: false }])
+  assert.equal(r.failed, false)
+  assert.deepEqual(r.lines, ['Ram Gadgets: waiting for its owner to reconnect Daraz'])
+})
+
+test('reauthReport: nothing to report is quiet', () => {
+  assert.deepEqual(reauthReport([]), { failed: false, lines: [] })
 })

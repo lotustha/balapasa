@@ -77,7 +77,10 @@ export function resolveAccess(input: ResolveInput): VendorAccess | null {
 
   const mine = [...seats.keys()].map(id => byId.get(id)!).sort((a, b) => a.name.localeCompare(b.name))
   const vendor = mine.find(v => v.id === input.wantedVendorId) ?? mine[0]
-  const seat = seats.get(vendor.id)!
+  const stored = seats.get(vendor.id)!
+  // The platform's own vendor is owned by platform admins only. A stored owner row there (left
+  // over, or written by mistake) must not outlive the admin role.
+  const seat = vendor.isPlatform && input.platformRole !== 'ADMIN' ? { ...stored, isOwner: false } : stored
   const active = vendor.status === 'ACTIVE'
 
   const liveShops = vendor.shops.filter(s => s.status !== 'ARCHIVED').map(s => s.id)

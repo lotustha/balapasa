@@ -15,6 +15,19 @@ export function legacyTargets(existingSlugs, controls) {
     .map(s => ({ shopId: null, slug: s.slug, name: s.name, isPlatform: true, legacy: true }))
 }
 
+/**
+ * Shops whose Daraz authorization has died are no longer synced, so they are reported on every
+ * run instead: one of the platform's own shops going quiet must fail the run until it is fixed.
+ */
+export function reauthReport(shops) {
+  return {
+    failed: shops.some(s => s.isPlatform),
+    lines: shops.map(s => s.isPlatform
+      ? `${s.name}: FAILED Daraz must be re-authorized (node scripts/vendor/migrate-platform.mjs --reconnect ${s.slug})`
+      : `${s.name}: waiting for its owner to reconnect Daraz`),
+  }
+}
+
 /** Orders placed before a shop's floor are not copied (a Daraz account that moved here from another shop). */
 export function afterFloor(orders, ordersFrom) {
   if (!ordersFrom) return orders

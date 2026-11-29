@@ -31,6 +31,13 @@ export function planMigration(state) {
   return actions
 }
 
+/** Whether `--reconnect <slug>` can go ahead: the shop exists and fresh tokens are in the environment. */
+export function reconnectCheck({ shopExists, envTokens }) {
+  if (!shopExists) return { ok: false, error: 'no such platform shop' }
+  if (!envTokens) return { ok: false, error: 'put the new tokens in .env.local first (DARAZ_* for trendwave, DARAZ_SHOP2_* for balapasa)' }
+  return { ok: true }
+}
+
 /** The old settings rows may go once both shops have completed a sync from their own connection. */
 export function dropLegacyAllowed(connections) {
   return PLATFORM_SHOPS.every(({ slug }) => {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseTokenResponse, chooseToken, pickSource } from './tokens.mjs'
+import { parseTokenResponse, chooseToken, pickSource, renewalTargets } from './tokens.mjs'
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
@@ -49,4 +49,18 @@ test('pickSource: the environment is the last resort', () => {
 
 test('pickSource: nothing anywhere is null', () => {
   assert.equal(pickSource({ connection: null, legacyRow: null, env: null }), null)
+})
+
+// ── Where a renewed token is written ────────────────────────────────────────
+test('renewalTargets: a connection alone is written to the connection', () => {
+  assert.deepEqual(renewalTargets('connection', false), ['connection'])
+})
+
+test('renewalTargets: while the old settings row still exists it is kept current too, so a rollback finds a live token', () => {
+  assert.deepEqual(renewalTargets('connection', true), ['connection', 'legacy'])
+})
+
+test('renewalTargets: legacy and env tokens are written to the settings row only', () => {
+  assert.deepEqual(renewalTargets('legacy', true), ['legacy'])
+  assert.deepEqual(renewalTargets('env', false), ['legacy'])
 })

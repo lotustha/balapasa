@@ -22,6 +22,14 @@ export function canRemoveMember(members: Seat[], targetId: string): Verdict {
   return { ok: true }
 }
 
+/**
+ * The platform's own vendor is owned by whoever is a platform admin, never by a stored row: that
+ * is what makes ownership end the moment admin rights do.
+ */
+export function canGrantOwnership(vendor: { isPlatform: boolean }): Verdict {
+  return vendor.isPlatform ? { ok: false, error: 'Owners of this account are the platform admins' } : { ok: true }
+}
+
 export interface Grant { shopId: string | null; role: 'MANAGER' | 'PACKER' }
 
 /**

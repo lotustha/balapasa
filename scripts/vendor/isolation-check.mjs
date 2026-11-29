@@ -283,6 +283,15 @@ try {
   const removed = await call(applicant, 'DELETE', `/api/vendor/shops/${G1}`)
   check('a shop with no orders is deleted outright', removed.status === 200 && removed.json?.removed === 'deleted')
 
+  // Inviting the same address again replaces the older invite and must never delete the new one.
+  let survived = 0
+  for (let n = 0; n < 8; n++) {
+    const re = await call(applicant, 'POST', '/api/vendor/team/invites', { email: mail('g-repeat'), grants: [{ shopId: null, role: 'PACKER' }] })
+    const rows = await q('SELECT id FROM vendor_invites WHERE vendor_id = $1 AND email = $2 AND accepted_at IS NULL', [G, mail('g-repeat')])
+    if (re.status === 201 && rows.length === 1 && rows[0].id === re.json?.id) survived++
+  }
+  check('re-inviting an address always leaves exactly the newest invite', survived === 8, `${survived} of 8`)
+
   // ── 7. A shop with history is archived, never deleted ─────────────────────
   const archived = await call(bOwner, 'DELETE', `/api/vendor/shops/${B1.id}`)
   const b1After = await one('SELECT s.status, c.tokens_enc, c.status AS conn FROM shops s JOIN daraz_connections c ON c.shop_id = s.id WHERE s.id = $1', [B1.id])
