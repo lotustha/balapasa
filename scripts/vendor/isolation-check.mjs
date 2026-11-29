@@ -4,12 +4,25 @@
  * a member takes effect on the very next request. The same for printing: labels, invoices, pick
  * lists, the printed marks and the "Not printed" list.
  *
+ * And for catalogs: a seller's products are read only by that seller's people, the price rule and
+ * the admin's shop settings are held to who may write them, staff tools leave sellers' products
+ * alone, and nothing of a seller's is visible while "Vendor listings" is off, or can be ordered at
+ * all. With the switch on: unlisting, suspending, the daily limit and a stale catalog each take
+ * effect on the next request.
+ *
  *   npm run dev                                   (in another terminal)
  *   node scripts/vendor/isolation-check.mjs [--base http://localhost:3000] [--keep]
  *
  * It seeds two throwaway vendors (ISO Alpha, ISO Beta) with *.invalid email addresses, which the
  * app never sends mail to, and removes them at the end (--keep leaves them for inspection).
  * It refuses to run anywhere but a developer machine with a local database (local-only.mjs).
+ *
+ * For the catalog checks it also changes three things that are not its own rows, and puts each
+ * back when it ends, however it ends: the "Vendor listings" switch, a few columns of the house
+ * shop (listed, tier, daily limit, the backfill and copy times), and the settings that would let
+ * a test order send a message (they are set aside while orders are placed). What they were is
+ * kept in the database while the check runs, so a run that was killed is put right by the next.
+ * The test orders are a guest's, with no email address, for products the check made itself.
  *
  * It never reaches Daraz. ISO Alpha's shops have no Daraz connection and ISO Beta's holds a marker
  * that cannot be opened, so every label or invoice request here ends before a Daraz call; no
@@ -22,6 +35,7 @@ import { SignJWT } from 'jose'
 import { createId } from '@paralleldrive/cuid2'
 import { useUtc } from '../daraz/utc.mjs'
 import { assertLocalOnly, databaseUrl } from './local-only.mjs'
+import { PARK_KEYS, PARKED_PREFIX, quietRefusal, shapeFault } from './isolation-rules.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -41,8 +55,9 @@ const one = async (sql, params = []) => (await q(sql, params))[0] ?? null
 
 // ── Results ─────────────────────────────────────────────────────────────────
 const failures = []
+const notes = [] // what a run could not check here, and why
 let passed = 0
-const bodies = [] // every response body, for the token-leak scan
+const bodies = [] // every response body with who asked, for the leak scans
 function check(name, ok, detail = '') {
   if (ok) passed++
   else failures.push(`${name}${detail ? `: ${detail}` : ''}`)
@@ -63,7 +78,7 @@ async function send(profile, method, path, headers, body) {
   if (profile) headers.Authorization = `Bearer ${await tokenFor(profile)}`
   const res = await fetch(`${BASE}${path}`, { method, headers, body, redirect: 'manual' })
   const text = await res.text()
-  bodies.push({ path: `${method} ${path}`, text })
+  bodies.push({ path: `${method} ${path}`, url: path, text, who: profile?.id ?? null })
   let json = null
   try { json = JSON.parse(text) } catch { /* not JSON */ }
   return { status: res.status, json, text, headers: res.headers }
@@ -101,9 +116,34 @@ const numbers = r => (r.json?.orders ?? []).map(o => o.externalId).sort().join('
 const TAG = 'isocheck'
 const mail = name => `${TAG}-${name}@example.invalid`
 
+const GUEST = `ISO Guest ${TAG}` // the name on every test order
+const SUPPLIER = `ISO Supplier ${TAG}`
+const ISO_SKU = '99300' // the check's own range of invented Daraz ids: 99300xxxxx
+
 async function cleanup() {
   const vendors = (await q(`SELECT id FROM vendors WHERE name LIKE 'ISO %' AND email LIKE '${TAG}-%'`)).map(v => v.id)
   const shops = (await q('SELECT id FROM shops WHERE vendor_id = ANY($1::text[])', [vendors])).map(s => s.id)
+  const people = (await q(`SELECT id::text AS id FROM profiles WHERE email LIKE '${TAG}-%'`)).map(p => p.id)
+  // Test orders first: their day rows, logs and lines, then the orders.
+  const orders = (await q('SELECT id FROM orders WHERE name = $1', [GUEST])).map(o => o.id)
+  await db.query(`DELETE FROM shop_day_orders WHERE order_id = ANY($1::text[]) OR order_id LIKE '${TAG}-%' OR shop_id = ANY($2::text[])`, [orders, shops])
+  await db.query('DELETE FROM notification_logs WHERE order_id = ANY($1::text[])', [orders])
+  await db.query('DELETE FROM order_status_logs WHERE order_id = ANY($1::text[])', [orders])
+  await db.query('DELETE FROM inventory_logs WHERE reference_id = ANY($1::text[])', [orders])
+  await db.query('DELETE FROM order_items WHERE order_id = ANY($1::text[])', [orders])
+  await db.query('DELETE FROM orders WHERE id = ANY($1::text[])', [orders])
+  await db.query(`DELETE FROM order_code_counters WHERE prefix LIKE '%ISO-${ISO_SKU}%'`)
+  // Products before shops: a shop that still owns a product cannot be deleted.
+  const products = (await q(`SELECT id FROM products WHERE shop_id = ANY($1::text[]) OR slug LIKE '${TAG}-%'`, [shops])).map(p => p.id)
+  await db.query('DELETE FROM reviews WHERE product_id = ANY($1::text[])', [products])
+  await db.query('DELETE FROM wishlist_items WHERE product_id = ANY($1::text[]) OR user_id = ANY($2::text[])', [products, people])
+  await db.query('DELETE FROM inventory_logs WHERE product_id = ANY($1::text[])', [products])
+  await db.query('DELETE FROM product_variants WHERE product_id = ANY($1::text[])', [products])
+  await db.query('DELETE FROM product_options WHERE product_id = ANY($1::text[])', [products])
+  await db.query('DELETE FROM price_history WHERE shop_id = ANY($1::text[]) OR product_id = ANY($2::text[])', [shops, products])
+  await db.query('DELETE FROM products WHERE id = ANY($1::text[])', [products])
+  await db.query('DELETE FROM suppliers WHERE name = $1', [SUPPLIER])
+  await db.query('DELETE FROM shop_follows WHERE shop_id = ANY($1::text[]) OR user_id = ANY($2::text[])', [shops, people])
   await db.query('DELETE FROM marketplace_orders WHERE shop_id = ANY($1::text[])', [shops])
   await db.query('DELETE FROM sync_runs WHERE shop_id = ANY($1::text[])', [shops])
   await db.query('DELETE FROM vendors WHERE id = ANY($1::text[])', [vendors])
@@ -112,11 +152,82 @@ async function cleanup() {
   await db.query(`DELETE FROM profiles WHERE email LIKE '${TAG}-%'`)
 }
 
-async function profile(name, { verified = true } = {}) {
+// ── What the check changes that is not its own, and puts back ───────────────
+const LIVE_KEY = 'VENDOR_LISTINGS_LIVE', SAVED_KEY = `${TAG}-saved-state`
+const HOUSE = `SELECT s.id, s.name, s.vendor_id, s.listed, s.tier::text AS tier, s.daily_order_limit,
+                      s.catalog_backfilled_at::text AS backfilled, s.catalog_synced_at::text AS synced
+                 FROM shops s JOIN vendors v ON v.id = s.vendor_id WHERE s.slug = 'trendwave' AND v.is_platform`
+const setting = async key => (await one('SELECT value FROM app_settings WHERE key = $1', [key]))?.value ?? null
+const putSetting = (key, value) => db.query(
+  `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()`, [key, value])
+const setLive = on => putSetting(LIVE_KEY, on ? 'true' : 'false')
+
+/** Writes down the switch and the house shop as they are. A note left by a killed run is kept: it holds the real state. */
+async function saveState() {
+  if (await setting(SAVED_KEY) !== null) return
+  await putSetting(SAVED_KEY, JSON.stringify({ live: await setting(LIVE_KEY), house: await one(HOUSE) }))
+}
+/** Puts back the switch, the house shop and the set-aside settings, then forgets the note. Safe to call twice. */
+async function restoreState() {
+  await db.query(
+    `UPDATE app_settings SET key = substr(key, ${PARKED_PREFIX.length + 1})
+      WHERE key LIKE '${PARKED_PREFIX}%' AND substr(key, ${PARKED_PREFIX.length + 1}) NOT IN (SELECT key FROM app_settings)`)
+  const note = await setting(SAVED_KEY)
+  if (note === null) return
+  const { live, house } = JSON.parse(note)
+  if (live === null) await db.query('DELETE FROM app_settings WHERE key = $1', [LIVE_KEY])
+  else await putSetting(LIVE_KEY, live)
+  if (house) {
+    await db.query(
+      `UPDATE shops SET listed = $2, tier = $3::"ShopTier", daily_order_limit = $4, catalog_backfilled_at = $5::timestamp, catalog_synced_at = $6::timestamp
+        WHERE id = $1`,
+      [house.id, house.listed, house.tier, house.daily_order_limit, house.backfilled, house.synced])
+  }
+  await db.query('DELETE FROM app_settings WHERE key = $1', [SAVED_KEY])
+}
+/** Sets aside the settings that would let a test order send a message. Null when orders may be placed, or why not. */
+async function quietOrders() {
+  await db.query(`UPDATE app_settings SET key = '${PARKED_PREFIX}' || key WHERE key = ANY($1::text[])`, [PARK_KEYS])
+  return quietRefusal({ env: process.env, settingKeys: (await q('SELECT key FROM app_settings')).map(r => r.key) })
+}
+
+// Ctrl-C, a kill, a crash: the same putting back as a normal end.
+let ending = false
+async function finish(code) {
+  if (ending) return
+  ending = true
+  try { await restoreState() } catch (err) { console.error(`could not put the settings back: ${err.message}. Run the check again to put them back.`) }
+  if (!KEEP) await cleanup().catch(err => console.error(`cleanup failed: ${err.message}`))
+  await db.end().catch(() => {})
+  process.exit(code)
+}
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(signal, () => { console.error(`\n${signal}: putting things back`); void finish(130) })
+process.on('uncaughtException', err => { console.error(err); void finish(1) })
+process.on('unhandledRejection', err => { console.error(err); void finish(1) })
+
+async function profile(name, { verified = true, role = 'CUSTOMER' } = {}) {
+  if (role !== 'CUSTOMER' && role !== 'MANAGER') throw new Error(`the check does not seed a ${role}`)
   return one(
     `INSERT INTO profiles (id, email, name, role, email_verified_at, created_at, updated_at)
-     VALUES (gen_random_uuid(), $1, $2, 'CUSTOMER', $3, now(), now()) RETURNING id, email, name, role`,
+     VALUES (gen_random_uuid(), $1, $2, '${role}', $3, now(), now()) RETURNING id, email, name, role`,
     [mail(name), `ISO ${name}`, verified ? new Date() : null])
+}
+const slugify = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+let itemSeq = Number(`${ISO_SKU}00000`)
+/**
+ * One invented product. A seller's has a Daraz id and the SKU the catalog job would give it; `own`
+ * makes it a hand-made product of a platform shop. Every one carries a cost price and a barcode,
+ * so a leak of either shows.
+ */
+async function product(shopId, categoryId, label, { price = 500, sale = null, stock = 20, active = true, featured = false, images = ['/logo.png'], own = false, supplierId = null } = {}) {
+  const itemId = String(++itemSeq)
+  const p = { id: createId(), name: `ISO ${label}`, slug: `${TAG}-${slugify(label)}-${itemId}`, sku: own ? `ISO-${itemId}` : `DZ-${itemId}`, price, stock, shopId }
+  await db.query(
+    `INSERT INTO products (id, name, slug, description, price, sale_price, cost_price, stock, images, category_id, tags, is_active, is_new, is_featured,
+                           track_inventory, brand, sku, barcode, supplier_id, shop_id, daraz_item_id, rating, review_count, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 111.11, $7, $8, $9, '{}', $10, false, $11, true, 'ISO Brand', $12, $13, $14, $15, $16, 0, 0, now(), now())`,
+    [p.id, p.name, p.slug, `<p>Invented description of ${p.name}.</p>`, price, sale, stock, images, categoryId, active, featured, p.sku, `ISOBAR${itemId}`, supplierId, shopId, own ? null : itemId])
+  return p
 }
 async function vendor(name, status = 'ACTIVE') {
   return one(
@@ -160,7 +271,9 @@ try {
   const up = await fetch(`${BASE}/api/vendor/me`).catch(() => null)
   if (!up) throw new Error(`no server at ${BASE}: start it with "npm run dev" first`)
 
+  await restoreState() // a run that was killed left its note: put that right first
   await cleanup()
+  await saveState()
   const admin = await one(`SELECT id, email, name, role FROM profiles WHERE role = 'ADMIN' ORDER BY created_at LIMIT 1`)
   if (!admin) throw new Error('the database has no ADMIN profile to act as')
 
@@ -503,16 +616,408 @@ try {
   check('the admin can open any vendor', adminView.status === 200 && adminView.json?.shops?.length === 1)
   check('the admin cannot pause a shop through another vendor\'s page', (await call(admin, 'PATCH', `/api/admin/vendors/${A.id}`, { shopId: B1.id, shopStatus: 'PAUSED' })).status === 404)
 
-  // ── 10. No response anywhere carried a token ──────────────────────────────
+  // ══ Catalogs ═══════════════════════════════════════════════════════════════
+  // Products, the price rule, the admin's shop settings, and what the public can see and order.
+  const house = await one(HOUSE)
+  if (!house || !house.backfilled) throw new Error('the catalog checks need the house shop (trendwave) with its products moved across: run scripts/vendor/assign-products.mjs first')
+  const bala = await one(`SELECT s.id, s.listed FROM shops s JOIN vendors v ON v.id = s.vendor_id WHERE s.slug = 'balapasa' AND v.is_platform`)
+  const category = await one(`SELECT c.id FROM categories c WHERE EXISTS (SELECT 1 FROM products p WHERE p.category_id = c.id AND p.is_active) ORDER BY c.slug LIMIT 1`)
+  if (!category) throw new Error('this database has no category with an active product to put the ISO products in')
+  const nepalDay = at => new Date(at + (5 * 60 + 45) * 60_000).toISOString().slice(0, 10)
+  const today = nepalDay(Date.now()), yesterday = nepalDay(Date.now() - 86_400_000)
+  const pub = path => call(null, 'GET', path)
+  const asPlatform = { Cookie: `vendor-id=${house.vendor_id}` }
+  const adminPatch = (who, vendorId, body) => call(who, 'PATCH', `/api/admin/vendors/${vendorId}`, body)
+  const shopRow = async id => JSON.stringify(await one(
+    `SELECT name, status::text AS status, listed, catalog_sync, tier::text AS tier, daily_order_limit, featured, price_percent FROM shops WHERE id = $1`, [id]))
+  const live = async on => { await setLive(on); return on ? 'switch on' : 'switch off' }
+  await live(false)
+
+  const aManager = await profile('a-manager'), aPacker2 = await profile('a-packer2')
+  const pManager = await profile('p-manager', { role: 'MANAGER' }) // platform staff below ADMIN
+  await member(A.id, aManager.id, false, [{ shopId: A1.id, role: 'MANAGER' }])
+  await member(A.id, aPacker2.id, false, [{ shopId: A1.id, role: 'PACKER' }])
+  // Both vendors' shops are listed and freshly copied: only the switch keeps them from the public.
+  await db.query(`UPDATE shops SET listed = true, catalog_sync = true, catalog_synced_at = now(), catalog_status = 'OK' WHERE id = ANY($1::text[])`, [[A1.id, A2.id, B1.id]])
+  // Private things of B, seeded only now so the earlier sections are untouched. Any later response holding them is a leak.
+  const NOTE = `ISO private note ${TAG}`, PICKUP = `ISO Pickup Lane ${TAG}`, PICKUP_PHONE = '9800000042'
+  await db.query('UPDATE vendors SET notes = $2 WHERE id = $1', [B.id, NOTE])
+  await db.query('UPDATE shops SET pickup_address = $2, phone = $3 WHERE id = $1', [B1.id, PICKUP, PICKUP_PHONE])
+  const privateFrom = bodies.length
+  await db.query('INSERT INTO shop_follows (id, user_id, shop_id, created_at) VALUES ($1, $2, $3, now())', [createId(), outsider.id, A1.id])
+
+  // Category counts before any ISO product exists: they must not move.
+  const counts = r => JSON.stringify((r.json?.categories ?? []).map(c => [c.id, c._count?.products]).sort())
+  const catBefore = counts(await pub('/api/categories')), catSalesBefore = counts(await pub('/api/categories?sort=sales'))
+
+  // The platform's own two: an inactive product of the house shop and an active one of the unlisted Bala Pasa shop.
+  const supplier = await one('INSERT INTO suppliers (id, name, is_active, created_at, updated_at) VALUES ($1, $2, true, now(), now()) RETURNING id', [createId(), SUPPLIER])
+  const houseOff = await product(house.id, category.id, 'House Hidden', { active: false, own: true, supplierId: supplier.id })
+  const balaOn = bala && !bala.listed ? await product(bala.id, category.id, 'Bala Item', { own: true }) : null
+  if (!balaOn) notes.push('this database has no unlisted balapasa shop: "a product of an unlisted platform shop is in neither the sitemap nor the feed" was not checked')
+  // Staff tools count the platform's own products, so their figures are taken with those two in place.
+  const pending = async type => (await call(admin, 'GET', `/api/admin/ai/bulk?type=${type}`)).json?.pending
+  const noImage = async () => (await call(admin, 'GET', '/api/admin/products/no-image')).json?.count
+  const staffBefore = { description: await pending('product-description'), faq: await pending('product-faq'), noImage: await noImage() }
+
+  // The sellers' products: two per shop. One on sale and featured, one with no pictures.
+  const a11 = await product(A1.id, category.id, 'A1 Lamp', { sale: 450, featured: true, supplierId: supplier.id })
+  const a12 = await product(A1.id, category.id, 'A1 Hook', { price: 300 })
+  const a21 = await product(A2.id, category.id, 'A2 Box')
+  const a22 = await product(A2.id, category.id, 'A2 Mat', { images: [] })
+  const b11 = await product(B1.id, category.id, 'B1 Bottle', { sale: 400, featured: true })
+  const b12 = await product(B1.id, category.id, 'B1 Towel')
+  const sellers = [a11, a12, a21, a22, b11, b12], sellerIds = sellers.map(p => p.id)
+  const hiddenOwn = [houseOff, balaOn].filter(Boolean)
+  await db.query('INSERT INTO wishlist_items (id, user_id, product_id, created_at) VALUES ($1, $2, $3, now())', [createId(), outsider.id, a11.id])
+  // Every column of the sellers' products in one figure: "nothing changed" means this did not.
+  const sums = async () => JSON.stringify(await q('SELECT p.id, md5(p::text) AS sum FROM products p WHERE p.id = ANY($1::text[]) ORDER BY p.id', [sellerIds]))
+  const sumsBefore = await sums()
+  /** Whether a response names any of these products: by id, by slug or by name. */
+  const shows = (r, list) => list.some(p => [p.id, p.slug, p.name].some(mark => r.text.includes(mark)))
+  const inList = (r, p) => (r.json?.products ?? []).some(x => x.id === p.id)
+  const short = path => (path.length > 60 ? `${path.slice(0, 34)}...` : path)
+
+  // ── 10. A vendor's products are read by that vendor's people only ─────────
+  const shopsOf = r => (r.json?.products ?? []).map(p => p.shopId)
+  const aProducts = await call(aOwner, 'GET', '/api/vendor/products')
+  check('owner of A lists exactly A\'s products',
+    aProducts.status === 200 && aProducts.json.total === 4 && shopsOf(aProducts).length === 4 && shopsOf(aProducts).every(id => [A1.id, A2.id].includes(id)) && !shows(aProducts, [b11, b12]), `${aProducts.status} ${aProducts.json?.total}`)
+  const productsViaB = await call(aOwner, 'GET', `/api/vendor/products?shopId=${B1.id}`)
+  check('owner of A filtering products by B\'s shop gets nothing at all', productsViaB.status === 200 && productsViaB.json.total === 0 && productsViaB.json.products.length === 0, `${productsViaB.status} ${productsViaB.json?.total}`)
+  const productsViaSearch = await call(aOwner, 'GET', '/api/vendor/products?q=B1')
+  check('owner of A searching for B\'s product gets nothing', productsViaSearch.status === 200 && productsViaSearch.json.total === 0)
+  const mProducts = await call(aManager, 'GET', '/api/vendor/products')
+  check('manager of A1 sees A1\'s products and not A2\'s', mProducts.status === 200 && mProducts.json.total === 2 && shopsOf(mProducts).every(id => id === A1.id) && !shows(mProducts, [a21, a22]), `${mProducts.status} ${mProducts.json?.total}`)
+  const mOther = await call(aManager, 'GET', `/api/vendor/products?shopId=${A2.id}`)
+  check('manager of A1 filtering by A2 gets nothing', mOther.status === 200 && mOther.json.total === 0)
+  check('a packer cannot read products', (await call(aPacker2, 'GET', '/api/vendor/products')).status === 403)
+  check('a customer with no vendor cannot read products', (await call(outsider, 'GET', '/api/vendor/products')).status === 403)
+
+  // ── 11. The price rule is the owner's, and never the house shop's ─────────
+  const rule = (who, shopId, percent, headers) => call(who, 'PATCH', `/api/vendor/shops/${shopId}/price-rule`, { percent }, headers)
+  const percentOf = async id => (await one('SELECT price_percent FROM shops WHERE id = $1', [id])).price_percent
+  const ownRule = await rule(aOwner, A1.id, -5)
+  check('owner of A sets the price rule of their shop', ownRule.status === 200 && (await percentOf(A1.id)) === -5, `${ownRule.status} ${ownRule.text.slice(0, 80)}`)
+  check('a manager cannot set the price rule', refused(await rule(aManager, A1.id, 20)) && (await percentOf(A1.id)) === -5)
+  check('owner of A cannot set the price rule of B\'s shop', refused(await rule(aOwner, B1.id, 20)) && (await percentOf(B1.id)) === 0)
+  for (const bad of [500, 'x']) {
+    const r = await rule(aOwner, A1.id, bad)
+    check('a price rule out of range or not a number is refused', r.status === 400 && (await percentOf(A1.id)) === -5, `${JSON.stringify(bad)}: ${r.status}`)
+  }
+  const housePercent = await percentOf(house.id)
+  const houseRule = await rule(admin, house.id, 10, asPlatform)
+  check('the house shop takes no price rule', houseRule.status === 400 && /managed in Settings/.test(houseRule.json?.error ?? '') && (await percentOf(house.id)) === housePercent, `${houseRule.status} ${houseRule.text.slice(0, 80)}`)
+  const a1Catalog = await shopRow(A1.id)
+  const smuggled = await call(aOwner, 'PATCH', `/api/vendor/shops/${A1.id}`, { pricePercent: 50, listed: false, tier: 'TOP', dailyOrderLimit: 9999, featured: true, catalogSync: false })
+  check('the shop details route writes none of the catalog settings', smuggled.status === 200 && (await shopRow(A1.id)) === a1Catalog, `${smuggled.status}`)
+
+  // ── 12. A shop's place on the storefront is the admin's alone ─────────────
+  const productsOf = async shopId => Number((await one('SELECT count(*)::int AS n FROM products WHERE shop_id = $1', [shopId])).n)
+  for (const [name, who] of [['owner of A', aOwner], ['a platform manager', pManager]]) {
+    const changed = await adminPatch(who, A.id, { shopId: A1.id, catalog: { listed: false, tier: 'TOP', dailyOrderLimit: null, featured: true, catalogSync: false } })
+    check(`${name} cannot change a shop's place on the storefront`, refused(changed) && (await shopRow(A1.id)) === a1Catalog, `${changed.status}`)
+    const deleted = await adminPatch(who, A.id, { shopId: A1.id, deleteCatalog: true, confirm: A1.name })
+    check(`${name} cannot delete a shop's catalog`, refused(deleted) && (await productsOf(A1.id)) === 2, `${deleted.status}`)
+  }
+  const notRemoved = await adminPatch(admin, A.id, { shopId: A1.id, deleteCatalog: true, confirm: A1.name })
+  check('the admin cannot delete the catalog of a shop that was not removed', notRemoved.status === 400 && (await productsOf(A1.id)) === 2 && (await sums()) === sumsBefore, `${notRemoved.status}`)
+
+  // ── 13. The platform's own shop is protected from its own admin ───────────
+  // Never a confirmed unlist or limit: both answers below are the refusal.
+  const houseBefore = await shopRow(house.id)
+  if (house.listed) {
+    const unlist = await adminPatch(admin, house.vendor_id, { shopId: house.id, catalog: { listed: false } })
+    check('unlisting the house shop asks for its name and writes nothing',
+      unlist.status === 409 && unlist.json?.confirm === 'unlist' && (await shopRow(house.id)) === houseBefore && (await pub('/api/products?limit=1')).json?.total > 0, `${unlist.status} ${unlist.text.slice(0, 80)}`)
+  } else notes.push('the house shop is not listed on this database: "unlisting it asks for its name" was not checked')
+  const limited = await adminPatch(admin, house.vendor_id, { shopId: house.id, catalog: { dailyOrderLimit: 5 } })
+  check('a daily limit on the house shop asks for its name and writes nothing', limited.status === 409 && limited.json?.confirm === 'limit' && (await shopRow(house.id)) === houseBefore, `${limited.status} ${limited.text.slice(0, 80)}`)
+  const otherTier = house.tier === 'NEW' ? 'RISING' : 'NEW'
+  const tiered = await adminPatch(admin, house.vendor_id, { shopId: house.id, catalog: { tier: otherTier } })
+  const houseTiered = await one('SELECT tier::text AS tier, daily_order_limit FROM shops WHERE id = $1', [house.id])
+  check('changing the house shop\'s tier does not give it a limit', tiered.status === 200 && houseTiered.tier === otherTier && houseTiered.daily_order_limit === house.daily_order_limit, `${tiered.status} ${JSON.stringify(houseTiered)}`)
+  const tierBack = await adminPatch(admin, house.vendor_id, { shopId: house.id, catalog: { tier: house.tier } })
+  check('the house shop is as it was', tierBack.status === 200 && (await shopRow(house.id)) === houseBefore, `${tierBack.status}`)
+
+  // ── 14. Staff tools leave sellers' products alone ─────────────────────────
+  const bulk = await call(admin, 'POST', '/api/admin/products/bulk-delete', { ids: sellerIds })
+  check('the bulk delete skips sellers\' products', bulk.status === 200 && bulk.json?.deleted === 0 && (await sums()) === sumsBefore, `${bulk.status} ${bulk.text.slice(0, 80)}`)
+  check('"products without pictures" does not count a seller\'s', typeof staffBefore.noImage === 'number' && (await noImage()) === staffBefore.noImage, `${staffBefore.noImage}`)
+  if (staffBefore.noImage === 0) {
+    const emptied = await call(admin, 'DELETE', '/api/admin/products/no-image')
+    check('deleting "products without pictures" leaves a seller\'s', emptied.status === 200 && emptied.json?.deleted === 0 && (await sums()) === sumsBefore, `${emptied.status}`)
+  } else {
+    // Pressing it here would delete the platform's own picture-less products on this database.
+    notes.push(`deleting "products without pictures" was not tried: this database has ${staffBefore.noImage} of its own, and they would be deleted`)
+  }
+  for (const [path, body] of [
+    ['/api/admin/ai/product-rewrite', { productId: a11.id }], ['/api/admin/ai/product-faq', { productId: a11.id }],
+    ['/api/admin/inventory/adjust', { productId: a11.id, type: 'PURCHASE', quantity: 5 }],
+  ]) {
+    const r = await call(admin, 'POST', path, body)
+    check(`a seller's product is refused by ${path}`, r.status === 409 && (await sums()) === sumsBefore, `${r.status}`)
+  }
+  check('the AI bulk writer does not count sellers\' products',
+    typeof staffBefore.description === 'number' && (await pending('product-description')) === staffBefore.description && (await pending('product-faq')) === staffBefore.faq, `${staffBefore.description} ${staffBefore.faq}`)
+  // The export is a workbook, so it is opened rather than searched as text. It is not kept: it holds cost prices.
+  const sheet = await fetch(`${BASE}/api/admin/products/export`, { headers: { Authorization: `Bearer ${await tokenFor(admin)}` } })
+  const xlsx = await import('xlsx')
+  const XLSX = xlsx.read ? xlsx : xlsx.default
+  const exported = sheet.status === 200 ? XLSX.utils.sheet_to_json(XLSX.read(Buffer.from(await sheet.arrayBuffer()), { type: 'buffer' }).Sheets.Products) : null
+  check('the export holds no seller\'s product',
+    exported !== null && exported.length > 0 && !exported.some(row => String(row.SKU ?? '').startsWith(`DZ-${ISO_SKU}`) || sellers.some(p => p.name === row.Name || p.slug === row.Slug)), `${sheet.status} ${exported?.length ?? ''}`)
+
+  // ── 15. Listings not live: nothing of a seller's is reachable ─────────────
+  const everyIso = [...sellers, ...hiddenOwn]
+  const BROWSE = [
+    '/api/products?limit=200&sort=newest', '/api/products?search=ISO', `/api/products?slugs=${sellers.map(p => p.slug).join(',')}`, `/api/products?ids=${sellerIds.join(',')}`,
+    '/api/products?featured=true', '/api/products?flash=true', '/api/products/trending', '/api/categories', '/api/categories?sort=sales', '/api/deals',
+    '/api/promotions?limit=50', '/api/facebook/catalog', '/sitemap.xml', '/products?search=ISO', '/',
+  ]
+  for (const path of BROWSE) {
+    const r = await pub(path)
+    check(`switch off: ${short(path)} holds nothing of a seller's`, r.status === 200 && r.text.length > 0 && !shows(r, everyIso), `${r.status}`)
+  }
+  check('switch off: category counts are what they were without the ISO products',
+    counts(await pub('/api/categories')) === catBefore && counts(await pub('/api/categories?sort=sales')) === catSalesBefore && catBefore !== '[]')
+  // A "not found" page repeats the address it was asked for, id or slug included: the name is what must not come back.
+  for (const path of [`/api/products/${a11.id}`, `/api/products/slug/${a11.slug}`, `/products/${a11.slug}`, `/api/reviews?productId=${a11.id}`, `/api/products/${a11.id}/questions`]) {
+    const r = await pub(path)
+    check(`switch off: a seller's product is not found at ${path.replace(a11.id, '<id>').replace(a11.slug, '<slug>')}`, r.status === 404 && !r.text.includes(a11.name), `${r.status}`)
+  }
+  const viewed = await call(null, 'POST', `/api/products/${a11.id}/view`)
+  check('switch off: a view of a seller\'s product is not found and not counted', viewed.status === 404 && (await sums()) === sumsBefore, `${viewed.status}`)
+  const flagsOff = await call(null, 'POST', '/api/products/cart-flags', { ids: [a11.id] })
+  check('switch off: the cart is told a seller\'s product does not exist',
+    flagsOff.status === 200 && flagsOff.json?.validity?.[a11.id]?.active === false && flagsOff.json.validity[a11.id].name === '' && !flagsOff.text.includes(a11.name) && !flagsOff.text.includes(a11.slug), `${flagsOff.text.slice(0, 120)}`)
+  const wishOff = await call(outsider, 'GET', '/api/wishlist')
+  check('switch off: a saved seller\'s product is not on the wishlist', wishOff.status === 200 && Array.isArray(wishOff.json?.wishlist) && !shows(wishOff, [a11]), `${wishOff.status}`)
+
+  // ── 16. Sitemap and feed ──────────────────────────────────────────────────
+  // (With the switch off both were among the addresses above, with the two hidden products of the platform.)
+  await live(true)
+  const mapOn = await pub('/sitemap.xml'), feedOn = await pub('/api/facebook/catalog')
+  check('switch on: an inactive product of the house shop and one of an unlisted platform shop are in neither the sitemap nor the feed',
+    mapOn.status === 200 && feedOn.status === 200 && !shows(mapOn, hiddenOwn) && !shows(feedOn, hiddenOwn))
+  check('switch on: a seller\'s product is in the sitemap and not in the feed, because it cannot be ordered',
+    mapOn.text.includes(a11.slug) && mapOn.text.includes(b12.slug) && !shows(feedOn, sellers))
+  await live(false)
+
+  // ── 17. Legacy mode: the store before its products were moved across ──────
+  const real = await one(`SELECT id, slug FROM products WHERE is_active AND shop_id = $1 AND slug NOT LIKE '${TAG}-%' ORDER BY created_at, id LIMIT 1`, [house.id])
+  await db.query('UPDATE shops SET catalog_backfilled_at = NULL, listed = false WHERE id = $1', [house.id])
+  try {
+    check('legacy mode: the store still lists its products', (await pub('/api/products?limit=1')).json?.total > 0)
+    if (real) {
+      const page = await pub(`/products/${real.slug}`)
+      const flags = await call(null, 'POST', '/api/products/cart-flags', { ids: [real.id] })
+      check('legacy mode: a platform product opens and can be put in the cart', page.status === 200 && flags.json?.validity?.[real.id]?.active === true, `${page.status} ${JSON.stringify(flags.json?.validity?.[real.id] ?? null).slice(0, 80)}`)
+    } else notes.push('the house shop has no active product on this database: "a platform product opens in legacy mode" was not checked')
+    await live(true)
+    const legacySearch = await pub('/api/products?search=ISO&limit=200'), legacyNewest = await pub('/api/products?limit=200&sort=newest')
+    check('legacy mode, switch on: sellers\' products are still in no list',
+      legacySearch.status === 200 && legacyNewest.status === 200 && legacyNewest.json?.total > 0 && !shows(legacySearch, everyIso) && !shows(legacyNewest, everyIso))
+    check('legacy mode, switch on: a seller\'s product is still not found', (await pub(`/api/products/${a11.id}`)).status === 404 && (await pub(`/products/${a11.slug}`)).status === 404)
+  } finally {
+    await db.query('UPDATE shops SET catalog_backfilled_at = $2::timestamp, listed = $3 WHERE id = $1', [house.id, house.backfilled, house.listed])
+    await live(false)
+  }
+  check('the house shop is as it was', (await shopRow(house.id)) === houseBefore && (await one(HOUSE)).backfilled === house.backfilled)
+
+  // ── 18. A seller's product can never be ordered ───────────────────────────
+  // From here the check places orders. First the settings that would send a message are set aside.
+  const noOrders = await quietOrders()
+  check('test orders can be placed without anything sending a message', noOrders === null, noOrders ?? '')
+  const placeOrder = (p, phone) => call(null, 'POST', '/api/orders', {
+    items: [{ id: p.id, quantity: 1, price: p.price }], subtotal: p.price, deliveryCharge: 150, paymentMethod: 'COD',
+    shippingOption: 'Standard', name: GUEST, phone, address: 'ISO check street', city: 'Kathmandu',
+  })
+  const guestOrders = async () => Number((await one('SELECT count(*)::int AS n FROM orders WHERE name = $1', [GUEST])).n)
+  const stockOf = async id => (await one('SELECT stock FROM products WHERE id = $1', [id])).stock
+  for (const on of [false, true]) {
+    const mode = await live(on)
+    if (noOrders !== null) continue
+    const r = await placeOrder(a12, '9800000011')
+    check(`${mode}: a seller's product cannot be ordered`, r.status === 409 && (await guestOrders()) === 0 && (await stockOf(a12.id)) === a12.stock, `${r.status} ${r.text.slice(0, 80)}`)
+  }
+  const flagsOn = await call(null, 'POST', '/api/products/cart-flags', { ids: [a12.id] })
+  const flagOn = flagsOn.json?.validity?.[a12.id]
+  check('switch on: the cart is told ordering from the seller\'s shop has not opened', flagOn?.active === false && flagOn.reason === 'not-open' && flagOn.shopName === A1.name, JSON.stringify(flagOn ?? null))
+
+  // ── 19. Listings live: listed, and gone the moment they are not ───────────
+  const search = () => pub('/api/products?search=ISO&limit=200')
+  let found = await search()
+  check('switch on: sellers\' products are found', found.status === 200 && sellers.every(p => inList(found, p)) && !hiddenOwn.some(p => inList(found, p)), sellers.filter(p => !inList(found, p)).map(p => p.name).join(', '))
+  const detail = await pub(`/api/products/${a11.id}`)
+  check('switch on: a seller\'s product opens with its variants and options', detail.status === 200 && Array.isArray(detail.json?.variants) && Array.isArray(detail.json?.options) && detail.json.takingOrders === false, `${detail.status}`)
+  await db.query('UPDATE shops SET listed = false WHERE id = $1', [A1.id])
+  found = await search()
+  check('an unlisted shop\'s products are gone on the next request, and the others stay',
+    !inList(found, a11) && !inList(found, a12) && inList(found, a21) && inList(found, b11) && (await pub(`/api/products/${a11.id}`)).status === 404)
+  await db.query('UPDATE shops SET listed = true WHERE id = $1', [A1.id])
+  await db.query(`UPDATE vendors SET status = 'SUSPENDED' WHERE id = $1`, [B.id])
+  found = await search()
+  check('a suspended vendor\'s products are gone on the next request, and the others stay',
+    !inList(found, b11) && !inList(found, b12) && inList(found, a11) && (await pub(`/api/products/${b11.id}`)).status === 404)
+  await db.query(`UPDATE vendors SET status = 'ACTIVE' WHERE id = $1`, [B.id])
+
+  // ── 20. The daily limit ───────────────────────────────────────────────────
+  const dayRow = (shopId, n, day = today) => db.query(
+    'INSERT INTO shop_day_orders (shop_id, order_id, day, buyer_key, counted, created_at) VALUES ($1, $2, $3, NULL, true, now())', [shopId, `${TAG}-day-${n}`, day])
+  const flagOf = async p => (await call(null, 'POST', '/api/products/cart-flags', { ids: [p.id] })).json?.validity?.[p.id] ?? null
+  const LISTS = ['/api/products?limit=200&sort=newest', '/api/products?search=ISO&limit=200', '/api/products?featured=true', '/api/products?flash=true', '/api/products/trending', '/api/promotions?limit=50']
+  const open = []
+  for (const path of LISTS) if (shows(await pub(path), [a11])) open.push(path)
+  check('switch on: an open shop\'s product is in the browsing lists', ['sort=newest', 'search=ISO', 'featured=true', 'flash=true'].every(mark => open.some(path => path.includes(mark))), open.join(' '))
+  await db.query('UPDATE shops SET daily_order_limit = 2 WHERE id = $1', [A1.id])
+  await dayRow(A1.id, 1); await dayRow(A1.id, 2)
+  for (const path of LISTS) {
+    const r = await pub(path)
+    check(`a shop at its daily limit leaves ${path}`, r.status === 200 && !shows(r, [a11, a12]) && (path.includes('promotions') || path.includes('trending') || shows(r, [b11])), `${r.status}`)
+  }
+  const atLimit = await pub(`/api/products/${a11.id}`)
+  check('a product of a shop at its limit still opens, not taking orders', atLimit.status === 200 && atLimit.json?.takingOrders === false, `${atLimit.status}`)
+  const savedAtLimit = (await call(outsider, 'GET', '/api/wishlist')).json?.wishlist?.find(p => p.id === a11.id)
+  const heldAtLimit = (await pub(`/api/products?slugs=${a11.slug}`)).json?.products?.find(p => p.id === a11.id)
+  check('a product of a shop at its limit stays on the wishlist and in a lookup by slug, not taking orders',
+    savedAtLimit?.takingOrders === false && heldAtLimit?.takingOrders === false, `${JSON.stringify(savedAtLimit?.takingOrders)} ${JSON.stringify(heldAtLimit?.takingOrders)}`)
+  // A seller's shop cannot be ordered from at all yet, and that is the reason the cart is given, limit or not.
+  const sellerAtLimit = await flagOf(a11)
+  check('the cart cannot order from a seller\'s shop at its limit', sellerAtLimit?.active === false && sellerAtLimit.reason === 'not-open' && sellerAtLimit.name === a11.name, JSON.stringify(sellerAtLimit))
+  await db.query('UPDATE shop_day_orders SET day = $2 WHERE shop_id = $1', [A1.id, yesterday])
+  found = await search()
+  check('yesterday\'s orders do not count: the shop is back in the lists', inList(found, a11) && inList(found, a12))
+  await db.query('DELETE FROM shop_day_orders WHERE shop_id = $1', [A1.id])
+  await db.query('UPDATE shops SET daily_order_limit = 10 WHERE id = $1', [A1.id])
+
+  // The house shop's own limit: not applied while the switch is off, applied when it is on.
+  const houseItem = await product(house.id, category.id, 'House Item', { own: true, stock: 50 })
+  await live(false)
+  const totalFree = (await pub('/api/products?limit=1')).json?.total
+  await db.query('UPDATE shops SET daily_order_limit = 1 WHERE id = $1', [house.id])
+  await dayRow(house.id, 'house')
+  try {
+    const limitedOff = await pub('/api/products?limit=1')
+    check('switch off: a limit on the house shop changes no list', totalFree > 0 && limitedOff.json?.total === totalFree && (await flagOf(houseItem))?.active === true, `${totalFree} ${limitedOff.json?.total}`)
+    if (noOrders === null) {
+      const ordered = await placeOrder(houseItem, '9800000012')
+      check('switch off: a limit on the house shop refuses no order', ordered.status === 201 && typeof ordered.json?.orderId === 'string', `${ordered.status} ${ordered.text.slice(0, 80)}`)
+    }
+    await live(true)
+    const closedList = await pub('/api/products?limit=200&sort=newest')
+    const ofHouse = await q('SELECT id FROM products WHERE id = ANY($1::text[]) AND (shop_id = $2 OR shop_id IS NULL)', [(closedList.json?.products ?? []).map(p => p.id), house.id])
+    check('switch on: the house shop at its limit leaves the lists',
+      closedList.status === 200 && closedList.json.products.length > 0 && sellers.every(p => inList(closedList, p)) && ofHouse.length === 0, `${closedList.json?.total} listed, ${ofHouse.length} of the house shop`)
+    const houseClosed = await flagOf(houseItem), houseDetail = await pub(`/api/products/${houseItem.id}`)
+    check('switch on: the cart is told the house shop is closed for the day, and its product still opens',
+      houseClosed?.active === false && houseClosed.reason === 'closed' && houseClosed.shopName === house.name && houseDetail.status === 200 && houseDetail.json?.takingOrders === false, JSON.stringify(houseClosed))
+    if (noOrders === null) {
+      const before = await guestOrders()
+      const closedOrder = await placeOrder(houseItem, '9800000012')
+      check('switch on: the house shop at its limit takes no order', closedOrder.status === 409 && (await guestOrders()) === before, `${closedOrder.status}`)
+    }
+  } finally {
+    await db.query('UPDATE shops SET daily_order_limit = $2 WHERE id = $1', [house.id, house.daily_order_limit])
+    await db.query(`DELETE FROM shop_day_orders WHERE shop_id = $1 AND order_id LIKE '${TAG}-%'`, [house.id])
+  }
+
+  // ── 21. Stale catalogs (the switch is on) ─────────────────────────────────
+  for (const [what, value] of [['4 days old', `now() - interval '4 days'`], ['missing', 'NULL']]) {
+    await db.query(`UPDATE shops SET catalog_synced_at = ${value} WHERE id = $1`, [A1.id])
+    found = await search()
+    const stale = await pub(`/api/products/${a11.id}`)
+    check(`a seller's shop whose last copy is ${what} leaves the lists and still opens, not taking orders`,
+      !inList(found, a11) && !inList(found, a12) && inList(found, b11) && stale.status === 200 && stale.json?.takingOrders === false, `${stale.status}`)
+  }
+  await db.query('UPDATE shops SET catalog_synced_at = now() WHERE id = $1', [A1.id])
+  found = await search()
+  check('a seller\'s shop copied just now is back in the lists', inList(found, a11) && inList(found, a12))
+  await db.query('UPDATE shops SET catalog_synced_at = NULL WHERE id = $1', [house.id])
+  found = await search()
+  check('the house shop is never stale', inList(found, houseItem) && (await flagOf(houseItem))?.active === true)
+  await db.query('UPDATE shops SET catalog_synced_at = $2::timestamp WHERE id = $1', [house.id, house.synced])
+  await live(false)
+
+  // ── 22. The day counter follows the order ─────────────────────────────────
+  if (noOrders === null) {
+    const dayRows = ids => q('SELECT order_id, day, counted, buyer_key FROM shop_day_orders WHERE shop_id = $1 AND order_id = ANY($2::text[]) ORDER BY created_at, order_id', [house.id, ids])
+    const counting = async () => Number((await one('SELECT count(*)::int AS n FROM shop_day_orders WHERE shop_id = $1 AND day = $2 AND counted', [house.id, today])).n)
+    const setStatus = (id, status) => call(admin, 'PATCH', `/api/admin/orders/${id}`, { status })
+    const base = await counting()
+    const first = (await placeOrder(houseItem, '9800000013')).json?.orderId
+    check('an order that is only placed is not counted', typeof first === 'string' && (await dayRows([first])).length === 0)
+    const confirmed = await setStatus(first, 'CONFIRMED')
+    await setStatus(first, 'CONFIRMED')
+    const once = await dayRows([first])
+    check('confirming an order twice leaves one row', confirmed.status === 200 && once.length === 1 && once[0].day === today && once[0].counted === true && (await counting()) === base + 1, `${confirmed.status} ${JSON.stringify(once)}`)
+    const cancelled = await setStatus(first, 'CANCELLED')
+    check('cancelling an order of today gives its place back', cancelled.status === 200 && (await dayRows([first])).length === 0 && (await counting()) === base, `${cancelled.status}`)
+    const three = []
+    for (let n = 0; n < 3; n++) {
+      const id = (await placeOrder(houseItem, '98-0000 0014')).json?.orderId
+      three.push(id)
+      await setStatus(id, 'CONFIRMED')
+    }
+    const rows = await dayRows(three)
+    check('a third order by one buyer on one day is stored and does not count',
+      rows.length === 3 && rows.map(r => r.counted).join() === 'true,true,false' && rows.every(r => r.buyer_key === 'phone:9800000014') && (await counting()) === base + 2, JSON.stringify(rows.map(r => [r.counted, r.buyer_key])))
+    await db.query('UPDATE shop_day_orders SET day = $2 WHERE shop_id = $1 AND order_id = $3', [house.id, yesterday, three[0]])
+    const late = await setStatus(three[0], 'CANCELLED')
+    const kept = await dayRows([three[0]])
+    check('cancelling an order of yesterday does not rewrite yesterday', late.status === 200 && kept.length === 1 && kept[0].day === yesterday, `${late.status} ${JSON.stringify(kept)}`)
+  }
+  // The app writes down each message it tried to send for an order, a moment after the order.
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  const messaged = await q(`SELECT l.type FROM notification_logs l JOIN orders o ON o.id = l.order_id WHERE o.name = $1 AND l.status = 'SENT'`, [GUEST])
+  check('no test order sent a message', messaged.length === 0, messaged.map(l => l.type).join(', '))
+
+  // ── 23. What the customer apps parse ──────────────────────────────────────
+  for (const on of [false, true]) {
+    const mode = await live(on)
+    for (const path of ['/api/products?limit=200&sort=newest', '/api/products?search=ISO&limit=200', '/api/products?featured=true', '/api/products?flash=true', '/api/products/trending', `/api/products?ids=${sellerIds.join(',')}`]) {
+      const r = await pub(path)
+      const fault = Array.isArray(r.json?.products) ? r.json.products.map(p => shapeFault(p)).find(Boolean) ?? null : 'no product list'
+      check(`${mode}: every product of ${short(path)} has the shape the apps parse`, r.status === 200 && fault === null, fault ?? `${r.status}`)
+    }
+    const held = await pub(`/api/products?slugs=${sellers.map(p => p.slug).join(',')}`)
+    const wished = await call(outsider, 'GET', '/api/wishlist')
+    const heldFault = (held.json?.products ?? [null]).map(p => shapeFault(p, { short: true })).find(Boolean) ?? null
+    const wishedFault = (wished.json?.wishlist ?? [null]).map(p => shapeFault(p)).find(Boolean) ?? null
+    check(`${mode}: a lookup by slugs and the wishlist have the shape the apps parse`,
+      held.status === 200 && wished.status === 200 && (on ? held.json.products.length === sellers.length && heldFault === null && wished.json.wishlist.length === 1 && wishedFault === null : held.json.products.length === 0 && wished.json.wishlist.length === 0), heldFault ?? wishedFault ?? '')
+    // The total a list announces is the number of products its pages hold, or paging stops early.
+    let pages = 1, seen = 0, total = null, intact = true
+    for (let n = 1; n <= pages && n <= 60; n++) {
+      const r = await pub(`/api/products?limit=100&sort=newest&page=${n}`)
+      if (r.status !== 200 || !Array.isArray(r.json?.products)) { intact = false; break }
+      if (n === 1) { total = r.json.total; pages = r.json.totalPages }
+      intact = intact && Number.isInteger(r.json.total) && Number.isInteger(r.json.totalPages) && r.json.page === n && r.json.total === total
+      seen += r.json.products.length
+    }
+    check(`${mode}: the total of a list is the number of products on its pages`, intact && total > 0 && seen === total, `${seen} of ${total} on ${pages} pages`)
+  }
+  await live(false)
+
+  // ── 24. Nothing private left the server ───────────────────────────────────
+  // The sellers' products carry a cost price, a barcode and a supplier; B carries an admin note and a pickup address.
+  const since = bodies.slice(privateFrom)
+  const staff = [admin.id, pManager.id], bPeople = [bOwner.id, bManager.id]
+  const costs = since.filter(b => !staff.includes(b.who) && (/"costPrice":\s*[0-9]/.test(b.text) || /"(supplierId|barcode)":\s*"/.test(b.text) || b.text.includes(SUPPLIER) || b.text.includes('ISOBAR')))
+  check('no public or vendor response holds a cost price, a supplier or a barcode', since.length > 100 && costs.length === 0, costs.map(l => l.path.slice(0, 70)).join(', '))
+  const told = since.filter(b => b.who !== admin.id && (b.text.includes(NOTE) || (!bPeople.includes(b.who) && (b.text.includes(PICKUP) || b.text.includes(PICKUP_PHONE)))))
+  check('no response holds another vendor\'s pickup address or phone, or the admin\'s note', told.length === 0, told.map(l => l.path.slice(0, 70)).join(', '))
+  const rules = bodies.filter(b => !b.url.startsWith('/api/vendor') && !b.url.startsWith('/api/admin') && /pricePercent|dailyOrderLimit|price_percent/.test(b.text))
+  check('no public response holds a shop\'s price rule or daily limit', rules.length === 0, rules.map(l => l.path.slice(0, 70)).join(', '))
+
+  // ── 25. No response anywhere carried a token ──────────────────────────────
   const leaks = bodies.filter(b => /tokensEnc|tokens_enc|accessToken|refreshToken/.test(b.text) || b.text.includes(SECRET_MARK))
   check('no response contains Daraz tokens', leaks.length === 0, leaks.map(l => l.path).join(', '))
 } catch (err) {
   failures.push(`the check itself failed: ${err.stack ?? err.message}`)
-} finally {
-  if (!KEEP) await cleanup().catch(err => failures.push(`cleanup failed: ${err.message}`))
-  await db.end()
 }
 
+for (const n of notes) console.log(`note: ${n}`)
 if (failures.length) {
   exitCode = 1
   console.error(`FAILED ${failures.length} of ${passed + failures.length} checks:`)
@@ -520,4 +1025,5 @@ if (failures.length) {
 } else {
   console.log(`all ${passed} checks passed`)
 }
-process.exit(exitCode)
+// Puts the switch, the house shop and the set-aside settings back, removes the seed, and exits.
+await finish(exitCode)
