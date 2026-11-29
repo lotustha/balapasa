@@ -1,0 +1,317 @@
+[
+  {
+    "id": "site-p01",
+    "sku": "DZ-9900000001",
+    "name": "Steel Water Bottle 750ml",
+    "price": 850,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p02",
+    "sku": "DZ-9900000002",
+    "name": "Bamboo Cutting Board",
+    "price": 1200,
+    "salePrice": 899,
+    "salePriceExpiresAt": "2026-12-10T18:15:00.000Z",
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p03",
+    "sku": "DZ-9900000003",
+    "name": "Cotton Kitchen Towel Set",
+    "price": 600,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p04",
+    "sku": "DZ-9900000004",
+    "name": "LED Torch Rechargeable",
+    "price": 2000,
+    "salePrice": 1500,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p05",
+    "sku": "DZ-9900000005",
+    "name": "Travel Neck Pillow",
+    "price": 950,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p06",
+    "sku": "DZ-9900000006",
+    "name": "Storage Basket",
+    "price": 500,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": [
+      {
+        "id": "site-v0601",
+        "productId": "site-p06",
+        "sku": "DZ-9900010007",
+        "price": 500,
+        "isActive": true
+      },
+      {
+        "id": "site-v0602",
+        "productId": "site-p06",
+        "sku": "DZ-9900010006",
+        "price": 700,
+        "isActive": true
+      },
+      {
+        "id": "site-v0603",
+        "productId": "site-p06",
+        "sku": "DZ-9900010008",
+        "price": 810,
+        "isActive": true
+      }
+    ]
+  },
+  {
+    "id": "site-p07",
+    "sku": "DZ-9900000007",
+    "name": "Yoga Mat 6mm",
+    "price": 1500,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": [
+      {
+        "id": "site-v0701",
+        "productId": "site-p07",
+        "sku": "DZ-9900010010",
+        "price": null,
+        "isActive": true
+      },
+      {
+        "id": "site-v0702",
+        "productId": "site-p07",
+        "sku": "DZ-9900010011",
+        "price": null,
+        "isActive": true
+      },
+      {
+        "id": "site-v0703",
+        "productId": "site-p07",
+        "sku": "DZ-9900010012",
+        "price": null,
+        "isActive": true
+      }
+    ]
+  },
+  {
+    "id": "site-p08",
+    "sku": "DZ-9900000008",
+    "name": "Hair Clip Set",
+    "price": 250,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": [
+      {
+        "id": "site-v0801",
+        "productId": "site-p08",
+        "sku": "DZ-9900010013",
+        "price": 250,
+        "isActive": true
+      },
+      {
+        "id": "site-v0802",
+        "productId": "site-p08",
+        "sku": "DZ-9900010014",
+        "price": 450,
+        "isActive": true
+      }
+    ]
+  },
+  {
+    "id": "site-p09",
+    "sku": "DZ-9900000009",
+    "name": "Silicone Phone Case",
+    "price": 300,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": [
+      {
+        "id": "site-v0901",
+        "productId": "site-p09",
+        "sku": "DZ-9900010015",
+        "price": 300,
+        "isActive": true
+      },
+      {
+        "id": "site-v0902",
+        "productId": "site-p09",
+        "sku": "DZ-9900010016",
+        "price": 300,
+        "isActive": true
+      },
+      {
+        "id": "site-v0903",
+        "productId": "site-p09",
+        "sku": "DZ-9900010017",
+        "price": 320,
+        "isActive": true
+      }
+    ]
+  },
+  {
+    "id": "site-p13",
+    "sku": "DZ-9900000013",
+    "name": "Desk Lamp",
+    "price": 1100,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": [
+      {
+        "id": "site-v1301",
+        "productId": "site-p13",
+        "sku": "DZ-9900010019",
+        "price": null,
+        "isActive": true
+      },
+      {
+        "id": "site-v1302",
+        "productId": "site-p13",
+        "sku": "DZ-9900010020",
+        "price": null,
+        "isActive": true
+      }
+    ]
+  },
+  {
+    "id": "site-p17",
+    "sku": "DZ-9900000017",
+    "name": "Plain Cotton Tote Bag",
+    "price": 350,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p18",
+    "sku": "DZ-9900000018",
+    "name": "नेपाली टोपी",
+    "price": 400,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p19",
+    "sku": "DZ-9900000019",
+    "name": "Cast Iron Pan 26cm",
+    "price": 2800,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p20",
+    "sku": "DZ-9900000020",
+    "name": "Ceramic Mug 350ml",
+    "price": 1000,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p21",
+    "sku": "DZ-9900000021",
+    "name": "Glass Food Container",
+    "price": 1000,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p22",
+    "sku": "DZ-9900000022",
+    "name": "Wooden Spoon Set",
+    "price": 480,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": false,
+    "variants": []
+  },
+  {
+    "id": "site-p24",
+    "sku": "DZ-9900000024",
+    "name": "Spice Jar",
+    "price": 200,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": [
+      {
+        "id": "site-v2401",
+        "productId": "site-p24",
+        "sku": "DZ-9900010031",
+        "price": 200,
+        "isActive": true
+      },
+      {
+        "id": "site-v2403",
+        "productId": "site-p24",
+        "sku": "DZ-9900010033",
+        "price": 320,
+        "isActive": false
+      },
+      {
+        "id": "site-v2404",
+        "productId": "site-p24",
+        "sku": "DZ-9900010034",
+        "price": 400,
+        "isActive": true
+      },
+      {
+        "id": "site-v2405",
+        "productId": "site-p24",
+        "sku": "DZ-9900019001",
+        "price": 150,
+        "isActive": true
+      }
+    ]
+  },
+  {
+    "id": "site-p90",
+    "sku": "DZ-9900000090",
+    "name": "Retired Picture Frame",
+    "price": 750,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": true,
+    "variants": []
+  },
+  {
+    "id": "site-p91",
+    "sku": "DZ-9900000091",
+    "name": "Retired Door Mat",
+    "price": 640,
+    "salePrice": null,
+    "salePriceExpiresAt": null,
+    "isActive": false,
+    "variants": []
+  }
+]

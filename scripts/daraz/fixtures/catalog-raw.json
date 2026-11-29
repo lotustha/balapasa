@@ -1,0 +1,1127 @@
+{
+  "products": [
+    {
+      "item_id": 9900000001,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1790899200000",
+      "updated_time": "1790899200000",
+      "images": [
+        "https://img.example.invalid/p/item-1-a.jpg",
+        "https://img.example.invalid/p/item-1-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010001,
+          "SellerSku": "SELLER-SKU-1",
+          "ShopSku": "9900010001_NP-INVENTED",
+          "Status": "active",
+          "price": 850,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 14,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Steel Water Bottle 750ml",
+        "name_en": "Steel Water Bottle 750ml",
+        "short_description": "<ul><li>Invented point about item 1</li></ul>",
+        "description": "<p>Invented description of item 1.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000002,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1790985600000",
+      "updated_time": "1790985600000",
+      "images": [
+        "https://img.example.invalid/p/item-2-a.jpg",
+        "https://img.example.invalid/p/item-2-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010002,
+          "SellerSku": "SELLER-SKU-2",
+          "ShopSku": "9900010002_NP-INVENTED",
+          "Status": "active",
+          "price": 1200,
+          "special_price": 899,
+          "special_from_time": "2026-11-01 00:00:00",
+          "special_to_time": "2026-12-20 00:00:00",
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Bamboo Cutting Board",
+        "name_en": "Bamboo Cutting Board",
+        "short_description": "<ul><li>Invented point about item 2</li></ul>",
+        "description": "<p>Invented description of item 2.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000003,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1791072000000",
+      "updated_time": "1791072000000",
+      "images": [
+        "https://img.example.invalid/p/item-3-a.jpg",
+        "https://img.example.invalid/p/item-3-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010003,
+          "SellerSku": "SELLER-SKU-3",
+          "ShopSku": "9900010003_NP-INVENTED",
+          "Status": "active",
+          "price": 600,
+          "special_price": 450,
+          "special_from_time": "2026-11-01 00:00:00",
+          "special_to_time": "2026-11-30 12:00:00",
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Cotton Kitchen Towel Set",
+        "name_en": "Cotton Kitchen Towel Set",
+        "short_description": "<ul><li>Invented point about item 3</li></ul>",
+        "description": "<p>Invented description of item 3.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000004,
+      "status": "Active",
+      "primary_category": 990002,
+      "created_time": "1791158400000",
+      "updated_time": "1791158400000",
+      "images": [
+        "https://img.example.invalid/p/item-4-a.jpg",
+        "https://img.example.invalid/p/item-4-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010004,
+          "SellerSku": "SELLER-SKU-4",
+          "ShopSku": "9900010004_NP-INVENTED",
+          "Status": "active",
+          "price": 2000,
+          "special_price": 1500,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": "2099-03-26 00:00:00",
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "LED Torch Rechargeable",
+        "name_en": "LED Torch Rechargeable",
+        "short_description": "<ul><li>Invented point about item 4</li></ul>",
+        "description": "<p>Invented description of item 4.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000005,
+      "status": "Active",
+      "primary_category": 990003,
+      "created_time": "1791244800000",
+      "updated_time": "1791244800000",
+      "images": [
+        "https://img.example.invalid/p/item-5-a.jpg",
+        "https://img.example.invalid/p/item-5-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010005,
+          "SellerSku": "SELLER-SKU-5",
+          "ShopSku": "9900010005_NP-INVENTED",
+          "Status": "active",
+          "price": 950,
+          "special_price": 700,
+          "special_from_time": "2026-12-08 00:00:00",
+          "special_to_time": "2026-12-31 00:00:00",
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Travel Neck Pillow",
+        "name_en": "Travel Neck Pillow",
+        "short_description": "<ul><li>Invented point about item 5</li></ul>",
+        "description": "<p>Invented description of item 5.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000006,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1791331200000",
+      "updated_time": "1791331200000",
+      "images": [
+        "https://img.example.invalid/p/item-6-a.jpg",
+        "https://img.example.invalid/p/item-6-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010006,
+          "SellerSku": "SELLER-SKU-6",
+          "ShopSku": "9900010006_NP-INVENTED",
+          "Status": "active",
+          "price": 700,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 5,
+          "Images": [
+            "https://img.example.invalid/p/item-6-medium.jpg"
+          ],
+          "saleProp": {
+            "size": "Medium"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010007,
+          "SellerSku": "SELLER-SKU-7",
+          "ShopSku": "9900010007_NP-INVENTED",
+          "Status": "active",
+          "price": 500,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 8,
+          "Images": [
+            "https://img.example.invalid/p/item-6-small.jpg"
+          ],
+          "saleProp": {
+            "size": "Small"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010008,
+          "SellerSku": "SELLER-SKU-8",
+          "ShopSku": "9900010008_NP-INVENTED",
+          "Status": "active",
+          "price": 900,
+          "special_price": 810,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": "2099-01-01 00:00:00",
+          "quantity": 3,
+          "Images": [],
+          "saleProp": {
+            "size": "Large"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010009,
+          "SellerSku": "SELLER-SKU-9",
+          "ShopSku": "9900010009_NP-INVENTED",
+          "Status": "inactive",
+          "price": 100,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 99,
+          "Images": [],
+          "saleProp": {
+            "size": "Sample"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Storage Basket",
+        "name_en": "Storage Basket",
+        "short_description": "<ul><li>Invented point about item 6</li></ul>",
+        "description": "<p>Invented description of item 6.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000007,
+      "status": "Active",
+      "primary_category": 990003,
+      "created_time": "1791417600000",
+      "updated_time": "1791417600000",
+      "images": [
+        "https://img.example.invalid/p/item-7-a.jpg",
+        "https://img.example.invalid/p/item-7-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010010,
+          "SellerSku": "SELLER-SKU-10",
+          "ShopSku": "9900010010_NP-INVENTED",
+          "Status": "active",
+          "price": 1500,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 4,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Black"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010011,
+          "SellerSku": "SELLER-SKU-11",
+          "ShopSku": "9900010011_NP-INVENTED",
+          "Status": "active",
+          "price": 1500,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 0,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Navy Blue"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010012,
+          "SellerSku": "SELLER-SKU-12",
+          "ShopSku": "9900010012_NP-INVENTED",
+          "Status": "active",
+          "price": 1500,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 6,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Wine Red"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Yoga Mat 6mm",
+        "name_en": "Yoga Mat 6mm",
+        "short_description": "<ul><li>Invented point about item 7</li></ul>",
+        "description": "<p>Invented description of item 7.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000008,
+      "status": "Active",
+      "primary_category": 990004,
+      "created_time": "1791504000000",
+      "updated_time": "1791504000000",
+      "images": [
+        "https://img.example.invalid/p/item-8-a.jpg",
+        "https://img.example.invalid/p/item-8-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010013,
+          "SellerSku": "SELLER-SKU-13",
+          "ShopSku": "9900010013_NP-INVENTED",
+          "Status": "active",
+          "price": 250,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 20,
+          "Images": [],
+          "saleProp": {
+            "color_family": "10 PC SET"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010014,
+          "SellerSku": "SELLER-SKU-14",
+          "ShopSku": "9900010014_NP-INVENTED",
+          "Status": "active",
+          "price": 450,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 12,
+          "Images": [],
+          "saleProp": {
+            "color_family": "20 PC SET"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Hair Clip Set",
+        "name_en": "Hair Clip Set",
+        "short_description": "<ul><li>Invented point about item 8</li></ul>",
+        "description": "<p>Invented description of item 8.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000009,
+      "status": "Active",
+      "primary_category": 990002,
+      "created_time": "1791590400000",
+      "updated_time": "1791590400000",
+      "images": [
+        "https://img.example.invalid/p/case-red.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010015,
+          "SellerSku": "SELLER-SKU-15",
+          "ShopSku": "9900010015_NP-INVENTED",
+          "Status": "active",
+          "price": 300,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 7,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Red"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Silicone Phone Case : Red",
+        "name_en": "Silicone Phone Case : Red",
+        "short_description": "<ul><li>Invented point about item 9</li></ul>",
+        "description": "<p>Invented description of item 9.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000010,
+      "status": "Active",
+      "primary_category": 990002,
+      "created_time": "1791676800000",
+      "updated_time": "1791676800000",
+      "images": [
+        "https://img.example.invalid/p/case-blue.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010016,
+          "SellerSku": "SELLER-SKU-16",
+          "ShopSku": "9900010016_NP-INVENTED",
+          "Status": "active",
+          "price": 300,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 2,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Blue"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Silicone Phone Case : Blue",
+        "name_en": "Silicone Phone Case : Blue",
+        "short_description": "<ul><li>Invented point about item 10</li></ul>",
+        "description": "<p>Invented description of item 10.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000011,
+      "status": "Active",
+      "primary_category": 990002,
+      "created_time": "1791763200000",
+      "updated_time": "1791763200000",
+      "images": [
+        "https://img.example.invalid/p/case-green.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010017,
+          "SellerSku": "SELLER-SKU-17",
+          "ShopSku": "9900010017_NP-INVENTED",
+          "Status": "active",
+          "price": 320,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 9,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Green"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Silicone Phone Case : Green",
+        "name_en": "Silicone Phone Case : Green",
+        "short_description": "<ul><li>Invented point about item 11</li></ul>",
+        "description": "<p>Invented description of item 11.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000012,
+      "status": "InActive",
+      "primary_category": 990002,
+      "created_time": "1791849600000",
+      "updated_time": "1791849600000",
+      "images": [
+        "https://img.example.invalid/p/lamp-warm.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010018,
+          "SellerSku": "SELLER-SKU-18",
+          "ShopSku": "9900010018_NP-INVENTED",
+          "Status": "active",
+          "price": 1100,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Warm"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Desk Lamp : Warm",
+        "name_en": "Desk Lamp : Warm",
+        "short_description": "<ul><li>Invented point about item 12</li></ul>",
+        "description": "<p>Invented description of item 12.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000013,
+      "status": "Active",
+      "primary_category": 990002,
+      "created_time": "1791936000000",
+      "updated_time": "1791936000000",
+      "images": [
+        "https://img.example.invalid/p/lamp-cool.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010019,
+          "SellerSku": "SELLER-SKU-19",
+          "ShopSku": "9900010019_NP-INVENTED",
+          "Status": "active",
+          "price": 1100,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 3,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Cool"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Desk Lamp : Cool",
+        "name_en": "Desk Lamp : Cool",
+        "short_description": "<ul><li>Invented point about item 13</li></ul>",
+        "description": "<p>Invented description of item 13.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000014,
+      "status": "Active",
+      "primary_category": 990002,
+      "created_time": "1792022400000",
+      "updated_time": "1792022400000",
+      "images": [
+        "https://img.example.invalid/p/lamp-daylight.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010020,
+          "SellerSku": "SELLER-SKU-20",
+          "ShopSku": "9900010020_NP-INVENTED",
+          "Status": "active",
+          "price": 1100,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 5,
+          "Images": [],
+          "saleProp": {
+            "color_family": "Daylight"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Desk Lamp : Daylight",
+        "name_en": "Desk Lamp : Daylight",
+        "short_description": "<ul><li>Invented point about item 14</li></ul>",
+        "description": "<p>Invented description of item 14.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000015,
+      "status": "InActive",
+      "primary_category": 990001,
+      "created_time": "1792108800000",
+      "updated_time": "1792108800000",
+      "images": [
+        "https://img.example.invalid/p/item-15-a.jpg",
+        "https://img.example.invalid/p/item-15-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010021,
+          "SellerSku": "SELLER-SKU-21",
+          "ShopSku": "9900010021_NP-INVENTED",
+          "Status": "active",
+          "price": 1300,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Discontinued Wall Clock",
+        "name_en": "Discontinued Wall Clock",
+        "short_description": "<ul><li>Invented point about item 15</li></ul>",
+        "description": "<p>Invented description of item 15.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000016,
+      "status": "Active",
+      "primary_category": 990004,
+      "created_time": "1792195200000",
+      "updated_time": "1792195200000",
+      "images": [
+        "https://img.example.invalid/p/item-16-a.jpg",
+        "https://img.example.invalid/p/item-16-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010022,
+          "SellerSku": "SELLER-SKU-22",
+          "ShopSku": "9900010022_NP-INVENTED",
+          "Status": "active",
+          "price": 0,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Free Sample Sticker",
+        "name_en": "Free Sample Sticker",
+        "short_description": "<ul><li>Invented point about item 16</li></ul>",
+        "description": "<p>Invented description of item 16.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000017,
+      "status": "Active",
+      "primary_category": 990004,
+      "created_time": "1792281600000",
+      "updated_time": "1792281600000",
+      "images": [
+        "https://img.example.invalid/p/item-17-a.jpg",
+        "https://img.example.invalid/p/item-17-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010023,
+          "SellerSku": "SELLER-SKU-23",
+          "ShopSku": "9900010023_NP-INVENTED",
+          "Status": "active",
+          "price": 350,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 30,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Plain Cotton Tote Bag",
+        "name_en": "Plain Cotton Tote Bag",
+        "short_description": "<ul><li>Invented point about item 17</li></ul>",
+        "description": "<p>Invented description of item 17.</p>",
+        "brand": "No Brand"
+      }
+    },
+    {
+      "item_id": 9900000018,
+      "status": "Active",
+      "primary_category": 990004,
+      "created_time": "1792368000000",
+      "updated_time": "1792368000000",
+      "images": [
+        "https://img.example.invalid/p/item-18-a.jpg",
+        "https://img.example.invalid/p/item-18-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010024,
+          "SellerSku": "SELLER-SKU-24",
+          "ShopSku": "9900010024_NP-INVENTED",
+          "Status": "active",
+          "price": 400,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 11,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "नेपाली टोपी",
+        "name_en": "नेपाली टोपी",
+        "short_description": "<ul><li>Invented point about item 18</li></ul>",
+        "description": "<p>Invented description of item 18.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000019,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1792454400000",
+      "updated_time": "1792454400000",
+      "images": [
+        "https://img.example.invalid/p/item-19-a.jpg",
+        "https://img.example.invalid/p/item-19-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010025,
+          "SellerSku": "SELLER-SKU-25",
+          "ShopSku": "9900010025_NP-INVENTED",
+          "Status": "active",
+          "price": 2800,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 2,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "2.35",
+          "package_length": "45.5",
+          "package_width": "28",
+          "package_height": "0.00"
+        }
+      ],
+      "attributes": {
+        "name": "Cast Iron Pan 26cm",
+        "name_en": "Cast Iron Pan 26cm",
+        "short_description": "<ul><li>Invented point about item 19</li></ul>",
+        "description": "<p>Invented description of item 19.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000020,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1792540800000",
+      "updated_time": "1792540800000",
+      "images": [
+        "https://img.example.invalid/p/item-20-a.jpg",
+        "https://img.example.invalid/p/item-20-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010026,
+          "SellerSku": "SELLER-SKU-26",
+          "ShopSku": "9900010026_NP-INVENTED",
+          "Status": "active",
+          "price": 600,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 16,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Ceramic Mug 350ml",
+        "name_en": "Ceramic Mug 350ml",
+        "short_description": "<ul><li>Invented point about item 20</li></ul>",
+        "description": "<p>Invented description of item 20.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000021,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1792627200000",
+      "updated_time": "1792627200000",
+      "images": [
+        "https://img.example.invalid/p/item-21-a.jpg",
+        "https://img.example.invalid/p/item-21-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010027,
+          "SellerSku": "SELLER-SKU-27",
+          "ShopSku": "9900010027_NP-INVENTED",
+          "Status": "active",
+          "price": 1050,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 9,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Glass Food Container",
+        "name_en": "Glass Food Container",
+        "short_description": "<ul><li>Invented point about item 21</li></ul>",
+        "description": "<p>Invented description of item 21.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000022,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1792713600000",
+      "updated_time": "1792713600000",
+      "images": [
+        "https://img.example.invalid/p/item-22-a.jpg",
+        "https://img.example.invalid/p/item-22-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010028,
+          "SellerSku": "SELLER-SKU-28",
+          "ShopSku": "9900010028_NP-INVENTED",
+          "Status": "active",
+          "price": 480,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 13,
+          "Images": [],
+          "saleProp": {},
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Wooden Spoon Set",
+        "name_en": "Wooden Spoon Set",
+        "short_description": "<ul><li>Invented point about item 22</li></ul>",
+        "description": "<p>Invented description of item 22.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000023,
+      "status": "Active",
+      "primary_category": 990003,
+      "created_time": "1792800000000",
+      "updated_time": "1792800000000",
+      "images": [
+        "https://img.example.invalid/p/item-23-a.jpg",
+        "https://img.example.invalid/p/item-23-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010029,
+          "SellerSku": "SELLER-SKU-29",
+          "ShopSku": "9900010029_NP-INVENTED",
+          "Status": "active",
+          "price": 990,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 6,
+          "Images": [
+            "https://img.example.invalid/p/item-23-grey.jpg"
+          ],
+          "saleProp": {
+            "color_family": "Grey"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010030,
+          "SellerSku": "SELLER-SKU-30",
+          "ShopSku": "9900010030_NP-INVENTED",
+          "Status": "active",
+          "price": 990,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 4,
+          "Images": [
+            "https://img.example.invalid/p/item-23-sky.jpg"
+          ],
+          "saleProp": {
+            "color_family": "Sky Blue"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Insulated Lunch Bag",
+        "name_en": "Insulated Lunch Bag",
+        "short_description": "<ul><li>Invented point about item 23</li></ul>",
+        "description": "<p>Invented description of item 23.</p>",
+        "brand": "Invento"
+      }
+    },
+    {
+      "item_id": 9900000024,
+      "status": "Active",
+      "primary_category": 990001,
+      "created_time": "1792886400000",
+      "updated_time": "1792886400000",
+      "images": [
+        "https://img.example.invalid/p/item-24-a.jpg",
+        "https://img.example.invalid/p/item-24-b.jpg"
+      ],
+      "skus": [
+        {
+          "SkuId": 9900010031,
+          "SellerSku": "SELLER-SKU-31",
+          "ShopSku": "9900010031_NP-INVENTED",
+          "Status": "active",
+          "price": 200,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {
+            "size": "100ml"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010032,
+          "SellerSku": "SELLER-SKU-32",
+          "ShopSku": "9900010032_NP-INVENTED",
+          "Status": "active",
+          "price": 260,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {
+            "size": "200ml"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010033,
+          "SellerSku": "SELLER-SKU-33",
+          "ShopSku": "9900010033_NP-INVENTED",
+          "Status": "active",
+          "price": 320,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {
+            "size": "300ml"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        },
+        {
+          "SkuId": 9900010034,
+          "SellerSku": "SELLER-SKU-34",
+          "ShopSku": "9900010034_NP-INVENTED",
+          "Status": "active",
+          "price": 600,
+          "special_price": 0,
+          "special_from_time": "2026-01-08 12:00:01",
+          "special_to_time": null,
+          "quantity": 10,
+          "Images": [],
+          "saleProp": {
+            "size": "500ml"
+          },
+          "package_weight": "0.1",
+          "package_length": "20.000",
+          "package_width": "20.000",
+          "package_height": "20.000"
+        }
+      ],
+      "attributes": {
+        "name": "Spice Jar",
+        "name_en": "Spice Jar",
+        "short_description": "<ul><li>Invented point about item 24</li></ul>",
+        "description": "<p>Invented description of item 24.</p>",
+        "brand": "Invento"
+      }
+    }
+  ],
+  "categoryPaths": {
+    "990001": [
+      "Home & Kitchen",
+      "Kitchen & Dining",
+      "Kitchen Storage"
+    ],
+    "990002": [
+      "Electronics Accessories",
+      "Gadgets",
+      "Small Gadgets"
+    ],
+    "990003": [
+      "Sports & Outdoor",
+      "Travel",
+      "Travel Accessories"
+    ],
+    "990004": [
+      "Fashion Accessories",
+      "Bags & Small Items"
+    ]
+  }
+}
