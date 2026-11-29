@@ -8,6 +8,9 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopSlug } from '@/lib/vendor/slug'
+import { isStale } from '@/lib/catalog/shop-state'
+import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
+import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
 import {
   DONE_WORDS, ageText, copyLine, markColumn, pageWithin, printKind, printState, sayStale, unprintedWhere,
   type PrintOrder, type PrintShop, type PrintState,
@@ -25,33 +28,70 @@ const connectionSelect = {
 
 const shopSelect = {
   id: true, name: true, slug: true, logo: true, pickupAddress: true, phone: true, status: true, createdAt: true,
+  // The shop's catalog on the storefront. Shown here, written only by admin routes and the catalog
+  // job (the price rule alone is the owner's, through setPriceRule). The stored product_count is
+  // not read: the ranking refresh writes it, and until that runs it says 0 for every shop.
+  listed: true, publicSince: true, catalogSync: true, pricePercent: true, tier: true, dailyOrderLimit: true, featured: true,
+  catalogSyncedAt: true, catalogStatus: true, catalogNote: true,
   connection: { select: connectionSelect },
 } satisfies Prisma.ShopSelect
 
-export type VendorShop = Prisma.ShopGetPayload<{ select: typeof shopSelect }> & {
+type ShopRow = Prisma.ShopGetPayload<{ select: typeof shopSelect }>
+
+export type VendorShop = ShopRow & {
   ordersToday: number
   ordersOpen: number
-  abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean }
+  /** Products of this shop on the website, hidden ones included. Counted live. */
+  products: number
+  /** Website orders counted against the shop's daily limit today (Nepal day). */
+  websiteOrdersToday: number
+  /** No good catalog copy for 3 days (never for the platform's shops): held back from lists. */
+  catalogStale: boolean
+  /** The platform's shop that owns the website's own catalog. */
+  isHouse: boolean
+  abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean; products: boolean; priceRule: boolean }
 }
 
-async function withCounts(access: VendorAccess, shops: Prisma.ShopGetPayload<{ select: typeof shopSelect }>[]): Promise<VendorShop[]> {
-  const ids = shops.map(s => s.id)
-  const since = new Date(Date.now() - 86_400_000)
-  const [today, open] = ids.length ? await Promise.all([
-    prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, placedAt: { gte: since } }, _count: true }),
-    prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, NOT: closedFilter() }, _count: true }),
-  ]) : [[], []]
-  const count = (rows: { shopId: string | null; _count: number }[], id: string) => rows.find(r => r.shopId === id)?._count ?? 0
-  return shops.map(s => ({
-    ...s,
-    ordersToday: count(today, s.id),
-    ordersOpen: count(open, s.id),
+const isHouseShop = (access: VendorAccess, shop: { slug: string }) => access.isPlatform && shop.slug === HOUSE_SHOP_SLUG
+
+/** The part of a VendorShop that is decided from the row and the caller alone. */
+function shopFacts(access: VendorAccess, s: ShopRow, now: Date) {
+  const isHouse = isHouseShop(access, s)
+  return {
+    isHouse,
+    catalogStale: isStale({
+      status: s.status, listed: s.listed, vendorStatus: access.vendorStatus, isPlatform: access.isPlatform,
+      dailyOrderLimit: s.dailyOrderLimit, ordersToday: 0, catalogSyncedAt: s.catalogSyncedAt,
+    }, now),
     abilities: {
       edit: access.can('shop.edit', s.id),
       connect: access.can('daraz.connect', s.id),
       manage: access.can('shops.manage'),
       syncLog: access.can('synclog.view', s.id),
+      products: access.can('catalog.view', s.id),
+      priceRule: access.can('shops.manage') && !isHouse,
     },
+  }
+}
+
+async function withCounts(access: VendorAccess, shops: ShopRow[]): Promise<VendorShop[]> {
+  const ids = shops.map(s => s.id)
+  const now = new Date()
+  const since = new Date(now.getTime() - 86_400_000)
+  const [today, open, products, website] = ids.length ? await Promise.all([
+    prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, placedAt: { gte: since } }, _count: true }),
+    prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, NOT: closedFilter() }, _count: true }),
+    prisma.product.groupBy({ by: ['shopId'], where: { shopId: { in: ids } }, _count: true }),
+    websiteOrdersTodayByShop(ids, now),
+  ]) : [[], [], [], {} as Record<string, number>]
+  const count = (rows: { shopId: string | null; _count: number }[], id: string) => rows.find(r => r.shopId === id)?._count ?? 0
+  return shops.map(s => ({
+    ...s,
+    ordersToday: count(today, s.id),
+    ordersOpen: count(open, s.id),
+    products: count(products, s.id),
+    websiteOrdersToday: website[s.id] ?? 0,
+    ...shopFacts(access, s, now),
   }))
 }
 
@@ -71,6 +111,11 @@ export async function getShop(access: VendorAccess, shopId: string): Promise<Ven
   return shop ? (await withCounts(access, [shop]))[0] : null
 }
 
+/**
+ * What a vendor may write on a shop. The catalog fields (pricePercent, listed, catalogSync, tier,
+ * dailyOrderLimit, featured) are not here on purpose: createShop and updateShop read these four
+ * keys by name and nothing else, so sending one of the others changes nothing.
+ */
 export interface ShopInput { name?: string; phone?: string | null; pickupAddress?: string | null; logo?: string | null }
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -94,9 +139,10 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
       })
       // The creator is an owner, so the new shop is theirs to see without re-resolving access.
       const full = await prisma.shop.findFirstOrThrow({ where: { id: shop.id }, select: shopSelect })
+      const facts = shopFacts(access, full, new Date())
       return {
-        ...full, ordersToday: 0, ordersOpen: 0,
-        abilities: { edit: true, connect: true, manage: true, syncLog: true },
+        ...full, ordersToday: 0, ordersOpen: 0, products: 0, websiteOrdersToday: 0, ...facts,
+        abilities: { edit: true, connect: true, manage: true, syncLog: true, products: true, priceRule: !facts.isHouse },
       }
     } catch (e) {
       if ((e as { code?: string }).code !== 'P2002') throw e
@@ -120,6 +166,22 @@ export async function updateShop(access: VendorAccess, shopId: string, input: Sh
   return getShop(access, shopId)
 }
 
+/**
+ * The shop's price rule: website price = Daraz price adjusted by this percentage, applied the next
+ * time the catalog is copied. Owners only. Never the house shop: its website prices are pushed
+ * back to Daraz, so a rule other than 0 would feed itself.
+ */
+export async function setPriceRule(access: VendorAccess, shopId: string, raw: unknown): Promise<VendorShop | { error: string } | null> {
+  if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
+  const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId }, select: { slug: true } })
+  if (!shop) return null
+  if (isHouseShop(access, shop)) return { error: 'Website prices for this shop are managed in Settings, Daraz' }
+  const parsed = parsePercent(raw)
+  if (parsed.error !== undefined) return { error: parsed.error }
+  await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId }, data: { pricePercent: parsed.percent } })
+  return getShop(access, shopId)
+}
+
 /** Pause or resume copying a shop's Daraz orders. */
 export async function setShopStatus(access: VendorAccess, shopId: string, status: 'ACTIVE' | 'PAUSED'): Promise<VendorShop | null> {
   if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
@@ -128,8 +190,9 @@ export async function setShopStatus(access: VendorAccess, shopId: string, status
 }
 
 /**
- * Remove a shop. One that has copied orders is archived (hidden, syncs stopped, tokens deleted,
- * history kept); one with none is deleted. The platform's own two shops cannot be removed.
+ * Remove a shop. One that has copied orders or products is archived (hidden, syncs stopped, tokens
+ * deleted, history kept); only one with neither is deleted. The platform's own two shops cannot be
+ * removed.
  */
 export async function removeShop(access: VendorAccess, shopId: string): Promise<{ removed: 'archived' | 'deleted' } | { error: string } | null> {
   if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
@@ -138,8 +201,11 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
   if (access.isPlatform && (shop.slug === 'trendwave' || shop.slug === 'balapasa')) {
     return { error: 'This shop runs the website and cannot be removed' }
   }
-  const orders = await prisma.marketplaceOrder.count({ where: { shopId } })
-  if (orders === 0) {
+  const [orders, products] = await Promise.all([
+    prisma.marketplaceOrder.count({ where: { shopId } }),
+    prisma.product.count({ where: { shopId } }),
+  ])
+  if (orders === 0 && products === 0) {
     await prisma.shop.deleteMany({ where: { id: shopId, vendorId: access.vendorId } })
     return { removed: 'deleted' }
   }
@@ -148,6 +214,60 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
     prisma.darazConnection.updateMany({ where: { shopId }, data: { status: 'DISCONNECTED', tokensEnc: null, expiresAt: null, refreshExpiresAt: null } }),
   ])
   return { removed: 'archived' }
+}
+
+// ── Products ────────────────────────────────────────────────────────────────
+// Read-only: Daraz is the master. The select is explicit and never holds a cost price, a supplier
+// or a barcode.
+
+export interface VendorProduct {
+  id: string; name: string; slug: string; image: string | null; sku: string | null
+  price: number; salePrice: number | null; stock: number; trackInventory: boolean; isActive: boolean
+  variants: number; updatedAt: Date; shopId: string
+}
+export type ProductState = 'visible' | 'hidden' | 'soldout'
+export interface ProductFilters { shopId?: string | null; q?: string | null; state?: ProductState | null; page?: number }
+
+const vendorProductSelect = {
+  id: true, name: true, slug: true, images: true, sku: true, price: true, salePrice: true, stock: true,
+  trackInventory: true, isActive: true, updatedAt: true, shopId: true, _count: { select: { variants: true } },
+} satisfies Prisma.ProductSelect
+
+/**
+ * Products of the shops whose catalog the caller may see, by name. A shop id the caller may not
+ * see gives an empty list, never another shop's products. A page past the end answers with the
+ * last page, like listOrders.
+ */
+export async function listProducts(access: VendorAccess, filters: ProductFilters):
+  Promise<{ products: VendorProduct[]; total: number; page: number; totalPages: number }> {
+  const allowed = access.shopsWith('catalog.view')
+  const shopIds = filters.shopId ? allowed.filter(id => id === filters.shopId) : allowed
+  if (!shopIds.length) return { products: [], total: 0, page: 1, totalPages: 1 }
+
+  const q = (filters.q ?? '').trim().slice(0, 60)
+  const where: Prisma.ProductWhereInput = {
+    shopId: { in: shopIds },
+    ...(filters.state === 'visible' ? { isActive: true }
+      : filters.state === 'hidden' ? { isActive: false }
+      : filters.state === 'soldout' ? { trackInventory: true, stock: { lte: 0 } }
+      : {}),
+    ...(q ? {
+      OR: [
+        { name: { contains: q, mode: 'insensitive' as const } },
+        { sku: { contains: q, mode: 'insensitive' as const } },
+        { variants: { some: { sku: { contains: q, mode: 'insensitive' as const } } } },
+      ],
+    } : {}),
+  }
+  const total = await prisma.product.count({ where })
+  const { page, totalPages } = pageWithin(filters.page, total, PAGE_SIZE)
+  const rows = await prisma.product.findMany({
+    where, select: vendorProductSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
+  })
+  const products = rows.map(({ images, _count, shopId, ...p }) => ({
+    ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',
+  }))
+  return { products, total, page, totalPages }
 }
 
 export interface OrderFilters { shopId?: string | null; state?: string | null; q?: string | null; page?: number; unprinted?: string | null }

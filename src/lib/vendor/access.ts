@@ -5,7 +5,7 @@
 // Shop-scoped abilities are held per shop. Vendor-wide abilities belong to owners only.
 
 export type Ability =
-  | 'orders.view' | 'synclog.view' | 'shop.edit' | 'daraz.connect' // per shop
+  | 'orders.view' | 'synclog.view' | 'shop.edit' | 'daraz.connect' | 'catalog.view' // per shop
   | 'shops.manage' | 'team.manage' | 'account.manage'              // vendor-wide, owners only
 
 export type ShopRoleName = 'MANAGER' | 'PACKER'
@@ -15,8 +15,8 @@ export type ShopStatusName = 'ACTIVE' | 'PAUSED' | 'ARCHIVED'
 export const VENDOR_WIDE: ReadonlySet<Ability> = new Set<Ability>(['shops.manage', 'team.manage', 'account.manage'])
 
 const BY_ROLE: Record<'OWNER' | ShopRoleName, ReadonlySet<Ability>> = {
-  OWNER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'shops.manage', 'team.manage', 'account.manage']),
-  MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit']),
+  OWNER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'catalog.view', 'shops.manage', 'team.manage', 'account.manage']),
+  MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'catalog.view']),
   PACKER: new Set<Ability>(['orders.view']),
 }
 

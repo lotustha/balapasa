@@ -20,7 +20,7 @@ export async function GET() {
     },
     isOwner: access.isOwner,
     can: {
-      orders: access.can('orders.view'), syncLog: access.can('synclog.view'),
+      orders: access.can('orders.view'), syncLog: access.can('synclog.view'), products: access.can('catalog.view'),
       team: access.can('team.manage'), account: access.can('account.manage'), shops: access.can('shops.manage'),
     },
     otherVendors: access.otherVendors,

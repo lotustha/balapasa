@@ -13,7 +13,7 @@ interface Team { members: Member[]; invites: Invite[]; shops: Shop[] }
 
 const ROLE_WORD: Record<Role, string> = { MANAGER: 'Manager', PACKER: 'Packer' }
 const ROLE_HINT: Record<Role, string> = {
-  MANAGER: 'Sees orders and the sync log, and edits shop details.',
+  MANAGER: 'Sees orders, products and the sync log, and edits shop details.',
   PACKER: 'Sees orders only.',
 }
 const describe = (grants: Grant[], shops: Shop[]) =>

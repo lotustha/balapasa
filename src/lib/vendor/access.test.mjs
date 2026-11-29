@@ -9,10 +9,38 @@ const PLATFORM = { id: 'vP', name: 'Bala Pasa', status: 'ACTIVE', isPlatform: tr
 const resolve = (memberships, vendors, extra = {}) =>
   resolveAccess({ profileId: 'u1', platformRole: 'CUSTOMER', memberships, vendors, ...extra })
 
-test('abilities: an owner has all seven, a manager three, a packer one', () => {
-  assert.equal(abilitiesFor('OWNER').size, 7)
-  assert.deepEqual([...abilitiesFor('MANAGER')].sort(), ['orders.view', 'shop.edit', 'synclog.view'])
+test('abilities: an owner has all eight, a manager four, a packer one', () => {
+  assert.equal(abilitiesFor('OWNER').size, 8)
+  assert.deepEqual([...abilitiesFor('MANAGER')].sort(), ['catalog.view', 'orders.view', 'shop.edit', 'synclog.view'])
   assert.deepEqual([...abilitiesFor('PACKER')], ['orders.view'])
+})
+
+test('a manager sees the products of their own shop and not of another', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'MANAGER' }] }], [A, B])
+  assert.equal(access.can('catalog.view', 'a1'), true)
+  assert.equal(access.can('catalog.view', 'a2'), false) // same vendor, a shop they have no role on
+  assert.equal(access.can('catalog.view', 'b1'), false) // another vendor's shop
+  assert.deepEqual(access.shopsWith('catalog.view'), ['a1'])
+  // The price rule is the owner's: seeing products gives no vendor-wide ability.
+  assert.equal(access.can('shops.manage'), false)
+})
+
+test('a packer sees no products', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: null, role: 'PACKER' }] }], [A, B])
+  assert.equal(access.can('catalog.view'), false)
+  assert.equal(access.can('catalog.view', 'a1'), false)
+  assert.deepEqual(access.shopsWith('catalog.view'), [])
+  // A packer on one shop and manager on another sees only the managed shop's products.
+  const mixed = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'MANAGER' }, { shopId: 'a2', role: 'PACKER' }] }], [A])
+  assert.deepEqual(mixed.shopsWith('catalog.view'), ['a1'])
+})
+
+test('an owner sees the products of every shop of their vendor, and none while it is not active', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [A, B])
+  assert.deepEqual(access.shopsWith('catalog.view'), ['a1', 'a2'])
+  assert.equal(access.can('catalog.view', 'b1'), false)
+  const suspended = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [{ ...A, status: 'SUSPENDED' }])
+  assert.deepEqual(suspended.shopsWith('catalog.view'), [])
 })
 
 test('an owner can do everything in their own vendor and nothing in another', () => {
