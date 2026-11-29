@@ -14,6 +14,9 @@ const p = (text: string) => `<p style="margin:0 0 14px;font-size:15px;line-heigh
 
 async function send({ event, to, subject, lines, cta }: Notice): Promise<void> {
   if (!to) return
+  // .invalid and .test can never be delivered (RFC 2606). The isolation check uses such
+  // addresses, so a test run never sends real mail.
+  if (/\.(invalid|test)$/i.test(to.trim())) return
   try {
     const settings = await getSiteSettings()
     const href = cta ? (/^https?:/.test(cta.path) ? cta.path : `${settings.storeUrl.replace(/\/+$/, '')}${cta.path}`) : null
