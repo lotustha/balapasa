@@ -3,16 +3,36 @@
 import { use, useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Search } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
-import { card, ErrorNote, inputClass, Loading, OrderStatus, PageHeader, useLoad, when } from '@/components/vendor/ui'
+import { ago, card, ErrorNote, inputClass, Loading, OrderStatus, PageHeader, useLoad, when } from '@/components/vendor/ui'
+import PrintBar, { type Ticks } from '@/components/vendor/PrintBar'
+import PrintedMarks from '@/components/vendor/PrintedMarks'
 
 interface Item { id: string; name: string; sku: string; variation: string; image: string | null; paidPrice: number; status: string; trackingCode: string; cancelReason: string; productUrl: string | null }
 interface Order {
   id: string; shopId: string | null; externalId: string; status: string; total: number; shippingFee: number; paymentMethod: string
   customerName: string; phone: string; city: string; address: string; placedAt: string; items: Item[]
+  labelPrintedAt: string | null; invoicePrintedAt: string | null; pickListPrintedAt: string | null
+  print: { label: PrintState; invoice: PrintState; pickList: PrintState }
 }
-interface Page { orders: Order[]; total: number; page: number; totalPages: number; shops: { id: string; name: string }[] }
+type PrintState = 'due' | 'printed' | 'waiting' | 'none'
+interface Shop { id: string; name: string; status: string; lastSyncAt: string | null }
+interface Page { orders: Order[]; total: number; page: number; totalPages: number; shops: Shop[] }
 
 const STATES: [string, string][] = [['open', 'Open'], ['', 'All'], ['closed', 'Closed']]
+// The "Not printed" to-do lists, one paper at a time; the values are the server's print kinds.
+const UNPRINTED: [string, string, string][] = [
+  ['label', 'Labels', 'No orders are waiting for a label. Orders appear here once Daraz gives them a tracking number.'],
+  ['invoice', 'Invoices', 'No orders are waiting for an invoice.'],
+  ['pick-list', 'Pick list', 'No orders are waiting for a pick list.'],
+]
+const chipOff = 'shrink-0 min-h-11 px-4 rounded-xl text-sm font-bold bg-white text-slate-400 border border-slate-200 cursor-not-allowed'
+const RELOAD_EVERY_MS = 60_000
+const INTRO = 'Orders placed in your Daraz shops, copied every 15 minutes. Print labels, invoices and pick lists here; pack and mark them ready in Daraz Seller Center.'
+/** "TrendWave copied 9 min ago" */
+function copied(shop: Shop): string {
+  const age = ago(shop.lastSyncAt)
+  return age === 'Never' ? `${shop.name} never copied` : `${shop.name} copied ${age === 'Just now' ? 'just now' : age}`
+}
 const chip = (active: boolean) =>
   `shrink-0 min-h-11 px-4 rounded-xl text-sm font-bold cursor-pointer transition-colors duration-200 ${active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'}`
 
@@ -20,6 +40,9 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
   const initial = use(searchParams)
   const [shopId, setShopId] = useState(initial.shopId ?? '')
   const [state, setState] = useState('open')
+  const [unprinted, setUnprinted] = useState('')
+  // Ticks hold only which orders, never their marks: those always come fresh from the server.
+  const [ticked, setTicked] = useState<Ticks>(() => new Map())
   const [typed, setTyped] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -33,7 +56,8 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
 
   const params = new URLSearchParams()
   if (shopId) params.set('shopId', shopId)
-  if (state) params.set('state', state)
+  if (unprinted) params.set('unprinted', unprinted)
+  else if (state) params.set('state', state)     // the server ignores `state` on a "Not printed" list
   if (query) params.set('q', query)
   params.set('page', String(page))
   const { data, error, reload } = useLoad<Page>(`/api/vendor/orders?${params}`)
@@ -41,9 +65,33 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
   const shopName = (id: string | null) => data?.shops.find(s => s.id === id)?.name ?? ''
   const manyShops = (data?.shops.length ?? 0) > 1
 
+  // Another packer's marks show up without leaving the page: on coming back, and once a minute.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') reload() }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    const every = setInterval(refresh, RELOAD_EVERY_MS)
+    return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); clearInterval(every) }
+  }, [reload])
+
+  const visible = data?.orders ?? []
+  const tickedHere = visible.filter(o => ticked.has(o.id)).length
+  const allHere = visible.length > 0 && tickedHere === visible.length
+  const tick = (o: Order, on: boolean) => setTicked(prev => {
+    const next = new Map(prev)
+    if (on) next.set(o.id, { externalId: o.externalId }); else next.delete(o.id)
+    return next
+  })
+  const tickPage = (on: boolean) => setTicked(prev => {
+    const next = new Map(prev)
+    for (const o of visible) { if (on) next.set(o.id, { externalId: o.externalId }); else next.delete(o.id) }
+    return next
+  })
+  const sub = data && data.shops.length > 0 ? `${INTRO} ${data.shops.map(copied).join(', ')}.` : INTRO
+
   return (
     <div className="p-4 md:p-8 max-w-5xl space-y-5">
-      <PageHeader title="Daraz orders" sub="Orders placed in your Daraz shops, copied every 15 minutes. You process them in Daraz Seller Center for now." />
+      <PageHeader title="Daraz orders" sub={sub} />
 
       <div className="space-y-3">
         <div className="relative">
@@ -53,7 +101,15 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0">
           <div role="group" aria-label="Order state" className="flex gap-2">
-            {STATES.map(([value, label]) => <button key={value} type="button" aria-pressed={state === value} onClick={() => pick(() => setState(value))} className={chip(state === value)}>{label}</button>)}
+            {STATES.map(([value, label]) => unprinted
+              ? <button key={value} type="button" aria-pressed={false} aria-disabled="true" className={chipOff}>{label}</button>
+              : <button key={value} type="button" aria-pressed={state === value} onClick={() => pick(() => setState(value))} className={chip(state === value)}>{label}</button>)}
+          </div>
+          <div role="group" aria-label="Not printed" className="flex items-center gap-2 pl-2 ml-1 border-l border-slate-200">
+            <span className="shrink-0 pl-1 text-sm font-bold text-slate-700 whitespace-nowrap" aria-hidden="true">Not printed</span>
+            {UNPRINTED.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={unprinted === value} onClick={() => pick(() => setUnprinted(unprinted === value ? '' : value))} className={chip(unprinted === value)}>{label}</button>
+            ))}
           </div>
           {manyShops && (
             <div role="group" aria-label="Shop" className="flex gap-2 pl-2 ml-1 border-l border-slate-200">
@@ -62,6 +118,7 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
             </div>
           )}
         </div>
+        {unprinted && <p className="text-sm text-slate-600">Open, All and Closed do not apply while a Not printed list is on. Press {UNPRINTED.find(u => u[0] === unprinted)?.[1]} again to leave it.</p>}
       </div>
 
       {error && <ErrorNote onRetry={reload}>{error}</ErrorNote>}
@@ -73,16 +130,29 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
             <p className="px-5 py-12 text-center text-sm text-slate-600">
               {data.shops.length === 0 ? 'You do not have access to a shop\'s orders yet.'
                 : query ? `No orders match "${query}".`
+                  : unprinted ? UNPRINTED.find(u => u[0] === unprinted)?.[2]
                   : state === 'open' ? 'No open orders. New Daraz orders appear here within 15 minutes.' : 'No orders here yet.'}
             </p>
           ) : (
+            <>
+            <label className="flex items-center gap-3 min-h-11 px-4 sm:px-5 border-b border-slate-100 text-sm font-bold text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={allHere} onChange={e => tickPage(e.target.checked)}
+                ref={el => { if (el) el.indeterminate = tickedHere > 0 && !allHere }} className="w-5 h-5 shrink-0 accent-primary cursor-pointer" />
+              Tick all {visible.length} on this page
+            </label>
             <ul className="divide-y divide-slate-100">
               {data.orders.map(o => {
                 const expanded = open === o.id
                 return (
                   <li key={o.id}>
+                    <div className="flex items-start">
+                    {/* Beside the row's button, not inside it: a button cannot hold a checkbox. */}
+                    <label className="shrink-0 flex justify-center w-11 sm:w-12 min-h-11 pt-4 pl-2 sm:pl-3 cursor-pointer">
+                      <input type="checkbox" checked={ticked.has(o.id)} onChange={e => tick(o, e.target.checked)} className="w-5 h-5 accent-primary cursor-pointer" />
+                      <span className="sr-only">Tick order {o.externalId}</span>
+                    </label>
                     <button type="button" onClick={() => setOpen(expanded ? null : o.id)} aria-expanded={expanded}
-                      className="w-full flex items-start gap-3 px-4 sm:px-5 py-4 text-left cursor-pointer hover:bg-slate-50 transition-colors duration-200">
+                      className="flex-1 min-w-0 flex items-start gap-3 pl-2 pr-4 sm:pr-5 py-4 text-left cursor-pointer hover:bg-slate-50 transition-colors duration-200">
                       <span className="flex-1 min-w-0">
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="font-bold text-slate-900 tabular-nums">#{o.externalId}</span>
@@ -94,12 +164,14 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
                         <span className="mt-0.5 block text-sm text-slate-600 truncate">
                           {[manyShops && shopName(o.shopId), o.customerName || 'No name', o.city, when(o.placedAt)].filter(Boolean).join(', ')}
                         </span>
+                        <PrintedMarks label={o.labelPrintedAt} invoice={o.invoicePrintedAt} pickList={o.pickListPrintedAt} print={o.print} />
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-bold text-slate-900 tabular-nums whitespace-nowrap">{formatPrice(o.total)}</span>
                         <ChevronDown size={18} className={`ml-auto mt-1 text-slate-400 transition-transform duration-200 motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
                       </span>
                     </button>
+                    </div>
                     {expanded && (
                       <div className="px-4 sm:px-5 pb-5 grid gap-4 md:grid-cols-[1fr_17rem]">
                         <ul className="space-y-2">
@@ -138,6 +210,7 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
                 )
               })}
             </ul>
+            </>
           )}
           {data.totalPages > 1 && (
             <nav aria-label="Pages" className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-slate-100">
@@ -154,6 +227,8 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
           )}
         </section>
       )}
+
+      <PrintBar ticked={ticked} visibleIds={visible.map(o => o.id)} onTicked={setTicked} onReload={reload} />
     </div>
   )
 }
