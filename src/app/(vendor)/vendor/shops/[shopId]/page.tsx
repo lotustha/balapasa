@@ -1,0 +1,117 @@
+'use client'
+
+import { use, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ArrowLeft, ClipboardList, Pause, Play, Trash2 } from 'lucide-react'
+import ShopForm from '@/components/vendor/ShopForm'
+import DarazConnection from '@/components/vendor/DarazConnection'
+import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, useLoad, type ConnectionView } from '@/components/vendor/ui'
+
+export interface ShopFull {
+  id: string; name: string; slug: string; phone: string | null; pickupAddress: string | null; status: string
+  connection: (ConnectionView & { sellerId: string | null; connectedAt: string | null }) | null
+  ordersToday: number; ordersOpen: number
+  abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean }
+}
+
+export default function ShopPage({ params }: { params: Promise<{ shopId: string }> }) {
+  const { shopId } = use(params)
+  const router = useRouter()
+  const { data: shop, error, reload, setData } = useLoad<ShopFull>(`/api/vendor/shops/${shopId}`)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+  const [removing, setRemoving] = useState(false)
+
+  async function setStatus(status: 'ACTIVE' | 'PAUSED') {
+    setBusy('status'); setFailed(null); setDone(null)
+    try {
+      setData(await api<ShopFull>(`/api/vendor/shops/${shopId}`, { method: 'PATCH', body: { status } }))
+      setDone(status === 'PAUSED' ? 'Paused. This shop\'s Daraz orders are no longer copied.' : 'Resumed. Orders are copied again from the next run.')
+    } catch (e) { setFailed((e as Error).message) } finally { setBusy(null) }
+  }
+
+  async function remove() {
+    setBusy('remove'); setFailed(null)
+    try {
+      await api(`/api/vendor/shops/${shopId}`, { method: 'DELETE' })
+      router.push('/vendor')
+    } catch (e) { setFailed((e as Error).message); setBusy(null) }
+  }
+
+  return (
+    <div className="p-4 md:p-8 max-w-3xl space-y-6">
+      <Link href="/vendor" className="inline-flex items-center gap-1.5 min-h-11 text-sm font-bold text-slate-600 hover:text-slate-900 cursor-pointer">
+        <ArrowLeft size={16} aria-hidden="true" />Shops
+      </Link>
+
+      {error && <ErrorNote onRetry={reload}>{error === 'Not found' ? 'This shop does not exist, or you do not have access to it.' : error}</ErrorNote>}
+      {!shop && !error && <Loading rows={3} />}
+
+      {shop && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="font-heading font-extrabold text-2xl text-slate-900 break-words">{shop.name}</h1>
+              <div className="mt-2"><ConnectionPill shopStatus={shop.status} connection={shop.connection} /></div>
+            </div>
+            <Link href={`/vendor/orders?shopId=${shop.id}`}
+              className="inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl bg-white border border-slate-200 text-sm font-bold text-slate-700 cursor-pointer hover:border-slate-300 hover:bg-slate-50 transition-colors duration-200">
+              <ClipboardList size={16} aria-hidden="true" />{shop.ordersOpen} open order{shop.ordersOpen === 1 ? '' : 's'}
+            </Link>
+          </div>
+
+          {failed && <ErrorNote>{failed}</ErrorNote>}
+          {done && <OkNote>{done}</OkNote>}
+
+          <DarazConnection shop={shop} onChanged={reload} />
+
+          <section className={`${card} p-5`} aria-labelledby="details-h">
+            <h2 id="details-h" className="font-heading font-bold text-slate-900">Shop details</h2>
+            <div className="mt-4">
+              {shop.abilities.edit ? (
+                <ShopForm<ShopFull> key={shop.id} shop={shop} onSaved={saved => { setData(saved); setFailed(null); setDone('Saved.') }} />
+              ) : (
+                <dl className="grid gap-4 sm:grid-cols-2 text-sm">
+                  <div><dt className="text-slate-500">Phone</dt><dd className="mt-0.5 font-semibold text-slate-900">{shop.phone || 'Not given'}</dd></div>
+                  <div><dt className="text-slate-500">Pickup address</dt><dd className="mt-0.5 font-semibold text-slate-900 break-words">{shop.pickupAddress || 'Not given'}</dd></div>
+                </dl>
+              )}
+            </div>
+          </section>
+
+          {shop.abilities.manage && (
+            <section className={`${card} divide-y divide-slate-100`} aria-label="Pause or remove">
+              <div className="p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 flex-1 basis-60">
+                  <h2 className="font-heading font-bold text-slate-900">{shop.status === 'PAUSED' ? 'Resume this shop' : 'Pause this shop'}</h2>
+                  <p className="mt-1 text-sm text-slate-600">Pausing stops copying this shop&apos;s Daraz orders. It does not change your products.</p>
+                </div>
+                {shop.status === 'PAUSED'
+                  ? <Button variant="quiet" icon={Play} busy={busy === 'status'} onClick={() => setStatus('ACTIVE')}>Resume</Button>
+                  : <Button variant="quiet" icon={Pause} busy={busy === 'status'} onClick={() => setStatus('PAUSED')}>Pause</Button>}
+              </div>
+              <div className="p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 flex-1 basis-60">
+                  <h2 className="font-heading font-bold text-slate-900">Remove this shop</h2>
+                  <p className="mt-1 text-sm text-slate-600">It disappears from your panel and Daraz is disconnected. Orders already copied are kept on file.</p>
+                </div>
+                <Button variant="danger" icon={Trash2} onClick={() => setRemoving(true)}>Remove</Button>
+              </div>
+            </section>
+          )}
+
+          <Dialog title={`Remove ${shop.name}?`} open={removing} onClose={() => setRemoving(false)}>
+            <p className="text-sm text-slate-700">The shop leaves your panel and stops syncing. To use the same Daraz account again you will add a new shop.</p>
+            {failed && <div className="mt-4"><ErrorNote>{failed}</ErrorNote></div>}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button variant="quiet" onClick={() => setRemoving(false)}>Keep shop</Button>
+              <Button variant="danger" busy={busy === 'remove'} onClick={remove}>Remove shop</Button>
+            </div>
+          </Dialog>
+        </>
+      )}
+    </div>
+  )
+}
