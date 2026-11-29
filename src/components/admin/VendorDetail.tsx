@@ -2,15 +2,21 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Ban, Check, Pause, Play, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, Ban, Check, Copy, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
 import {
-  ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, useLoad, VendorStatusPill, when, type ConnectionView,
+  ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
 } from '@/components/vendor/ui'
+import { readLimitField, shrinkCommand, TIER_LABELS, TIER_LIMITS, typedNameMatches, type ShopTier } from '@/lib/catalog/shop-state'
 
 interface Shop {
   id: string; name: string; slug: string; status: string; pickupAddress: string | null; phone: string | null
   connection: (ConnectionView & { sellerId: string | null; connectedAt: string | null }) | null
   _count: { orders: number }
+  // The shop's place on the storefront.
+  listed: boolean; publicSince: string | null; catalogSync: boolean; pricePercent: number; tier: ShopTier
+  dailyOrderLimit: number | null; featured: boolean
+  catalogSyncedAt: string | null; catalogStatus: string | null; catalogNote: string | null
+  products: number; websiteOrdersToday: number
 }
 interface Member { id: string; isOwner: boolean; name: string | null; email: string; emailVerified: boolean; roles: { shopId: string | null; role: string }[] }
 interface Vendor {
@@ -29,6 +35,152 @@ const ASK: Record<Action, { title: string; confirm: string; note: string | null;
 
 const title = (role: string) => role.charAt(0) + role.slice(1).toLowerCase()
 
+const TIERS = Object.keys(TIER_LIMITS) as ShopTier[]
+const HOUSE_SLUG = 'trendwave'
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const limitWords = (limit: number | null) => (limit === null ? 'no limit' : `${limit} a day`)
+
+/** What a typed-name dialog is about to do once the shop's name is typed. */
+type Confirming =
+  | { kind: 'catalog'; shop: Shop; field: string; change: Record<string, unknown>; message: string; done: string }
+  | { kind: 'delete'; shop: Shop; message: string }
+
+/** A change to a shop's place on the storefront, and what to say when it is saved. */
+type SaveCatalog = (shop: Shop, field: string, change: Record<string, unknown>, done: string) => Promise<boolean>
+
+/** A failed copy's own message, and the one command it may name in a box that can be copied. */
+function CopyFailure({ shop }: { shop: Shop }) {
+  const [copied, setCopied] = useState(false)
+  const command = shrinkCommand(shop.catalogNote)
+  const note = (shop.catalogNote ?? '').trim()
+  const text = (command ? note.replace(command, '').trim() : note) || 'The copy did not finish.'
+  return (
+    <div className="mt-3 px-3 py-2.5 rounded-lg bg-red-50 text-sm text-red-700">
+      <p className="font-bold">Catalog copy failed {ago(shop.catalogSyncedAt).toLowerCase()}</p>
+      <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-line break-words">{text}</p>
+      {command && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <code className="flex-1 min-w-0 px-3 py-2.5 rounded-lg bg-white border border-red-200 text-[13px] text-slate-900 break-all">{command}</code>
+          <Button variant="quiet" icon={copied ? Check : Copy}
+            onClick={() => { navigator.clipboard?.writeText(command).then(() => setCopied(true), () => setCopied(false)) }}>
+            {copied ? 'Copied' : 'Copy command'}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The daily order limit: a number, or empty for none. Saved with its own button, never while typing. */
+function LimitField({ shop, busy, save }: { shop: Shop; busy: boolean; save: SaveCatalog }) {
+  const [text, setText] = useState<string | null>(null) // null = untouched, showing the saved limit
+  const saved = shop.dailyOrderLimit === null ? '' : String(shop.dailyOrderLimit)
+  const shown = text ?? saved
+  const read = readLimitField(shown)
+  const error = 'error' in read ? read.error : null
+  const changed = text !== null && shown.trim() !== saved
+  const id = `limit-${shop.id}`
+
+  async function submit() {
+    if ('error' in read || !changed) return
+    const done = read.limit === null ? `${shop.name} has no daily order limit now.` : `${shop.name} now takes up to ${plural(read.limit, 'website order')} a day.`
+    await save(shop, 'limit', { dailyOrderLimit: read.limit }, done)
+    // Saved, refused or waiting for the typed name: the field goes back to what is saved.
+    setText(null)
+  }
+
+  return (
+    <form onSubmit={e => { e.preventDefault(); void submit() }}>
+      <label htmlFor={id} className="block text-sm font-bold text-slate-800 mb-1.5">Daily order limit</label>
+      <div className="flex gap-2">
+        <input id={id} inputMode="numeric" autoComplete="off" placeholder="No limit" value={shown} onChange={e => setText(e.target.value)}
+          aria-invalid={error ? true : undefined} aria-describedby={`${id}-hint`} className={`${inputClass} flex-1 min-w-0 tabular-nums`} />
+        <Button type="submit" variant="quiet" busy={busy} disabled={!changed || Boolean(error)}>Save</Button>
+      </div>
+      <p id={`${id}-hint`} className={`mt-1.5 text-sm ${error ? 'text-red-600' : 'text-slate-500'}`}>
+        {error ?? `Now: ${limitWords(shop.dailyOrderLimit)}. Leave it empty for no limit.`}
+      </p>
+    </form>
+  )
+}
+
+/** One shop's place on the storefront: listed, copied, tier, limit, featured. */
+function StoreControls({ shop, isPlatform, busy, save, onDelete }:
+  { shop: Shop; isPlatform: boolean; busy: string | null; save: SaveCatalog; onDelete: (shop: Shop) => void }) {
+  const working = (field: string) => busy === `${field}-${shop.id}`
+  const failed = shop.catalogStatus === 'FAILED'
+  const isHouse = isPlatform && shop.slug === HOUSE_SLUG
+
+  if (shop.status === 'ARCHIVED') {
+    // A removed shop keeps no controls. An outside seller's leftover products can be cleared.
+    if (isPlatform || shop.products === 0) return null
+    return (
+      <div className="mt-3">
+        <p className="text-sm text-slate-600">This shop was removed, and {plural(shop.products, 'product')} of it {shop.products === 1 ? 'is' : 'are'} still stored. Customers cannot see them.</p>
+        <Button variant="danger" icon={Trash2} className="mt-2" onClick={() => onDelete(shop)}>
+          Delete this shop&apos;s catalog ({plural(shop.products, 'product')})
+        </Button>
+      </div>
+    )
+  }
+
+  const copied = !shop.catalogSync && !isHouse ? 'Its Daraz catalog is not copied.'
+    : failed ? null
+      : shop.catalogSyncedAt ? `Catalog copied ${ago(shop.catalogSyncedAt).toLowerCase()}.` : 'No catalog copy recorded yet.'
+  const tierOptions = TIERS.map(t => ({
+    value: t,
+    label: isPlatform ? TIER_LABELS[t] : `${TIER_LABELS[t]}, ${TIER_LIMITS[t] === null ? 'no limit' : `limit ${TIER_LIMITS[t]} a day`}`,
+  }))
+
+  return (
+    <div className="mt-4 pt-4 border-t border-slate-100">
+      <h3 className="text-sm font-bold text-slate-900">On the store</h3>
+      <p className="mt-1 text-sm text-slate-600">
+        {plural(shop.products, 'product')} on the website. {copied}{copied ? ' ' : ''}
+        {shop.publicSince ? `Customers could first see it on ${when(shop.publicSince)}.` : 'Customers have not seen this shop yet.'}
+      </p>
+      {failed && <CopyFailure shop={shop} />}
+
+      <div className="mt-3 grid gap-x-10 gap-y-1 sm:grid-cols-2">
+        <Switch label="List on the store" checked={shop.listed} busy={working('listed')}
+          hint={isPlatform ? 'Customers can see and order its products.' : 'Its products show once vendor listings are on.'}
+          onChange={next => save(shop, 'listed', { listed: next }, next ? `${shop.name} is listed on the store.` : `${shop.name} is no longer listed on the store.`)} />
+        {isHouse ? (
+          <p className="py-1.5 text-sm text-slate-600 self-center">
+            <span className="block font-bold text-slate-800">Copy Daraz catalog</span>
+            Managed in Settings, Daraz, for this shop.
+          </p>
+        ) : (
+          <Switch label="Copy Daraz catalog" checked={shop.catalogSync} busy={working('catalogSync')}
+            hint="Copies its Daraz products to the website every morning."
+            onChange={next => save(shop, 'catalogSync', { catalogSync: next }, next ? `The Daraz catalog of ${shop.name} will be copied every morning.` : `The Daraz catalog of ${shop.name} is no longer copied.`)} />
+        )}
+        <Switch label="Featured shop" checked={shop.featured} busy={working('featured')}
+          hint="Shown among featured shops on the home page."
+          onChange={next => save(shop, 'featured', { featured: next }, next ? `${shop.name} is a featured shop.` : `${shop.name} is no longer a featured shop.`)} />
+        <p className="py-1.5 text-sm text-slate-600 self-center">
+          <span className="block font-bold text-slate-800">Website orders today</span>
+          {isPlatform
+            ? (shop.dailyOrderLimit === null ? shop.websiteOrdersToday : `${shop.websiteOrdersToday} of ${shop.dailyOrderLimit}`)
+            : 'none yet: selling on the website has not opened'}
+        </p>
+      </div>
+
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        <Select id={`tier-${shop.id}`} label="Tier" options={tierOptions} value={shop.tier} disabled={working('tier')}
+          hint={isPlatform ? 'Changing the tier does not change the daily limit of your own shop.' : 'Choosing a tier sets the daily limit shown beside it.'}
+          onChange={e => {
+            const tier = e.target.value as ShopTier
+            void save(shop, 'tier', { tier }, isPlatform
+              ? `${shop.name} is now ${TIER_LABELS[tier]}. Its daily limit did not change.`
+              : `${shop.name} is now ${TIER_LABELS[tier]}, with ${TIER_LIMITS[tier] === null ? 'no daily limit' : `a limit of ${TIER_LIMITS[tier]} a day`}.`)
+          }} />
+        <LimitField shop={shop} busy={working('limit')} save={save} />
+      </div>
+    </div>
+  )
+}
+
 export default function VendorDetail({ id }: { id: string }) {
   const { data: vendor, error, reload, setData } = useLoad<Vendor>(`/api/admin/vendors/${id}`)
   const [asking, setAsking] = useState<Action | null>(null)
@@ -37,6 +189,8 @@ export default function VendorDetail({ id }: { id: string }) {
   const [failed, setFailed] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const [notes, setNotes] = useState<string | null>(null) // null = untouched, showing the saved text
+  const [confirming, setConfirming] = useState<Confirming | null>(null)
+  const [typed, setTyped] = useState('')
 
   async function patch(key: string, body: unknown, message: string) {
     setBusy(key); setFailed(null); setDone(null)
@@ -50,6 +204,65 @@ export default function VendorDetail({ id }: { id: string }) {
     } finally {
       setBusy(null)
     }
+  }
+
+  // A change to a shop's place on the store. The server answers 409 with a sentence when the
+  // platform's own shop would be unlisted or limited: that always opens the typed-name dialog,
+  // and the change is sent again with the name only from there.
+  async function saveCatalog(shop: Shop, field: string, change: Record<string, unknown>, message: string, confirm?: string) {
+    const key = `${field}-${shop.id}`
+    setBusy(key); setFailed(null); setDone(null)
+    try {
+      const res = await fetch(`/api/admin/vendors/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shopId: shop.id, catalog: confirm === undefined ? change : { ...change, confirm } }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 409 && typeof data.confirm === 'string') {
+        setTyped('')
+        setConfirming({ kind: 'catalog', shop, field, change, message: String(data.message ?? ''), done: message })
+        return false
+      }
+      if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`)
+      setData(data as Vendor)
+      setDone(message)
+      return true
+    } catch (e) {
+      setFailed((e as Error).message)
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function confirmTyped() {
+    if (!confirming || !typedNameMatches(typed, confirming.shop.name)) return
+    if (confirming.kind === 'catalog') {
+      if (await saveCatalog(confirming.shop, confirming.field, confirming.change, confirming.done, typed)) setConfirming(null)
+      return
+    }
+    setBusy('confirm'); setFailed(null); setDone(null)
+    try {
+      const { deleted } = await api<{ deleted: number }>(`/api/admin/vendors/${id}`, {
+        method: 'PATCH', body: { shopId: confirming.shop.id, deleteCatalog: true, confirm: typed },
+      })
+      setDone(`Deleted ${plural(deleted, 'product')} of ${confirming.shop.name}.`)
+      setConfirming(null)
+      reload()
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const askDelete = (shop: Shop) => {
+    setTyped(''); setFailed(null)
+    setConfirming({
+      kind: 'delete', shop,
+      message: `This deletes ${plural(shop.products, 'product')} of ${shop.name} from the website for good, with their variants, reviews, wishlist entries and stock history. Orders already placed keep their lines. Type the shop's name to confirm.`,
+    })
   }
 
   async function decide() {
@@ -130,7 +343,7 @@ export default function VendorDetail({ id }: { id: string }) {
                           </div>
                           <p className="mt-1 text-sm text-slate-600">
                             {s.connection?.accountName ? `Daraz account ${s.connection.accountName}. ` : ''}
-                            Last sync {ago(s.connection?.lastSyncAt).toLowerCase()}. {s._count.orders} order{s._count.orders === 1 ? '' : 's'} copied.
+                            Last order sync {ago(s.connection?.lastSyncAt).toLowerCase()}. {s._count.orders} order{s._count.orders === 1 ? '' : 's'} copied.
                           </p>
                         </div>
                         {s.status === 'ACTIVE' && (
@@ -151,6 +364,8 @@ export default function VendorDetail({ id }: { id: string }) {
                           <span className="font-bold">Sync failed {ago(failedRun.startedAt).toLowerCase()}: </span>{failedRun.summary}
                         </p>
                       )}
+                      <StoreControls shop={s} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
+                        save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
                     </li>
                   )
                 })}
@@ -220,6 +435,29 @@ export default function VendorDetail({ id }: { id: string }) {
               </Button>
             </div>
           </div>
+        )}
+      </Dialog>
+
+      <Dialog open={confirming !== null} onClose={() => setConfirming(null)}
+        title={!confirming ? '' : confirming.kind === 'delete' ? `Delete the catalog of ${confirming.shop.name}`
+          : confirming.change.listed === false ? `Take ${confirming.shop.name} off the store` : `Limit orders for ${confirming.shop.name}`}>
+        {confirming && (
+          <form className="space-y-4" onSubmit={e => { e.preventDefault(); void confirmTyped() }}>
+            <p className="text-sm text-slate-700">{confirming.message}</p>
+            <div>
+              <label htmlFor="confirm-name" className="block text-sm font-bold text-slate-800 mb-1.5">Shop name</label>
+              <input id="confirm-name" autoComplete="off" autoFocus value={typed} onChange={e => setTyped(e.target.value)}
+                placeholder={confirming.shop.name} className={inputClass} />
+            </div>
+            {failed && <ErrorNote>{failed}</ErrorNote>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="quiet" onClick={() => setConfirming(null)}>Cancel</Button>
+              <Button type="submit" variant="danger" disabled={!typedNameMatches(typed, confirming.shop.name)}
+                busy={busy === 'confirm' || (busy !== null && confirming.kind === 'catalog')}>
+                {confirming.kind === 'delete' ? 'Delete catalog' : confirming.change.listed === false ? 'Take off the store' : 'Set the limit'}
+              </Button>
+            </div>
+          </form>
         )}
       </Dialog>
     </div>

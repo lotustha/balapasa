@@ -3,20 +3,43 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Store } from 'lucide-react'
-import { ago, card, ConnectionPill, ErrorNote, Loading, PageHeader, useLoad, VendorStatusPill, type ConnectionView } from '@/components/vendor/ui'
+import {
+  ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, PageHeader, Switch, useLoad, VendorStatusPill, type ConnectionView,
+} from '@/components/vendor/ui'
+import { LIVE_KEY } from '@/lib/catalog/shop-state'
 
 interface ShopRow { id: string; name: string; status: string; connection: ConnectionView | null }
 interface VendorRow {
   id: string; name: string; contactName: string; phone: string; email: string; status: string; isPlatform: boolean
   submittedAt: string | null; createdAt: string; shops: ShopRow[]; _count: { members: number }
 }
-interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number> }
+interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean }
 
 const FILTERS: [string, string][] = [['', 'All'], ['PENDING', 'Waiting for review'], ['ACTIVE', 'Active'], ['SUSPENDED', 'Suspended'], ['REJECTED', 'Rejected']]
 
 export default function VendorsBoard() {
   const [status, setStatus] = useState('')
-  const { data, error, reload } = useLoad<Listing>(`/api/admin/vendors${status ? `?status=${status}` : ''}`)
+  const { data, error, reload, setData } = useLoad<Listing>(`/api/admin/vendors${status ? `?status=${status}` : ''}`)
+  const [asking, setAsking] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+
+  // The one switch that puts other sellers' listed shops on the store. Only the two exact
+  // values are ever sent; the settings route stamps first public moments and revalidates.
+  async function setLive(next: boolean) {
+    setSaving(true); setFailed(null); setDone(null)
+    try {
+      await api('/api/admin/settings', { method: 'POST', body: { [LIVE_KEY]: next ? 'true' : 'false' } })
+      setData(d => (d ? { ...d, listingsLive: next } : d))
+      setDone(next ? 'Vendor listings are on. Listed shops of other sellers are on the store.' : 'Vendor listings are off. Only your own shops are on the store.')
+      setAsking(false)
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <div className="p-4 md:p-8 max-w-5xl space-y-6">
@@ -28,6 +51,17 @@ export default function VendorsBoard() {
           className="w-full text-left px-4 py-3 rounded-xl bg-amber-50 text-amber-900 text-sm font-bold cursor-pointer hover:bg-amber-100 transition-colors duration-200">
           {data.pendingCount} application{data.pendingCount === 1 ? '' : 's'} waiting for your review
         </button>
+      )}
+
+      {data && (
+        <section className={`${card} px-5 py-4`} aria-labelledby="listings-h">
+          <h2 id="listings-h" className="sr-only">Vendor listings</h2>
+          <Switch label="Vendor listings" hint="When this is on, listed shops of other sellers appear on the store."
+            checked={data.listingsLive} busy={saving && !asking}
+            onChange={next => { setFailed(null); if (next) setAsking(true); else void setLive(false) }} />
+          {failed && !asking && <div className="mt-3"><ErrorNote>{failed}</ErrorNote></div>}
+          {done && <div className="mt-3"><OkNote>{done}</OkNote></div>}
+        </section>
       )}
 
       <div role="group" aria-label="Filter by status" className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0">
@@ -91,6 +125,17 @@ export default function VendorsBoard() {
           ))}
         </ul>
       ))}
+
+      <Dialog title="Turn vendor listings on" open={asking} onClose={() => setAsking(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">Vendor products will be visible but cannot be ordered. The mobile apps will show them as ordinary products.</p>
+          {failed && <ErrorNote>{failed}</ErrorNote>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="quiet" onClick={() => setAsking(false)}>Cancel</Button>
+            <Button busy={saving} onClick={() => setLive(true)}>Turn listings on</Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   )
 }

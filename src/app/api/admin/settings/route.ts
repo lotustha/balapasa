@@ -8,7 +8,8 @@ import { invalidatePaymentConfigCache } from '@/lib/payment'
 import { invalidateEnabledPaymentMethodsCache } from '@/lib/payment-methods-server'
 import { invalidateReturnWindowCache } from '@/lib/return-eligibility'
 import { invalidateFcmConfigCache } from '@/lib/push'
-import { LIVE_KEY } from '@/lib/catalog/shop-state'
+import { LIVE_KEY, isLiveValue } from '@/lib/catalog/shop-state'
+import { stampPublicSince } from '@/lib/catalog/admin'
 
 const SECRET_KEYS = new Set([
   'ANTHROPIC_API_KEY', 'GEMINI_API_KEY',
@@ -80,6 +81,11 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: 'Forbidden' }, { status: 403 })
     }
 
+    // The live switch has two values. Anything else would read as "off" while looking saved.
+    if (LIVE_KEY in body && !isLiveValue(body[LIVE_KEY])) {
+      return Response.json({ error: `${LIVE_KEY} must be 'true' or 'false'` }, { status: 400 })
+    }
+
     const entries = Object.entries(body).filter(
       ([, v]) => v !== undefined && v !== '' && !v.startsWith('••'),
     )
@@ -96,6 +102,11 @@ export async function POST(req: NextRequest) {
       `
     }
 
+    // The switch going on makes every listed seller's shop public at this moment: that is
+    // the day its new-shop lift starts, not the day the admin listed it.
+    if (entries.some(([k]) => k === LIVE_KEY)) {
+      await stampPublicSince()
+    }
     if (entries.some(([k]) => PUBLIC_SITE_KEYS.has(k))) {
       revalidatePath('/', 'layout')
     }

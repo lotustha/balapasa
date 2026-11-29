@@ -147,8 +147,7 @@ export function parseShopCatalogPatch(
   if (Object.keys(patch).length === 0) return { error: 'Nothing to change' }
 
   if (shop.isPlatform) {
-    const typed = typeof body.confirm === 'string' ? body.confirm.trim().toLowerCase() : ''
-    const confirmed = typed !== '' && typed === shop.name.trim().toLowerCase()
+    const confirmed = typedNameMatches(body.confirm, shop.name)
     if (!confirmed && patch.listed === false && shop.listed) {
       return {
         confirm: 'unlist',
@@ -164,6 +163,63 @@ export function parseShopCatalogPatch(
   }
 
   return { patch }
+}
+
+/** Whether what was typed is the shop's name: case and outer spaces do not matter, and nothing never matches. */
+export function typedNameMatches(typed: unknown, name: string): boolean {
+  const t = typeof typed === 'string' ? typed.trim().toLowerCase() : ''
+  return t !== '' && t === name.trim().toLowerCase()
+}
+
+/**
+ * The shops whose first public moment is now: not hidden, and never stamped before. A stamp
+ * is written once, so unlisting and relisting, or the switch going off and on, never move it.
+ */
+export function publicSinceStamps(
+  shops: { id: string; publicSince: Date | null; facts: ShopFacts }[],
+  live: boolean,
+  now: Date,
+): string[] {
+  return shops
+    .filter(s => s.publicSince === null && nextPublicSince(null, shopState(s.facts, live, now).state, now) !== null)
+    .map(s => s.id)
+}
+
+/**
+ * Why the catalog of this shop may not be deleted by the admin, or null when it may: only a
+ * removed shop of an outside seller, and only with the shop's name typed.
+ */
+export function catalogDeleteRefusal(
+  shop: { status: string; isPlatform: boolean; name: string },
+  confirm: unknown,
+): string | null {
+  if (shop.isPlatform) return 'The catalog of your own shops cannot be deleted here'
+  if (shop.status !== 'ARCHIVED') return 'Only the catalog of a removed shop can be deleted'
+  if (!typedNameMatches(confirm, shop.name)) return "Type the shop's name to confirm"
+  return null
+}
+
+const SHRINK_COMMAND = /node scripts\/daraz\/catalog-sync\.mjs --shop [a-z0-9][a-z0-9-]* --accept-shrink(?![\w-])/
+
+/**
+ * The one command a failure note may offer to copy: the catalog job's own "accept the
+ * smaller catalog once" line with a plain slug. Anything else in a note stays text.
+ */
+export function shrinkCommand(note: string | null | undefined): string | null {
+  return note ? (SHRINK_COMMAND.exec(note)?.[0] ?? null) : null
+}
+
+/** What the admin typed in the daily limit field: empty is no limit, otherwise a whole number from 1. */
+export function readLimitField(typed: string): { limit: number | null } | { error: string } {
+  const text = typed.trim()
+  if (text === '') return { limit: null }
+  if (!/^[1-9][0-9]{0,6}$/.test(text)) return { error: LIMIT_ERROR }
+  return { limit: Number(text) }
+}
+
+/** The live switch has two values and no others. */
+export function isLiveValue(value: unknown): value is 'true' | 'false' {
+  return value === 'true' || value === 'false'
 }
 
 // ── The scope ────────────────────────────────────────────────────────────────

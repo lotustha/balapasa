@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server'
 import type { Prisma, VendorStatus } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
+import { LIVE_KEY } from '@/lib/catalog/shop-state'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,6 +10,7 @@ const STATUSES: VendorStatus[] = ['PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED']
 
 // GET /api/admin/vendors?status=: every vendor with its shops' sync health at a glance.
 // An application counts as pending only once the applicant has verified their email.
+// `listingsLive` is the switch that puts other sellers' listed shops on the store.
 export async function GET(req: NextRequest) {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) return guard.error
@@ -18,7 +20,7 @@ export async function GET(req: NextRequest) {
     ? { status, ...(status === 'PENDING' ? { submittedAt: { not: null } } : {}) }
     : { OR: [{ status: { not: 'PENDING' } }, { submittedAt: { not: null } }] }
 
-  const [vendors, counts, pendingCount] = await Promise.all([
+  const [vendors, counts, pendingCount, live] = await Promise.all([
     prisma.vendor.findMany({
       where,
       orderBy: [{ isPlatform: 'desc' }, { createdAt: 'desc' }],
@@ -30,10 +32,12 @@ export async function GET(req: NextRequest) {
     }),
     prisma.vendor.groupBy({ by: ['status'], where: { OR: [{ status: { not: 'PENDING' } }, { submittedAt: { not: null } }] }, _count: true }),
     prisma.vendor.count({ where: { status: 'PENDING', submittedAt: { not: null } } }),
+    prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`,
   ])
   return Response.json({
     vendors,
     pendingCount,
+    listingsLive: live[0]?.value === 'true',
     counts: Object.fromEntries(STATUSES.map(s => [s, counts.find(c => c.status === s)?._count ?? 0])),
   })
 }

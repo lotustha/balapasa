@@ -7,7 +7,7 @@ import {
   Package, Plus, Search, Filter, Edit2, Trash2, Eye,
   Download, Upload, Loader2, CheckCircle2, AlertTriangle, X,
   Building2, TrendingUp, TrendingDown,
-  Minus, History, Warehouse, CheckSquare, Square, Zap,
+  Minus, History, Warehouse, CheckSquare, Square, Zap, Store,
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { offerDarazPriceSync } from '@/lib/daraz-push-client'
@@ -20,7 +20,12 @@ interface Product {
   images: string[]; createdAt: string
   category: { name: string }
   supplier: { name: string; email: string | null } | null
+  shopId?: string | null; featuredByAdmin?: boolean
+  shop?: { id: string; name: string; slug: string } | null
 }
+
+// A shop the list can be narrowed to. `platform` shops are the store's own.
+interface ShopChoice { id: string; name: string; platform: boolean }
 
 interface Log {
   id: string; type: string; quantity: number; stockAfter: number
@@ -122,6 +127,11 @@ export default function ProductsPage() {
   const [supFilter,    setSupFilter]    = useState('')   // supplier id
   const [categories,   setCategories]  = useState<{id:string;name:string;slug:string}[]>([])
   const [suppliers,    setSuppliers]   = useState<{id:string;name:string}[]>([])
+  // Shops to filter by. Only an admin can read them; for everyone else the list stays "Our products".
+  const [shopFilter,   setShopFilter]   = useState('')   // '' = our products | shop id
+  const [shops,        setShops]        = useState<ShopChoice[]>([])
+  const [isAdmin,      setIsAdmin]      = useState(false)
+  const [featuring,    setFeaturing]    = useState<string | null>(null)
   const [showFilters,  setShowFilters]  = useState(false)
   const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -134,8 +144,14 @@ export default function ProductsPage() {
   const [bulkDeleteOpen,    setBulkDeleteOpen]    = useState(false)
   const [bulkDeleting,      setBulkDeleting]      = useState(false)
 
-  const allOnPageSelected = products.length > 0 && products.every(p => selected.has(p.id))
-  const someOnPageSelected = !allOnPageSelected && products.some(p => selected.has(p.id))
+  // A product copied from a seller's Daraz shop: the seller changes it on Daraz, so here it is
+  // read-only apart from the admin's own "featured" pick. The server refuses the rest anyway.
+  const platformShopIds = new Set(shops.filter(sh => sh.platform).map(sh => sh.id))
+  const sellerOwned = (p: Product) => Boolean(p.shopId) && shops.length > 0 && !platformShopIds.has(p.shopId as string)
+  const selectable = products.filter(p => !sellerOwned(p))
+
+  const allOnPageSelected = selectable.length > 0 && selectable.every(p => selected.has(p.id))
+  const someOnPageSelected = !allOnPageSelected && selectable.some(p => selected.has(p.id))
 
   function toggleSelected(id: string) {
     setSelected(prev => {
@@ -147,8 +163,8 @@ export default function ProductsPage() {
   function toggleSelectAllOnPage() {
     setSelected(prev => {
       const next = new Set(prev)
-      if (allOnPageSelected) { products.forEach(p => next.delete(p.id)) }
-      else                   { products.forEach(p => next.add(p.id)) }
+      if (allOnPageSelected) { selectable.forEach(p => next.delete(p.id)) }
+      else                   { selectable.forEach(p => next.add(p.id)) }
       return next
     })
   }
@@ -188,6 +204,7 @@ export default function ProductsPage() {
       ...(supFilter    ? { supplier: supFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
       ...(stockFilter  ? { stock: stockFilter }  : {}),
+      ...(shopFilter   ? { shop: shopFilter }    : {}),
     })
     Object.entries(overrides).forEach(([k, v]) => p.set(k, String(v)))
     return `/api/products?${p}`
@@ -217,6 +234,13 @@ export default function ProductsPage() {
   useEffect(() => {
     fetch('/api/admin/categories').then(r => r.json()).then(d => setCategories(d.categories ?? [])).catch(() => {})
     fetch('/api/admin/suppliers').then(r => r.json()).then(d => setSuppliers(d.suppliers ?? [])).catch(() => {})
+    // Admin only: a manager gets 403 here and keeps the list of the store's own products.
+    fetch('/api/admin/vendors').then(r => (r.ok ? r.json() : null)).then(d => {
+      if (!d) return
+      setIsAdmin(true)
+      const vendors = (d.vendors ?? []) as { isPlatform: boolean; shops: { id: string; name: string }[] }[]
+      setShops(vendors.flatMap(v => v.shops.map(sh => ({ id: sh.id, name: sh.name, platform: v.isPlatform }))))
+    }).catch(() => {})
   }, [])
 
   // Reload when filters change (debounce search)
@@ -224,7 +248,7 @@ export default function ProductsPage() {
     if (searchRef.current) clearTimeout(searchRef.current)
     searchRef.current = setTimeout(() => { load() }, search ? 300 : 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, page, sort, catFilter, supFilter, statusFilter, stockFilter])
+  }, [search, page, sort, catFilter, supFilter, statusFilter, stockFilter, shopFilter])
 
   function applyFilter(key: string, val: string) {
     setPage(1)
@@ -233,6 +257,7 @@ export default function ProductsPage() {
     if (key === 'cat')    setCatFilter(val)
     if (key === 'sup')    setSupFilter(val)
     if (key === 'sort')   setSort(val)
+    if (key === 'shop')   { setShopFilter(val); clearSelection() }
   }
 
   function openHistory() { setTab('history'); loadLogs() }
@@ -338,6 +363,13 @@ export default function ProductsPage() {
     window.location.href = `/admin/products/${p.id}/edit`
   }
 
+  // The admin's own pick, kept apart from the "featured" flag the Daraz copy manages.
+  async function setFeaturedByAdmin(p: Product, next: boolean) {
+    setFeaturing(p.id)
+    await patchProduct(p.id, { featuredByAdmin: next })
+    setFeaturing(null)
+  }
+
   function openStock(p: Product) { setModal(p); setAdjType('PURCHASE'); setAdjQty(''); setAdjNote('') }
 
   // Server-side filtering — these counts reflect the current page only
@@ -349,24 +381,54 @@ export default function ProductsPage() {
 
   // ── Shared per-product bits ───────────────────────────────────────────────
   function StatusToggles({ p, compact = false }: { p: Product; compact?: boolean }) {
+    const seller = sellerOwned(p)
+    const manual = Boolean(p.featuredByAdmin)
     return (
       <div className="flex items-center gap-1 flex-wrap">
-        <button
-          onClick={() => patchProduct(p.id, { isActive: !p.isActive })}
-          className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${p.isActive ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
-          title="Toggle active / draft">
-          {p.isActive ? 'Active' : 'Draft'}
-        </button>
-        <button onClick={() => patchProduct(p.id, { isFeatured: !p.isFeatured })}
-          className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${p.isFeatured ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-slate-50 text-slate-400 hover:bg-amber-50 hover:text-amber-600'}`}
-          title={p.isFeatured ? 'Remove featured' : 'Mark featured'}>
-          {p.isFeatured ? '★ Featured' : (compact ? '☆ Feature' : '☆')}
-        </button>
+        {seller ? (
+          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${p.isActive ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'}`}>
+            {p.isActive ? 'Active' : 'Hidden'}
+          </span>
+        ) : (
+          <>
+            <button
+              onClick={() => patchProduct(p.id, { isActive: !p.isActive })}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${p.isActive ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
+              title="Toggle active / draft">
+              {p.isActive ? 'Active' : 'Draft'}
+            </button>
+            <button onClick={() => patchProduct(p.id, { isFeatured: !p.isFeatured })}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${p.isFeatured ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-slate-50 text-slate-400 hover:bg-amber-50 hover:text-amber-600'}`}
+              title={p.isFeatured ? 'Remove featured' : 'Mark featured'}>
+              {p.isFeatured ? '★ Featured' : (compact ? '☆ Feature' : '☆')}
+            </button>
+          </>
+        )}
+        {isAdmin && (
+          <button type="button" role="switch" aria-checked={manual} disabled={featuring === p.id}
+            onClick={() => setFeaturedByAdmin(p, !manual)}
+            title="Your own pick. The Daraz copy never changes it."
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-wait ${manual ? 'bg-primary text-white hover:bg-primary-dark' : 'bg-slate-50 text-slate-500 border border-slate-200 hover:border-primary hover:text-primary'}`}>
+            {featuring === p.id ? <Loader2 size={10} className="animate-spin" /> : manual ? <CheckCircle2 size={10} /> : null}
+            Featured (manual)
+          </button>
+        )}
       </div>
     )
   }
 
   function RowActions({ p }: { p: Product }) {
+    if (sellerOwned(p)) {
+      return (
+        <div className="flex items-center gap-1.5 justify-end">
+          <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">Copied from Daraz</span>
+          <Link href={`/products/${p.slug}`} title="View on storefront"
+            className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary-bg rounded-lg transition-colors cursor-pointer">
+            <Eye size={13} />
+          </Link>
+        </div>
+      )
+    }
     return (
       <div className="flex items-center gap-0.5 justify-end">
         {p.trackInventory && (
@@ -399,7 +461,7 @@ export default function ProductsPage() {
     const stock = STOCK_STATUS(p)
     const isOut = p.stock === 0
     const isLow = !isOut && p.trackInventory && p.stock <= p.lowStockThreshold
-    if (!p.trackInventory) return <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${stock.cls}`}>{stock.label}</span>
+    if (!p.trackInventory || sellerOwned(p)) return <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${stock.cls}`}>{stock.label}</span>
     return (
       <div className="flex items-center gap-2">
         <div className="w-12 h-1.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
@@ -531,6 +593,15 @@ export default function ProductsPage() {
               <option value="rating">Top rated</option>
             </select>
 
+            {/* Shop: the store's own products, or one shop (a seller's included) */}
+            {shops.length > 0 && (
+              <select value={shopFilter} onChange={e => applyFilter('shop', e.target.value)} aria-label="Shop"
+                className={`px-3 py-2.5 text-[13px] border rounded-xl outline-none focus:border-primary cursor-pointer max-w-[180px] ${shopFilter ? 'border-primary bg-primary-bg text-primary font-semibold' : 'border-slate-200 bg-white text-slate-700'}`}>
+                <option value="">Our products</option>
+                {shops.map(sh => <option key={sh.id} value={sh.id}>{sh.name}</option>)}
+              </select>
+            )}
+
             {/* Filter toggle */}
             <button onClick={() => setShowFilters(f => !f)}
               className={`flex items-center gap-2 px-3.5 py-2.5 border rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${showFilters || activeFilters > 0 ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
@@ -646,10 +717,12 @@ export default function ProductsPage() {
                     return (
                       <tr key={p.id} className={`hover:bg-slate-50/50 transition-colors ${isSel ? 'bg-primary-bg/40' : isOut ? 'bg-red-50/20' : isLow ? 'bg-amber-50/20' : ''}`}>
                         <td className="w-9 pl-4 py-2.5 align-top">
-                          <button onClick={() => toggleSelected(p.id)}
-                            className="text-slate-400 hover:text-primary transition-colors cursor-pointer flex items-center mt-1">
-                            {isSel ? <CheckSquare size={15} className="text-primary" /> : <Square size={15} />}
-                          </button>
+                          {!sellerOwned(p) && (
+                            <button onClick={() => toggleSelected(p.id)}
+                              className="text-slate-400 hover:text-primary transition-colors cursor-pointer flex items-center mt-1">
+                              {isSel ? <CheckSquare size={15} className="text-primary" /> : <Square size={15} />}
+                            </button>
+                          )}
                         </td>
                         {/* Product — folds in category + supplier to save columns */}
                         <td className="px-2 py-2.5">
@@ -670,21 +743,32 @@ export default function ProductsPage() {
                                   <Building2 size={9} /> {p.supplier.name}
                                 </p>
                               )}
+                              {shopFilter && p.shop && (
+                                <p className="text-[10px] text-slate-500 font-semibold mt-0.5 truncate flex items-center gap-1">
+                                  <Store size={9} /> {p.shop.name}
+                                </p>
+                              )}
                             </div>
                           </div>
                         </td>
                         {/* Price / Cost */}
                         <td className="px-2 py-2.5 align-top">
-                          <InlineNumber value={p.salePrice ?? p.price} format={formatPrice}
-                            onSave={v => patchProduct(p.id, { salePrice: v })} className="font-bold text-slate-900 text-[13px]" />
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <span className="text-[10px] text-slate-400">CP:</span>
-                            <InlineNumber value={p.costPrice} format={formatPrice}
-                              onSave={v => patchProduct(p.id, { costPrice: v })} className="text-[10px] text-slate-400" />
-                            {mgn !== null && (
-                              <span className={`text-[10px] font-bold px-1 rounded ${mgn >= 20 ? 'text-green-600' : mgn >= 0 ? 'text-amber-600' : 'text-red-600'}`}>{mgn}%</span>
-                            )}
-                          </div>
+                          {sellerOwned(p) ? (
+                            <span className="font-bold text-slate-900 text-[13px]">{formatPrice(p.salePrice ?? p.price)}</span>
+                          ) : (
+                            <>
+                              <InlineNumber value={p.salePrice ?? p.price} format={formatPrice}
+                                onSave={v => patchProduct(p.id, { salePrice: v })} className="font-bold text-slate-900 text-[13px]" />
+                              <div className="flex items-center gap-1 mt-0.5">
+                                <span className="text-[10px] text-slate-400">CP:</span>
+                                <InlineNumber value={p.costPrice} format={formatPrice}
+                                  onSave={v => patchProduct(p.id, { costPrice: v })} className="text-[10px] text-slate-400" />
+                                {mgn !== null && (
+                                  <span className={`text-[10px] font-bold px-1 rounded ${mgn >= 20 ? 'text-green-600' : mgn >= 0 ? 'text-amber-600' : 'text-red-600'}`}>{mgn}%</span>
+                                )}
+                              </div>
+                            </>
+                          )}
                         </td>
                         {/* Stock */}
                         <td className="px-2 py-2.5 align-top"><StockCell p={p} /></td>
@@ -706,9 +790,11 @@ export default function ProductsPage() {
                   return (
                     <div key={p.id} className={`p-3 ${isSel ? 'bg-primary-bg/40' : ''}`}>
                       <div className="flex items-start gap-3">
-                        <button onClick={() => toggleSelected(p.id)} className="mt-1 text-slate-400 hover:text-primary cursor-pointer shrink-0">
-                          {isSel ? <CheckSquare size={16} className="text-primary" /> : <Square size={16} />}
-                        </button>
+                        {!sellerOwned(p) && (
+                          <button onClick={() => toggleSelected(p.id)} className="mt-1 text-slate-400 hover:text-primary cursor-pointer shrink-0">
+                            {isSel ? <CheckSquare size={16} className="text-primary" /> : <Square size={16} />}
+                          </button>
+                        )}
                         <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-slate-100 shrink-0">
                           {p.images[0]
                             ? <Image src={p.images[0]} alt={p.name} fill sizes="48px" className="object-cover" />
@@ -721,6 +807,7 @@ export default function ProductsPage() {
                             {p.sku && <span className="text-[10px] text-slate-400 font-mono">{p.sku}</span>}
                           </div>
                           {p.supplier && <p className="text-[10px] text-slate-400 mt-1 flex items-center gap-1"><Building2 size={9} /> {p.supplier.name}</p>}
+                          {shopFilter && p.shop && <p className="text-[10px] text-slate-500 font-semibold mt-1 flex items-center gap-1"><Store size={9} /> {p.shop.name}</p>}
                           <div className="flex items-center justify-between gap-2 mt-2">
                             <div>
                               <span className="font-bold text-slate-900 text-sm">{formatPrice(p.salePrice ?? p.price)}</span>

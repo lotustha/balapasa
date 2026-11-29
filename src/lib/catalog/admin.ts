@@ -1,0 +1,127 @@
+import 'server-only'
+import { prisma } from '@/lib/prisma'
+import {
+  LIVE_KEY, catalogDeleteRefusal, parseShopCatalogPatch, publicSinceStamps,
+  type ShopFacts,
+} from '@/lib/catalog/shop-state'
+
+// The platform admin's writes to a shop's place on the storefront. The rules (what may be
+// sent, which two changes of the platform's own shop need its name typed, which shops get
+// their first public moment) are in shop-state.ts; this file reads the rows and writes.
+// Callers are ADMIN routes, and they revalidate the storefront after a write.
+
+/**
+ * Applies an admin's catalog settings to one shop of this vendor. Null when the vendor has
+ * no such shop (or it was removed). `confirm` comes back, with nothing written, when the
+ * platform's own shop would be unlisted or given a limit without its name typed.
+ */
+export async function updateShopCatalog(vendorId: string, shopId: string, raw: unknown):
+  Promise<{ ok: true } | { error: string } | { confirm: 'unlist' | 'limit'; message: string } | null> {
+  // The vendor id in the WHERE keeps this to a shop of the vendor on the page.
+  const where = { id: shopId, vendorId, status: { not: 'ARCHIVED' as const } }
+  const shop = await prisma.shop.findFirst({
+    where,
+    select: { name: true, listed: true, vendor: { select: { isPlatform: true } } },
+  })
+  if (!shop) return null
+
+  const parsed = parseShopCatalogPatch(raw, { isPlatform: shop.vendor.isPlatform, name: shop.name, listed: shop.listed })
+  if (!('patch' in parsed)) return parsed
+
+  const changed = await prisma.shop.updateMany({ where, data: parsed.patch })
+  return changed.count ? { ok: true } : null
+}
+
+interface StampRow {
+  id: string
+  slug: string
+  status: ShopFacts['status']
+  listed: boolean
+  daily_order_limit: number | null
+  catalog_synced_at: Date | null
+  catalog_backfilled_at: Date | null
+  public_since: Date | null
+  vendor_status: ShopFacts['vendorStatus']
+  is_platform: boolean
+}
+
+/**
+ * Stamps `public_since` on every shop that is not hidden and has none, and returns how many.
+ * Called after each write that can make a shop public: listing it, reinstating its vendor,
+ * the live switch going on. The shops are read as the scope reads them. Today's order count
+ * is not: a shop at its limit is closed, which is still public.
+ */
+export async function stampPublicSince(now: Date = new Date()): Promise<number> {
+  const [rows, setting] = await Promise.all([
+    prisma.$queryRaw<StampRow[]>`
+      SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
+             s.catalog_synced_at, s.catalog_backfilled_at, s.public_since,
+             v.status::text AS vendor_status, v.is_platform
+        FROM shops s
+        JOIN vendors v ON v.id = s.vendor_id
+       WHERE s.status <> 'ARCHIVED'
+       ORDER BY s.created_at, s.id
+    `,
+    prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`,
+  ])
+
+  // Legacy mode (no backfilled house shop) is today's single-seller store whatever the
+  // setting says: no seller's shop is public there, so none is stamped.
+  const backfilled = rows.some(r => r.slug === 'trendwave' && r.is_platform && r.catalog_backfilled_at !== null)
+  const live = backfilled && setting[0]?.value === 'true'
+
+  const ids = publicSinceStamps(
+    rows.map(r => ({
+      id: r.id,
+      publicSince: r.public_since,
+      facts: {
+        status: r.status,
+        listed: r.listed,
+        vendorStatus: r.vendor_status,
+        isPlatform: r.is_platform,
+        dailyOrderLimit: r.daily_order_limit,
+        ordersToday: 0,
+        catalogSyncedAt: r.catalog_synced_at,
+      },
+    })),
+    live,
+    now,
+  )
+  if (ids.length === 0) return 0
+  // `publicSince: null` again in the WHERE: a stamp written a moment ago by another request stays.
+  const stamped = await prisma.shop.updateMany({ where: { id: { in: ids }, publicSince: null }, data: { publicSince: now } })
+  return stamped.count
+}
+
+/**
+ * Deletes every product of a removed shop of an outside seller, with their variants,
+ * options, reviews, wishlist rows and inventory logs, in one transaction. The admin's tool
+ * for a SKU conflict the catalog job could not settle by itself. Null when the vendor has no
+ * such shop; `error` when the shop is not removed, is the platform's, or its name was not typed.
+ */
+export async function deleteArchivedCatalog(vendorId: string, shopId: string, confirm: string):
+  Promise<{ deleted: number } | { error: string } | null> {
+  const shop = await prisma.shop.findFirst({
+    where: { id: shopId, vendorId },
+    select: { name: true, status: true, vendor: { select: { isPlatform: true } } },
+  })
+  if (!shop) return null
+  const refusal = catalogDeleteRefusal({ status: shop.status, isPlatform: shop.vendor.isPlatform, name: shop.name }, confirm)
+  if (refusal) return { error: refusal }
+
+  // Every statement names the shop itself, never a list of ids read earlier. The shop's
+  // state is tested again inside the transaction, so a shop restored meanwhile keeps its products.
+  const of = { product: { shopId } }
+  return prisma.$transaction(async tx => {
+    const still = await tx.shop.findFirst({ where: { id: shopId, vendorId, status: 'ARCHIVED', vendor: { isPlatform: false } }, select: { id: true } })
+    if (!still) return { error: 'Only the catalog of a removed shop can be deleted' }
+    await tx.review.deleteMany({ where: of })
+    // Wishlist rows have no relation to a product, so they are matched by a subquery.
+    await tx.$executeRaw`DELETE FROM wishlist_items WHERE product_id IN (SELECT id FROM products WHERE shop_id = ${shopId})`
+    await tx.inventoryLog.deleteMany({ where: of })
+    await tx.productVariant.deleteMany({ where: of })
+    await tx.productOption.deleteMany({ where: of })
+    const gone = await tx.product.deleteMany({ where: { shopId } })
+    return { deleted: gone.count }
+  })
+}
