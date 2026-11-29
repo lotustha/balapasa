@@ -7,6 +7,8 @@ import { ArrowLeft, ClipboardList, Pause, Play, Trash2 } from 'lucide-react'
 import ShopForm from '@/components/vendor/ShopForm'
 import DarazConnection from '@/components/vendor/DarazConnection'
 import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, useLoad, type ConnectionView } from '@/components/vendor/ui'
+import { useVendor } from '@/components/vendor/VendorShell'
+import { pauseSentence } from '@/lib/vendor/catalog-view'
 
 export interface ShopFull {
   id: string; name: string; slug: string; phone: string | null; pickupAddress: string | null; status: string
@@ -18,6 +20,7 @@ export interface ShopFull {
 export default function ShopPage({ params }: { params: Promise<{ shopId: string }> }) {
   const { shopId } = use(params)
   const router = useRouter()
+  const { vendor } = useVendor()
   const { data: shop, error, reload, setData } = useLoad<ShopFull>(`/api/vendor/shops/${shopId}`)
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -86,7 +89,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
               <div className="p-5 flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0 flex-1 basis-60">
                   <h2 className="font-heading font-bold text-slate-900">{shop.status === 'PAUSED' ? 'Resume this shop' : 'Pause this shop'}</h2>
-                  <p className="mt-1 text-sm text-slate-600">Pausing stops copying this shop&apos;s Daraz orders. It does not change your products.</p>
+                  <p className="mt-1 text-sm text-slate-600">{pauseSentence(vendor.isPlatform)}</p>
                 </div>
                 {shop.status === 'PAUSED'
                   ? <Button variant="quiet" icon={Play} busy={busy === 'status'} onClick={() => setStatus('ACTIVE')}>Resume</Button>

@@ -6,14 +6,14 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
-import { ClipboardList, History, LogOut, MailCheck, ShieldAlert, Store, Hourglass, UserCog, Users, XCircle, type LucideIcon } from 'lucide-react'
+import { ClipboardList, History, LogOut, MailCheck, Package, ShieldAlert, Store, Hourglass, UserCog, Users, XCircle, type LucideIcon } from 'lucide-react'
 import { api, Button, card, ErrorNote, Loading, OkNote, useLoad } from '@/components/vendor/ui'
 
 export interface VendorMe {
   user: { name: string | null; email: string }
   vendor: { id: string; name: string; status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED'; isPlatform: boolean; submitted: boolean; decisionNote: string | null } | null
   isOwner?: boolean
-  can?: { orders: boolean; syncLog: boolean; team: boolean; account: boolean; shops: boolean }
+  can?: { orders: boolean; syncLog: boolean; products: boolean; team: boolean; account: boolean; shops: boolean }
   otherVendors?: { id: string; name: string }[]
 }
 
@@ -26,9 +26,11 @@ export function useVendor(): VendorMe & { can: NonNullable<VendorMe['can']>; ven
 }
 
 interface NavItem { href: string; label: string; short: string; icon: LucideIcon; show: (can: NonNullable<VendorMe['can']>) => boolean }
+// `short` is the phone's bottom tab: six tabs share 360px, so each word stays under about 58px.
 const NAV: NavItem[] = [
   { href: '/vendor', label: 'Shops', short: 'Shops', icon: Store, show: () => true },
   { href: '/vendor/orders', label: 'Daraz orders', short: 'Orders', icon: ClipboardList, show: can => can.orders },
+  { href: '/vendor/products', label: 'Products', short: 'Items', icon: Package, show: can => can.products },
   { href: '/vendor/sync-log', label: 'Sync log', short: 'Sync', icon: History, show: can => can.syncLog },
   { href: '/vendor/team', label: 'Team', short: 'Team', icon: Users, show: can => can.team },
   { href: '/vendor/account', label: 'Account', short: 'Account', icon: UserCog, show: can => can.account },

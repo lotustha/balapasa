@@ -2,8 +2,8 @@
 
 // Small shared pieces for the vendor panel and the admin Vendors area. They follow the admin's
 // look (white cards on slate, the theme's primary colour) so both sides read as one product.
-import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, CircleSlash, Loader2, PauseCircle, RefreshCw, type LucideIcon } from 'lucide-react'
+import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { AlertTriangle, CheckCircle2, ChevronDown, CircleSlash, Loader2, PauseCircle, RefreshCw, type LucideIcon } from 'lucide-react'
 
 export const card = 'bg-white rounded-2xl border border-slate-100'
 
@@ -123,6 +123,44 @@ export function Field({ label, hint, error, id, ...rest }: InputHTMLAttributes<H
       <input id={id} {...rest} aria-invalid={error ? true : undefined} aria-describedby={hint || error ? `${id}-hint` : undefined} className={inputClass} />
       {(error || hint) && <p id={`${id}-hint`} className={`mt-1.5 text-sm ${error ? 'text-red-600' : 'text-slate-500'}`}>{error ?? hint}</p>}
     </div>
+  )
+}
+
+/** A labelled choice from a short list. `compact` hides the label from sight (it is still read out). */
+export function Select({ label, hint, id, options, compact, className = '', ...rest }:
+  SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; id: string; options: readonly { value: string; label: string }[]; compact?: boolean }) {
+  return (
+    <div className={className}>
+      <label htmlFor={id} className={compact ? 'sr-only' : 'block text-sm font-bold text-slate-800 mb-1.5'}>{label}</label>
+      <div className="relative">
+        <select id={id} {...rest} aria-describedby={hint ? `${id}-hint` : undefined}
+          className={`${inputClass} appearance-none pr-10 font-semibold cursor-pointer disabled:cursor-not-allowed`}>
+          {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <ChevronDown size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+      </div>
+      {hint && <p id={`${id}-hint`} className="mt-1.5 text-sm text-slate-500">{hint}</p>}
+    </div>
+  )
+}
+
+/** An on/off setting that takes effect when pressed. The whole row is the target; `busy` blocks a second press. */
+export function Switch({ label, hint, checked, onChange, disabled, busy }:
+  { label: string; hint?: ReactNode; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean; busy?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} disabled={disabled || busy} onClick={() => onChange(!checked)}
+      className="group flex w-full items-center gap-4 min-h-11 py-1.5 text-left cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60">
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-bold text-slate-800">{label}</span>
+        {hint && <span className="mt-0.5 block text-sm text-slate-500">{hint}</span>}
+      </span>
+      <span className="shrink-0 text-sm font-bold text-slate-600 tabular-nums" aria-hidden="true">{checked ? 'On' : 'Off'}</span>
+      <span aria-hidden="true" className={`relative shrink-0 w-12 h-7 rounded-full transition-colors duration-200 motion-reduce:transition-none ${checked ? 'bg-primary' : 'bg-slate-300'}`}>
+        <span className={`absolute top-1 left-1 flex w-5 h-5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none ${checked ? 'translate-x-5' : ''}`}>
+          {busy && <Loader2 size={12} className="animate-spin text-slate-500" />}
+        </span>
+      </span>
+    </button>
   )
 }
 
