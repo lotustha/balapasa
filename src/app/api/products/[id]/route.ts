@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import { hasDeliveredPurchase } from '@/lib/review-eligibility'
+import { refreshRanksQuietly } from '@/lib/catalog/admin'
 import { callerCanOpen, getShopScope, listShopWhere, platformProductWhere } from '@/lib/catalog/scope'
 import { blockFor, isPlatformProduct, sellerProductPatch, SELLER_PRODUCT_READ_ONLY } from '@/lib/catalog/shop-state'
 import {
@@ -96,6 +97,8 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
       const patch = sellerProductPatch(body, isAdmin)
       if ('error' in patch) return Response.json({ error: patch.error }, { status: patch.status })
       const updated = await prisma.product.update({ where: { id }, data: patch.data })
+      // The admin's pick is ten points of the product's score.
+      await refreshRanksQuietly()
       // Featuring changes home sections and lists everywhere, not this one page.
       revalidatePath('/', 'layout')
       return Response.json(updated)
@@ -254,7 +257,10 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
 
     // The product page is cached; rebuild it so the change shows immediately.
     revalidatePath(`/products/${product.slug}`)
-    if (data.featuredByAdmin !== undefined) revalidatePath('/', 'layout')
+    if (data.featuredByAdmin !== undefined) {
+      await refreshRanksQuietly()
+      revalidatePath('/', 'layout')
+    }
     return Response.json(product)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

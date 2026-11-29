@@ -23,6 +23,7 @@ import { houseShop, NO_HOUSE_SHOP } from './connections.mjs'
 import { HOUSE_SHOP_SLUG } from './catalog-rules.mjs'
 import { withShopLock, syncShopCatalog, fixtureReads, recordShopResult } from './catalog-lib.mjs'
 import { assertLocalOnly } from '../vendor/local-only.mjs'
+import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -60,6 +61,7 @@ async function liveReads(db) {
 const shop = (await houseShop(db)) ?? NO_HOUSE_SHOP
 
 let exitCode = 0
+let copied = false
 try {
   // One catalog run for the shop at a time: the lock comes before the token, so two runs never renew it together.
   const got = await withShopLock(db, 'house', async () => {
@@ -75,6 +77,7 @@ try {
     if (!DRY_RUN) await recordRun(db, { job: 'website', status: 'OK', changes: changed, summary: lines.join('\n'), startedAt })
     // A catalog read from a file is a developer's test: it never reaches the owner's phone.
     if (changed > 0 && !DRY_RUN && controls.notifyChanges && !FIXTURE) await notify(lines.join('\n'))
+    copied = !DRY_RUN
   })
   if (!got.locked) console.log('another catalog run for this shop is in progress')
 } catch (err) {
@@ -85,6 +88,12 @@ try {
     try { await recordShopResult(db, shop.shopId, { status: 'FAILED', note: err.message }) } catch { /* the run's own failure is what matters */ }
   }
   if (!FIXTURE) await notify(`Daraz sync FAILED: ${err.message}`)
+}
+
+// Prices, stock and products just changed, so the ranking scores follow. The run is already
+// recorded: a failure here is logged and changes neither its status nor the exit code.
+if (copied) {
+  try { await refreshRanks(db) } catch (err) { console.error(`rank refresh failed: ${err.message}`) }
 }
 
 await db.end()

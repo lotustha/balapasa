@@ -1,5 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
+import { prismaDb } from '@/lib/pg-adapter'
+import { refreshRanks } from '../../../scripts/catalog/rank-refresh-lib.mjs'
 import {
   LIVE_KEY, catalogDeleteRefusal, parseShopCatalogPatch, publicSinceStamps,
   type ShopFacts,
@@ -29,7 +31,24 @@ export async function updateShopCatalog(vendorId: string, shopId: string, raw: u
   if (!('patch' in parsed)) return parsed
 
   const changed = await prisma.shop.updateMany({ where, data: parsed.patch })
-  return changed.count ? { ok: true } : null
+  if (!changed.count) return null
+  // The tier and the featured switch are inputs of every product's score, and listing a shop
+  // changes what the others are compared with: the scores follow in this request, not at the next cron run.
+  if ('tier' in parsed.patch || 'featured' in parsed.patch || 'listed' in parsed.patch) await refreshRanksQuietly()
+  return { ok: true }
+}
+
+/**
+ * Brings the stored ranking scores up to date after an admin's change, through Prisma. The
+ * library is the one the cron script runs (never import that script: it exits the process).
+ * A failure is logged and changes nothing about the caller's answer; the hourly run repairs it.
+ */
+export async function refreshRanksQuietly(): Promise<void> {
+  try {
+    await refreshRanks(prismaDb)
+  } catch (err) {
+    console.error(`rank refresh failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
 }
 
 interface StampRow {

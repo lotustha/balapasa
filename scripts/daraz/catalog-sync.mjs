@@ -23,6 +23,7 @@ import { houseShop, listCatalogShops, catalogShopBySlug } from './connections.mj
 import { pickCatalogShops } from './catalog-rules.mjs'
 import { withShopLock, syncShopCatalog, fixtureReads, recordShopResult } from './catalog-lib.mjs'
 import { assertLocalOnly } from '../vendor/local-only.mjs'
+import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -72,6 +73,7 @@ if (shops.length === 0) {
 }
 
 let failed = 0
+let copied = 0
 for (const shop of shops) {
   const startedAt = new Date()
   try {
@@ -86,7 +88,10 @@ for (const shop of shops) {
     }
     const { lines, changed } = got.result
     console.log(lines.join('\n'))
-    if (!DRY_RUN) await recordRun(db, { job: 'catalog', status: 'OK', changes: changed, summary: lines.join('\n'), startedAt, shopId: shop.shopId })
+    if (!DRY_RUN) {
+      await recordRun(db, { job: 'catalog', status: 'OK', changes: changed, summary: lines.join('\n'), startedAt, shopId: shop.shopId })
+      copied++
+    }
   } catch (err) {
     failed++
     console.error(`Daraz catalog ${shop.slug} FAILED: ${err.message}`)
@@ -95,6 +100,12 @@ for (const shop of shops) {
       await recordRun(db, { job: 'catalog', status: 'FAILED', summary: err.message, startedAt, shopId: shop.shopId })
     }
   }
+}
+
+// Once, after every shop: the ranking scores follow what was copied. Each shop's run is already
+// recorded, so a failure here is logged and changes neither a status nor the exit code.
+if (copied > 0) {
+  try { await refreshRanks(db) } catch (err) { console.error(`rank refresh failed: ${err.message}`) }
 }
 
 await db.end()
