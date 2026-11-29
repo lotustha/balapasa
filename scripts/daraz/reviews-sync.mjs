@@ -1,5 +1,5 @@
 /**
- * Copies buyer reviews of the TrendWave Daraz listings onto the same products on the website.
+ * Copies buyer reviews of Daraz listings onto the same products on the website, for every listed shop.
  * Reads the review list Daraz shows on each product page. Names are masked, a review is stored
  * once (by its Daraz id) and each product's star rating is recalculated from what is stored.
  * Safe to re-run. Daraz blocks fast readers, so it goes slowly and stops at the first block;
@@ -13,6 +13,8 @@ import pg from 'pg'
 import { createId } from '@paralleldrive/cuid2'
 import { mapReview } from './reviews-lib.mjs'
 import { recordRun } from './runs.mjs'
+import { LISTED_SHOP_SQL } from './connections.mjs'
+import { orderReviewQueue } from './catalog-rules.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -43,10 +45,13 @@ async function reviewPage(itemId, pageNo) {
   return body.model
 }
 
-// Products checked longest ago come first, so a run that is cut short still makes progress.
-const { rows: products } = await db.query(
-  `SELECT p.id, p.sku FROM products p WHERE p.sku ~ '^DZ-[0-9]+$' AND p.is_active
-   ORDER BY p.reviews_checked_at ASC NULLS FIRST, p.id`)
+// One queue for every listed shop (a product with no shop is the house shop's): never-checked products first,
+// then the one checked longest ago, whoever owns it. A run that is cut short still makes progress, and no
+// shop's products wait behind another shop's whole catalog.
+const products = orderReviewQueue((await db.query(
+  `SELECT p.id, p.sku, p.reviews_checked_at AS "reviewsCheckedAt"
+     FROM products p LEFT JOIN shops s ON s.id = p.shop_id
+    WHERE p.sku ~ '^DZ-[0-9]+$' AND p.is_active AND ${LISTED_SHOP_SQL}`)).rows)
 
 let checked = 0, stored = 0, withReviews = 0, stopped = ''
 for (const p of products) {

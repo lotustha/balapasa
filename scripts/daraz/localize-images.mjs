@@ -15,6 +15,7 @@ import { config } from 'dotenv'
 import pg from 'pg'
 import { createId } from '@paralleldrive/cuid2'
 import { loadControls } from './controls.mjs'
+import { LISTED_SHOP_SQL } from './connections.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -92,7 +93,11 @@ async function inBatches(items, fn) {
 
 if (!DRY_RUN) mkdirSync(UPLOAD_DIR, { recursive: true })
 
-const products = (await db.query(`SELECT id, name, images FROM products ORDER BY created_at DESC`)).rows
+// Only products of listed shops (a product with no shop is the house shop's): an unlisted shop's products keep
+// Daraz's picture addresses until the shop is put on the storefront.
+const products = (await db.query(
+  `SELECT p.id, p.name, p.images FROM products p LEFT JOIN shops s ON s.id = p.shop_id
+    WHERE ${LISTED_SHOP_SQL} ORDER BY p.created_at DESC`)).rows
   .filter(p => p.images.some(isRemote))
 const todo = products.slice(0, LIMIT)
 console.log(`products with Daraz-hosted images: ${products.length}${todo.length < products.length ? ` (doing ${todo.length})` : ''}`)

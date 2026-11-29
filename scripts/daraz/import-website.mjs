@@ -14,6 +14,7 @@ import { createId } from '@paralleldrive/cuid2'
 import { mapProduct } from './map.mjs'
 import { mergeFamilies } from './families.mjs'
 import { ensureSupplier, insertProduct, slugify } from './store.mjs'
+import { refuseOnOtherShops } from './connections.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -34,6 +35,8 @@ const url = (process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '').replace(/
 if (!url) { console.error('DIRECT_URL / DATABASE_URL not set'); process.exit(2) }
 const client = new pg.Client({ connectionString: url })
 await client.connect()
+// This tool replaces every product on the site. It is from before shops existed.
+await refuseOnOtherShops(client)
 
 const one = async (sql, params) => (await client.query(sql, params)).rows[0]
 const count = async table => Number((await one(`SELECT count(*) AS n FROM ${table}`)).n)

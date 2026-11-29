@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { config } from 'dotenv'
 import pg from 'pg'
 import { createId } from '@paralleldrive/cuid2'
+import { refuseOnOtherShops } from './connections.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -33,6 +34,8 @@ for (const p of snapshot.products) {
 const url = (process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? '').replace(/\?.*$/, '')
 const client = new pg.Client({ connectionString: url })
 await client.connect()
+// This tool moves every product and deletes categories. It is from before shops existed.
+await refuseOnOtherShops(client)
 const dbName = (await client.query('SELECT current_database() AS db')).rows[0].db
 
 const products = (await client.query(`SELECT id, sku FROM products`)).rows

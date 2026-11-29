@@ -76,3 +76,85 @@ export async function listSyncableShops(db) {
       ORDER BY s.slug`)).rows
   return rows.map(r => ({ shopId: r.shop_id, slug: r.slug, name: r.name, isPlatform: r.is_platform }))
 }
+
+// ── The catalog job's shops ──────────────────────────────────────────────────
+// The house shop is the platform vendor's shop with the slug 'trendwave' (HOUSE_SHOP_SLUG in catalog-rules.mjs).
+
+/** Whether catalog-sync.mjs should copy a shop's Daraz catalog. The house shop is daily-sync.mjs's. */
+export function catalogCopyable({ connectionStatus, shopStatus, vendorStatus, catalogSync, isHouse }) {
+  return syncable({ connectionStatus, shopStatus, vendorStatus }) && Boolean(catalogSync) && !isHouse
+}
+
+/** Found by vendor and slug alone: a paused or never-connected TrendWave is still copied to the website. */
+export const HOUSE_SHOP_SQL = `
+  SELECT s.id AS shop_id, s.vendor_id, s.slug, s.name, s.catalog_backfilled_at
+    FROM shops s
+    JOIN vendors v ON v.id = s.vendor_id
+   WHERE s.slug = 'trendwave' AND v.is_platform`
+
+export async function houseShop(db) {
+  const r = (await db.query(HOUSE_SHOP_SQL)).rows[0]
+  if (!r) return null
+  return {
+    shopId: r.shop_id, vendorId: r.vendor_id, slug: r.slug, name: r.name, isPlatform: true, isHouse: true,
+    pricePercent: 0, catalogSync: true, backfilled: r.catalog_backfilled_at != null,
+  }
+}
+
+/** What a house run works with on a database that has no house shop row: the DZ- products that have no shop. */
+export const NO_HOUSE_SHOP = Object.freeze({ shopId: null, slug: 'trendwave', isHouse: true, pricePercent: 0, catalogSync: true, backfilled: false })
+
+const CATALOG_COLUMNS = `s.id AS shop_id, s.vendor_id, s.slug, s.name, s.price_percent, s.catalog_sync, v.is_platform`
+
+/** The orders job's shops (connected, active, vendor active) with what the catalog job needs; never the house shop. */
+export const CATALOG_SHOPS_SQL = `
+  SELECT ${CATALOG_COLUMNS}, c.seller_id
+    FROM shops s
+    JOIN vendors v ON v.id = s.vendor_id
+    JOIN daraz_connections c ON c.shop_id = s.id
+   WHERE c.status = 'CONNECTED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE'
+     AND NOT (s.slug = 'trendwave' AND v.is_platform)
+   ORDER BY s.slug`
+
+/** One shop by slug whether or not it is connected to Daraz: only a --fixture run uses it. */
+export const CATALOG_SHOP_BY_SLUG_SQL = `
+  SELECT ${CATALOG_COLUMNS}, NULL AS seller_id
+    FROM shops s
+    JOIN vendors v ON v.id = s.vendor_id
+   WHERE s.slug = $1 AND s.status <> 'ARCHIVED'
+     AND NOT (s.slug = 'trendwave' AND v.is_platform)`
+
+const catalogShop = r => ({
+  shopId: r.shop_id, vendorId: r.vendor_id, slug: r.slug, name: r.name, isPlatform: r.is_platform, isHouse: false,
+  sellerId: r.seller_id ?? null, pricePercent: Number(r.price_percent) || 0, catalogSync: r.catalog_sync,
+})
+
+export async function listCatalogShops(db) {
+  return (await db.query(CATALOG_SHOPS_SQL)).rows.map(catalogShop)
+}
+
+export async function catalogShopBySlug(db, slug) {
+  const r = (await db.query(CATALOG_SHOP_BY_SLUG_SQL, [slug])).rows[0]
+  return r ? catalogShop(r) : null
+}
+
+/**
+ * For a query over `products p LEFT JOIN shops s ON s.id = p.shop_id`: the product's shop is listed.
+ * A product with no shop is the house shop's, and a house shop that has not been backfilled yet still
+ * carries the column default (not listed) while its products are on sale, so it counts as listed.
+ */
+export const LISTED_SHOP_SQL = `(p.shop_id IS NULL OR s.listed OR (s.slug = 'trendwave' AND s.catalog_backfilled_at IS NULL
+  AND EXISTS (SELECT 1 FROM vendors hv WHERE hv.id = s.vendor_id AND hv.is_platform)))`
+
+/** The one-off tools from before shops existed act on every product: they stop when a second shop has any. */
+export async function refuseOnOtherShops(db) {
+  const other = (await db.query(
+    `SELECT 1 FROM products p
+      WHERE p.shop_id IS NOT NULL
+        AND p.shop_id NOT IN (SELECT s.id FROM shops s JOIN vendors v ON v.id = s.vendor_id WHERE s.slug = 'trendwave' AND v.is_platform)
+      LIMIT 1`)).rows[0]
+  if (!other) return
+  console.error('refusing: this database has products of more than one shop')
+  await db.end()
+  process.exit(2)
+}
