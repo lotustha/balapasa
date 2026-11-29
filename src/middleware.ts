@@ -53,6 +53,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
+  // The vendor panel: only "is somebody logged in" is decided here. Which vendor and shops they may
+  // touch needs the database, so that is src/lib/vendor/context.ts, called by every vendor route.
+  if (pathname.startsWith('/api/vendor/') || pathname === '/api/vendor') {
+    const role = await roleOf(tokenFrom(request))
+    if (!role) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+    return NextResponse.next()
+  }
+  if (pathname === '/vendor' || pathname.startsWith('/vendor/')) {
+    const role = await roleOf(request.cookies.get(AUTH_COOKIE)?.value)
+    return role ? NextResponse.next() : toLogin(request, pathname)
+  }
+
   const isAdmin   = pathname.startsWith('/admin')
   const isAccount = pathname.startsWith('/account')
   if (!isAdmin && !isAccount) return NextResponse.next()
@@ -69,5 +81,5 @@ export async function middleware(request: NextRequest) {
 // /api/admin/upload is left out on purpose: a request that passes through here is buffered and cut
 // off at 10 MB, which would break video uploads (up to 200 MB). That route checks the role itself.
 export const config = {
-  matcher: ['/admin/:path*', '/account/:path*', '/api/admin/((?!upload).*)'],
+  matcher: ['/admin/:path*', '/account/:path*', '/api/admin/((?!upload).*)', '/vendor/:path*', '/api/vendor/:path*'],
 }

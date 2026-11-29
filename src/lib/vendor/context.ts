@@ -1,0 +1,66 @@
+// The one way vendor pages and /api/vendor routes learn who is asking. It reads the session,
+// then looks membership up in the database on every request: nothing about vendors is kept in the
+// JWT, so removing a member, suspending a vendor or demoting an admin takes effect immediately.
+import { cookies } from 'next/headers'
+import { prisma } from '@/lib/prisma'
+import { getCurrentUser, type AuthPayload } from '@/lib/auth'
+import { resolveAccess, type Ability, type VendorAccess, type VendorInput } from '@/lib/vendor/access'
+
+/** Which vendor a member of several is working in. Ignored unless they belong to it. */
+export const VENDOR_COOKIE = 'vendor-id'
+
+export async function accessForProfile(profileId: string, wantedVendorId?: string | null): Promise<VendorAccess | null> {
+  const [profile, memberships] = await Promise.all([
+    // The role is read here, not from the session: a demoted admin's token still says ADMIN.
+    prisma.profile.findUnique({ where: { id: profileId }, select: { role: true } }),
+    prisma.vendorMember.findMany({ where: { profileId }, include: { roles: true } }),
+  ])
+  if (!profile) return null
+
+  const vendorRows = await prisma.vendor.findMany({
+    where: {
+      OR: [
+        { id: { in: memberships.map(m => m.vendorId) } },
+        ...(profile.role === 'ADMIN' ? [{ isPlatform: true }] : []),
+      ],
+    },
+    select: { id: true, name: true, status: true, isPlatform: true, shops: { select: { id: true, status: true } } },
+  })
+  const vendors: VendorInput[] = vendorRows
+
+  return resolveAccess({
+    profileId,
+    platformRole: profile.role,
+    memberships: memberships.map(m => ({
+      vendorId: m.vendorId,
+      isOwner: m.isOwner,
+      shopRoles: m.roles.map(r => ({ shopId: r.shopId, role: r.role })),
+    })),
+    vendors,
+    wantedVendorId,
+  })
+}
+
+export async function getVendorAccess(): Promise<{ user: AuthPayload; access: VendorAccess | null } | null> {
+  const user = await getCurrentUser()
+  if (!user) return null
+  const wanted = (await cookies()).get(VENDOR_COOKIE)?.value ?? null
+  return { user, access: await accessForProfile(user.sub, wanted) }
+}
+
+const deny = (status: number, body: Record<string, unknown>) => Response.json(body, { status })
+
+/**
+ * Gate for a vendor API route. With no ability it only requires an active vendor membership;
+ * with one, the caller must hold it (on that shop, when a shop is named).
+ */
+export async function requireVendor(ability?: Ability, shopId?: string):
+  Promise<{ user: AuthPayload; access: VendorAccess } | { error: Response }> {
+  const found = await getVendorAccess()
+  if (!found) return { error: deny(401, { error: 'Not authenticated' }) }
+  const { user, access } = found
+  if (!access) return { error: deny(403, { error: 'No vendor access' }) }
+  if (access.vendorStatus !== 'ACTIVE') return { error: deny(403, { error: 'Vendor is not active', status: access.vendorStatus }) }
+  if (ability && !access.can(ability, shopId)) return { error: deny(403, { error: 'Forbidden' }) }
+  return { user, access }
+}
