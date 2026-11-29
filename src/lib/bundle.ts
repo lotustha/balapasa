@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { getShopScope, listShopWhere } from '@/lib/catalog/scope'
 
 // A bundle (Product.kind === 'BUNDLE') is a kit of regular products. Its
 // availability and order-time stock deduction are DERIVED from its components
@@ -54,8 +55,12 @@ export async function getBundleComponents(bundleProductId: string): Promise<Bund
   })
   if (items.length === 0) return []
 
+  // A part in a shop that is not open for browsing is treated like a deleted one: the
+  // bundle is unavailable and the part is not named. An inactive part of an open shop is
+  // still read, and reported inactive, as before.
+  const scope = await getShopScope()
   const products = await prisma.product.findMany({
-    where:  { id: { in: items.map(i => i.componentProductId) } },
+    where:  { id: { in: items.map(i => i.componentProductId) }, AND: listShopWhere(scope) },
     select: {
       id: true, name: true, slug: true, price: true, salePrice: true,
       images: true, stock: true, trackInventory: true, isActive: true,

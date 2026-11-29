@@ -1,6 +1,10 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getBundleComponents, bundleAvailability } from '@/lib/bundle'
+import { getCurrentUser } from '@/lib/auth'
+import { hasRole } from '@/lib/admin-access'
+import { canOpen } from '@/lib/catalog/shop-state'
+import { getShopScope } from '@/lib/catalog/scope'
 
 // Lightweight lookup used by checkout to know which cart items qualify for
 // free delivery without dragging full product detail into the cart context.
@@ -10,10 +14,16 @@ export async function POST(req: NextRequest) {
     const ids  = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : []
     if (ids.length === 0) return Response.json({ flags: {} })
 
-    const rows = await prisma.product.findMany({
+    const found = await prisma.product.findMany({
       where:  { id: { in: ids } },
-      select: { id: true, freeDelivery: true, isTaxable: true, isActive: true, stock: true, trackInventory: true, name: true, kind: true },
+      select: { id: true, freeDelivery: true, isTaxable: true, isActive: true, stock: true, trackInventory: true, name: true, kind: true, shopId: true },
     })
+    // A product the caller could not open is left out here, so below it is reported exactly
+    // like an id that does not exist: not active, and no name.
+    const scope = await getShopScope()
+    const hidden = found.filter(r => !canOpen(scope, r))
+    const staff = hidden.length > 0 && hasRole((await getCurrentUser().catch(() => null))?.role, 'STAFF')
+    const rows = staff ? found : found.filter(r => canOpen(scope, r))
     const flags: Record<string, boolean> = {}
     const taxable: Record<string, boolean> = {}
     const validity: Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string }> = {}

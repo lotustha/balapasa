@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import { hasDeliveredPurchase } from '@/lib/review-eligibility'
+import { callerCanOpen, getShopScope, listShopWhere } from '@/lib/catalog/scope'
 import {
   PUBLIC_DETAIL_SELECT, PUBLIC_REVIEWS_SELECT, STAFF_ONLY_SELECT, toPublicDetail, type DetailRow,
 } from '@/lib/catalog/public-product'
@@ -16,6 +17,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT },
     })
     if (!product) return Response.json({ error: 'Not found' }, { status: 404 })
+    // A product of a shop the public cannot see is answered like a missing one. Staff get it.
+    if (!(await callerCanOpen(product))) return Response.json({ error: 'Product not found' }, { status: 404 })
     // canReview: logged-in (bearer/cookie) customer who has had an order for this
     // product delivered. Lets the mobile app gate the rating UI from one call.
     const me = await getCurrentUser().catch(() => null)
@@ -34,8 +37,14 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
         orderBy: { sortOrder: 'asc' },
       })
       if (items.length) {
+        // Staff see every part (the edit form fills its picker from this); a customer sees
+        // the parts that are in a shop open for browsing.
+        const everyPart = hasRole(me?.role, 'STAFF')
         const comps = await prisma.product.findMany({
-          where: { id: { in: items.map(i => i.componentProductId) } },
+          where: {
+            id: { in: items.map(i => i.componentProductId) },
+            ...(everyPart ? {} : { AND: listShopWhere(await getShopScope()) }),
+          },
           select: { id: true, name: true, images: true, price: true, salePrice: true },
         })
         const byId = new Map(comps.map(c => [c.id, c]))

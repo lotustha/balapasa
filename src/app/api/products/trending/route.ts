@@ -18,6 +18,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 
 const W_SALES_7D    = 3.0   // 7-day velocity — strongest signal
 const W_SALES_30D   = 1.2   // 30-day momentum
@@ -50,11 +51,13 @@ export async function GET() {
     const day7ago  = new Date(now.getTime() - 7  * 86400000)
     const day30ago = new Date(now.getTime() - 30 * 86400000)
 
+    const scope = await getShopScope()
+
     // OrderItem has no Prisma relation back to Product (intentional — no FK constraint)
     // so we query sales counts separately via raw SQL
     const [products, sales7dRows, sales30dRows, salesAllRows] = await Promise.all([
       prisma.product.findMany({
-        where: { isActive: true, stock: { gt: 0 } },
+        where: { isActive: true, stock: { gt: 0 }, AND: listWhere(scope) },
         select: PUBLIC_PRODUCT_SELECT,
       }),
 

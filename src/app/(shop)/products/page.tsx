@@ -5,9 +5,11 @@ import ProductCard from '@/components/ui/ProductCard'
 import type { Product } from '@/components/ui/ProductCard'
 import ProductSidebar from '@/components/ui/ProductSidebar'
 import CategoryChips, { type ChipCategory } from '@/components/ui/CategoryChips'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { searchProductIds, logSearch } from '@/lib/product-search'
 import { PUBLIC_CARD_SELECT, toCard, type CardRow } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { PackageOpen, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Params> }): Promise<Metadata> {
@@ -105,7 +107,10 @@ async function getProducts(params: Params): Promise<{ products: Product[]; total
   const skip = (page - 1) * PAGE_SIZE
 
   try {
-    const where: Record<string, unknown> = { isActive: true }
+    // A browsing list: active products of shops that are open.
+    const scope = await getShopScope()
+    const and: Prisma.ProductWhereInput[] = [listWhere(scope)]
+    const where: Record<string, unknown> = { isActive: true, AND: and }
     if (params.category)          where.category  = { slug: params.category }
     if (params.featured === 'true') where.isFeatured = true
     if (params.isNew    === 'true') where.isNew     = true
@@ -114,13 +119,13 @@ async function getProducts(params: Params): Promise<{ products: Product[]; total
     if (params.flash    === 'true') {
       const now = new Date()
       where.salePrice = { not: null }
-      where.AND = [
+      and.push(
         { OR: [{ salePriceExpiresAt: null }, { salePriceExpiresAt: { gt:  now } }] },
         { OR: [{ salePriceStartsAt:  null }, { salePriceStartsAt:  { lte: now } }] },
-      ]
+      )
     }
     // Search goes through the shared ranked search; the other filters then narrow its matches.
-    const matchIds = params.search ? await searchProductIds(params.search) : null
+    const matchIds = params.search ? await searchProductIds(params.search, { shopIds: scope.listShopIds, noShop: scope.noShop.listable }) : null
     if (matchIds) where.id = { in: matchIds }
     where.price = { gte: minP, lte: maxP }
 
@@ -175,13 +180,14 @@ async function getProducts(params: Params): Promise<{ products: Product[]; total
 
 async function getCategories(): Promise<ChipCategory[]> {
   try {
+    const scope = await getShopScope()
     const rows = await prisma.category.findMany({
       // Hide empty categories from the filter sidebar — only list categories
       // that have at least one active product (same rule the homepage's
       // /api/categories endpoint applies). A category with no purchasable
       // products is a dead-end filter, so we drop it here and on the homepage.
-      where:   { products: { some: { isActive: true } } },
-      select:  { name: true, slug: true, _count: { select: { products: { where: { isActive: true } } } } },
+      where:   { products: { some: { isActive: true, AND: listWhere(scope) } } },
+      select:  { name: true, slug: true, _count: { select: { products: { where: { isActive: true, AND: listWhere(scope) } } } } },
     })
     return rows.map(r => ({ name: r.name, slug: r.slug, count: r._count.products }))
   } catch {

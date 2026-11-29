@@ -1,5 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { prisma } from '@/lib/prisma'
+import { getShopScope } from '@/lib/catalog/scope'
+import { canOpen } from '@/lib/catalog/shop-state'
 
 // Dynamic Open Graph image for product detail pages. Generated per-product
 // and cached aggressively (Next attaches a hash so links revalidate cleanly
@@ -20,13 +22,16 @@ export default async function OgImage({ params }: { params: Promise<Params> }) {
   const { slug } = await params
   const { STORE_NAME } = await import('@/lib/config')
 
-  const product = await prisma.product.findUnique({
+  const found = await prisma.product.findUnique({
     where:  { slug },
     select: {
       name: true, price: true, salePrice: true, images: true, brand: true,
+      shopId: true, isActive: true,
       category: { select: { name: true } },
     },
   }).catch(() => null)
+  // A product whose page does not open gets the same card as a missing one.
+  const product = found && canOpen(await getShopScope(), found) ? found : null
 
   // Fallback card when the product can't be loaded — keeps social previews
   // showing the brand instead of a broken-image icon.

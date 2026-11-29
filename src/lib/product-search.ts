@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 
 // One product search for the whole storefront (results page, navbar suggestions, mobile app), so
@@ -13,12 +14,31 @@ export function normalizeQuery(raw: string | null | undefined): string {
   return (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_LENGTH)
 }
 
-/** Ids of active products matching `query`, best match first. Empty array when nothing matches. */
-export async function searchProductIds(query: string): Promise<string[]> {
+/**
+ * Ids of active products matching `query`, best match first. Empty array when nothing matches.
+ *
+ * With `opts.shopIds` only products of those shops match, plus products with no shop when
+ * `opts.noShop` is true: public callers pass the scope's listable shops. Without `opts` the
+ * search sees every active product (the staff bot).
+ */
+export async function searchProductIds(
+  query: string,
+  opts?: { shopIds?: string[] | null; noShop?: boolean },
+): Promise<string[]> {
   const q = normalizeQuery(query)
   if (!q) return []
   const words = q.toLowerCase().split(' ').filter(w => w.length > 1)
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`
+
+  const shopIds = opts?.shopIds ?? null
+  const noShop = opts?.noShop === true
+  // The same condition twice: for the ranked statement and for the plain fallback.
+  const shopSql = shopIds === null
+    ? Prisma.sql`TRUE`
+    : Prisma.sql`(shop_id = ANY(${shopIds}::text[]) OR (${noShop}::boolean AND shop_id IS NULL))`
+  const shopWhere: Prisma.ProductWhereInput = shopIds === null
+    ? {}
+    : { AND: [{ OR: [{ shopId: { in: shopIds } }, ...(noShop ? [{ shopId: null }] : [])] }] }
 
   try {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
@@ -34,6 +54,7 @@ export async function searchProductIds(query: string): Promise<string[]> {
           word_similarity(${q}, name) AS closeness
         FROM products
         WHERE is_active
+          AND ${shopSql}
       ) ranked
       WHERE tier > 0
       ORDER BY tier DESC, closeness DESC, view_count DESC, created_at DESC
@@ -46,6 +67,7 @@ export async function searchProductIds(query: string): Promise<string[]> {
     const rows = await prisma.product.findMany({
       where: {
         isActive: true,
+        ...shopWhere,
         OR: [
           { name:        { contains: q, mode: 'insensitive' } },
           { brand:       { contains: q, mode: 'insensitive' } },

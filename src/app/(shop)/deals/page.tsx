@@ -3,6 +3,7 @@ import { Flame, Clock } from 'lucide-react'
 import { prisma } from '@/lib/prisma'
 import { getSiteSettings } from '@/lib/site-settings'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import DealsGrid from './DealsGrid'
 
 export const revalidate = 60   // refresh every minute so live deals stay fresh
@@ -22,13 +23,14 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function DealsPage() {
   const now = new Date()
 
-  const deals = await prisma.product.findMany({
+  const deals = await getShopScope().then(scope => prisma.product.findMany({
     where: {
       isActive:  true,
       salePrice: { not: null },
       AND: [
         { OR: [{ salePriceExpiresAt: null }, { salePriceExpiresAt: { gt:  now } }] },
         { OR: [{ salePriceStartsAt:  null }, { salePriceStartsAt:  { lte: now } }] },
+        listWhere(scope),
       ],
     },
     orderBy: [
@@ -37,7 +39,7 @@ export default async function DealsPage() {
     ],
     select: PUBLIC_CARD_SELECT,
     take: 60,
-  }).catch(() => [])
+  })).catch(() => [])
 
   // The card's fields as this grid always had them (it does not know whether stock is
   // tracked), plus the sale's end as text for the countdown.

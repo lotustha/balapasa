@@ -2,8 +2,10 @@ import 'server-only'
 import { cache } from 'react'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/auth'
+import { hasRole } from '@/lib/admin-access'
 import {
-  LIVE_KEY, buildScope, nepalDay,
+  LIVE_KEY, buildScope, canOpen, nepalDay,
   type ScopeShop, type ShopFacts, type ShopScope,
 } from '@/lib/catalog/shop-state'
 
@@ -93,6 +95,15 @@ export function listWhere(scope: ShopScope): Prisma.ProductWhereInput {
   return { isActive: true, OR: shopIn(scope.listShopIds, scope.noShop.listable) }
 }
 
+/**
+ * The shop part of listWhere alone, for a query that keeps its own answer about inactive
+ * products (bundle components: an inactive part is named and out of stock, as before).
+ * The Prisma twin of listSql.
+ */
+export function listShopWhere(scope: ShopScope): Prisma.ProductWhereInput {
+  return { OR: shopIn(scope.listShopIds, scope.noShop.listable) }
+}
+
 /** Things already held (wishlist, lookups by several ids, a shop's own page): active, shop open or closed. */
 export function visibleWhere(scope: ShopScope): Prisma.ProductWhereInput {
   return { isActive: true, OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
@@ -133,4 +144,17 @@ export function listSql(scope: ShopScope, alias?: string): Prisma.Sql {
 /** The raw twin of visibleWhere's shop part. */
 export function visibleSql(scope: ShopScope, alias?: string): Prisma.Sql {
   return shopSql(scope.pageShopIds, scope.noShop.visible, alias)
+}
+
+// ── One product ──────────────────────────────────────────────────────────────
+
+/**
+ * Whether this request may be answered about one product, by id or slug: canOpen, or the
+ * caller is staff. The login is read only when the product would otherwise be refused, so
+ * an ordinary request for a visible product reads no cookie.
+ */
+export async function callerCanOpen(product: { shopId: string | null; isActive: boolean }): Promise<boolean> {
+  const scope = await getShopScope()
+  if (canOpen(scope, product)) return true
+  return hasRole((await getCurrentUser().catch(() => null))?.role, 'STAFF')
 }

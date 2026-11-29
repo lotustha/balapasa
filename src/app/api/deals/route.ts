@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 
 /**
  * Returns the current Deal of the Day — the product flagged with
@@ -10,6 +11,7 @@ import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
 export async function GET() {
   try {
     const now = new Date()
+    const scope = await getShopScope()
     const candidates = await prisma.product.findMany({
       where: {
         isActive:       true,
@@ -18,6 +20,7 @@ export async function GET() {
         AND: [
           { OR: [{ salePriceExpiresAt: null }, { salePriceExpiresAt: { gt:  now } }] },
           { OR: [{ salePriceStartsAt:  null }, { salePriceStartsAt:  { lte: now } }] },
+          listWhere(scope),
         ],
       },
       select: {

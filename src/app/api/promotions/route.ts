@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 
 /**
  * GET /api/promotions
@@ -13,6 +14,7 @@ export async function GET(req: NextRequest) {
   const limit = parseInt(req.nextUrl.searchParams.get('limit') ?? '20', 10)
 
   const now = new Date()
+  const scope = await getShopScope()
 
   const [flashProducts, coupons] = await Promise.all([
     // Flash sales: salePrice set AND (no expiry OR expiry in the future)
@@ -24,6 +26,7 @@ export async function GET(req: NextRequest) {
           { salePriceExpiresAt: null },
           { salePriceExpiresAt: { gt: now } },
         ],
+        AND: listWhere(scope),
       },
       select: {
         id: true, name: true, slug: true, price: true, salePrice: true, salePriceExpiresAt: true,

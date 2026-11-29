@@ -17,6 +17,7 @@ import { prisma } from '@/lib/prisma'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import MaintenanceGate from '@/components/layout/MaintenanceGate'
 import { getCurrentUser } from '@/lib/auth'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { hasRole } from '@/lib/admin-access'
 import {
   ordersBlocked, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE,
@@ -25,9 +26,11 @@ import {
 // The four categories with the most products, for the footer's Shop column.
 async function getFooterCategories(): Promise<{ slug: string; name: string }[]> {
   try {
+    // Counted over the products a shopper can browse to.
+    const scope = await getShopScope()
     const rows = await prisma.category.findMany({
-      where:   { products: { some: { isActive: true } } },
-      select:  { slug: true, name: true, _count: { select: { products: { where: { isActive: true } } } } },
+      where:   { products: { some: { isActive: true, AND: listWhere(scope) } } },
+      select:  { slug: true, name: true, _count: { select: { products: { where: { isActive: true, AND: listWhere(scope) } } } } },
     })
     return rows.sort((a, b) => b._count.products - a._count.products).slice(0, 4).map(({ slug, name }) => ({ slug, name }))
   } catch {

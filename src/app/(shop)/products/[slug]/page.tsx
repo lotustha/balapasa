@@ -1,9 +1,13 @@
 import { cache } from 'react'
 import { prisma } from '@/lib/prisma'
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import ProductDetailClient from './ProductDetailClient'
 import type { ClientProduct, ClientReview, ClientSlimProduct } from './types'
 import { PUBLIC_CARD_SELECT, PUBLIC_DETAIL_SELECT, toCard, type CardRow } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { canOpen } from '@/lib/catalog/shop-state'
+import { cleanHtml } from '../../../../../scripts/daraz/clean-html.mjs'
 
 // Product pages are built on first visit and reused for five minutes, so price and stock are
 // never more than five minutes old. Saving a product in admin rebuilds its page at once.
@@ -19,7 +23,7 @@ function stripHtml(html: string) {
   return html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
 }
 
-const getProduct = cache(async (slug: string) => {
+const readProduct = cache(async (slug: string) => {
   try {
     return await prisma.product.findUnique({
       where: { slug },
@@ -33,9 +37,23 @@ const getProduct = cache(async (slug: string) => {
   } catch { return null }
 })
 
+// The product, when its page may open. `hidden` is true for a product that exists in a shop
+// the public cannot see: the layout beside this file answers 404 for it before anything is
+// streamed, and the page says the same for safety. This page is shared cached HTML, so
+// it reads no login and has no staff exception (staff look at such a product in the admin).
+// `platform` says the description was written here; a seller's is cleaned before it is shown.
+const getProduct = cache(async (slug: string) => {
+  const product = await readProduct(slug)
+  if (!product) return { product: null, hidden: false, platform: true }
+  const scope = await getShopScope()
+  if (!canOpen(scope, product)) return { product: null, hidden: true, platform: true }
+  const platform = product.shopId === null || scope.platformShopIds.includes(product.shopId)
+  return { product, hidden: false, platform }
+})
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const product = await getProduct(slug)
+  const { product } = await getProduct(slug)
   const { getSiteSettings } = await import('@/lib/site-settings')
   const { siteName, storeUrl: appUrl } = await getSiteSettings()
   if (!product) return { title: 'Product Not Found', description: 'The product you are looking for does not exist.' }
@@ -58,7 +76,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function ProductDetailPage({ params }: PageProps) {
   const { slug } = await params
-  const product  = await getProduct(slug)
+  const { product, hidden, platform } = await getProduct(slug)
+  if (hidden) notFound()
   const { STORE_URL: appUrl, STORE_NAME } = await import('@/lib/config')
 
   // Bundle products derive their availability + contents from their components.
@@ -76,24 +95,27 @@ export default async function ProductDetailPage({ params }: PageProps) {
     }
   })
 
+  // The three related rows are browsing lists: active products of shops that are open.
+  const listScope = getShopScope().then(listWhere)
+
   const [similar, shopsChoice, boughtTogether, rawReviews] = await Promise.all([
-    product ? prisma.product.findMany({
-      where: { categoryId: product.categoryId, id: { not: product.id }, isActive: true },
+    product ? listScope.then(list => prisma.product.findMany({
+      where: { categoryId: product.categoryId, id: { not: product.id }, isActive: true, AND: list },
       select: PUBLIC_CARD_SELECT,
       orderBy: { reviewCount: 'desc' }, take: 6,
-    }).then(slim).catch(() => []) : Promise.resolve([]),
+    })).then(slim).catch(() => []) : Promise.resolve([]),
 
-    prisma.product.findMany({
-      where: { isFeatured: true, isActive: true },
+    listScope.then(list => prisma.product.findMany({
+      where: { isFeatured: true, isActive: true, AND: list },
       select: PUBLIC_CARD_SELECT,
       take: 2,
-    }).then(slim).catch(() => []),
+    })).then(slim).catch(() => []),
 
     product?.boughtTogetherIds?.length
-      ? prisma.product.findMany({
-          where: { id: { in: product.boughtTogetherIds }, isActive: true },
+      ? listScope.then(list => prisma.product.findMany({
+          where: { id: { in: product.boughtTogetherIds }, isActive: true, AND: list },
           select: PUBLIC_CARD_SELECT,
-        }).then(slim).catch(() => [])
+        })).then(slim).catch(() => [])
       : Promise.resolve([]),
 
     product ? prisma.review.findMany({
@@ -106,7 +128,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
   // Serialize — no Date objects to client components
   const clientProduct: ClientProduct | null = product ? {
     id: product.id, name: product.name, slug: product.slug,
-    description: product.description, price: product.price,
+    // A seller's description came from their Daraz shop: it is cleaned here, on the server,
+    // before it can reach dangerouslySetInnerHTML. The platform's own is passed as written.
+    description: platform ? product.description : cleanHtml(product.description), price: product.price,
     // For a bundle, `stock` is the derived availability so the existing
     // out-of-stock / add-to-cart gating works unchanged.
     salePrice: product.salePrice, stock: product.kind === 'BUNDLE' ? bundleStock : product.stock,

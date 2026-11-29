@@ -71,7 +71,7 @@ export default function CouponsPage() {
   useEffect(() => {
     if (!prodSearch.trim()) { setProdResults([]); return }
     const t = setTimeout(async () => {
-      const res = await fetch(`/api/products?search=${encodeURIComponent(prodSearch)}&limit=8`)
+      const res = await fetch(`/api/products?search=${encodeURIComponent(prodSearch)}&limit=8&admin=true&status=active`)
       if (res.ok) setProdResults((await res.json()).products ?? [])
     }, 300)
     return () => clearTimeout(t)

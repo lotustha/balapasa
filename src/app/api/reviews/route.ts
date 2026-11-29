@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { hasDeliveredPurchase } from '@/lib/review-eligibility'
+import { callerCanOpen } from '@/lib/catalog/scope'
 
 // GET /api/reviews?productId=… → the product's reviews + whether the current
 // user is allowed to write one (logged in AND has had an order for it delivered).
@@ -12,6 +13,13 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    // Reviews of a product whose shop the public cannot see are answered like a missing
+    // product's. An id that matches no product gets an empty list, as it always did.
+    const product = await prisma.product.findUnique({ where: { id: productId }, select: { shopId: true, isActive: true } })
+    if (product && !(await callerCanOpen(product))) {
+      return Response.json({ error: 'Product not found' }, { status: 404 })
+    }
+
     const reviews = await prisma.review.findMany({
       where: { productId },
       orderBy: { createdAt: 'desc' },

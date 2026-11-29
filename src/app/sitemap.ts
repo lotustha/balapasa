@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next'
 import { prisma } from '@/lib/prisma'
 import { getSiteSettings } from '@/lib/site-settings'
+import { getShopScope, pageWhere } from '@/lib/catalog/scope'
 
 // Force fresh resolution every request — sitemap must reflect the current
 // public URL from app_settings, not a build-time captured value.
@@ -29,15 +30,19 @@ async function getBaseUrl(): Promise<string> {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const BASE = await getBaseUrl()
 
+  // Active products of shops whose pages open. A category is left out only when it has
+  // products and none of them is in such a shop (one made by a seller's catalog copy while
+  // sellers' listings are not public); an empty category stays, as before.
   const [products, categories] = await Promise.all([
-    prisma.product.findMany({
-      where: { isActive: true },
+    getShopScope().then(scope => prisma.product.findMany({
+      where: { isActive: true, AND: pageWhere(scope) },
       select: { slug: true, updatedAt: true },
       orderBy: { updatedAt: 'desc' },
-    }).catch(() => []),
-    prisma.category.findMany({
+    })).catch(() => []),
+    getShopScope().then(scope => prisma.category.findMany({
+      where: { OR: [{ products: { none: {} } }, { products: { some: pageWhere(scope) } }] },
       select: { slug: true },
-    }).catch(() => []),
+    })).catch(() => []),
   ])
 
   // /track-order is disallowed in robots.txt — emitting it from the sitemap

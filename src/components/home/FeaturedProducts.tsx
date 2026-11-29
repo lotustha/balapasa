@@ -3,11 +3,13 @@ import { ArrowRight, Sparkles } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 
 async function getProducts() {
   try {
+    const scope = await getShopScope()
     const featured = await prisma.product.findMany({
-      where:   { isActive: true, isFeatured: true },
+      where:   { isActive: true, isFeatured: true, AND: listWhere(scope) },
       orderBy: { createdAt: 'desc' },
       select:  PUBLIC_CARD_SELECT,
       take: 8,
@@ -15,7 +17,7 @@ async function getProducts() {
     if (featured.length >= 4) return featured
 
     return await prisma.product.findMany({
-      where:   { isActive: true },
+      where:   { isActive: true, AND: listWhere(scope) },
       orderBy: [{ isNew: 'desc' }, { createdAt: 'desc' }],
       select:  PUBLIC_CARD_SELECT,
       take: 8,

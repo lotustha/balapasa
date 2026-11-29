@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { STORE_NAME, STORE_URL } from '@/lib/config'
 import { isSoldOut } from '@/lib/stock'
 import { isSaleLive } from '@/lib/sale-status'
+import { getShopScope, orderableWhere } from '@/lib/catalog/scope'
 
 // Meta Commerce Manager and Google Merchant Center read this URL as a scheduled data feed. It accepts
 // CSV / TSV / RSS-XML / ATOM-XML / XLSX — NOT JSON. We emit RSS 2.0 with the
@@ -32,9 +33,17 @@ function absUrl(u: string): string {
 
 export async function GET() {
   try {
+    // The feed advertises what can be bought here: active products of the platform's own
+    // shops that are open. The columns are named; nothing else of the row is read.
+    const scope = await getShopScope()
     const products = await prisma.product.findMany({
-      where: { isActive: true },
-      include: { category: true },
+      where: { isActive: true, AND: orderableWhere(scope) },
+      select: {
+        id: true, name: true, slug: true, description: true, images: true, brand: true,
+        price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
+        stock: true, trackInventory: true,
+        category: { select: { name: true } },
+      },
       orderBy: { createdAt: 'desc' },
     })
 

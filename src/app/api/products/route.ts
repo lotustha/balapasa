@@ -2,7 +2,9 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
+import type { Prisma } from '@prisma/client'
 import { searchProductIds } from '@/lib/product-search'
+import { getShopScope, listWhere, visibleWhere } from '@/lib/catalog/scope'
 import {
   PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, type ProductRow,
 } from '@/lib/catalog/public-product'
@@ -29,12 +31,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const where: Record<string, unknown> = {}
+    // Which shops this request may see. Every public branch below takes its filter from it.
+    const scope = await getShopScope()
 
     // Slug lookup (used by Recently Viewed) — bypass other filters
     if (slugsParam) {
       const slugs = slugsParam.split(',').filter(Boolean).slice(0, 12)
       const products = await prisma.product.findMany({
-        where: { slug: { in: slugs }, isActive: true },
+        // Things already held: a shop closed for the day stays in the list.
+        where: { slug: { in: slugs }, isActive: true, AND: visibleWhere(scope) },
         select: {
           id: true, name: true, slug: true,
           price: true, salePrice: true, salePriceExpiresAt: true,
@@ -74,14 +79,20 @@ export async function GET(req: NextRequest) {
     if (supplierId && admin) where.supplierId  = supplierId
     if (stock === 'out')  where.stock = 0
     if (stock === 'low')  Object.assign(where, { trackInventory: true, stock: { gt: 0, lte: 10 } })
+    const and: Prisma.ProductWhereInput[] = []
     if (flash === 'true') {
       const now = new Date()
       where.salePrice = { not: null }
-      where.AND = [
+      and.push(
         { OR: [{ salePriceExpiresAt: null }, { salePriceExpiresAt: { gt: now } }] },
         { OR: [{ salePriceStartsAt:  null }, { salePriceStartsAt:  { lte: now } }] },
-      ]
+      )
     }
+    // The shop filter, added to whatever the request asked for. A lookup by ids is of things
+    // already held (the cart, a coupon's products), so a closed shop's stay; everything else
+    // is a browsing list. Staff mode is not filtered here.
+    if (!admin) and.push(idsParam ? visibleWhere(scope) : listWhere(scope))
+    if (and.length) where.AND = and
 
     // Shoppers get the shared ranked search. The admin product list keeps plain matching, because
     // it must also find drafts, which the storefront search leaves out.
@@ -95,7 +106,7 @@ export async function GET(req: NextRequest) {
         { tags:        { hasSome: [search] } },
       ]
     } else if (search) {
-      matchIds = await searchProductIds(search)
+      matchIds = await searchProductIds(search, { shopIds: scope.listShopIds, noShop: scope.noShop.listable })
       where.id = idsParam
         ? { in: matchIds.filter(id => idsParam.split(',').map(s => s.trim()).includes(id)) }
         : { in: matchIds }

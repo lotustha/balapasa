@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { Prisma } from '@prisma/client'
+import { getShopScope, listSql, listWhere } from '@/lib/catalog/scope'
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
@@ -7,6 +8,9 @@ export async function GET(req: Request) {
   const limit = parseInt(searchParams.get('limit') ?? '100', 10)
 
   try {
+    // Counts and pictures come only from products a shopper can browse to.
+    const scope = await getShopScope()
+
     if (sort === 'sales') {
       const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
       const rows = await prisma.$queryRaw<{
@@ -15,7 +19,7 @@ export async function GET(req: Request) {
         product_count: bigint; sales: bigint
       }[]>(Prisma.sql`
         SELECT c.id, c.name, c.slug, c.color, c.icon, c.image,
-               COUNT(DISTINCT p.id) FILTER (WHERE p.is_active = true) AS product_count,
+               COUNT(DISTINCT p.id) FILTER (WHERE p.is_active = true AND ${listSql(scope, 'p')}) AS product_count,
                COALESCE(SUM(oi.quantity), 0) AS sales
         FROM categories c
         LEFT JOIN products p ON p.category_id = c.id
@@ -35,7 +39,7 @@ export async function GET(req: Request) {
       const previewLists = ids.length
         ? await Promise.all(ids.map(id =>
             prisma.product.findMany({
-              where:   { categoryId: id, isActive: true, images: { isEmpty: false } },
+              where:   { categoryId: id, isActive: true, images: { isEmpty: false }, AND: listWhere(scope) },
               orderBy: { createdAt: 'desc' },
               take:    4,
               select:  { images: true },
@@ -67,7 +71,7 @@ export async function GET(req: Request) {
     }
 
     const all = await prisma.category.findMany({
-      include: { _count: { select: { products: { where: { isActive: true } } } } },
+      include: { _count: { select: { products: { where: { isActive: true, AND: listWhere(scope) } } } } },
       orderBy: { name: 'asc' },
       take: limit,
     })

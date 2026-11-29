@@ -47,7 +47,7 @@ export default function InventoryPage() {
     setLoading(true)
     try {
       const [pRes, lRes] = await Promise.all([
-        fetch('/api/products?limit=500'),
+        fetch('/api/products?limit=500&admin=true&status=active'),
         fetch('/api/admin/inventory/logs'),
       ])
       const pData = await pRes.json()

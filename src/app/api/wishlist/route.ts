@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { verifyToken, AUTH_COOKIE } from '@/lib/auth'
 import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
+import { getShopScope, visibleWhere } from '@/lib/catalog/scope'
 
 async function getUserId(req: NextRequest): Promise<string | null> {
   const raw = req.headers.get('authorization')?.replace('Bearer ', '')
@@ -24,10 +25,12 @@ export async function GET(req: NextRequest) {
   }).catch(() => [])
 
   // Fetch products for the wishlist items
+  // Things already held: a product of a shop closed for the day stays on the wishlist.
   const productIds = items.map(i => i.productId)
+  const scope = await getShopScope()
   const products = productIds.length > 0
     ? await prisma.product.findMany({
-        where: { id: { in: productIds }, isActive: true },
+        where: { id: { in: productIds }, isActive: true, AND: visibleWhere(scope) },
         select: PUBLIC_PRODUCT_SELECT,
       })
     : []

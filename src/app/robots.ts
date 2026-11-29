@@ -25,8 +25,8 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       {
         userAgent: '*',
         allow: '/',
-        // Admin, account, checkout, API, and one-shot transactional pages
-        // should not be indexed.
+        // Admin, account, checkout, API, one-shot transactional pages, the sellers'
+        // panel and the admin's preview should not be indexed.
         disallow: [
           '/admin/',
           '/account/',
@@ -35,6 +35,8 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
           '/login',
           '/register',
           '/track-order',
+          '/vendor/',
+          '/preview/',
         ],
       },
     ],

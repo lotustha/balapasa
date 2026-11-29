@@ -1,12 +1,21 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
+import { callerCanOpen } from '@/lib/catalog/scope'
 
 type Params = { params: Promise<{ id: string }> }
+
+// True when the product exists and this caller may not be answered about it (its shop is
+// not public). An id that matches no product is left to behave as it always did.
+async function refused(productId: string): Promise<boolean> {
+  const product = await prisma.product.findUnique({ where: { id: productId }, select: { shopId: true, isActive: true } })
+  return !!product && !(await callerCanOpen(product))
+}
 
 export async function GET(_req: NextRequest, { params }: Params) {
   const { id: productId } = await params
   try {
+    if (await refused(productId)) return Response.json({ error: 'Product not found' }, { status: 404 })
     const questions = await prisma.productQuestion.findMany({
       where: { productId, isApproved: true },
       include: {
@@ -31,6 +40,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const text = typeof body === 'string' ? body.trim() : ''
     if (text.length < 5) return Response.json({ error: 'Question must be at least 5 characters' }, { status: 400 })
     if (text.length > 500) return Response.json({ error: 'Question must be under 500 characters' }, { status: 400 })
+    if (await refused(productId)) return Response.json({ error: 'Product not found' }, { status: 404 })
 
     let resolvedName = 'Anonymous'
     if (payload) {

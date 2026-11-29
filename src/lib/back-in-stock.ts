@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { render } from '@/lib/emails/registry'
 import { sendEmailLogged } from '@/lib/email'
 import { getSiteSettings } from '@/lib/site-settings'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -37,8 +38,11 @@ export async function runBackInStockNotifications(): Promise<{ notified: number;
   if (pending.length === 0) return { notified: 0, productsInStock: 0 }
 
   const productIds = [...new Set(pending.map(p => p.productId))]
+  // Nobody is told that a product is back unless a shopper can browse to it: it is active
+  // and its shop is open. (The stock test below already required an active product.)
+  const scope = await getShopScope()
   const products = await prisma.product.findMany({
-    where:  { id: { in: productIds } },
+    where:  { id: { in: productIds }, AND: listWhere(scope) },
     select: {
       id: true, name: true, slug: true, price: true, salePrice: true,
       images: true, stock: true, isActive: true,

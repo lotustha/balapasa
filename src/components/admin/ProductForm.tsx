@@ -367,7 +367,7 @@ function BoughtTogetherPicker({
   // Load existing selected products on mount
   useEffect(() => {
     if (!selectedIds.length) return
-    fetch(`/api/products?limit=50`)
+    fetch(`/api/products?limit=50&admin=true&status=active`)
       .then(r => r.json())
       .then(d => {
         const all: SlimProduct[] = d.products ?? []
@@ -382,7 +382,7 @@ function BoughtTogetherPicker({
     if (!query.trim()) { setResults([]); return }
     debounceRef.current = setTimeout(() => {
       setLoading(true)
-      fetch(`/api/products?search=${encodeURIComponent(query)}&limit=8`)
+      fetch(`/api/products?search=${encodeURIComponent(query)}&limit=8&admin=true&status=active`)
         .then(r => r.json())
         .then(d => setResults((d.products ?? []).filter((p: SlimProduct) => p.id !== currentId && !selectedIds.includes(p.id))))
         .catch(() => {})
@@ -497,7 +497,7 @@ function BundleContentsPicker({
     if (!query.trim()) { setResults([]); return }
     debounceRef.current = setTimeout(() => {
       setLoading(true)
-      fetch(`/api/products?search=${encodeURIComponent(query)}&limit=8`)
+      fetch(`/api/products?search=${encodeURIComponent(query)}&limit=8&admin=true&status=active`)
         .then(r => r.json())
         .then(d => setResults((d.products ?? []).filter((p: SlimProduct) => p.id !== currentId && !value.some(c => c.componentProductId === p.id))))
         .catch(() => {})
