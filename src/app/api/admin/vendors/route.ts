@@ -1,0 +1,39 @@
+import type { NextRequest } from 'next/server'
+import type { Prisma, VendorStatus } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { requireRole } from '@/lib/auth'
+
+export const dynamic = 'force-dynamic'
+
+const STATUSES: VendorStatus[] = ['PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED']
+
+// GET /api/admin/vendors?status=: every vendor with its shops' sync health at a glance.
+// An application counts as pending only once the applicant has verified their email.
+export async function GET(req: NextRequest) {
+  const guard = await requireRole('ADMIN')
+  if ('error' in guard) return guard.error
+
+  const status = req.nextUrl.searchParams.get('status') as VendorStatus | null
+  const where: Prisma.VendorWhereInput = status && STATUSES.includes(status)
+    ? { status, ...(status === 'PENDING' ? { submittedAt: { not: null } } : {}) }
+    : { OR: [{ status: { not: 'PENDING' } }, { submittedAt: { not: null } }] }
+
+  const [vendors, counts, pendingCount] = await Promise.all([
+    prisma.vendor.findMany({
+      where,
+      orderBy: [{ isPlatform: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true, name: true, contactName: true, phone: true, email: true, status: true, isPlatform: true, submittedAt: true, createdAt: true,
+        shops: { where: { status: { not: 'ARCHIVED' } }, select: { id: true, name: true, status: true, connection: { select: { status: true, lastSyncAt: true } } } },
+        _count: { select: { members: true } },
+      },
+    }),
+    prisma.vendor.groupBy({ by: ['status'], where: { OR: [{ status: { not: 'PENDING' } }, { submittedAt: { not: null } }] }, _count: true }),
+    prisma.vendor.count({ where: { status: 'PENDING', submittedAt: { not: null } } }),
+  ])
+  return Response.json({
+    vendors,
+    pendingCount,
+    counts: Object.fromEntries(STATUSES.map(s => [s, counts.find(c => c.status === s)?._count ?? 0])),
+  })
+}
