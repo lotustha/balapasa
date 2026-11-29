@@ -102,9 +102,33 @@ test('our script comes before anything Daraz wrote, and only ours has the nonce'
   }
 })
 
-test('the page has exactly one meta tag, ours', () => {
-  assert.equal(daraz().match(/<meta/gi).length, 1)
-  assert.equal(daraz({ notices: [{ order: '2145', text: 'x' }] }).match(/<meta/gi).length, 1)
+test('the page has exactly two meta tags, both ours, and neither can send the tab elsewhere', () => {
+  // The charset, and the viewport: without it a phone lays the page out some 980px wide and shrinks
+  // it, and the bar a seller must read before pressing Print is too small to read.
+  const OURS = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">']
+  for (const out of [daraz(), daraz({ notices: [{ order: '2145', text: 'x' }] }), daraz({ kind: 'invoice', paper: 'a4' })]) {
+    assert.deepEqual(out.match(/<meta[^>]*>/gi), OURS)
+    assert.ok(!/http-equiv/i.test(out))
+    // both before anything Daraz wrote
+    assert.ok(out.indexOf(OURS[1]) < out.indexOf('id="p1"'))
+  }
+})
+
+test('the bar scrolls away with the page, so it can never sit on top of the documents', () => {
+  // A bar pinned to the top of the window covers every label once its list of left-out orders is
+  // taller than the window, and on a phone a few lines are enough for that.
+  const many = Array.from({ length: 30 }, (_, i) => ({ order: String(2100 + i), text: 'Daraz did not return a document for this order.' }))
+  for (const out of [daraz(), daraz({ notices: many }), pick(), pick({ notices: many })]) {
+    const style = styleOf(out)
+    assert.ok(!/position:\s*(sticky|fixed)/i.test(style), 'nothing on the page is pinned to the window')
+    const rules = [...style.matchAll(/\.bp-bar\s*\{([^}]*)\}/g)].map(m => m[1])
+    const bar = rules.find(rule => /z-index/.test(rule))
+    assert.ok(bar, 'the bar has its own rule')
+    // still above anything Daraz positions over it, and opaque
+    assert.match(bar, /position:\s*relative/)
+    assert.match(bar, /z-index:\s*2147483647/)
+    assert.match(bar, /background:\s*#[0-9a-f]{6}/i)
+  }
 })
 
 test("Daraz parts are passed through untouched and joined with Daraz's separator", () => {

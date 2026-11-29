@@ -100,9 +100,13 @@ function leftOut(notices: Notice[]): string {
 // name a size anywhere, and the font shorthand keeps that easy to check.
 const BAR_FONT = "'Segoe UI', Arial, sans-serif"
 
+// The bar is the first thing on the page and scrolls away with it. It is never pinned to the
+// window: it holds the whole list of orders left out, and a pinned bar taller than the window
+// (thirty orders, or five lines on a phone) would cover every document under it. It is positioned
+// only so that its z-index holds against anything Daraz's markup positions over it.
 function barCss(): string {
   return `
-.bp-bar { position: sticky; top: 0; z-index: 2147483647; box-sizing: border-box; margin: 0 0 12px; padding: 12px 16px; background: #f0fdf4; color: #111; border-bottom: 2px solid #16A34A; font: 14px/1.45 ${BAR_FONT}; text-align: left; }
+.bp-bar { position: relative; z-index: 2147483647; box-sizing: border-box; margin: 0 0 12px; padding: 12px 16px; background: #f0fdf4; color: #111; border-bottom: 2px solid #16A34A; font: 14px/1.45 ${BAR_FONT}; text-align: left; }
 .bp-bar * { box-sizing: border-box; }
 .bp-bar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .bp-bar-title { font: 700 16px/1.3 ${BAR_FONT}; }
@@ -164,8 +168,12 @@ export function darazPage(input: {
   .bp-bar { display: none; }
   hr { visibility: hidden; height: 0; margin: 0; padding: 0; border: 0 !important; page-break-after: always; break-after: page; }
 }`
+  // Two meta tags, both ours: the charset, and the viewport, without which a phone lays the page
+  // out some 980px wide and shrinks the bar past reading. Neither is http-equiv; every <meta> of
+  // Daraz's own is gone before its parts get here (tidy()).
   return DARAZ_DOCTYPE +
     '<meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     `<title>${esc(input.title)}</title>` +
     `<style>${style}\n</style>` +
     scriptTag(input.nonce, notices) + '\n' +

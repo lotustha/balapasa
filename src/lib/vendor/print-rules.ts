@@ -426,3 +426,58 @@ export function copyLine(shop: PrintShop, now: Date): { text: string; stale: boo
   const stale = now.getTime() - shop.lastSyncAt.getTime() > STALE_AFTER_MS || shop.status !== 'ACTIVE' || shop.connectionStatus !== 'CONNECTED'
   return { text: `${shop.name}: Daraz orders as copied at ${nepalParts(shop.lastSyncAt).time} (${ageText(shop.lastSyncAt, now)})`, stale }
 }
+
+// ── The server log ──────────────────────────────────────────────────────────
+// A seller reads one plain sentence about an order left out. Why Daraz or the server refused is
+// written to the server log, one line per cause, with the shop's slug and never with a token.
+
+/** A shop the fetcher could not read at all. `message` is what Daraz or the token reader said. */
+export interface ShopFailure { shopId: string; code: string; message?: string }
+/** One failed Daraz call, or one answer thrown away, as the fetcher noted it. */
+export interface FetchNote { shopId: string; orderIds: string[]; reason: string; message: string }
+
+const LOG_TAG = '[daraz print]'
+const LOG_MESSAGE_LENGTH = 300
+/** One line, so that a message cannot start a log line of its own, and a short one. */
+const logText = (text: string) => text.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim().slice(0, LOG_MESSAGE_LENGTH)
+
+function failureText(failure: ShopFailure): string {
+  if (!failure.message) return failure.code
+  // A parse error quotes the text it could not read, and here that text is the opened token record.
+  if (/JSON/i.test(failure.message)) return `${failure.code}: the stored Daraz tokens could not be read`
+  return `${failure.code}: ${logText(failure.message)}`
+}
+
+/**
+ * What a print job writes to the server log: a line for every shop that could not be read and a
+ * line for every cause the fetcher noted. One order is named by its Daraz number, several are
+ * counted. Tokens never reach here: the fetcher takes them out of what it notes.
+ */
+export function logLines(
+  result: { failed: ShopFailure[]; notes?: FetchNote[]; notesLeftOut?: number },
+  names: { slugOf: (shopId: string) => string | undefined; numberOf: (orderId: string) => string | undefined },
+): string[] {
+  const shop = (shopId: string) => logText(names.slugOf(shopId) ?? '') || 'shop'
+  const lines = result.failed.map(failure => `${LOG_TAG} ${shop(failure.shopId)}: ${failureText(failure)}`)
+  for (const note of result.notes ?? []) {
+    const number = note.orderIds.length === 1 ? logText(names.numberOf(note.orderIds[0]) ?? '') : ''
+    const which = number ? `order ${number}` : `${note.orderIds.length} order${note.orderIds.length === 1 ? '' : 's'}`
+    lines.push(`${LOG_TAG} ${shop(note.shopId)}: ${logText(note.reason)}, ${which}: ${logText(note.message)}`)
+  }
+  const more = result.notesLeftOut ?? 0
+  if (more > 0) lines.push(`${LOG_TAG} ${more} more cause${more === 1 ? '' : 's'} not shown`)
+  return lines
+}
+
+// ── A list that got shorter ─────────────────────────────────────────────────
+
+/**
+ * The page to read from a list of `total` rows. A list can get shorter under its reader (a print
+ * takes orders off "Not printed", another packer prints), which leaves the page asked for past
+ * the end: the answer is then the last page, never an empty one.
+ */
+export function pageWithin(asked: unknown, total: number, pageSize: number): { page: number; totalPages: number } {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const wanted = typeof asked === 'number' && Number.isFinite(asked) ? Math.floor(asked) : 1
+  return { page: Math.min(Math.max(1, wanted), totalPages), totalPages }
+}

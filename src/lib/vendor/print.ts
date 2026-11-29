@@ -11,8 +11,8 @@ import { markLabels, markPrinted, ordersForPrint } from '@/lib/vendor/queries'
 import { createGate } from '@/lib/vendor/print-gate'
 import { darazPage, messagePage, pickListPage, printHeaders, type Notice } from '@/lib/vendor/print-html'
 import {
-  LABEL_PER_TRACKING_CODE, SAY, ageText, copyLine, nepalTime, orderLines, pickLines, planDocuments, planPickList, sayStale, settle,
-  trackingCodes, type OrderNotice, type PrintOrder, type PrintRequest, type SendOrder,
+  LABEL_PER_TRACKING_CODE, SAY, ageText, copyLine, logLines, nepalTime, orderLines, pickLines, planDocuments, planPickList, sayStale, settle,
+  trackingCodes, type FetchNote, type OrderNotice, type PrintOrder, type PrintRequest, type SendOrder, type ShopFailure,
 } from '@/lib/vendor/print-rules'
 import { readAccessToken } from '../../../scripts/daraz/token-read.mjs'
 import { fetchJob, newBudget } from '../../../scripts/daraz/documents.mjs'
@@ -48,14 +48,6 @@ function emptyStatus(notices: OrderNotice[]): number {
   if (rest.some(n => n.text === SAY.setup)) return 503
   if (rest.every(n => n.text === SAY.slow)) return 504
   return 502
-}
-
-/** What is written to the server log about a shop that could not be read. Never a token. */
-function logLine(message: string | undefined, code: string): string {
-  if (!message) return code
-  // A parse error quotes the text it could not read, and here that text is the opened token record.
-  if (/JSON/i.test(message)) return `${code}: the stored Daraz tokens could not be read`
-  return `${code}: ${message.slice(0, 300)}`
 }
 
 export async function printResponse(access: VendorAccess, request: PrintRequest): Promise<Response> {
@@ -137,10 +129,11 @@ export async function printResponse(access: VendorAccess, request: PrintRequest)
     entered.leave()
   }
 
+  // What the seller reads below is a sentence. Why Daraz or the server refused goes to the server
+  // log: what the error said, with the shop's slug, never its cause, the address called or a token.
   const slugOf = new Map(shops.map(s => [s.id, s.slug] as const))
-  for (const failure of result.failed as { shopId: string; code: string; message?: string }[]) {
-    console.error(`[daraz print] ${slugOf.get(failure.shopId) ?? 'shop'}: ${logLine(failure.message, failure.code)}`)
-  }
+  const causes = { failed: result.failed as ShopFailure[], notes: result.notes as FetchNote[], notesLeftOut: result.notesLeftOut }
+  for (const line of logLines(causes, { slugOf: id => slugOf.get(id), numberOf: id => numberOf.get(id) })) console.error(line)
 
   const settled = settle(kind, send, result, entered.busy)
   if (kind === 'label') {

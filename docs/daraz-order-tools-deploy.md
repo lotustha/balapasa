@@ -184,6 +184,31 @@ failure is in the server log, with the shop's name and never a token:
 pm2 logs balapasa --lines 500 | grep "daraz print"
 ```
 
+There is one line for each cause: the shop's slug, what happened, the Daraz order number (or how
+many orders one call was for), then Daraz's own words. The orders and words below are made up:
+
+```text
+[daraz print] trendwave: no-document, order 900000000000001: Daraz /order/document/get: E0001 no such item
+[daraz print] trendwave: group-failed, 20 orders: Daraz /order/document/get: E0001 no such item
+[daraz print] trendwave: not-in-answer, order 900000000000002: Daraz answered without 1 of the 20 orders asked for
+[daraz print] trendwave: busy, 20 orders: Daraz /order/document/get: ApiCallLimit
+[daraz print] balapasa: REFUSED: Daraz /order/document/get: IllegalAccessToken ...
+[daraz print] balapasa: SETUP: Daraz tokens could not be decrypted
+```
+
+| The line says | What it means |
+|---|---|
+| `no-document` | Daraz was asked for this one order alone and gave an error or an empty document. The seller read "Daraz did not return a document for this order." |
+| `group-failed` | A call for several orders failed. The orders were asked again in smaller groups, so most of them still printed; the order that caused it gets a `no-document` line of its own. |
+| `not-in-answer` | Daraz answered without an error but left this order's document out. It was asked again alone. |
+| `busy` | Daraz said too many calls (`ApiCallLimit`) or answered with a server error (`HTTP 5xx`). Once in a job, the call is tried again after five seconds. Twice, the job stops and the seller reads "Daraz is busy right now." |
+| `timeout` | The call was cut short because the print's 45 seconds were up. |
+| `REFUSED`, `EXPIRED`, `REAUTH_NEEDED`, `NOT_CONNECTED`, `SETUP` | The whole shop could not be read: see the tables below. |
+
+A job keeps the first 10 causes and then writes how many more there were. `DARAZ_APP_KEY /
+DARAZ_APP_SECRET missing from environment` in one of these lines means exactly that: the web
+server's environment has no Daraz app key or secret.
+
 These two mean **call us** (something on the server needs fixing):
 
 | What the seller reads | What it means |

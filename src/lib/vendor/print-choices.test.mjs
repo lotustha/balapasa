@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MAX_PRINT_ORDERS } from './print-rules.ts'
-import { MAX_SEND, TOO_MANY, PAPERS, choices, markOf, stateOf, outcome, resultLine, paperOf } from './print-choices.ts'
+import { MAX_SEND, TOO_MANY, PAPERS, choices, markOf, stateOf, outcome, resultLine, paperOf, listView } from './print-choices.ts'
 
 // Invented fixtures only.
 let next = 1
@@ -144,4 +144,22 @@ test('the result line says how many were marked and what stays ticked', () => {
   assert.equal(resultLine('invoice', 2, 1), 'Invoices: 2 marked as printed, 1 not marked. The print tab says why. It is still ticked.')
   assert.equal(resultLine('pick-list', 3, 0), 'Pick list: 3 marked as printed.')
   assert.equal(resultLine('label', 0, 4), 'No order was marked as printed. The print tab says why.')
+})
+
+test('a list that shrank under the reader is shown from its last page, never as empty', () => {
+  // 40 not printed, the 15 on page 2 printed: the 25 left are on page 1.
+  assert.deepEqual(listView(2, { total: 25, totalPages: 1 }), { page: 1, empty: false })
+  // 75, pages 1 and 2 ticked and printed while on page 2: one page is left.
+  assert.deepEqual(listView(2, { total: 25, totalPages: 1 }), { page: 1, empty: false })
+  // Another packer's prints shortened the list by a page.
+  assert.deepEqual(listView(3, { total: 50, totalPages: 2 }), { page: 2, empty: false })
+  // A page that exists stays.
+  assert.deepEqual(listView(2, { total: 50, totalPages: 2 }), { page: 2, empty: false })
+  assert.deepEqual(listView(1, { total: 3, totalPages: 1 }), { page: 1, empty: false })
+})
+
+test('only a list with no orders at all gets its empty sentence', () => {
+  assert.deepEqual(listView(1, { total: 0, totalPages: 1 }), { page: 1, empty: true })
+  assert.deepEqual(listView(4, { total: 0, totalPages: 1 }), { page: 1, empty: true })
+  assert.equal(listView(4, { total: 1, totalPages: 1 }).empty, false)
 })

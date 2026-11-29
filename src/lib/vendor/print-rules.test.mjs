@@ -5,7 +5,7 @@ import {
   parsePrintRequest, cancelled, pickable, printState, inToDo, unprintedWhere,
   labelItems, askItems, invoiceItemIds, planDocuments, planPickList, settle,
   pickLines, orderLines, trackingCodes, markColumn, printKind, crossSite,
-  nepalTime, ageText, copyLine, sayAlreadyPrinted, sayStale, sayForSkip, sayForTokenCode,
+  nepalTime, ageText, copyLine, sayAlreadyPrinted, sayStale, sayForSkip, sayForTokenCode, logLines, pageWithin,
 } from './print-rules.ts'
 
 // Invented fixtures only. Item ids count up so every item has its own.
@@ -593,4 +593,88 @@ test('the sentences are the ones in the spec\'s table', () => {
     crossSite: 'This print was not started from the orders list. Go back to the orders list and print from there.',
   })
   assert.throws(() => { SAY.busy = 'x' })
+})
+
+// ── The server log ──────────────────────────────────────────────────────────
+
+const names = {
+  slugOf: shopId => ({ s1: 'shop-one', s2: 'shop-two' })[shopId],
+  numberOf: orderId => ({ o1: '900000000000001', o2: '900000000000002', o3: '900000000000003' })[orderId],
+}
+const DARAZ_SAID = 'Daraz /order/document/get: E0001 no such item'
+
+test('the log names the shop and says what Daraz said about each order left out', () => {
+  const lines = logLines({
+    failed: [],
+    notes: [
+      { shopId: 's1', orderIds: ['o1', 'o2', 'o3'], reason: 'group-failed', message: DARAZ_SAID },
+      { shopId: 's1', orderIds: ['o2'], reason: 'no-document', message: DARAZ_SAID },
+      { shopId: 's2', orderIds: ['o3'], reason: 'not-in-answer', message: 'Daraz answered without 1 of the 3 orders asked for' },
+      { shopId: 's2', orderIds: ['o1', 'o3'], reason: 'busy', message: 'Daraz /order/document/get: ApiCallLimit' },
+    ],
+    notesLeftOut: 0,
+  }, names)
+  assert.deepEqual(lines, [
+    `[daraz print] shop-one: group-failed, 3 orders: ${DARAZ_SAID}`,
+    `[daraz print] shop-one: no-document, order 900000000000002: ${DARAZ_SAID}`,
+    '[daraz print] shop-two: not-in-answer, order 900000000000003: Daraz answered without 1 of the 3 orders asked for',
+    '[daraz print] shop-two: busy, 2 orders: Daraz /order/document/get: ApiCallLimit',
+  ])
+})
+
+test('the log says why a shop could not be read, a refused token included', () => {
+  const lines = logLines({
+    failed: [
+      { shopId: 's1', code: 'NOT_CONNECTED' },
+      { shopId: 's2', code: 'REFUSED', message: 'Daraz /order/document/get: IllegalAccessToken The specified access token is invalid' },
+      { shopId: 's1', code: 'SETUP', message: 'Daraz tokens could not be decrypted' },
+      { shopId: 'gone', code: 'EXPIRED' },
+    ],
+  }, names)
+  assert.deepEqual(lines, [
+    '[daraz print] shop-one: NOT_CONNECTED',
+    '[daraz print] shop-two: REFUSED: Daraz /order/document/get: IllegalAccessToken The specified access token is invalid',
+    '[daraz print] shop-one: SETUP: Daraz tokens could not be decrypted',
+    '[daraz print] shop: EXPIRED',
+  ])
+})
+
+test('a log line never quotes what a parse error read, is one line, and is short', () => {
+  // A parse error quotes the text it could not read, and for a shop's set-up that text is the opened token record.
+  const parse = logLines({ failed: [{ shopId: 's1', code: 'SETUP', message: 'Unexpected token \'x\', "{"access_token":"SECRET"... is not valid JSON' }] }, names)
+  assert.deepEqual(parse, ['[daraz print] shop-one: SETUP: the stored Daraz tokens could not be read'])
+
+  const [long] = logLines({ failed: [], notes: [{ shopId: 's1', orderIds: ['o1'], reason: 'no-document', message: 'x'.repeat(900) }] }, names)
+  assert.ok(long.endsWith('x'.repeat(300)))
+  assert.ok(!long.endsWith('x'.repeat(301)))
+
+  const [split] = logLines({ failed: [], notes: [{ shopId: 's1', orderIds: ['o1'], reason: 'no-document', message: 'first\n[daraz print] second' }] }, names)
+  assert.equal(split, '[daraz print] shop-one: no-document, order 900000000000001: first [daraz print] second')
+})
+
+test('the log says how many causes were not kept, and nothing when there is nothing to say', () => {
+  assert.deepEqual(logLines({ failed: [], notes: [], notesLeftOut: 0 }, names), [])
+  assert.deepEqual(logLines({ failed: [] }, names), [])
+  const lines = logLines({ failed: [], notes: [{ shopId: 's1', orderIds: ['o1'], reason: 'no-document', message: DARAZ_SAID }], notesLeftOut: 29 }, names)
+  assert.equal(lines.length, 2)
+  assert.equal(lines[1], '[daraz print] 29 more causes not shown')
+})
+
+// ── A list that got shorter ─────────────────────────────────────────────────
+
+test('a page past the end of a list is its last page, never an empty one', () => {
+  // 40 orders not printed, the packer on page 2 prints the 15 there: 25 are left, on one page.
+  assert.deepEqual(pageWithin(2, 25, 25), { page: 1, totalPages: 1 })
+  // 75, two pages printed from page 2.
+  assert.deepEqual(pageWithin(3, 50, 25), { page: 2, totalPages: 2 })
+  assert.deepEqual(pageWithin(99, 26, 25), { page: 2, totalPages: 2 })
+  // A page that exists is the page asked for.
+  assert.deepEqual(pageWithin(1, 75, 25), { page: 1, totalPages: 3 })
+  assert.deepEqual(pageWithin(3, 75, 25), { page: 3, totalPages: 3 })
+  // An empty list has one page, the first.
+  assert.deepEqual(pageWithin(1, 0, 25), { page: 1, totalPages: 1 })
+  assert.deepEqual(pageWithin(7, 0, 25), { page: 1, totalPages: 1 })
+  // Whatever is asked for, the answer is a whole page number from 1 up.
+  for (const odd of [0, -3, NaN, undefined, null, 1.9, '2x']) assert.deepEqual(pageWithin(odd, 75, 25), { page: 1, totalPages: 3 }, String(odd))
+  assert.deepEqual(pageWithin(2.9, 75, 25), { page: 2, totalPages: 3 })
 })

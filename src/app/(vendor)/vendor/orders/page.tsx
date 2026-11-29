@@ -6,6 +6,7 @@ import { formatPrice } from '@/lib/utils'
 import { ago, card, ErrorNote, inputClass, Loading, OrderStatus, PageHeader, useLoad, when } from '@/components/vendor/ui'
 import PrintBar, { type Ticks } from '@/components/vendor/PrintBar'
 import PrintedMarks from '@/components/vendor/PrintedMarks'
+import { listView } from '@/lib/vendor/print-choices'
 
 interface Item { id: string; name: string; sku: string; variation: string; image: string | null; paidPrice: number; status: string; trackingCode: string; cancelReason: string; productUrl: string | null }
 interface Order {
@@ -74,6 +75,14 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
     return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); clearInterval(every) }
   }, [reload])
 
+  // A print takes orders off a "Not printed" list, and so do another packer's prints: the page
+  // number can end up past the end. It is pulled back to the last page the list still has, so
+  // the orders that remain are shown and never mistaken for "nothing waiting".
+  // (Set while rendering, the way React asks for state that follows other state: no effect, and
+  // it settles at once, because the page it is set to is one the list has.)
+  const view = data ? listView(page, data) : null
+  if (view && view.page !== page) setPage(view.page)
+
   const visible = data?.orders ?? []
   const tickedHere = visible.filter(o => ticked.has(o.id)).length
   const allHere = visible.length > 0 && tickedHere === visible.length
@@ -126,7 +135,10 @@ export default function OrdersPage({ searchParams }: { searchParams: Promise<{ s
 
       {data && (
         <section className={card} aria-label="Orders">
-          {data.orders.length === 0 ? (
+          {data.orders.length === 0 && !view?.empty ? (
+            // No rows of a list that has orders: the page is being pulled back. Never the empty sentence.
+            <div className="p-4 sm:p-5"><Loading rows={3} /></div>
+          ) : data.orders.length === 0 ? (
             <p className="px-5 py-12 text-center text-sm text-slate-600">
               {data.shops.length === 0 ? 'You do not have access to a shop\'s orders yet.'
                 : query ? `No orders match "${query}".`

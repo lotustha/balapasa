@@ -96,3 +96,14 @@ export function resultLine(kind: Kind, marked: number, notMarked: number): strin
   if (notMarked === 0) return `${head}.`
   return `${head}, ${notMarked} not marked. The print tab says why. ${notMarked === 1 ? 'It is' : `The ${notMarked} are`} still ticked.`
 }
+
+/**
+ * What the orders page shows for the list it was just given. The list can get shorter under the
+ * reader (a print takes orders off "Not printed", another packer prints), so:
+ *   page   the page to be on: the one asked for, or the last one when that is now past the end
+ *   empty  true only when the whole list has no orders. A page with no rows of a list that has
+ *          some is not "nothing waiting", and must never be shown as that.
+ */
+export function listView(page: number, list: { total: number; totalPages: number }): { page: number; empty: boolean } {
+  return { page: Math.min(Math.max(1, page), Math.max(1, list.totalPages)), empty: list.total === 0 }
+}

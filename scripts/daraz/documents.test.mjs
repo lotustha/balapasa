@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  DOC_TYPE, CHUNK_ITEMS, WEB_DELAYS, BUSY_COOL_OFF_MS, MAX_CALLS, SEPARATOR,
+  DOC_TYPE, CHUNK_ITEMS, WEB_DELAYS, BUSY_COOL_OFF_MS, MAX_CALLS, MAX_NOTES, SEPARATOR,
   chunkOrders, decodeDocument, tidy, needsDarazScript, containsToken, found, failureKind, newBudget,
   fetchDocument, fetchDocuments, fetchWithToken, fetchJob,
 } from './documents.mjs'
@@ -482,7 +482,7 @@ test('a key problem is SETUP, a token refused twice is REFUSED', async () => {
 
   const refusing = fakeGet(() => { throw daraz('IllegalAccessToken') })
   const refused = await fetchJob('label', twoShops().slice(0, 1), { readToken: async () => 'T', get: refusing.get, pause: 0 })
-  assert.deepEqual(refused.failed, [{ shopId: 's1', code: 'REFUSED' }])
+  assert.deepEqual(refused.failed, [{ shopId: 's1', code: 'REFUSED', message: 'Daraz /order/document/get: IllegalAccessToken' }])
   assert.deepEqual([refused.parts, refused.done], [[], []])
   assert.equal(refusing.calls.length, 1)
 })
@@ -518,4 +518,124 @@ test('after Daraz was busy twice the next shop is not called', async () => {
   assert.equal(calls.length, 2)
   assert.deepEqual(r.skipped, ['o1', 'o2', 'o3', 'o4'].map(orderId => ({ orderId, reason: 'busy' })))
   assert.deepEqual(r.failed, [])
+})
+
+// ── The causes, for the server log ──────────────────────────────────────────
+
+const CAUSE = 'Daraz /order/document/get: E0001 no such item'
+
+test('the cause of every failed call is kept, in Daraz\'s own words', async () => {
+  const { get } = fakeGet(list => {
+    if (list.includes('o2')) throw daraz('E0001 no such item')
+    return ok(list.map(frag).join(SEPARATOR))
+  })
+  const r = await fetchDocuments('T', 'label', orders(3), { get, pause: 0 })
+  assert.deepEqual(r.skipped, [{ orderId: 'o2', reason: 'no-document' }])
+  assert.deepEqual(r.notes, [
+    { orderIds: ['o1', 'o2', 'o3'], reason: 'group-failed', message: CAUSE },
+    { orderIds: ['o1', 'o2'], reason: 'group-failed', message: CAUSE },
+    { orderIds: ['o2'], reason: 'no-document', message: CAUSE },
+  ])
+  assert.equal(r.notesLeftOut, 0)
+})
+
+test('a job with nothing wrong has no notes', async () => {
+  const { get } = fakeGet()
+  const r = await fetchDocuments('T', 'label', orders(3), { get, pause: 0 })
+  assert.deepEqual([r.notes, r.notesLeftOut], [[], 0])
+  const job = await fetchJob('label', twoShops(), { readToken: async () => 'T', get, pause: 0 })
+  assert.deepEqual([job.notes, job.notesLeftOut], [[], 0])
+})
+
+test('an answer that left an order out is noted as that, not as a failed call', async () => {
+  const { get } = fakeGet(list => (list.length === 1 && list[0] === 'o2' ? ok('') : ok(list.filter(o => o !== 'o2').map(frag).join(SEPARATOR))))
+  const r = await fetchDocuments('T', 'label', orders(3), { get, pause: 0 })
+  assert.deepEqual(r.skipped, [{ orderId: 'o2', reason: 'no-document' }])
+  assert.deepEqual(r.notes, [
+    { orderIds: ['o2'], reason: 'not-in-answer', message: 'Daraz answered without 1 of the 3 orders asked for' },
+    { orderIds: ['o2'], reason: 'not-in-answer', message: 'Daraz answered without 1 of the 2 orders asked for' },
+    { orderIds: ['o2'], reason: 'no-document', message: 'Daraz returned no document' },
+  ])
+})
+
+test('too many calls and a server error are told apart in the notes', async () => {
+  const { get } = fakeGet((list, n) => { throw daraz(n === 1 ? 'ApiCallLimit' : 'HTTP 502') })
+  const { sleep } = fakeSleep()
+  const r = await fetchDocuments('T', 'label', orders(2), { get, pause: 0, sleep })
+  assert.deepEqual(r.skipped.map(s => s.reason), ['busy', 'busy'])
+  assert.deepEqual(r.notes, [
+    { orderIds: ['o1', 'o2'], reason: 'busy', message: 'Daraz /order/document/get: ApiCallLimit' },
+    { orderIds: ['o1', 'o2'], reason: 'busy', message: 'Daraz /order/document/get: HTTP 502' },
+  ])
+})
+
+test('a call cut short is noted as out of time', async () => {
+  const controller = new AbortController()
+  const { get } = fakeGet(() => {
+    controller.abort()
+    throw new DOMException('This operation was aborted', 'AbortError')
+  })
+  const r = await fetchDocuments('T', 'label', orders(2), { get, pause: 0, signal: controller.signal })
+  assert.deepEqual(r.notes, [{ orderIds: ['o1', 'o2'], reason: 'timeout', message: 'This operation was aborted' }])
+})
+
+test('a note is one short line of the error\'s own message: no token, no cause, no quoted answer', async () => {
+  const token = 'SECRET-TOKEN-1'
+  const note = async err => {
+    const { get } = fakeGet(() => { throw err })
+    const r = await fetchDocuments(token, 'label', orders(1), { get, pause: 0 })
+    assert.equal(r.notes.length, 1)
+    assert.ok(!JSON.stringify(r).includes(token))
+    return r.notes[0].message
+  }
+  // Daraz is not known to repeat a token, but if it ever does, the token is not written down.
+  assert.equal(await note(daraz(`E0002 access_token ${token} is not allowed here`)), 'Daraz /order/document/get: E0002 access_token [token] is not allowed here')
+  // Only the message: the cause of a network fault carries the address that was called, and the token is in it.
+  const network = new TypeError('fetch failed', { cause: new Error(`connect ECONNREFUSED https://x/rest?access_token=${token}`) })
+  assert.equal(await note(network), 'fetch failed')
+  // One line, so a message cannot start a log line of its own.
+  assert.equal(await note(daraz('E0003 first\r\n[daraz print] second\tline')), 'Daraz /order/document/get: E0003 first [daraz print] second line')
+  assert.equal((await note(daraz('E0004 ' + 'x'.repeat(900)))).length, 300)
+  // A parse error quotes the text it could not read, and here that text is a customer's document.
+  const parse = new SyntaxError('Unexpected token \'A\', ..."file":"PGRpdiBjbGFzcz"... is not valid JSON')
+  assert.equal(await note(parse), 'Daraz\'s answer could not be read')
+  assert.equal(await note(undefined), 'undefined')
+})
+
+test('a job keeps at most MAX_NOTES notes and counts the rest', async () => {
+  assert.equal(MAX_NOTES, 10)
+  const { get, calls } = fakeGet(() => { throw daraz('E0001 no such item') })
+  const r = await fetchDocuments('T', 'label', orders(20), { get, pause: 0 })
+  assert.equal(r.skipped.length, 20)
+  assert.equal(r.notes.length, MAX_NOTES)
+  assert.equal(r.notes.length + r.notesLeftOut, calls.length)
+  assert.deepEqual(r.notes[0], { orderIds: ids(orders(20)), reason: 'group-failed', message: CAUSE })
+
+  // Over two shops the job as a whole keeps no more.
+  const two = fakeGet(() => { throw daraz('E0001 no such item') })
+  const shops = [{ shopId: 's1', orders: orders(8) }, { shopId: 's2', orders: orders(8, 9) }]
+  const job = await fetchJob('label', shops, { readToken: async () => 'T', get: two.get, pause: 0 })
+  assert.equal(job.notes.length, MAX_NOTES)
+  assert.equal(job.notes.length + job.notesLeftOut, two.calls.length)
+})
+
+test('fetchJob passes each note on with its shop', async () => {
+  const { get } = fakeGet(list => {
+    if (list.includes('o3')) throw daraz('E0001 no such item')
+    return ok(list.map(frag).join(SEPARATOR))
+  })
+  const job = await fetchJob('label', twoShops(), { readToken: async () => 'T', get, pause: 0 })
+  assert.deepEqual(job.done, ['o1', 'o2', 'o4'])
+  assert.deepEqual(job.notes, [
+    { shopId: 's2', orderIds: ['o3', 'o4'], reason: 'group-failed', message: CAUSE },
+    { shopId: 's2', orderIds: ['o3'], reason: 'no-document', message: CAUSE },
+  ])
+})
+
+test('a refused token keeps what Daraz said about it, and never the token', async () => {
+  const token = 'SECRET-TOKEN-2'
+  const { get } = fakeGet(() => { throw daraz(`IllegalAccessToken The specified access token ${token} is invalid`) })
+  const job = await fetchJob('label', twoShops().slice(0, 1), { readToken: async () => token, get, pause: 0 })
+  assert.deepEqual(job.failed, [{ shopId: 's1', code: 'REFUSED', message: 'Daraz /order/document/get: IllegalAccessToken The specified access token [token] is invalid' }])
+  assert.ok(!JSON.stringify(job).includes(token))
 })

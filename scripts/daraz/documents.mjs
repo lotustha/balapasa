@@ -5,6 +5,9 @@
 // one) and hands back HTML. An order counts as fetched only when its own identifier is in what
 // Daraz sent, and a whole print job, however many shops are in it, works to one clock and one
 // call count (the budget).
+//
+// What the seller reads about an order left out is one plain sentence. Why it was left out
+// (Daraz's own error text) is kept beside the result as notes, for the server log and nothing else.
 import { darazGet } from './api.mjs'
 
 export const DOC_TYPE = { label: 'shippingLabel', invoice: 'invoice' }
@@ -15,6 +18,10 @@ export const WEB_DELAYS = [1500, 3000]
 export const BUSY_COOL_OFF_MS = 5000
 /** Daraz calls per print job. */
 export const MAX_CALLS = 40
+/** Notes kept per print job; the rest are counted. */
+export const MAX_NOTES = 10
+/** Characters of an error's message kept in a note. */
+const NOTE_LENGTH = 300
 /** Daraz's own separator between two documents of one answer. */
 export const SEPARATOR = "\n<hr style='page-break-after: always;border-top: 3px dashed;'/>\n"
 
@@ -126,6 +133,24 @@ export function failureKind(err) {
   return 'other'
 }
 
+/** Line ends and the other control characters. */
+const CONTROL_CHARACTERS = /[\p{Cc}\u2028\u2029]+/gu
+
+/**
+ * What an error said, as one short line for the server log: its message only (the cause of a
+ * network fault names the address that was called, and the token is part of that address), with
+ * the token taken out should it ever be repeated, and never the text a parse error quotes, which
+ * here would be a piece of a customer's document.
+ */
+function causeText(err, accessToken) {
+  let text = String(err?.message ?? err)
+  if (/JSON/i.test(text)) return "Daraz's answer could not be read"
+  // (A real token is long; anything under eight characters is a test's stand-in, and taking a
+  // single letter out of every message would only garble it.)
+  if (typeof accessToken === 'string' && accessToken.length >= 8) text = text.split(accessToken).join('[token]')
+  return text.replace(CONTROL_CHARACTERS, ' ').trim().slice(0, NOTE_LENGTH)
+}
+
 /** The clock and the call count of one print job, shared by every shop in it. */
 export function newBudget({ deadline = Infinity, maxCalls = MAX_CALLS, now = Date.now } = {}) {
   return { deadline, maxCalls, now, calls: 0, busy: 0, stopped: false }
@@ -150,16 +175,26 @@ const outOfTime = (budget, signal) => Boolean(signal?.aborted) || budget.now() >
 
 /**
  * The documents of one shop's orders.
- * → { parts, done, unchecked, skipped: { orderId, reason }[] } (ids are orderIds).
+ * → { parts, done, unchecked, skipped: { orderId, reason }[], notes, notesLeftOut } (ids are orderIds).
  *   parts      HTML to print, in order
  *   done       orders whose own identifier was found in what Daraz sent
  *   unchecked  orders printed, one per call, whose identifier could not be found: never marked
  *   skipped    orders left out: no-document | needs-daraz-page | busy | timeout
- * Throws only when Daraz refuses the token (err.kind = 'token').
+ *   notes      { orderIds, reason, message }[] for the server log, never for the seller: one for
+ *              every call that failed (message: what the error said) and one for every answer
+ *              thrown away because orders were missing from it. reason is the skip reason the
+ *              call ended in, or 'group-failed' (a failed call for several orders, asked again
+ *              in halves), or 'not-in-answer' (orderIds are the missing ones). At most
+ *              MAX_NOTES; notesLeftOut counts the rest.
+ * Throws only when Daraz refuses the token (err.kind = 'token', err.said = what Daraz said).
  */
 export async function fetchDocuments(accessToken, kind, orders, { get = darazGet, pause = 300, sleep = wait, signal, budget = newBudget() } = {}) {
-  const result = { parts: [], done: [], unchecked: [], skipped: [] }
+  const result = { parts: [], done: [], unchecked: [], skipped: [], notes: [], notesLeftOut: 0 }
   const skip = (group, reason) => { for (const order of group) result.skipped.push({ orderId: order.orderId, reason }) }
+  const note = (group, reason, message) => {
+    if (result.notes.length >= MAX_NOTES) result.notesLeftOut++
+    else result.notes.push({ orderIds: group.map(order => order.orderId), reason, message })
+  }
 
   // The first half takes the odd order.
   const halves = async group => {
@@ -179,10 +214,15 @@ export async function fetchDocuments(accessToken, kind, orders, { get = darazGet
       html = await fetchDocument(accessToken, kind, group.flatMap(order => order.itemIds), { get, signal })
     } catch (err) {
       const failure = failureKind(err)
-      if (failure === 'token') throw Object.assign(err, { kind: 'token' })
+      const said = causeText(err, accessToken)
+      if (failure === 'token') throw Object.assign(err, { kind: 'token', said })
       // A call we abandoned ourselves, or one cut short after the job's time was up, is not Daraz being busy.
-      if (signal?.aborted || (isAbort(err) && budget.now() >= budget.deadline)) return skip(group, 'timeout')
+      if (signal?.aborted || (isAbort(err) && budget.now() >= budget.deadline)) {
+        note(group, 'timeout', said)
+        return skip(group, 'timeout')
+      }
       if (failure === 'busy') {
+        note(group, 'busy', said)
         budget.busy++
         if (budget.busy === 1 && budget.now() + BUSY_COOL_OFF_MS < budget.deadline) {
           await sleep(BUSY_COOL_OFF_MS)
@@ -191,7 +231,11 @@ export async function fetchDocuments(accessToken, kind, orders, { get = darazGet
         budget.stopped = true
         return skip(group, 'busy')
       }
-      if (group.length === 1) return skip(group, 'no-document')
+      if (group.length === 1) {
+        note(group, 'no-document', said)
+        return skip(group, 'no-document')
+      }
+      note(group, 'group-failed', said)
       return halves(group)
     }
 
@@ -203,7 +247,9 @@ export async function fetchDocuments(accessToken, kind, orders, { get = darazGet
       return
     }
     // A group's answer is used only when every order in it was found in it.
-    if (needsDarazScript(html) || !group.every(order => found(html, order))) return halves(group)
+    const missing = group.filter(order => !found(html, order))
+    if (missing.length) note(missing, 'not-in-answer', `Daraz answered without ${missing.length} of the ${group.length} orders asked for`)
+    if (missing.length || needsDarazScript(html)) return halves(group)
     result.parts.push(html)
     for (const order of group) result.done.push(order.orderId)
   }
@@ -234,12 +280,15 @@ const TOKEN_CODES = ['NOT_CONNECTED', 'REAUTH_NEEDED', 'EXPIRED']
 /**
  * One print job over several shops: shops is { shopId, orders }[], readToken(shopId) gives the
  * shop's access token or throws with one of the token reader's codes.
- * → { parts, done, unchecked, skipped, failed: { shopId, code, message? }[] }. Never throws.
+ * → { parts, done, unchecked, skipped, failed: { shopId, code, message? }[], notes, notesLeftOut }.
+ * Never throws. notes are the fetcher's, each with its shopId, at most MAX_NOTES for the whole
+ * job. The message of a failed shop is what Daraz or the token reader said. Notes and messages
+ * are for the server log only.
  * There is no clock but the budget's and no signal but the one given, so a second shop cannot
  * make the job longer.
  */
 export async function fetchJob(kind, shops, { readToken, get = darazGet, pause = 300, sleep = wait, signal, budget = newBudget() } = {}) {
-  const job = { parts: [], done: [], unchecked: [], skipped: [], failed: [] }
+  const job = { parts: [], done: [], unchecked: [], skipped: [], failed: [], notes: [], notesLeftOut: 0 }
   for (const shop of shops) {
     const reason = budget.stopped ? 'busy' : outOfTime(budget, signal) ? 'timeout' : null
     if (reason) {
@@ -255,9 +304,14 @@ export async function fetchJob(kind, shops, { readToken, get = darazGet, pause =
       job.done.push(...got.done)
       job.unchecked.push(...got.unchecked)
       job.skipped.push(...got.skipped)
+      job.notesLeftOut += got.notesLeftOut
+      for (const note of got.notes) {
+        if (job.notes.length >= MAX_NOTES) job.notesLeftOut++
+        else job.notes.push({ shopId: shop.shopId, ...note })
+      }
     } catch (err) {
       if (TOKEN_CODES.includes(err?.code)) job.failed.push({ shopId: shop.shopId, code: err.code })
-      else if (err?.kind === 'token') job.failed.push({ shopId: shop.shopId, code: 'REFUSED' })
+      else if (err?.kind === 'token') job.failed.push({ shopId: shop.shopId, code: 'REFUSED', message: err.said ?? causeText(err) })
       else job.failed.push({ shopId: shop.shopId, code: 'SETUP', message: String(err?.message ?? err) })
     }
   }

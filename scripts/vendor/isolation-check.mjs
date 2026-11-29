@@ -296,6 +296,11 @@ try {
   const TODO = 'ISO-A1-1 ISO-A1-MIXED'
   const todoLabel = await todo('label')
   check('"not printed" is a to-do list', todoLabel.status === 200 && todoLabel.json.total === 2 && numbers(todoLabel) === TODO, `label: ${numbers(todoLabel)}`)
+  // Printing takes orders off this list, which can leave its reader on a page that is no longer there.
+  const pastEnd = await call(aOwner, 'GET', `/api/vendor/orders?unprinted=label&shopId=${A1.id}&page=3`)
+  check('a page past the end of "not printed" answers with the last page, not an empty one',
+    pastEnd.status === 200 && pastEnd.json.total === 2 && pastEnd.json.page === 1 && pastEnd.json.totalPages === 1 && numbers(pastEnd) === TODO,
+    `${pastEnd.status}, page ${pastEnd.json?.page} of ${pastEnd.json?.totalPages}: ${numbers(pastEnd)}`)
   // The mixed order's status contains "cancel", so Open alone would hide it: while "Not printed" is on, Open is ignored.
   const todoOpen = await call(aOwner, 'GET', `/api/vendor/orders?unprinted=label&shopId=${A1.id}&state=open`)
   const openOnly = await call(aOwner, 'GET', `/api/vendor/orders?shopId=${A1.id}&state=open`)

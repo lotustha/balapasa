@@ -9,7 +9,7 @@ import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopSlug } from '@/lib/vendor/slug'
 import {
-  DONE_WORDS, ageText, copyLine, markColumn, printKind, printState, sayStale, unprintedWhere,
+  DONE_WORDS, ageText, copyLine, markColumn, pageWithin, printKind, printState, sayStale, unprintedWhere,
   type PrintOrder, type PrintShop, type PrintState,
 } from '@/lib/vendor/print-rules'
 
@@ -157,12 +157,15 @@ const printStates = (order: PrintOrder) => ({
   label: printState('label', order), invoice: printState('invoice', order), pickList: printState('pick-list', order),
 })
 
-/** Daraz orders of the shops the caller may see, newest first. Read-only. */
+/**
+ * Daraz orders of the shops the caller may see, newest first. Read-only. A page past the end of
+ * the list answers with the last page (and says so in `page`), never with no rows: a print takes
+ * orders off the "Not printed" list while its reader is on a later page.
+ */
 export async function listOrders(access: VendorAccess, filters: OrderFilters) {
   const allowed = access.shopsWith('orders.view')
   const shopIds = filters.shopId ? allowed.filter(id => id === filters.shopId) : allowed
-  const page = Math.max(1, filters.page || 1)
-  if (!shopIds.length) return { orders: [], total: 0, page, totalPages: 1 }
+  if (!shopIds.length) return { orders: [], total: 0, page: 1, totalPages: 1 }
 
   const q = (filters.q ?? '').trim().slice(0, 60)
   const closed = closedFilter()
@@ -186,12 +189,12 @@ export async function listOrders(access: VendorAccess, filters: OrderFilters) {
     ...(unprinted ? {} : filters.state === 'open' ? { NOT: closed } : filters.state === 'closed' ? { OR: closed } : {}),
     ...(and.length ? { AND: and } : {}),
   }
-  const [rows, total] = await Promise.all([
-    prisma.marketplaceOrder.findMany({ where, orderBy: { placedAt: 'desc' }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { items: true } }),
-    prisma.marketplaceOrder.count({ where }),
-  ])
+  // Counted first, so that the page read is one the list still has.
+  const total = await prisma.marketplaceOrder.count({ where })
+  const { page, totalPages } = pageWithin(filters.page, total, PAGE_SIZE)
+  const rows = await prisma.marketplaceOrder.findMany({ where, orderBy: { placedAt: 'desc' }, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { items: true } })
   const orders = rows.map(row => ({ ...row, print: printStates({ ...row, shopId: row.shopId ?? '', shopName: '' }) }))
-  return { orders, total, page, totalPages: Math.max(1, Math.ceil(total / PAGE_SIZE)) }
+  return { orders, total, page, totalPages }
 }
 
 // ── Printing ────────────────────────────────────────────────────────────────
