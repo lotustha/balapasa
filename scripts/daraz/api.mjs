@@ -24,8 +24,9 @@ export async function retrying(fn, { delays = RATE_LIMIT_DELAYS_MS, sleep = ms =
   }
 }
 
+// opts.signal ends the request early; opts.delays replaces the ApiCallLimit waits for this call ([] = no second try).
 export function darazGet(apiPath, params = {}, opts = {}) {
-  return retrying(() => darazCall('GET', apiPath, params, opts))
+  return retrying(() => darazCall('GET', apiPath, params, opts), { delays: opts.delays })
 }
 
 // The token endpoints only accept POST.
@@ -44,7 +45,7 @@ async function darazCall(method, apiPath, params, opts) {
 
   const res = method === 'POST'
     ? await fetch(`${BASE_URL}${apiPath}`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8' }, body: new URLSearchParams(all) })
-    : await fetch(`${BASE_URL}${apiPath}?${new URLSearchParams(all)}`)
+    : await fetch(`${BASE_URL}${apiPath}?${new URLSearchParams(all)}`, { signal: opts.signal })
   if (!res.ok) throw new Error(`Daraz ${apiPath}: HTTP ${res.status}`)
   const body = await res.json()
   if (body.code !== '0') throw new Error(`Daraz ${apiPath}: ${body.code} ${body.message ?? ''}`.trim())

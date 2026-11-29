@@ -48,3 +48,50 @@ test('fetchProducts: repeated items are dropped', async () => {
   const out = await fetchProducts('t', { get: pager([{ total_products: 60, products: items(0, 50) }, { total_products: 60, products: [...items(45, 5), ...items(50, 10)] }]), pause: 0 })
   assert.equal(out.length, 60)
 })
+
+// ── darazGet options (signal, delays) ───────────────────────────────────────
+import { darazGet } from './api.mjs'
+
+// Runs fn with app credentials set and fetch replaced by `stub`; nothing here reaches the network.
+async function withFetch(stub, fn) {
+  const saved = { fetch: globalThis.fetch, key: process.env.DARAZ_APP_KEY, secret: process.env.DARAZ_APP_SECRET }
+  process.env.DARAZ_APP_KEY = 'test-key'
+  process.env.DARAZ_APP_SECRET = 'test-secret'
+  globalThis.fetch = stub
+  try {
+    return await fn()
+  } finally {
+    globalThis.fetch = saved.fetch
+    for (const [name, value] of [['DARAZ_APP_KEY', saved.key], ['DARAZ_APP_SECRET', saved.secret]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value
+    }
+  }
+}
+const answer = body => ({ ok: true, status: 200, json: async () => body })
+
+test('darazGet hands opts.signal to fetch', async () => {
+  const controller = new AbortController()
+  let init
+  await withFetch(async (_url, i) => { init = i; return answer({ code: '0' }) },
+    () => darazGet('/order/document/get', { doc_type: 'invoice' }, { accessToken: 't', signal: controller.signal }))
+  assert.equal(init?.signal, controller.signal)
+})
+
+test('darazGet with opts.delays [] gives up on the first ApiCallLimit', async () => {
+  let calls = 0
+  await withFetch(async () => { calls++; return answer({ code: 'ApiCallLimit' }) },
+    () => assert.rejects(darazGet('/order/document/get', {}, { accessToken: 't', delays: [] }), /ApiCallLimit/))
+  assert.equal(calls, 1)
+})
+
+test('darazGet sends GET with the params in the query string', async () => {
+  let url, init
+  await withFetch(async (u, i) => { url = String(u); init = i; return answer({ code: '0' }) },
+    () => darazGet('/order/document/get', { doc_type: 'shippingLabel', order_item_ids: '[1,2]' }, { accessToken: 't' }))
+  assert.ok(url.startsWith('https://api.daraz.com.np/rest/order/document/get?'), url)
+  assert.notEqual(init?.method, 'POST')
+  assert.equal(init?.body, undefined)
+  const query = new URL(url).searchParams
+  assert.equal(query.get('doc_type'), 'shippingLabel')
+  assert.equal(query.get('order_item_ids'), '[1,2]')
+})
