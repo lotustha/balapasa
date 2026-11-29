@@ -43,6 +43,7 @@ jobs:
                 npx prisma db push --accept-data-loss
               fi
               npx prisma generate
+              node scripts/vendor/assign-products.mjs --production
               # Zero-downtime build: compile into a side dir so the live process
               # keeps serving the current .next untouched (no in-place rewrite →
               # no mid-deploy 500s), then swap atomically and restart. set -e
