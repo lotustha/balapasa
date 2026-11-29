@@ -1,0 +1,118 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { resolveAccess, abilitiesFor } from './access.ts'
+
+const A = { id: 'vA', name: 'Alpha', status: 'ACTIVE', isPlatform: false, shops: [{ id: 'a1', status: 'ACTIVE' }, { id: 'a2', status: 'ACTIVE' }] }
+const B = { id: 'vB', name: 'Beta', status: 'ACTIVE', isPlatform: false, shops: [{ id: 'b1', status: 'ACTIVE' }] }
+const PLATFORM = { id: 'vP', name: 'Bala Pasa', status: 'ACTIVE', isPlatform: true, shops: [{ id: 'p1', status: 'ACTIVE' }] }
+
+const resolve = (memberships, vendors, extra = {}) =>
+  resolveAccess({ profileId: 'u1', platformRole: 'CUSTOMER', memberships, vendors, ...extra })
+
+test('abilities: an owner has all seven, a manager three, a packer one', () => {
+  assert.equal(abilitiesFor('OWNER').size, 7)
+  assert.deepEqual([...abilitiesFor('MANAGER')].sort(), ['orders.view', 'shop.edit', 'synclog.view'])
+  assert.deepEqual([...abilitiesFor('PACKER')], ['orders.view'])
+})
+
+test('an owner can do everything in their own vendor and nothing in another', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [A, B])
+  assert.equal(access.vendorId, 'vA')
+  assert.equal(access.isOwner, true)
+  assert.equal(access.can('team.manage'), true)
+  assert.equal(access.can('daraz.connect', 'a1'), true)
+  assert.equal(access.can('orders.view', 'a2'), true)
+  assert.equal(access.can('orders.view', 'b1'), false)
+  assert.equal(access.can('daraz.connect', 'b1'), false)
+  assert.deepEqual(access.shopIds, ['a1', 'a2'])
+})
+
+test('a packer on one shop sees that shop\'s orders and nothing else', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'PACKER' }] }], [A, B])
+  assert.equal(access.can('orders.view', 'a1'), true)
+  assert.equal(access.can('orders.view', 'a2'), false)
+  assert.equal(access.can('synclog.view', 'a1'), false)
+  assert.equal(access.can('shop.edit', 'a1'), false)
+  assert.equal(access.can('daraz.connect', 'a1'), false)
+  assert.equal(access.can('team.manage'), false)
+  assert.equal(access.can('shops.manage'), false)
+  assert.equal(access.can('account.manage'), false)
+  assert.deepEqual(access.shopIds, ['a1'])
+})
+
+test('a role on all shops covers a shop added later', () => {
+  const grown = { ...A, shops: [...A.shops, { id: 'a3', status: 'ACTIVE' }] }
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: null, role: 'MANAGER' }] }], [grown])
+  assert.equal(access.can('shop.edit', 'a3'), true)
+  assert.deepEqual(access.shopIds, ['a1', 'a2', 'a3'])
+})
+
+test('one person can be manager of one shop and packer of another', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'MANAGER' }, { shopId: 'a2', role: 'PACKER' }] }], [A])
+  assert.deepEqual(access.shopsWith('shop.edit'), ['a1'])
+  assert.deepEqual(access.shopsWith('orders.view'), ['a1', 'a2'])
+  assert.equal(access.can('synclog.view'), true)
+  assert.equal(access.can('synclog.view', 'a2'), false)
+})
+
+test('a member with no shop roles has access to nothing but is still a member', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [] }], [A])
+  assert.deepEqual(access.shopIds, [])
+  assert.equal(access.can('orders.view'), false)
+})
+
+test('a role on a shop of another vendor grants nothing', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'b1', role: 'MANAGER' }] }], [A, B])
+  assert.deepEqual(access.shopIds, [])
+  assert.equal(access.can('orders.view', 'b1'), false)
+})
+
+test('archived shops are never included, even for an owner', () => {
+  const withArchived = { ...A, shops: [{ id: 'a1', status: 'ACTIVE' }, { id: 'a2', status: 'ARCHIVED' }, { id: 'a3', status: 'PAUSED' }] }
+  const access = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [withArchived])
+  assert.deepEqual(access.shopIds, ['a1', 'a3'])
+  assert.equal(access.can('orders.view', 'a2'), false)
+})
+
+test('a platform admin owns the platform vendor without a membership', () => {
+  const access = resolve([], [PLATFORM, A], { platformRole: 'ADMIN' })
+  assert.equal(access.vendorId, 'vP')
+  assert.equal(access.isOwner, true)
+  assert.equal(access.can('daraz.connect', 'p1'), true)
+  assert.equal(access.can('orders.view', 'a1'), false)
+})
+
+test('platform staff and managers get no vendor access from their platform role', () => {
+  assert.equal(resolve([], [PLATFORM], { platformRole: 'MANAGER' }), null)
+  assert.equal(resolve([], [PLATFORM], { platformRole: 'STAFF' }), null)
+})
+
+test('someone with no membership anywhere has no access', () => {
+  assert.equal(resolve([], [A, B]), null)
+})
+
+test('a vendor that is not active resolves with its status and no abilities', () => {
+  for (const status of ['SUSPENDED', 'PENDING', 'REJECTED']) {
+    const access = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [{ ...A, status }])
+    assert.equal(access.vendorStatus, status)
+    assert.equal(access.can('orders.view', 'a1'), false)
+    assert.equal(access.can('team.manage'), false)
+    assert.deepEqual(access.shopsWith('orders.view'), [])
+  }
+})
+
+test('asking for a vendor the caller does not belong to falls back to their own', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [A, B], { wantedVendorId: 'vB' })
+  assert.equal(access.vendorId, 'vA')
+})
+
+test('a member of two vendors can pick one, and sees the other listed', () => {
+  const memberships = [{ vendorId: 'vA', isOwner: true, shopRoles: [] }, { vendorId: 'vB', isOwner: false, shopRoles: [{ shopId: 'b1', role: 'PACKER' }] }]
+  const first = resolve(memberships, [B, A])
+  assert.equal(first.vendorId, 'vA') // first by name
+  assert.deepEqual(first.otherVendors, [{ id: 'vB', name: 'Beta' }])
+  const picked = resolve(memberships, [A, B], { wantedVendorId: 'vB' })
+  assert.equal(picked.vendorId, 'vB')
+  assert.equal(picked.isOwner, false)
+  assert.equal(picked.can('orders.view', 'a1'), false)
+})
