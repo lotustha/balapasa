@@ -49,9 +49,21 @@ test('a bait variant does not raise the price score', () => {
   near(priceScore(landedPrice(bait, DELIVERY), 1600), priceScore(landedPrice(honest, DELIVERY), 1600))
 })
 
+test('one bait variant of two does not raise the price score', () => {
+  // "Cable only / with charger": the commonest shape. An average of the two would halve the scored price.
+  const bait = { price: 10, salePrice: null, trackInventory: true, variants: [variant(10, { stock: 1 }), variant(1500)] }
+  const honest = { price: 1500, salePrice: null, trackInventory: true, variants: [] }
+  assert.equal(shownPrice(bait, NOW), 1500)
+  near(priceScore(landedPrice(bait, DELIVERY), 1600), priceScore(landedPrice(honest, DELIVERY), 1600))
+  near(priceScore(landedPrice(bait, DELIVERY), 1600), 0.5)
+  // Two baits of four do no better.
+  assert.equal(shownPrice({ ...bait, variants: [variant(10), variant(10), variant(1500), variant(1500)] }, NOW), 1500)
+})
+
 test('a sold-out or inactive variant is not part of the shown price', () => {
   const p = { price: 10, salePrice: null, trackInventory: true, variants: [variant(10, { stock: 0 }), variant(20, { isActive: false }), variant(900), variant(1100)] }
-  assert.equal(shownPrice(p, NOW), 1000)
+  // Two left to pick, 900 and 1100: the upper of the two, never their average.
+  assert.equal(shownPrice(p, NOW), 1100)
   // Not tracked: stock numbers mean nothing, so every active variant counts.
   assert.equal(shownPrice({ ...p, trackInventory: false }, NOW), 900)
   // Nothing left to pick: the product's own paid price.

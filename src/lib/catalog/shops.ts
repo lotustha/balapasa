@@ -2,6 +2,7 @@ import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { ShopScope } from '@/lib/catalog/shop-state'
+import { shopListOrder } from '@/lib/catalog/shop-order'
 
 // Public shop reads. A shop reaches a customer only through PUBLIC_SHOP_PAGE_SELECT (or the
 // four-column PUBLIC_SHOP_SELECT on a product), and only when the scope says it is visible.
@@ -30,36 +31,55 @@ export async function getPublicShop(slug: string, scope: ShopScope): Promise<Pub
 
 /**
  * Every visible shop: featured first (unless `featuredFirst` is false), then the higher tier,
- * then more followers. The tier is read by the ORDER BY only; it is not selected.
+ * then more counted followers (shopListOrder). The tier is read for the order only: the rows
+ * that are returned come from the public select, which does not hold it.
  */
 export async function listPublicShops(
   scope: ShopScope,
   opts: { featuredFirst?: boolean; take?: number } = {},
 ): Promise<PublicShopPage[]> {
   if (scope.pageShopIds.length === 0) return []
-  const orderBy: Prisma.ShopOrderByWithRelationInput[] = [
-    { tier: 'desc' }, { follows: { _count: 'desc' } }, { createdAt: 'asc' }, { id: 'asc' },
-  ]
-  if (opts.featuredFirst !== false) orderBy.unshift({ featured: 'desc' })
-  return prisma.shop.findMany({
-    where: { id: { in: scope.pageShopIds } },
-    select: PUBLIC_SHOP_PAGE_SELECT,
-    orderBy,
-    ...(opts.take && opts.take > 0 ? { take: Math.floor(opts.take) } : {}),
-  })
+  const [order, followers] = await Promise.all([
+    prisma.shop.findMany({
+      where: { id: { in: scope.pageShopIds } },
+      select: { id: true, featured: true, tier: true, createdAt: true },
+    }),
+    followerCounts(scope.pageShopIds),
+  ])
+  let ids = shopListOrder(order, followers, { featuredFirst: opts.featuredFirst !== false })
+  if (opts.take && opts.take > 0) ids = ids.slice(0, Math.floor(opts.take))
+  if (ids.length === 0) return []
+  const rows = await prisma.shop.findMany({ where: { id: { in: ids } }, select: PUBLIC_SHOP_PAGE_SELECT })
+  const byId = new Map(rows.map(r => [r.id, r]))
+  return ids.flatMap(id => byId.get(id) ?? [])
 }
 
-/** How many customers follow a shop. The number is public; who they are is shown to nobody. */
-export function followerCount(shopId: string): Promise<number> {
-  return prisma.shopFollow.count({ where: { shopId } })
+/**
+ * How many customers follow a shop. The number is public; who they are is shown to nobody.
+ *
+ * Only a follower who has verified their email or has had an order delivered is counted.
+ * Registering takes any made-up email and signs the caller in at once, so a count of bare
+ * follow rows is a number a seller could write for themselves, and it orders the directory.
+ * A follow from any other account still works for that customer (their "following" list and
+ * row); it is only not counted in public.
+ */
+export async function followerCount(shopId: string): Promise<number> {
+  return (await followerCounts([shopId]))[shopId] ?? 0
 }
 
-/** The follower counts of several shops; a shop nobody follows is 0. */
+/** The counted followers of several shops (see followerCount); a shop with none is 0. */
 export async function followerCounts(shopIds: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {}
   for (const id of shopIds) out[id] = 0
   if (shopIds.length === 0) return out
-  const rows = await prisma.shopFollow.groupBy({ by: ['shopId'], where: { shopId: { in: shopIds } }, _count: { _all: true } })
-  for (const r of rows) out[r.shopId] = r._count._all
+  const rows = await prisma.$queryRaw<Array<{ shop_id: string; followers: number }>>`
+    SELECT f.shop_id, COUNT(*)::int AS followers
+      FROM shop_follows f
+      JOIN profiles u ON u.id = f.user_id
+     WHERE f.shop_id = ANY(${shopIds}::text[])
+       AND (u.email_verified_at IS NOT NULL
+            OR EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.status = 'DELIVERED'))
+     GROUP BY f.shop_id`
+  for (const r of rows) out[r.shop_id] = Number(r.followers) || 0
   return out
 }

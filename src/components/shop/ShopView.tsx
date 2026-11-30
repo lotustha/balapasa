@@ -162,7 +162,7 @@ export async function ShopView({ scope, slug, searchParams, linkBase = '', previ
 
         {shopHasProducts && (
           <div className="mt-5 sm:mt-6">
-            <ShopSearch key={`${params.q ?? ''}|${sort}`} slug={shop.slug} shopName={shop.name} params={params}
+            <ShopSearch slug={shop.slug} shopName={shop.name} params={params}
               {...(linkBase ? { linkBase } : {})} />
             <div className="mt-4">
               <CategoryChips

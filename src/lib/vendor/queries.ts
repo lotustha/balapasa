@@ -7,7 +7,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
-import { shopSlug } from '@/lib/vendor/slug'
+import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
 import { isStale } from '@/lib/catalog/shop-state'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
@@ -123,7 +123,8 @@ const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().sli
 export async function createShop(access: VendorAccess, input: ShopInput): Promise<VendorShop | { error: string } | null> {
   if (!access.can('shops.manage')) return null
   const name = clean(input.name, 80)
-  if (name.length < 2) return { error: 'Give the shop a name' }
+  const problem = shopNameProblem(name)
+  if (problem) return { error: problem }
 
   // The slug is checked against the table; a race with another insert is caught by the unique index.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -156,7 +157,8 @@ export async function updateShop(access: VendorAccess, shopId: string, input: Sh
   const data: Prisma.ShopUpdateManyMutationInput = {}
   if (input.name !== undefined) {
     const name = clean(input.name, 80)
-    if (name.length < 2) return { error: 'Give the shop a name' }
+    const problem = shopNameProblem(name)
+    if (problem) return { error: problem }
     data.name = name
   }
   if (input.phone !== undefined) data.phone = clean(input.phone, 30) || null

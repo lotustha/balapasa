@@ -39,6 +39,7 @@ const plex = localFont({
 })
 
 import { getSiteSettings } from '@/lib/site-settings'
+import { jsonLdText } from '@/lib/json-ld'
 
 export const viewport: Viewport = {
   width:        'device-width',
@@ -121,7 +122,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {accentCss && <style dangerouslySetInnerHTML={{ __html: accentCss }} />}
         {/* Organization schema feeds Google's "Site Name" + brand chip in search results.
             WebSite schema lets Google identify this as the canonical site for the brand. */}
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText({
           '@context': 'https://schema.org',
           '@type': 'Organization',
           name: settings.siteName,
@@ -132,7 +133,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           areaServed: 'NP',
           sameAs: [],
         }) }} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText({
           '@context': 'https://schema.org',
           '@type': 'WebSite',
           name: settings.siteName,

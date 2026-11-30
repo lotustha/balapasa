@@ -892,7 +892,8 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 )}
               </div>
               <div className="mt-3">
-                {variantStock > 0 && variantStock <= 20 ? (
+                {/* No "Only N left!" for something that cannot be ordered: plain stock instead. */}
+                {!notTaking && variantStock > 0 && variantStock <= 20 ? (
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
                     <span className="text-xs font-bold text-accent">Only {variantStock} left!</span>
@@ -982,6 +983,8 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 )
               })()}
 
+              {/* No delivery promise ("order before 1:30 PM") while the shop is not taking orders. */}
+              {!notTaking && (
               <div className="px-3 py-2.5 rounded-xl bg-blue-50/80 border border-blue-100 space-y-1.5">
                 <div className="flex items-center gap-2.5">
                   <Truck size={16} className="text-blue-600 shrink-0" />
@@ -1037,6 +1040,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                   <p className="text-[10px] text-amber-600 pl-[26px]">Location isn&rsquo;t supported on this device — pick your area above.</p>
                 )}
               </div>
+              )}
 
               {/* Options */}
               {options.length > 0 && (

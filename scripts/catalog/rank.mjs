@@ -37,14 +37,17 @@ export function paidPrice(p, now) {
 /**
  * The price that is scored. The stored product price is its cheapest SKU, so one Rs 10 variant
  * on a Rs 1,500 listing would buy the whole price score: the median over the variants a customer
- * can pick is used instead. A variant with no price of its own counts at the product's paid price.
+ * can pick is used instead, and with an even number of them the upper of the two middle prices,
+ * never their average: a bait beside one real SKU would otherwise halve the scored price.
+ * A variant with no price of its own counts at the product's paid price.
  */
 export function shownPrice(p, now) {
   const paid = paidPrice(p, now)
   const tracked = p.trackInventory !== false
   const pickable = (p.variants ?? []).filter(v => v.isActive !== false && (!tracked || v.stock > 0))
   if (pickable.length === 0) return paid
-  return median(pickable.map(v => v.price ?? paid))
+  const prices = pickable.map(v => v.price ?? paid).sort((a, b) => a - b)
+  return prices[prices.length >> 1]
 }
 
 /**

@@ -19,8 +19,18 @@ export default function ShopSearch({ slug, shopName, params, linkBase }: {
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
-  const [text, setText] = useState(params.q ?? '')
+  // The form is never remounted (a remount would drop the keyboard focus to the top of the
+  // page after every search and every step through the sort menu), so it follows the address
+  // from the inside: when the address changes under it, the box and the menu take its values.
+  const q = params.q ?? ''
   const sort = storeSort(params.sort)
+  const [text, setText] = useState(q)
+  const [seenQ, setSeenQ] = useState(q)
+  if (q !== seenQ) { setSeenQ(q); setText(q) }
+  // What the menu shows: the customer's pick at once, the address's value when that moves.
+  const [picked, setPicked] = useState(sort)
+  const [seenSort, setSeenSort] = useState(sort)
+  if (sort !== seenSort) { setSeenSort(sort); setPicked(sort) }
 
   const go = (overrides: Partial<Record<keyof StoreParams, string>>) =>
     startTransition(() => router.push(storePageHref(linkBase, slug, params, overrides), { scroll: false }))
@@ -72,8 +82,8 @@ export default function ShopSearch({ slug, shopName, params, linkBase }: {
         <select
           id="shop-sort"
           name="sort"
-          value={sort}
-          onChange={e => go({ sort: e.target.value === 'best' ? '' : e.target.value })}
+          value={picked}
+          onChange={e => { setPicked(storeSort(e.target.value)); go({ sort: e.target.value === 'best' ? '' : e.target.value }) }}
           className="h-12 w-full cursor-pointer appearance-none rounded-full border border-slate-200 bg-surface pl-4 pr-10 text-sm font-semibold text-slate-800 transition-colors duration-200 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:w-auto"
         >
           {STORE_SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { ChevronDown, HelpCircle } from 'lucide-react'
 import { getSiteSettings } from '@/lib/site-settings'
+import { jsonLdText } from '@/lib/json-ld'
 import PageShell from '@/components/legal/PageShell'
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,7 +34,7 @@ export default async function FaqPage() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: jsonLdText(faqJsonLd) }}
       />
       <PageShell
         eyebrow="Help centre"

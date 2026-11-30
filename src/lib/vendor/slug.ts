@@ -22,3 +22,13 @@ export function shopSlug(name: string, taken: (slug: string) => boolean): string
     if (!RESERVED_SLUGS.has(candidate) && !taken(candidate)) return candidate
   }
 }
+
+/**
+ * What is wrong with a shop name, or null. The name is printed on public pages and in their
+ * structured data; those escape it, and it is refused here as well.
+ */
+export function shopNameProblem(name: string): string | null {
+  if (name.length < 2) return 'Give the shop a name'
+  if (/[<>]/.test(name)) return 'A shop name cannot contain < or >'
+  return null
+}

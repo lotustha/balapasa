@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { shopSlug, RESERVED_SLUGS } from './slug.ts'
+import { shopSlug, shopNameProblem, RESERVED_SLUGS } from './slug.ts'
 
 const free = () => false
 
@@ -40,4 +40,12 @@ test('a long name is cut to 40 characters, and stays within 40 with a number', (
 
 test('a slug never starts or ends with a hyphen', () => {
   assert.equal(shopSlug('--Store--', free), 'store')
+})
+
+test('a shop name cannot hold an angle bracket', () => {
+  assert.equal(shopNameProblem("Ram's Gadgets & More"), null)
+  assert.equal(shopNameProblem('</script><script src=//evil.example/x.js></script>'), 'A shop name cannot contain < or >')
+  assert.equal(shopNameProblem('a > b'), 'A shop name cannot contain < or >')
+  assert.equal(shopNameProblem('x'), 'Give the shop a name')
+  assert.equal(shopNameProblem(''), 'Give the shop a name')
 })

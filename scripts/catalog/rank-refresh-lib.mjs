@@ -54,6 +54,8 @@ export const SQL = {
 
   // Every active product with its variants and its shop's standing. $1 = the house shop's id (or
   // null): a product with no shop reads the house shop's tier, dates and flags.
+  // `orderable` is the SQL twin of orderBlock's "not-open" (src/lib/catalog/shop-state.ts): in
+  // this piece only the platform's shops can be ordered from. Piece 4 changes both together.
   products: `
   SELECT p.id, p.shop_id, p.category_id, p.daraz_category_id,
          p.price::float8 AS price, p.sale_price::float8 AS sale_price,
@@ -63,10 +65,12 @@ export const SQL = {
          p.featured_by_admin, p.rank_score::float8 AS rank_score,
          s.id AS owner_id, s.tier::text AS tier, EXTRACT(EPOCH FROM s.public_since)::float8 AS public_since,
          s.featured AS shop_featured, s.listed AS shop_listed,
+         COALESCE(vn.is_platform, false) AS orderable,
          COALESCE((SELECT json_agg(json_build_object('price', v.price, 'stock', v.stock, 'active', v.is_active))
                      FROM product_variants v WHERE v.product_id = p.id), '[]'::json) AS variants
     FROM products p
     LEFT JOIN shops s ON s.id = COALESCE(p.shop_id, $1::text)
+    LEFT JOIN vendors vn ON vn.id = s.vendor_id
    WHERE p.is_active`,
 
   // Distinct delivered orders, not units: one order of 50 is one, and an order nobody accepted at
@@ -176,7 +180,7 @@ export async function refreshRanks(db, { now = new Date(), dryRun = false } = {}
   const salesRows = (await db.query(SQL.sales, [utcText(new Date(now.getTime() - SALES_DAYS * DAY_MS))])).rows
   const orders = new Map(salesRows.map(r => [r.product_id, toNumber(r.orders)]))
 
-  // 4. Each product against the listed products of other shops in its group.
+  // 4. Each product against the listed, orderable products of other shops in its group.
   const products = rows.map(row => {
     const p = priceInputs(row)
     return {
@@ -184,12 +188,16 @@ export async function refreshRanks(db, { now = new Date(), dryRun = false } = {}
       id: row.id,
       // A row with no shop at all (no house shop on this database) is the store's own and counts as listed.
       listed: row.owner_id == null ? true : row.shop_listed === true,
+      // A price is binding only where an order can be placed. A shop that cannot be ordered from
+      // could advertise any price for nothing (its price rule goes down to -50%), so its products
+      // get the neutral price score and are nobody's comparison.
+      orderable: row.owner_id == null ? true : row.orderable === true,
       shopKey: row.shop_id ?? houseId ?? '',
       group: groupKey(p),
       landed: landedPrice(p, delivery),
     }
   })
-  const medians = othersMedians(products.filter(p => p.listed))
+  const medians = othersMedians(products.filter(p => p.listed && p.orderable))
 
   const ids = []
   const scores = []
@@ -198,7 +206,7 @@ export async function refreshRanks(db, { now = new Date(), dryRun = false } = {}
     if (inputs.publicSince === null && stampedNow.has(p.row.owner_id)) inputs.publicSince = now
     const score = rankScore({
       ...inputs,
-      price: priceScore(p.landed, medians.get(p.id) ?? null),
+      price: p.orderable ? priceScore(p.landed, medians.get(p.id) ?? null) : 0.5,
       sales: salesScore(orders.get(p.id) ?? 0),
       rating: ratingScore(toNumber(p.row.rating), toNumber(p.row.review_count)),
     }, now)

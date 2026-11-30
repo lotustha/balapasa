@@ -16,6 +16,7 @@ import FeaturedShops from '@/components/home/FeaturedShops'
 import FollowedShopsRow from '@/components/home/FollowedShopsRow'
 import { ShieldCheck, Truck, RefreshCcw, Headphones } from 'lucide-react'
 import { getSiteSettings } from '@/lib/site-settings'
+import { jsonLdText } from '@/lib/json-ld'
 import { getShopScope } from '@/lib/catalog/scope'
 
 // Dynamic — title + OG content come from the DB so a freshly-renamed
@@ -68,7 +69,7 @@ export default async function HomePage() {
   const logoAbsolute = settings.logoUrl.startsWith('http') ? settings.logoUrl : `${settings.storeUrl}${settings.logoUrl}`
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText({
         '@context': 'https://schema.org',
         '@type': 'OnlineStore',
         name: settings.siteName,

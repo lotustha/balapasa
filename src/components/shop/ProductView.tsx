@@ -8,6 +8,7 @@ import { listWhere } from '@/lib/catalog/scope'
 import { blockFor, canOpen, orderingFor, type ShopScope } from '@/lib/catalog/shop-state'
 import { getPublicShop } from '@/lib/catalog/shops'
 import { shopSeller, soldByShop } from '@/lib/catalog/shop-face'
+import { jsonLdText } from '@/lib/json-ld'
 import { cleanHtml } from '../../../scripts/daraz/clean-html.mjs'
 import { HOUSE_SHOP_SLUG } from '../../../scripts/daraz/catalog-rules.mjs'
 
@@ -226,9 +227,9 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
 
   return (
     <>
-      {jsonLd       && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />}
-      {breadcrumbLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />}
-      {faqLd        && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }} />}
+      {jsonLd       && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(jsonLd) }} />}
+      {breadcrumbLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(breadcrumbLd) }} />}
+      {faqLd        && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText(faqLd) }} />}
       <ProductDetailClient
         initialProduct={clientProduct}
         similar={similar}

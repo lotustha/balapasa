@@ -14,10 +14,12 @@ const near = (actual, expected, message) =>
 
 // ── Canned rows, as the statements name their columns ────────────────────────
 
-const HOUSE = { owner_id: 'house', tier: 'TOP', public_since: LONG_AGO, shop_featured: false, shop_listed: true }
-const SELLER = { owner_id: 'seller', tier: 'NEW', public_since: LONG_AGO, shop_featured: false, shop_listed: true }
-const FEATURED = { owner_id: 'featured', tier: 'NEW', public_since: LONG_AGO, shop_featured: true, shop_listed: true }
-const UNLISTED = { owner_id: 'unlisted', tier: 'NEW', public_since: null, shop_featured: false, shop_listed: false }
+// `orderable` is what the statement reads beside each product: whether a customer can order from
+// its shop. The shops of these fixtures are orderable unless a test says otherwise.
+const HOUSE = { owner_id: 'house', tier: 'TOP', public_since: LONG_AGO, shop_featured: false, shop_listed: true, orderable: true }
+const SELLER = { owner_id: 'seller', tier: 'NEW', public_since: LONG_AGO, shop_featured: false, shop_listed: true, orderable: true }
+const FEATURED = { owner_id: 'featured', tier: 'NEW', public_since: LONG_AGO, shop_featured: true, shop_listed: true, orderable: true }
+const UNLISTED = { owner_id: 'unlisted', tier: 'NEW', public_since: null, shop_featured: false, shop_listed: false, orderable: true }
 
 const product = (id, shop, over = {}) => ({
   id, shop_id: shop.owner_id, category_id: 'cat-1', daraz_category_id: '9001',
@@ -209,6 +211,34 @@ test('only the products of listed shops are something to be compared with', asyn
   const db = fakeDb({ products: [house, ...hidden], shops: [] })
   await refreshRanks(db, { now: NOW })
   near(written(db).get('h'), rankScore({ price: 0.5, sales: 0, rating: 0.7, tier: 'TOP', publicSince: null, productFeatured: false, shopFeatured: false }, NOW))
+})
+
+test('a price nobody can pay buys no price score', async () => {
+  // A seller whose products cannot be ordered yet halves every price with the panel's price rule.
+  const CLOSED = { ...SELLER, owner_id: 'vendor', orderable: false }
+  const house = [1500, 1500, 1500, 1500, 1500].map((price, i) => product(`h${i}`, HOUSE, { price }))
+  const rival = [1500, 1500, 1500, 1500, 1500].map((price, i) => product(`s${i}`, SELLER, { price }))
+  const base = { sales: 0, rating: 0.7, publicSince: new Date(LONG_AGO * 1000), productFeatured: false, shopFeatured: false }
+  const scoresWith = async price => {
+    const fake = [0, 1, 2, 3, 4, 5].map(i => product(`v${i}`, CLOSED, { price }))
+    const db = fakeDb({ products: [...house, ...rival, ...fake], shops: [] })
+    await refreshRanks(db, { now: NOW })
+    return written(db)
+  }
+  const half = await scoresWith(750)
+  // The seller's own products: the neutral 0.5, at half price as at the honest price.
+  near(half.get('v0'), rankScore({ ...base, price: 0.5, tier: 'NEW' }, NOW), 'the half-price product')
+  near((await scoresWith(1500)).get('v0'), half.get('v0'), 'the same product at the honest price')
+  // And the prices nobody can pay are not in the median the binding prices are measured against:
+  // the house shop still sits at the median of the orderable rival (1600 landed against 1600).
+  near(half.get('h0'), rankScore({ ...base, price: 0.5, tier: 'TOP' }, NOW), 'the house product')
+  near(half.get('s0'), rankScore({ ...base, price: 0.5, tier: 'NEW' }, NOW), 'the orderable rival')
+})
+
+test('whether a shop can be ordered from is read by the rule of the order gate', () => {
+  // orderBlock (src/lib/catalog/shop-state.ts): only the platform's shops in this piece.
+  assert.ok(SQL.products.includes('COALESCE(vn.is_platform, false) AS orderable'), 'the product read does not say whether the shop can be ordered from')
+  assert.ok(SQL.products.includes('LEFT JOIN vendors vn ON vn.id = s.vendor_id'), "the product read does not join the shop's vendor")
 })
 
 test('a shop stamped in this run gets its new-shop lift in this run', async () => {

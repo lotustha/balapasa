@@ -37,8 +37,10 @@ test('the public shop select holds nine columns and nothing private', () => {
 
 test('the tier orders the shop list and is never selected', () => {
   const text = src('src/lib/catalog/shops.ts')
-  assert.match(text, /\{ tier: 'desc' \}/)
-  assert.doesNotMatch(text, /tier: true/)
+  // Read once, beside the id, for shopListOrder; the rows handed back come from the public select
+  // (shop-order.test.mjs pins the order itself and the rest of this).
+  assert.ok(text.includes('select: { id: true, featured: true, tier: true, createdAt: true }'))
+  assert.equal([...text.matchAll(/tier: true/g)].length, 1)
 })
 
 test('a shop is read for the public only through the two public selects', () => {
