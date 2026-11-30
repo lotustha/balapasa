@@ -19,7 +19,8 @@ async function getProducts() {
   } catch { return null }
 }
 
-async function readProducts(scope: ShopScope) {
+/** The featured row (also the Marketplace home page's Featured products shelf). */
+export async function readProducts(scope: ShopScope) {
     if (scope.marketplace) {
       // Featured by a shop's own catalog run or picked by the admin, of every open shop; then
       // the best eight in ranked order, at most three of one shop. Under four, the fallback below.

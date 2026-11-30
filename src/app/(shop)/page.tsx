@@ -7,17 +7,101 @@ import HomeSections from '@/components/home/HomeSections'
 // TTFB low and DB load down.
 export const revalidate = 300
 import CategorySection from '@/components/home/CategorySection'
-import NewlyAddedProducts from '@/components/home/NewlyAddedProducts'
-import FeaturedProducts from '@/components/home/FeaturedProducts'
+import NewlyAddedProducts, { readNewProducts } from '@/components/home/NewlyAddedProducts'
+import FeaturedProducts, { readProducts as readFeaturedProducts } from '@/components/home/FeaturedProducts'
 import DealsSection from '@/components/home/DealsSection'
 import HeroDealOfTheDay from '@/components/home/HeroDealOfTheDay'
 import Newsletter from '@/components/home/Newsletter'
-import FeaturedShops from '@/components/home/FeaturedShops'
+import FeaturedShops, { readShops as readFeaturedShops } from '@/components/home/FeaturedShops'
 import FollowedShopsRow from '@/components/home/FollowedShopsRow'
 import { ShieldCheck, Truck, RefreshCcw, Headphones } from 'lucide-react'
 import { getSiteSettings } from '@/lib/site-settings'
+import type { SiteSettings } from '@/lib/site-settings-shared'
 import { jsonLdText } from '@/lib/json-ld'
 import { getShopScope } from '@/lib/catalog/scope'
+import type { ShopScope } from '@/lib/catalog/shop-state'
+import { getActiveTheme } from '@/lib/theme/server'
+import { prisma } from '@/lib/prisma'
+import { toCard, type CardRow } from '@/lib/catalog/public-product'
+import { getShopCategories } from '@/lib/catalog/chrome-categories'
+import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
+import { categoryRows, dealOfDay, flashDeals, topCategories, trendingRows } from '@/lib/catalog/home-market'
+import { categoryPicture, claimedShare, factsFor, trendingRow } from '@/lib/catalog/home-market-rules'
+import type { HomeLink, MarketHomeData } from '@/components/home/market/types'
+
+// The Marketplace home page's rows: how many of each.
+const FLASH_ROW = 12
+const NEW_ARRIVALS = 10
+const ROUNDS = 8
+const RAIL = 9
+
+const link = (label: string, href: string): HomeLink | null =>
+  label.trim() && href.trim() ? { label: label.trim(), href: href.trim() } : null
+
+/**
+ * Everything the Marketplace home page shows, read on the server when the page is built (and
+ * only in that layout: the Classic page never runs these reads). A read that fails costs its
+ * row, not the page.
+ */
+async function marketHomeData(settings: SiteSettings): Promise<MarketHomeData> {
+  const scope: ShopScope | null = await getShopScope().catch(() => null)
+  // The time the page is built: sales whose dates are not live then are left out of the cards.
+  const now = new Date()
+  const marketplace = scope?.marketplace === true
+  const card = (row: CardRow) => toCard(row, {
+    marketplace, tracked: true, platformShopIds: scope?.platformShopIds, saleWindow: true, now,
+  })
+  const none = <T,>(fallback: T) => () => fallback
+  const [top, chrome, deal, shops, flash, featured, trend, fresh, methods, freeRow] = await Promise.all([
+    scope ? topCategories(scope, ROUNDS).catch(none([])) : [],
+    getShopCategories(),
+    scope ? dealOfDay(scope).catch(none(null)) : null,
+    readFeaturedShops(),
+    scope ? flashDeals(scope, FLASH_ROW).catch(none([])) : [],
+    scope ? readFeaturedProducts(scope).catch(none([])) : [],
+    scope ? trendingRows(scope).then(t => t.rows).catch(none([])) : [],
+    scope ? readNewProducts(scope, NEW_ARRIVALS).catch(none([])) : [],
+    getEnabledPaymentMethods().catch(none(['COD'])),
+    // The setting as stored: unset is no free-delivery line (the cart's 5000 default is not a promise made here).
+    prisma.appSetting.findUnique({ where: { key: 'FREE_DELIVERY_THRESHOLD' } }).catch(none(null)),
+  ])
+  const rows = scope ? await categoryRows(scope, top).catch(none([])) : []
+  const hero = settings.hero
+  const headline = `${hero.headline1} ${hero.headline2} ${hero.accentWord}`.replace(/\s+/g, ' ').trim() || settings.siteName
+
+  return {
+    siteName: settings.siteName,
+    marketplace,
+    platformShopIds: scope?.platformShopIds ?? [],
+    hero: {
+      headline,
+      subhead: hero.subhead.trim(),
+      primary: link(hero.ctaPrimaryLabel, hero.ctaPrimaryUrl),
+      secondary: link(hero.ctaSecondaryLabel, hero.ctaSecondaryUrl),
+    },
+    rounds: top.map(c => ({ slug: c.slug, name: c.name, picture: categoryPicture(c) })),
+    rail: chrome.categories.slice(0, RAIL),
+    deal: deal && deal.salePrice !== null ? {
+      id: deal.id, name: deal.name, slug: deal.slug, price: deal.price, salePrice: deal.salePrice,
+      saleEndsAt: deal.salePriceExpiresAt ? deal.salePriceExpiresAt.toISOString() : null,
+      image: deal.images[0] ?? null,
+      stock: deal.stock,
+      claimed: claimedShare(deal),
+      limit: deal.maxPerCustomerOnSale && deal.maxPerCustomerOnSale > 0 ? deal.maxPerCustomerOnSale : null,
+      shop: marketplace ? deal.shop ?? null : null,
+    } : null,
+    shops: marketplace && shops ? shops.map(s => ({
+      name: s.name, slug: s.slug, logo: s.logo, accent: s.accent ?? null,
+      productCount: s.productCount, ratingAvg: s.ratingAvg, ratingCount: s.ratingCount,
+    })) : [],
+    flash: flash.map(card),
+    featured: featured.map(card),
+    trending: trendingRow(trend).map(card),
+    newArrivals: fresh.map(card),
+    categoryRows: rows.map(r => ({ name: r.category.name, slug: r.category.slug, products: r.products.map(card) })),
+    facts: factsFor({ methods, freeOver: freeRow?.value ?? null }),
+  }
+}
 
 // Dynamic — title + OG content come from the DB so a freshly-renamed
 // store (or a multi-tenant deploy) gets the right SEO immediately.
@@ -67,6 +151,10 @@ export default async function HomePage() {
   // off there is nothing to ask for, so the row is not placed at all.
   const marketplace = await getShopScope().then(scope => scope.marketplace, () => false)
   const logoAbsolute = settings.logoUrl.startsWith('http') ? settings.logoUrl : `${settings.storeUrl}${settings.logoUrl}`
+  // The layout in force (the same read the shop layout made for this request). The Marketplace
+  // home's reads run only in that layout; the Classic page reads what it always read.
+  const { theme } = await getActiveTheme()
+  const market = theme.shell === 'marketplace' ? await marketHomeData(settings) : null
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText({
@@ -85,8 +173,10 @@ export default async function HomePage() {
           name: 'Electronics, Gadgets & Beauty',
         },
       }) }} />
-      {/* Which sections show, and in what order, is part of the theme (Admin, Appearance). */}
-      <HomeSections sections={{
+      {/* Which sections show, and in what order, is part of the theme (Admin, Appearance). The
+          structured data above is the same in both layouts; each layout renders only its own
+          sections. */}
+      {market ? <HomeSections market={market} /> : <HomeSections sections={{
         hero:        <HomeHero hero={settings.hero} />,
         dealOfDay:   <HeroDealOfTheDay />,
         categories:  <CategorySection />,
@@ -120,7 +210,7 @@ export default async function HomePage() {
             </div>
           </section>
         ),
-      }} />
+      }} />}
     </>
   )
 }

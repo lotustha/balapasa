@@ -69,3 +69,32 @@ export function categoryPicture(c: { image?: string | null; previewImages?: read
   const first = (c.previewImages ?? []).find(isPicture)
   return first ? first.trim() : null
 }
+
+/**
+ * The share of a sale's starting stock that has been bought, in whole percent, for the deal of
+ * the day's claimed bar; null (no bar) when the sale has no starting stock to measure against.
+ */
+export function claimedShare(p: { stock: number; saleInitialStock?: number | null }): number | null {
+  const initial = p.saleInitialStock
+  if (typeof initial !== 'number' || !Number.isFinite(initial) || initial <= 0) return null
+  if (!Number.isFinite(p.stock) || p.stock > initial) return null
+  return Math.round(((initial - Math.max(0, p.stock)) / initial) * 100)
+}
+
+/** The browser's note that this shopper follows shops, so the home page's followed row holds its place. */
+export const FOLLOWS_KEY = 'bp_follows'
+
+interface NoteStore { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
+
+export const followsNote = {
+  read(store: NoteStore | null | undefined): boolean {
+    try { return store?.getItem(FOLLOWS_KEY) === '1' } catch { return false }
+  },
+  write(store: NoteStore | null | undefined, on: boolean): void {
+    try {
+      if (!store) return
+      if (on) store.setItem(FOLLOWS_KEY, '1')
+      else store.removeItem(FOLLOWS_KEY)
+    } catch { /* private mode: the row simply holds no place */ }
+  },
+}

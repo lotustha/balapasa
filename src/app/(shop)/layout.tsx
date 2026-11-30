@@ -1,5 +1,4 @@
 import Navbar from '@/components/layout/Navbar'
-import type { ChromeCategory } from '@/components/market/CategoryBar'
 import Footer from '@/components/layout/Footer'
 import BottomNav from '@/components/layout/BottomNav'
 import ScrollReset from '@/components/layout/ScrollReset'
@@ -16,34 +15,17 @@ import StoreBanner from '@/components/layout/StoreBanner'
 import StorePopup from '@/components/layout/StorePopup'
 import { ProductContextProvider } from '@/context/ProductContext'
 import { getSiteSettings } from '@/lib/site-settings'
-import { prisma } from '@/lib/prisma'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import MaintenanceGate from '@/components/layout/MaintenanceGate'
 import { getCurrentUser } from '@/lib/auth'
-import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { hasRole } from '@/lib/admin-access'
 import {
   ordersBlocked, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE,
 } from '@/lib/site-settings-shared'
-
 // Every category with products a shopper can list, most products first, and whether the
 // marketplace is on. Classic's footer takes the first four; the Marketplace chrome takes them all.
-async function getShopCategories(): Promise<{ categories: ChromeCategory[]; marketplace: boolean }> {
-  try {
-    // Counted over the products a shopper can browse to.
-    const scope = await getShopScope()
-    const rows = await prisma.category.findMany({
-      where:   { products: { some: { isActive: true, AND: listWhere(scope) } } },
-      select:  { slug: true, name: true, _count: { select: { products: { where: { isActive: true, AND: listWhere(scope) } } } } },
-    })
-    const categories = rows
-      .sort((a, b) => b._count.products - a._count.products)
-      .map(({ slug, name, _count }) => ({ slug, name, count: _count.products }))
-    return { categories, marketplace: scope.marketplace }
-  } catch {
-    return { categories: [], marketplace: false }
-  }
-}
+// Shared (one read per request) with the Marketplace home page's category list.
+import { getShopCategories } from '@/lib/catalog/chrome-categories'
 
 export default async function ShopLayout({ children }: { children: React.ReactNode }) {
   const [settings, active, paymentMethods, chrome] = await Promise.all([

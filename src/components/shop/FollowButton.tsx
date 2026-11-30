@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Loader2, Plus } from 'lucide-react'
 import { rememberAction, takeAction } from '@/lib/catalog/pending-action'
+import { followsNote } from '@/lib/catalog/home-market-rules'
 
 // Follow or unfollow a shop. Everything about the viewer comes from the state route, read in
 // the browser, so the page around this button stays shared cached HTML.
@@ -39,6 +40,10 @@ function storage(): Storage | null {
   try { return window.sessionStorage } catch { return null }
 }
 
+function noteStore(): Storage | null {
+  try { return window.localStorage } catch { return null }
+}
+
 export default function FollowButton({
   slug, shopName, initial, onChange, followLabel = 'Follow', variant = 'follow', size = 'md', align = 'start', className = '',
 }: Props) {
@@ -54,6 +59,8 @@ export default function FollowButton({
 
   const apply = useCallback((next: FollowState) => {
     setState(next)
+    // Remembered in this browser, so the home page holds a place for the followed-shops row.
+    if (next.following === true) followsNote.write(noteStore(), true)
     onChangeRef.current?.(next)
   }, [])
 

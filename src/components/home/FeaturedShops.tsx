@@ -10,7 +10,8 @@ import { FEATURED_SHOPS_ROW, featuredShopsRow } from '@/lib/catalog/store-page'
 // in one row that scrolls sideways on a small screen. It exists only with the marketplace on
 // and at least two shops to show.
 
-async function readShops() {
+/** The featured shops, or null when there is no row (also the Marketplace home page's tiles). */
+export async function readShops() {
   try {
     const scope = await getShopScope()
     if (!scope.marketplace) return null

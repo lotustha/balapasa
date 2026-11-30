@@ -5,11 +5,16 @@ import { useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import ProductCard, { type Product } from '@/components/ui/ProductCard'
 import { FOLLOWED_ROW, readFollowedRow } from '@/lib/catalog/store-page'
+import { followsNote } from '@/lib/catalog/home-market-rules'
 
 // The home page's "From shops you follow" row. The home page is the same cached HTML for
 // everyone, so this row is asked for in the browser after the page is shown. The answer is
 // empty for a signed-out visitor, for a customer who follows nobody and with the marketplace
 // off; then nothing is drawn, and no space is held for it while the answer is on its way.
+
+function noteStore(): Storage | null {
+  try { return window.localStorage } catch { return null }
+}
 
 export default function FollowedShopsRow() {
   const [products, setProducts] = useState<Product[]>([])
@@ -18,7 +23,13 @@ export default function FollowedShopsRow() {
     let active = true
     fetch(`/api/follows/products?limit=${FOLLOWED_ROW}`, { cache: 'no-store' })
       .then(res => (res.ok ? res.json() : null))
-      .then(data => { if (active) setProducts(readFollowedRow<Product>(data)) })
+      .then(data => {
+        if (!active) return
+        const row = readFollowedRow<Product>(data)
+        // The note the Marketplace home page reads to hold the row's place (behaviour only).
+        if (data) followsNote.write(noteStore(), row.length > 0)
+        setProducts(row)
+      })
       .catch(() => { /* the row is an extra: a failed read shows nothing */ })
     return () => { active = false }
   }, [])

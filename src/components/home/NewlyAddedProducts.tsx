@@ -19,7 +19,8 @@ async function getNewProducts() {
   } catch { return null }
 }
 
-async function readNewProducts(scope: ShopScope) {
+/** The newest products, eight here (the Marketplace home page asks for ten). */
+export async function readNewProducts(scope: ShopScope, take: number = ROW) {
     if (scope.marketplace) {
       // The newest products of every open shop, then the best eight of them in ranked order,
       // at most three of one shop.
@@ -29,7 +30,7 @@ async function readNewProducts(scope: ShopScope) {
         select:  { id: true },
         take:    CANDIDATES,
       })
-      const ids = await rankedRow(newest.map(p => p.id), { scope, take: ROW })
+      const ids = await rankedRow(newest.map(p => p.id), { scope, take })
       const rows = await prisma.product.findMany({
         where:  { id: { in: ids }, isActive: true, AND: listWhere(scope) },
         select: PUBLIC_CARD_SELECT,
@@ -40,7 +41,7 @@ async function readNewProducts(scope: ShopScope) {
       where:   { isActive: true, AND: listWhere(scope) },
       orderBy: [{ isNew: 'desc' }, { createdAt: 'desc' }],
       select: PUBLIC_CARD_SELECT,
-      take: 8,
+      take,
     })
 }
 

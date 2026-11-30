@@ -1426,3 +1426,310 @@
 [data-shell="marketplace"] .mk-pl-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 [data-shell="marketplace"] .mk-pl-act { display: flex; align-items: center; gap: 2px; margin-right: -6px; }
 [data-shell="marketplace"] .mk-pc-note { margin-right: 4px; color: var(--mk-muted); font: 600 12.5px / 1.2 var(--th-font-body); white-space: nowrap; }
+
+/* ── The home page (src/components/home/market) ──────────────────────────────────
+   Under 1024px: the category row first, one line of welcome, the quick links, the deal of the
+   day, then the shelves. From 1024px: the three-column welcome block (category list, welcome
+   card with the shop tiles, deal of the day); the category row and the shop shelf are not drawn.
+   Both forms are in the HTML; these rules show one, so a cached page serves every width. */
+[data-shell="marketplace"] .mk-home { padding-bottom: 8px; }
+[data-shell="marketplace"] .mk-home-sec { padding-block: 10px; }
+[data-shell="marketplace"] .mk-home-last { padding-bottom: 24px; }
+
+/* The category row: round pictures, one row that scrolls inside itself; eight across from 640px. */
+[data-shell="marketplace"] .mk-rounds {
+  --mk-gutter: 16px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 76px;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  margin: 0 calc(var(--mk-gutter) * -1);
+  padding: 10px var(--mk-gutter) 2px;
+  list-style: none;
+}
+[data-shell="marketplace"] .mk-rounds::-webkit-scrollbar { display: none; }
+[data-shell="marketplace"] .mk-round {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-bottom: 4px;
+  color: var(--th-ink);
+  font: 600 12.5px / 1.25 var(--th-font-body);
+  text-align: center;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-round-pic {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: 50%;
+  background: var(--mk-sunk);
+  color: var(--mk-muted);
+  font: 800 20px / 1 var(--th-font-heading);
+}
+[data-shell="marketplace"] .mk-round-pic img { object-fit: cover; }
+[data-shell="marketplace"] .mk-round-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+[data-shell="marketplace"] .mk-round:hover .mk-round-name { text-decoration: underline; text-underline-offset: 2px; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-rounds {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    overflow: visible;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+}
+
+/* Welcome: the phone strip, the quick links, and the desktop block. */
+[data-shell="marketplace"] .mk-wel-strip { padding-top: 10px; }
+[data-shell="marketplace"] .mk-wel-strip h1 {
+  margin: 0;
+  color: var(--th-ink);
+  font: 800 16px / 1.3 var(--th-font-heading);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+[data-shell="marketplace"] .mk-wel-quick .mk-chips { margin-top: 2px; list-style: none; }
+[data-shell="marketplace"] .mk-wel-quick .mk-chip { white-space: nowrap; color: var(--th-ink); text-decoration: none; }
+[data-shell="marketplace"] .mk-wel-grid { display: grid; gap: 12px; padding-top: 6px; }
+[data-shell="marketplace"] .mk-wel-grid > * { min-width: 0; }
+[data-shell="marketplace"] .mk-wel-rail,
+[data-shell="marketplace"] .mk-wel-card { display: none; }
+
+/* The deal of the day. */
+[data-shell="marketplace"] .mk-dod {
+  padding: 12px 14px 14px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+/* The timer has its own line under the heading: its digits arrive after load and their width
+   varies, so beside the heading it could wrap and push the block down. */
+[data-shell="marketplace"] .mk-dod-h { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+[data-shell="marketplace"] .mk-dod-body {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 10px;
+  color: inherit;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-dod-pic {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-sm);
+  background: var(--mk-sunk);
+  color: var(--mk-muted);
+}
+[data-shell="marketplace"] .mk-dod-pic .mk-pc-img { object-fit: cover; }
+[data-shell="marketplace"] .mk-dod-t { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+[data-shell="marketplace"] .mk-dod-name {
+  font: 600 14px / 1.35 var(--th-font-body);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+[data-shell="marketplace"] .mk-dod-body:hover .mk-dod-name { text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-dod-t .mk-pc-now { font-size: 20px; }
+[data-shell="marketplace"] .mk-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid var(--mk-line-strong);
+  border-radius: var(--mk-r-pill);
+  background: var(--mk-sunk);
+}
+[data-shell="marketplace"] .mk-bar i { display: block; height: 100%; background: var(--mk-deal-fill); }
+[data-shell="marketplace"] .mk-dod-claim-t {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin: 4px 0 0;
+  color: var(--mk-muted);
+  font-size: 12.5px;
+}
+[data-shell="marketplace"] .mk-dod-claim-t b { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-dod-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; margin-top: 4px; min-width: 0; }
+[data-shell="marketplace"] .mk-dod-limit { color: var(--mk-muted); font-size: 12.5px; }
+
+/* A shop tile, small: awning, the mark over it, the name, the rating, how much it sells. */
+[data-shell="marketplace"] .mk-st {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-st-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px 12px 12px;
+  color: inherit;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-st-main .mk-mark { position: relative; z-index: 2; margin-top: -6px; }
+[data-shell="marketplace"] .mk-st-name {
+  margin-top: 6px;
+  font: 700 14px / 1.3 var(--th-font-heading);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+[data-shell="marketplace"] .mk-st-main:hover .mk-st-name { text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-st-meta { display: inline-flex; align-items: center; gap: 4px; color: var(--mk-muted); font-size: 12.5px; }
+[data-shell="marketplace"] .mk-st-meta svg { flex: none; color: var(--mk-star); fill: currentColor; }
+[data-shell="marketplace"] .mk-street { grid-auto-columns: 140px; }
+
+/* The followed row's slot: holds the row's height only when this browser remembers follows. */
+/* The heights are the row's own, measured: under 1024px the cards are 150px wide; from 1024px
+   five cards share the slot's width (its own container), from 1280px six share 1232px. */
+[data-shell="marketplace"] .mk-fol-slot { container-type: inline-size; }
+[data-shell="marketplace"] .mk-fol-slot[data-mk-hold] { min-height: 367px; }
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-fol-slot[data-mk-hold] { min-height: calc((100cqw - 110px) / 5 + 220px); }
+}
+@media (min-width: 1280px) {
+  [data-shell="marketplace"] .mk-fol-slot[data-mk-hold] { min-height: 414px; }
+}
+
+/* Facts and the Sell band. */
+[data-shell="marketplace"] .mk-facts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-facts li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  font-size: 14px;
+}
+[data-shell="marketplace"] .mk-facts svg { flex: none; color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-facts a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-sell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--mk-r-lg);
+  background: var(--th-ink);
+  color: var(--th-surface);
+}
+[data-shell="marketplace"] .mk-sell h2 { margin: 0; color: inherit; font: 800 18px / 1.25 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-sell p { margin: 4px 0 0; color: inherit; font-size: 14px; line-height: 1.5; }
+[data-shell="marketplace"] .mk-sell .mk-sell-btn { align-self: flex-start; background: var(--th-surface); color: var(--th-ink); border-color: transparent; }
+[data-shell="marketplace"] .mk-sell :focus-visible { outline-color: var(--th-surface); }
+
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-wel-strip h1 { font-size: 18px; }
+  [data-shell="marketplace"] .mk-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-sell { flex-direction: row; align-items: center; justify-content: space-between; padding: 20px 24px; }
+  [data-shell="marketplace"] .mk-sell .mk-sell-btn { align-self: center; flex: none; }
+}
+
+@media (max-width: 1023.98px) {
+  [data-shell="marketplace"] .mk-dt-only { display: none; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-home-sec { padding-block: 16px; }
+  [data-shell="marketplace"] .mk-rounds-sec,
+  [data-shell="marketplace"] .mk-wel-strip,
+  [data-shell="marketplace"] .mk-wel-quick,
+  [data-shell="marketplace"] .mk-ph-only { display: none; }
+  [data-shell="marketplace"] .mk-wel-grid {
+    grid-template-columns: 220px minmax(0, 1fr) 300px;
+    align-items: stretch;
+    gap: 14px;
+    padding-top: 16px;
+  }
+  [data-shell="marketplace"] .mk-wel-grid.mk-wel-nodeal { grid-template-columns: 220px minmax(0, 1fr); }
+  [data-shell="marketplace"] .mk-wel-rail {
+    display: block;
+    padding: 8px;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--mk-r-lg);
+    background: var(--th-surface);
+  }
+  [data-shell="marketplace"] .mk-wel-rail ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  [data-shell="marketplace"] .mk-wel-rail a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: var(--mk-r-sm);
+    color: var(--th-ink);
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  [data-shell="marketplace"] .mk-wel-rail a:hover { background: var(--mk-sunk); }
+  [data-shell="marketplace"] .mk-wel-rail-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-shell="marketplace"] .mk-wel-rail-c { flex: none; color: var(--mk-muted); font-size: 12.5px; }
+  [data-shell="marketplace"] .mk-wel-rail-all { font-weight: 700; }
+  [data-shell="marketplace"] .mk-wel-card {
+    display: block;
+    padding: 24px;
+    border: 1px solid var(--mk-tint-line);
+    border-radius: var(--mk-r-lg);
+    background: var(--mk-tint);
+    color: var(--th-ink);
+  }
+  [data-shell="marketplace"] .mk-wel-card-plain { display: flex; flex-direction: column; justify-content: center; }
+  [data-shell="marketplace"] .mk-wel-card h1 { max-width: 18ch; margin: 0; font: 800 34px / 1.12 var(--th-font-heading); letter-spacing: -0.015em; }
+  [data-shell="marketplace"] .mk-wel-card > p { max-width: 48ch; margin: 8px 0 0; color: var(--th-ink); font-size: 15px; line-height: 1.5; }
+  [data-shell="marketplace"] .mk-wel-cta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  [data-shell="marketplace"] .mk-wel-shops { margin-top: 18px; }
+  /* On the tint the accent text colour is not held to 4.5:1; the link takes the ink. */
+  [data-shell="marketplace"] .mk-wel-card .mk-more { color: var(--th-ink); }
+  [data-shell="marketplace"] .mk-wel-street { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+  [data-shell="marketplace"] .mk-dod-body { grid-template-columns: 1fr; }
+  [data-shell="marketplace"] .mk-dod-pic { width: 100%; max-width: 170px; margin-inline: auto; }
+}
+/* Between 1024 and 1280 the middle column is narrow: a slimmer list and deal, and three tiles. */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  [data-shell="marketplace"] .mk-wel-grid { grid-template-columns: 188px minmax(0, 1fr) 260px; }
+  [data-shell="marketplace"] .mk-wel-grid.mk-wel-nodeal { grid-template-columns: 188px minmax(0, 1fr); }
+  [data-shell="marketplace"] .mk-wel-street { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-wel-grid:not(.mk-wel-nodeal) .mk-wel-street > :nth-child(n+4) { display: none; }
+}

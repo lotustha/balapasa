@@ -14,7 +14,7 @@ const LIST = [
   'src/app/api/products/route.ts',
   'src/app/api/categories/route.ts',
   'src/app/api/promotions/route.ts',
-  'src/app/(shop)/layout.tsx',
+  'src/lib/catalog/chrome-categories.ts',      // the shop layout's category read
   'src/components/shop/ProductsListing.tsx',   // the body of /products
   'src/lib/catalog/listing.ts',                // the ranked lists
   'src/components/shop/ProductView.tsx',       // the body of a product page
@@ -32,6 +32,10 @@ const SHARED_READ = {
   'src/app/api/deals/route.ts': /\bdealOfDay\(scope\)/,
   'src/app/(shop)/deals/page.tsx': /getShopScope\(\)\.then\(scope => flashDeals\(scope, DEALS_SHOWN\)\)/,
 }
+
+test('the shop layout reads its categories through the shared read', () => {
+  assert.match(src('src/app/(shop)/layout.tsx'), /import \{ getShopCategories \} from '@\/lib\/catalog\/chrome-categories'/)
+})
 
 test('the reads moved into home-market.ts are called with the scope', () => {
   for (const [file, call] of Object.entries(SHARED_READ)) {

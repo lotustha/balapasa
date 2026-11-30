@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { categoryPicture, factsFor, pickCategoryRows, trendingRow } from './home-market-rules.ts'
+import { categoryPicture, claimedShare, factsFor, followsNote, pickCategoryRows, trendingRow, FOLLOWS_KEY } from './home-market-rules.ts'
 
 // The Marketplace home page's small rules (src/lib/catalog/home-market-rules.ts).
 
@@ -68,4 +68,31 @@ test('a category\'s picture is never its emoji', () => {
   assert.equal(categoryPicture({ icon: '📱' }), null)
   // An emoji stored where a picture belongs is not a picture either.
   assert.equal(categoryPicture({ icon: null, image: '📱', previewImages: ['  '] }), null)
+})
+
+test('the claimed bar needs the sale\'s starting stock', () => {
+  assert.equal(claimedShare({ stock: 19, saleInitialStock: 50 }), 62)
+  assert.equal(claimedShare({ stock: 0, saleInitialStock: 10 }), 100)
+  // No starting stock, or one the stock has outgrown: no bar, never an invented share.
+  for (const p of [{ stock: 5, saleInitialStock: null }, { stock: 5, saleInitialStock: 0 }, { stock: 5 }, { stock: 12, saleInitialStock: 10 }]) {
+    assert.equal(claimedShare(p), null, JSON.stringify(p))
+  }
+  assert.equal(claimedShare({ stock: -3, saleInitialStock: 10 }), 100)
+})
+
+test('the followed row is remembered only as a plain yes, and forgotten', () => {
+  const store = new Map()
+  const s = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) }
+  assert.equal(followsNote.read(s), false)
+  followsNote.write(s, true)
+  assert.equal(store.get(FOLLOWS_KEY), '1')
+  assert.equal(followsNote.read(s), true)
+  followsNote.write(s, false)
+  assert.equal(followsNote.read(s), false)
+  assert.equal(FOLLOWS_KEY, 'bp_follows')
+  // A storage that throws (private mode) is a no.
+  const broken = { getItem() { throw new Error('x') }, setItem() { throw new Error('x') }, removeItem() { throw new Error('x') } }
+  assert.equal(followsNote.read(broken), false)
+  assert.doesNotThrow(() => followsNote.write(broken, true))
+  assert.equal(followsNote.read(null), false)
 })
