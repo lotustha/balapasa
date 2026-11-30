@@ -1,0 +1,137 @@
+// Every rule about a shop's appearance: its store page template, its colour, its own uploaded
+// pictures, what a save may change, and which blocks a store page draws. Import-free, so it is
+// tested with plain values (shop-look.test.mjs) and runs on the server and in the browser alike.
+
+export type ShopTemplate = 'front' | 'catalogue' | 'collections' | 'deals'
+export type ShopImageKind = 'logo' | 'banner'
+
+/** The four store page templates, in the order the vendor panel offers them. The first is the default. */
+export const SHOP_TEMPLATES: readonly { value: ShopTemplate; label: string; hint: string; usesCover: boolean }[] = [
+  { value: 'front',       label: 'Shop front',  hint: 'Your cover photo across the top, then all your products in a grid.', usesCover: true },
+  { value: 'catalogue',   label: 'Catalogue',   hint: 'A slim header and a dense list, for shops with many products.', usesCover: false },
+  { value: 'collections', label: 'Collections', hint: 'Your cover photo, then a section for each of your main categories.', usesCover: true },
+  { value: 'deals',       label: 'Deals first', hint: 'What is on sale now at the top, then your newest products.', usesCover: false },
+]
+
+/**
+ * The nine shop colours, each at least 5:1 against white. A shop's colour is only ever a fill
+ * (awning, letter mark, the tint of a cover with no photo), never text on a surface.
+ */
+export const SHOP_ACCENTS: readonly { name: string; label: string; hex: string }[] = [
+  { name: 'forest', label: 'Forest', hex: '#15803D' },
+  { name: 'teal',   label: 'Teal',   hex: '#0F766E' },
+  { name: 'ocean',  label: 'Ocean',  hex: '#1D4ED8' },
+  { name: 'indigo', label: 'Indigo', hex: '#4338CA' },
+  { name: 'plum',   label: 'Plum',   hex: '#7E22CE' },
+  { name: 'berry',  label: 'Berry',  hex: '#BE185D' },
+  { name: 'brick',  label: 'Brick',  hex: '#B91C1C' },
+  { name: 'clay',   label: 'Clay',   hex: '#9A3412' },
+  { name: 'slate',  label: 'Slate',  hex: '#334155' },
+]
+
+const accentNamed = (name: unknown) => (typeof name === 'string' ? SHOP_ACCENTS.find(a => a.name === name) : undefined)
+
+/** The colour of a shop that chose none: one of the nine, the same every time for one slug (FNV-1a). */
+export function defaultAccent(slug: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < slug.length; i++) {
+    h ^= slug.charCodeAt(i)
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  return SHOP_ACCENTS[h % SHOP_ACCENTS.length].name
+}
+
+/** The hex of a shop's colour: the one it chose, else the one its slug gives. */
+export function shopAccentHex(accent: string | null | undefined, slug: string): string {
+  return (accentNamed(accent) ?? accentNamed(defaultAccent(slug)) ?? SHOP_ACCENTS[0]).hex
+}
+
+/** The template a stored value names; null and anything unknown are Shop front. */
+export function shopTemplate(raw: string | null | undefined): ShopTemplate {
+  return SHOP_TEMPLATES.find(t => t.value === raw)?.value ?? 'front'
+}
+
+/**
+ * The address, when it is a picture this site made for this shop and this kind:
+ * /uploads/images/shop-<shopId>-<kind>-<lower-case letters and digits>.webp. Anything else is
+ * null, so a save can never point a shop at an outside address or at another shop's file.
+ * Shop ids are cuids (lower-case letters and digits); any other id matches nothing.
+ */
+export function ownUpload(shopId: string, kind: ShopImageKind, url: unknown): string | null {
+  if (typeof url !== 'string' || !/^[a-z0-9]+$/.test(shopId) || (kind !== 'logo' && kind !== 'banner')) return null
+  return new RegExp(`^/uploads/images/shop-${shopId}-${kind}-[a-z0-9]+\\.webp$`).test(url) ? url : null
+}
+
+export const PICTURE_REFUSAL = 'That picture cannot be used here. Upload it again.'
+export const TEMPLATE_REFUSAL = 'Choose one of the four store page templates.'
+export const ACCENT_REFUSAL = 'Choose one of the nine colours.'
+
+export interface AppearanceData { logo?: string | null; banner?: string | null; pageTemplate?: ShopTemplate; accent?: string }
+
+/**
+ * What a seller's save may change. Unknown keys are ignored; `null` for logo or banner removes
+ * it; one bad field refuses the whole save, so nothing is half written.
+ */
+export function cleanAppearance(shopId: string, input: unknown): { ok: true; data: AppearanceData } | { ok: false; error: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'Nothing to save.' }
+  const raw = input as Record<string, unknown>
+  const data: AppearanceData = {}
+  for (const kind of ['logo', 'banner'] as const) {
+    if (raw[kind] === undefined) continue
+    if (raw[kind] === null) { data[kind] = null; continue }
+    const url = ownUpload(shopId, kind, raw[kind])
+    if (!url) return { ok: false, error: PICTURE_REFUSAL }
+    data[kind] = url
+  }
+  if (raw.pageTemplate !== undefined) {
+    const t = SHOP_TEMPLATES.find(x => x.value === raw.pageTemplate)
+    if (!t) return { ok: false, error: TEMPLATE_REFUSAL }
+    data.pageTemplate = t.value
+  }
+  if (raw.accent !== undefined) {
+    const a = accentNamed(raw.accent)
+    if (!a) return { ok: false, error: ACCENT_REFUSAL }
+    data.accent = a.name
+  }
+  return { ok: true, data }
+}
+
+export type StoreBlock =
+  | 'cover' | 'tint' | 'head-large' | 'head-slim' | 'head-centred' | 'notice' | 'tools' | 'chips' | 'rail'
+  | 'sale' | 'new' | 'collections' | 'grid' | 'rows' | 'pager' | 'empty'
+
+const HEADS: Record<ShopTemplate, StoreBlock> = {
+  front: 'head-large', catalogue: 'head-slim', collections: 'head-centred', deals: 'head-slim',
+}
+
+/**
+ * The blocks of a store page, in order (the spec's template table and its rules).
+ *  - `filtered`: the address carries q, category, an explicit sort, or a page above 1.
+ *  - `products`: the shop's visible products, unfiltered (0 is an empty shop).
+ *  - `onSale`: of those, how many have a live sale.
+ *  - `collections`: how many of the shop's categories hold three or more of its products.
+ * Every result has exactly one header; a closed shop's notice comes straight after it; the cover
+ * (or, with no photo, the tint band) belongs to the header of Shop front and Collections only.
+ */
+export function storeBlocks(v: {
+  template: ShopTemplate; hasBanner: boolean; closed: boolean; filtered: boolean; products: number; onSale: number; collections: number
+}): StoreBlock[] {
+  const template = shopTemplate(v.template)
+  const blocks: StoreBlock[] = []
+  const usesCover = SHOP_TEMPLATES.find(t => t.value === template)?.usesCover ?? false
+  if (usesCover && !v.filtered) blocks.push(v.hasBanner ? 'cover' : 'tint')
+  blocks.push(HEADS[template])
+  if (v.closed) blocks.push('notice')
+  if (!(v.products > 0)) return [...blocks, 'empty']
+  if (v.filtered) return [...blocks, 'tools', 'chips', 'grid', 'pager']
+  switch (template) {
+    case 'catalogue':
+      return [...blocks, 'tools', 'chips', 'rail', 'rows', 'pager']
+    case 'collections':
+      return v.collections >= 2 ? [...blocks, 'tools', 'collections'] : [...blocks, 'tools', 'chips', 'grid', 'pager']
+    case 'deals':
+      return [...blocks, ...(v.onSale > 0 ? ['sale' as const] : []), 'new', 'tools', 'chips', 'grid', 'pager']
+    default:
+      return [...blocks, 'tools', 'chips', 'grid', 'pager']
+  }
+}

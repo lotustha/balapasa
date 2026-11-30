@@ -1161,6 +1161,10 @@ model Shop {
   productCount        Int       @default(0) @map("product_count")
   ratingAvg           Float     @default(0) @map("rating_avg")
   ratingCount         Int       @default(0) @map("rating_count")
+  // ── The shop's appearance. Written only by the vendor's appearance route (and the admin's resets). ──
+  banner              String?   // a file of this site, written by the upload route only
+  pageTemplate        String?   @map("page_template") // front | catalogue | collections | deals; null = front
+  accent              String?   // one of the nine preset names; null = from the slug
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 

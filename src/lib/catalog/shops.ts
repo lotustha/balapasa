@@ -5,7 +5,7 @@ import type { ShopScope } from '@/lib/catalog/shop-state'
 import { shopListOrder } from '@/lib/catalog/shop-order'
 
 // Public shop reads. A shop reaches a customer only through PUBLIC_SHOP_PAGE_SELECT (or the
-// four-column PUBLIC_SHOP_SELECT on a product), and only when the scope says it is visible.
+// five-column PUBLIC_SHOP_SELECT on a product), and only when the scope says it is visible.
 
 /**
  * What a store page, the directory and the followed list may show of a shop. Never the tier
@@ -15,6 +15,7 @@ import { shopListOrder } from '@/lib/catalog/shop-order'
 export const PUBLIC_SHOP_PAGE_SELECT = {
   id: true, name: true, slug: true, logo: true, publicSince: true, featured: true,
   productCount: true, ratingAvg: true, ratingCount: true,
+  banner: true, pageTemplate: true, accent: true,
 } as const
 
 /** A shop as the public sees it on its own page. */

@@ -43,6 +43,9 @@ jobs:
                 npx prisma db push --accept-data-loss
               fi
               npx prisma generate
+              # Every public product read selects shops.accent: stop before the build
+              # (the live .next keeps serving) when the shops columns are missing.
+              node scripts/look/check-columns.mjs --production
               node scripts/vendor/assign-products.mjs --production
               # Zero-downtime build: compile into a side dir so the live process
               # keeps serving the current .next untouched (no in-place rewrite →

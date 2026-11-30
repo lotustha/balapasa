@@ -4,7 +4,7 @@ import { requireRole } from '@/lib/auth'
 import { nextStatus } from '@/lib/vendor/admin-rules'
 import { sendDecisionEmail } from '@/lib/vendor/emails'
 import { body } from '@/lib/vendor/http'
-import { deleteArchivedCatalog, stampPublicSinceQuietly, updateShopCatalog } from '@/lib/catalog/admin'
+import { deleteArchivedCatalog, resetShopAppearance, stampPublicSinceQuietly, updateShopCatalog } from '@/lib/catalog/admin'
 import { ordersToday } from '@/lib/catalog/shop-day'
 
 export const dynamic = 'force-dynamic'
@@ -25,6 +25,7 @@ async function load(id: string) {
           id: true, name: true, slug: true, status: true, pickupAddress: true, phone: true, createdAt: true,
           listed: true, publicSince: true, catalogSync: true, pricePercent: true, tier: true, dailyOrderLimit: true,
           featured: true, catalogSyncedAt: true, catalogStatus: true, catalogNote: true,
+          logo: true, banner: true, pageTemplate: true, accent: true,
           connection: { select: { status: true, accountName: true, sellerId: true, lastSyncAt: true, connectedAt: true, expiresAt: true } },
           _count: { select: { orders: true } },
         },
@@ -70,6 +71,7 @@ export async function GET(_req: Request, ctx: Ctx) {
 //   { shopId, catalog: { listed?, catalogSync?, tier?, dailyOrderLimit?, featured?, confirm? } }
 //                                                                        the shop's place on the storefront
 //   { shopId, deleteCatalog: true, confirm }                             delete a removed shop's products; answers { deleted }
+//   { shopId, appearance: 'remove-logo' | 'remove-banner' | 'reset-look' } take down a picture, or reset template and colour
 // Each write that can change what a customer sees stamps first public moments and revalidates the storefront.
 export async function PATCH(req: Request, ctx: Ctx) {
   const guard = await requireRole('ADMIN')
@@ -101,6 +103,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
     // The platform's own shop is not unlisted or limited until its name is typed. Nothing was written.
     if ('confirm' in result) return Response.json({ confirm: result.confirm, message: result.message }, { status: 409 })
     await stampPublicSinceQuietly()
+    revalidatePath('/', 'layout')
+  } else if (typeof input.shopId === 'string' && input.appearance !== undefined) {
+    const result = await resetShopAppearance(id, input.shopId, input.appearance)
+    if (!result) return Response.json({ error: 'Not found' }, { status: 404 })
+    if ('error' in result) return Response.json({ error: result.error }, { status: 400 })
     revalidatePath('/', 'layout')
   } else if (typeof input.shopId === 'string' && input.deleteCatalog === true) {
     const result = await deleteArchivedCatalog(id, input.shopId, typeof input.confirm === 'string' ? input.confirm : '')

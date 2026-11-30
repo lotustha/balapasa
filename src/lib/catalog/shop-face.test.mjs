@@ -82,9 +82,10 @@ test('the box is given a shop without its tier, its id or anything of the vendor
     id: 'shop-1', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null,
     publicSince: new Date('2026-03-14T10:00:00.000Z'), featured: true,
     productCount: 214, ratingAvg: 4.6, ratingCount: 312, tier: 'TOP', dailyOrderLimit: 100,
+    accent: 'teal', banner: '/uploads/images/shop-shop1-banner-a1.webp', pageTemplate: 'deals',
   }
   assert.deepEqual(soldByShop(row), {
-    name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null,
+    name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null, accent: 'teal',
     productCount: 214, ratingAvg: 4.6, ratingCount: 312, joined: '2026-03-14T10:00:00.000Z',
   })
   assert.equal(soldByShop({ ...row, publicSince: null }).joined, null)
@@ -112,7 +113,7 @@ const cardRow = (over = {}) => ({
   id: 'p1', name: 'SEED lamp', slug: 'seed-lamp-9920000001', price: 1200, salePrice: null,
   images: ['/logo.png'], rating: 4.5, reviewCount: 2, isNew: false, isFeatured: false, featuredByAdmin: false,
   brand: null, stock: 7, trackInventory: true, shopId: 'seller-shop',
-  shop: { id: 'seller-shop', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null },
+  shop: { id: 'seller-shop', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null, accent: 'plum' },
   ...over,
 })
 

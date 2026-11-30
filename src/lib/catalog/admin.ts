@@ -38,6 +38,25 @@ export async function updateShopCatalog(vendorId: string, shopId: string, raw: u
   return { ok: true }
 }
 
+export const APPEARANCE_RESETS = ['remove-logo', 'remove-banner', 'reset-look'] as const
+export type AppearanceReset = (typeof APPEARANCE_RESETS)[number]
+
+/**
+ * The platform's answer to a picture it does not want on the store: removes a shop's logo or
+ * cover, or puts its template and colour back to the defaults. Null when the vendor has no such
+ * shop; `error` for an unknown action. The file itself stays until the shop's next upload of that
+ * kind clears it.
+ */
+export async function resetShopAppearance(vendorId: string, shopId: string, action: unknown):
+  Promise<{ ok: true } | { error: string } | null> {
+  if (!APPEARANCE_RESETS.includes(action as AppearanceReset)) return { error: 'appearance must be remove-logo, remove-banner or reset-look' }
+  const data = action === 'remove-logo' ? { logo: null }
+    : action === 'remove-banner' ? { banner: null }
+    : { pageTemplate: null, accent: null }
+  const changed = await prisma.shop.updateMany({ where: { id: shopId, vendorId }, data })
+  return changed.count ? { ok: true } : null
+}
+
 /**
  * Brings the stored ranking scores up to date after an admin's change, through Prisma. The
  * library is the one the cron script runs (never import that script: it exits the process).

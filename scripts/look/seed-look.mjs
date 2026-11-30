@@ -27,7 +27,11 @@
  * seed-catalog.mjs --remove deletes every seed-*@example.invalid profile and address, the look
  * customer's among them; run this --remove first.
  *
- * The seed shops' appearance (Task 6 on) is not set yet: the columns do not exist.
+ *   - the two seed shops' appearance: SEED Gadget House gets a logo and a cover photo (drawn
+ *     here with sharp, written as the upload route names them: shop-<id>-logo-seedlook.webp and
+ *     shop-<id>-banner-seedlook.webp in uploads/images), Shop front and Teal; SEED Kitchen Corner
+ *     gets no pictures (its two letters, and the tint band in place of a cover), Deals first and
+ *     Berry. --remove clears the four columns of those two shops and deletes the two files.
  *
  * Local only (assertLocalOnly). Everything is invented.
  */
@@ -59,6 +63,15 @@ const ORDER_IDS = ['seed-look-order-1', 'seed-look-order-2', 'seed-look-order-3'
 const ADDRESS = 'SEED Tole, Ward 1, Kathmandu'
 const PHONE = '9800000000'
 const tokenHash = createHash('sha256').update(INVITE_TOKEN).digest('hex')
+const SEED_SHOPS = ['seed-gadget-house', 'seed-kitchen-corner']
+const UPLOADS = path.join('uploads', 'images')
+/** The file a seed picture is written to, named as the upload route would (so ownUpload accepts it). */
+const seedPicture = (shopId, kind) => `shop-${shopId}-${kind}-seedlook.webp`
+/** Each seed shop's look. Colours here are drawing colours for the invented pictures only. */
+const LOOKS = {
+  'seed-gadget-house':   { pictures: true,  pageTemplate: 'front', accent: 'teal' },
+  'seed-kitchen-corner': { pictures: false, pageTemplate: 'deals', accent: 'berry' },
+}
 
 const db = new pg.Client({ connectionString: databaseUrl() })
 await db.connect()
@@ -82,6 +95,60 @@ async function counts() {
     plans: await count('SELECT count(*) AS n FROM plans WHERE name = $1', [PLAN]),
     bundleParts: await count(`SELECT count(*) AS n FROM bundle_items WHERE bundle_product_id IN (SELECT id FROM products WHERE slug LIKE 'seed-look-%')`),
     invites: await count('SELECT count(*) AS n FROM vendor_invites WHERE token_hash = $1', [tokenHash]),
+    looks: await count(`SELECT count(*) AS n FROM shops WHERE slug = ANY($1::text[]) AND (page_template IS NOT NULL OR accent IS NOT NULL)`, [SEED_SHOPS]),
+    pictures: fs.existsSync(UPLOADS) ? fs.readdirSync(UPLOADS).filter(f => /^shop-[a-z0-9]+-(logo|banner)-seedlook\.webp$/.test(f)).length : 0,
+  }
+}
+
+/** An invented logo: two overlapping shapes on white. Square, 512 by 512, WebP. */
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <circle cx="210" cy="230" r="120" fill="#0f766e"/>
+  <rect x="236" y="214" width="170" height="170" rx="24" fill="#f59e0b"/>
+  <rect x="96" y="420" width="320" height="28" rx="14" fill="#1f2937"/>
+</svg>`
+/** An invented cover photo: bands and circles, 1600 by 400, WebP. */
+const BANNER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 1600 400">
+  <rect width="1600" height="400" fill="#e7efe9"/>
+  <rect y="250" width="1600" height="150" fill="#c9dccf"/>
+  <circle cx="300" cy="200" r="110" fill="#0f766e"/>
+  <circle cx="520" cy="250" r="70" fill="#f59e0b"/>
+  <rect x="900" y="110" width="420" height="200" rx="28" fill="#ffffff"/>
+  <rect x="950" y="160" width="260" height="26" rx="13" fill="#1f2937"/>
+  <rect x="950" y="210" width="180" height="20" rx="10" fill="#6b7280"/>
+</svg>`
+
+async function seedLooks(shops) {
+  const sharp = (await import('sharp')).default
+  fs.mkdirSync(UPLOADS, { recursive: true })
+  for (const s of shops) {
+    const look = LOOKS[s.slug]
+    let logo = null, banner = null
+    if (look.pictures) {
+      for (const [kind, svg] of [['logo', LOGO_SVG], ['banner', BANNER_SVG]]) {
+        const file = path.join(UPLOADS, seedPicture(s.id, kind))
+        if (!fs.existsSync(file)) fs.writeFileSync(file, await sharp(Buffer.from(svg)).webp({ quality: 82 }).toBuffer())
+      }
+      logo = `/uploads/images/${seedPicture(s.id, 'logo')}`
+      banner = `/uploads/images/${seedPicture(s.id, 'banner')}`
+    }
+    await db.query('UPDATE shops SET logo = $2, banner = $3, page_template = $4, accent = $5 WHERE id = $1',
+      [s.id, logo, banner, look.pageTemplate, look.accent])
+  }
+}
+
+async function removeLooks() {
+  const shops = await q(`SELECT id, logo, banner FROM shops WHERE slug = ANY($1::text[])`, [SEED_SHOPS])
+  for (const s of shops) {
+    // The pictures are cleared only when they are this seed's; template and colour always.
+    const ours = kind => s[kind] === `/uploads/images/${seedPicture(s.id, kind)}`
+    await db.query(
+      `UPDATE shops SET page_template = NULL, accent = NULL${ours('logo') ? ', logo = NULL' : ''}${ours('banner') ? ', banner = NULL' : ''} WHERE id = $1`,
+      [s.id])
+    for (const kind of ['logo', 'banner']) {
+      const file = path.join(UPLOADS, seedPicture(s.id, kind))
+      if (fs.existsSync(file)) fs.rmSync(file)
+    }
   }
 }
 
@@ -100,6 +167,7 @@ async function remove() {
   await db.query('DELETE FROM products WHERE id = ANY($1::text[])', [ours])
   await db.query('DELETE FROM plans WHERE name = $1 AND id NOT IN (SELECT plan_id FROM products WHERE plan_id IS NOT NULL)', [PLAN])
   await db.query('DELETE FROM vendor_invites WHERE token_hash = $1', [tokenHash])
+  await removeLooks()
   if (customer) {
     for (const table of ['shop_follows', 'wishlist_items', 'addresses', 'reviews']) {
       await db.query(`DELETE FROM ${table} WHERE user_id = $1`, [customer.id])
@@ -254,6 +322,9 @@ async function seed() {
        VALUES ($1, $2, $3, $4, $5, now() + interval '365 days', $6, now())`,
       [createId(), owner.vendor_id, INVITEE, JSON.stringify([{ shopId: gadget.id, role: 'PACKER' }]), tokenHash, owner.profile_id])
   }
+
+  // The seed shops' appearance.
+  await seedLooks(shops)
 
   fs.mkdirSync(SCRATCH, { recursive: true })
   // A cart line as the store keeps it in localStorage (balapasa_cart), for the filled cart.

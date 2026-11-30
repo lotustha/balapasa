@@ -10,7 +10,7 @@ import {
 const now = new Date('2026-11-30T06:00:00Z')
 const hours = n => new Date(now.getTime() + n * 3_600_000)
 
-const shop = { id: 'shop-1', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null }
+const shop = { id: 'shop-1', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null, accent: null }
 
 /** A row as PUBLIC_PRODUCT_SELECT returns it (invented). */
 const listRow = (over = {}) => ({
@@ -168,7 +168,7 @@ test('the select never names a private column', () => {
     for (const key of never) assert.ok(!(key in select), `${name} names ${key}`)
   }
   for (const key of never) assert.ok(!(key in PUBLIC_DETAIL_SELECT.variants.select), `the detail's variants name ${key}`)
-  assert.deepEqual(PUBLIC_SHOP_SELECT, { id: true, name: true, slug: true, logo: true })
+  assert.deepEqual(PUBLIC_SHOP_SELECT, { id: true, name: true, slug: true, logo: true, accent: true })
   assert.deepEqual(PUBLIC_PRODUCT_SELECT.shop, { select: PUBLIC_SHOP_SELECT })
   assert.deepEqual(PUBLIC_PRODUCT_SELECT.category, { select: { name: true, slug: true } })
   assert.deepEqual(Object.keys(PUBLIC_CARD_SELECT).sort(), [

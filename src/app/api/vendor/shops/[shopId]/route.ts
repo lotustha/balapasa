@@ -13,7 +13,8 @@ export async function GET(_req: Request, ctx: Ctx) {
   return shop ? Response.json(shop) : notFound()
 }
 
-// PATCH { name?, phone?, pickupAddress?, logo? } edits details; { status: 'ACTIVE' | 'PAUSED' } pauses or resumes.
+// PATCH { name?, phone?, pickupAddress? } edits details; { status: 'ACTIVE' | 'PAUSED' } pauses or resumes.
+// A `logo` sent here is ignored: the appearance route (./appearance) is the only writer of a shop's pictures.
 export async function PATCH(req: Request, ctx: Ctx) {
   const { shopId } = await ctx.params
   const gate = await requireVendor()

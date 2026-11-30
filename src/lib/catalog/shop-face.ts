@@ -68,6 +68,8 @@ export interface SoldByShop {
   name: string
   slug: string
   logo: string | null
+  /** The shop's chosen colour name, or null (shopAccentHex then derives one from the slug). */
+  accent: string | null
   productCount: number
   ratingAvg: number
   ratingCount: number
@@ -77,12 +79,12 @@ export interface SoldByShop {
 
 /** Picks the box's fields from a public shop row, one by one: nothing else of the row travels. */
 export function soldByShop(row: {
-  name: string; slug: string; logo: string | null
+  name: string; slug: string; logo: string | null; accent: string | null
   productCount: number; ratingAvg: number; ratingCount: number; publicSince: Date | null
 } | null | undefined): SoldByShop | null {
   if (!row) return null
   return {
-    name: row.name, slug: row.slug, logo: row.logo,
+    name: row.name, slug: row.slug, logo: row.logo, accent: row.accent,
     productCount: row.productCount, ratingAvg: row.ratingAvg, ratingCount: row.ratingCount,
     joined: row.publicSince ? row.publicSince.toISOString() : null,
   }

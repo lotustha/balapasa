@@ -43,6 +43,34 @@ test('the backfill is not conditional and a failure stops the deploy before the 
   assert.ok(!/assign-products\.mjs[^\n]*(\|\||; *true)/.test(text), 'its failure is not swallowed')
 })
 
+// ── The Marketplace look's columns ──────────────────────────────────────────
+// Every public product select reads shops.accent. The schema push runs only when the schema file
+// changed since the last run, so a deploy must check the columns itself before it builds.
+
+const COLUMNS = 'node scripts/look/check-columns.mjs --production'
+
+test('the column check runs inside deploy_app, after prisma generate, before the build, and not inside an if', () => {
+  assert.equal(lines.filter(l => l === COLUMNS).length, 1)
+  const open = at('deploy_app() {')
+  const close = lines.findIndex((l, i) => i > open && l === '}')
+  const check = at(COLUMNS)
+  assert.ok(open < check && check < close, 'inside deploy_app')
+  assert.ok(at('npx prisma db push') < check)
+  assert.ok(at('npx prisma generate') < check)
+  assert.ok(check < at('built=0'), 'before the build loop')
+  assert.ok(check < at('for attempt in'))
+  assert.ok(check < at('mv .next .next-old'), 'before the swap')
+  assert.ok(check < at('pm2 restart'))
+  const before = lines.slice(0, check)
+  assert.equal(before.filter(l => /^if\b/.test(l)).length, before.filter(l => l === 'fi').length, 'no open if')
+  assert.ok(!/check-columns\.mjs[^\n]*(\|\||; *true)/.test(text), 'its failure is not swallowed')
+})
+
+test('deploy_app is still called for both sites', () => {
+  assert.deepEqual(lines.filter(l => l.startsWith('deploy_app /')).map(l => l.split(/\s+/).slice(1)),
+    [['/www/wwwroot/balapasa', 'balapasa'], ['/www/wwwroot/dinesh.mugenstream.fun', 'dinesh.mugenstream.fun']])
+})
+
 test('the workflow never names a developer-only script or the opt-in', () => {
   for (const word of ['ALLOW_SEED_DB', 'seed-catalog', 'isolation-check', 'storefront-snapshot', '--fixture', 'hide-vendor-products']) {
     assert.ok(!text.includes(word), word)

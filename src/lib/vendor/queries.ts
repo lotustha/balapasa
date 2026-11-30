@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
 import { isStale } from '@/lib/catalog/shop-state'
+import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
 import {
@@ -113,10 +114,12 @@ export async function getShop(access: VendorAccess, shopId: string): Promise<Ven
 
 /**
  * What a vendor may write on a shop. The catalog fields (pricePercent, listed, catalogSync, tier,
- * dailyOrderLimit, featured) are not here on purpose: createShop and updateShop read these four
- * keys by name and nothing else, so sending one of the others changes nothing.
+ * dailyOrderLimit, featured) are not here on purpose: createShop and updateShop read these three
+ * keys by name and nothing else, so sending one of the others changes nothing. Nor is `logo`: a
+ * shop's pictures are written only by saveAppearance, which accepts nothing but the shop's own
+ * uploads (an outside address would be loaded by every shopper's browser).
  */
-export interface ShopInput { name?: string; phone?: string | null; pickupAddress?: string | null; logo?: string | null }
+export interface ShopInput { name?: string; phone?: string | null; pickupAddress?: string | null }
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
@@ -134,7 +137,7 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
       const shop = await prisma.shop.create({
         data: {
           vendorId: access.vendorId, name, slug: shopSlug(name, s => existing.has(s)),
-          phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null, logo: clean(input.logo, 500) || null,
+          phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null,
         },
         select: { id: true },
       })
@@ -163,9 +166,60 @@ export async function updateShop(access: VendorAccess, shopId: string, input: Sh
   }
   if (input.phone !== undefined) data.phone = clean(input.phone, 30) || null
   if (input.pickupAddress !== undefined) data.pickupAddress = clean(input.pickupAddress, 500) || null
-  if (input.logo !== undefined) data.logo = clean(input.logo, 500) || null
   await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId }, data })
   return getShop(access, shopId)
+}
+
+// ── Appearance ──────────────────────────────────────────────────────────────
+// The shop's logo, cover, store page template and colour. Uploads and saves need 'shop.edit'
+// (owner and manager, never a packer); a shop of another vendor is not there at all.
+
+const appearanceSelect = { id: true, name: true, slug: true, logo: true, banner: true, pageTemplate: true, accent: true } satisfies Prisma.ShopSelect
+
+/** The shop's appearance row, or null unless it is the caller's and the caller may edit it. Used by the upload route. */
+export async function shopForAppearance(access: VendorAccess, shopId: string) {
+  if (!access.can('shop.edit', shopId)) return null
+  return prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: appearanceSelect })
+}
+
+export interface ShopAppearance {
+  name: string; slug: string; logo: string | null; banner: string | null
+  pageTemplate: ShopTemplate; accent: string | null; accentHex: string; canEdit: boolean
+}
+
+/** What the Shop appearance screen shows. Anyone who can see the shop may read it; `canEdit` says whether they may change it. */
+export async function getAppearance(access: VendorAccess, shopId: string): Promise<ShopAppearance | null> {
+  if (!access.can('orders.view', shopId)) return null
+  const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: appearanceSelect })
+  if (!shop) return null
+  return {
+    name: shop.name, slug: shop.slug, logo: shop.logo, banner: shop.banner,
+    pageTemplate: shopTemplate(shop.pageTemplate), accent: shop.accent, accentHex: shopAccentHex(shop.accent, shop.slug),
+    canEdit: access.can('shop.edit', shopId),
+  }
+}
+
+export const PICTURE_GONE = 'That picture is no longer there. Upload it again.'
+
+/**
+ * A seller's save. The body goes through cleanAppearance (only the shop's own uploads, one of the
+ * four templates, one of the nine colours); a picture address must still be on disk. The write is
+ * scoped to the vendor. No revalidatePath: cached pages pick the change up when they are rebuilt.
+ */
+export async function saveAppearance(access: VendorAccess, shopId: string, input: unknown, onDisk: (url: string) => Promise<boolean>):
+  Promise<ShopAppearance | { error: string } | null> {
+  if (!access.can('shop.edit', shopId)) return null
+  const exists = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: { id: true } })
+  if (!exists) return null
+  const cleaned = cleanAppearance(shopId, input)
+  if (!cleaned.ok) return { error: cleaned.error }
+  for (const url of [cleaned.data.logo, cleaned.data.banner]) {
+    if (url && !(await onDisk(url))) return { error: PICTURE_GONE }
+  }
+  if (Object.keys(cleaned.data).length) {
+    await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, data: cleaned.data })
+  }
+  return getAppearance(access, shopId)
 }
 
 /**

@@ -10,7 +10,7 @@
 // ── Selects ──────────────────────────────────────────────────────────────────
 
 /** The only columns of a shop that reach the public through a product. */
-export const PUBLIC_SHOP_SELECT = { id: true, name: true, slug: true, logo: true } as const
+export const PUBLIC_SHOP_SELECT = { id: true, name: true, slug: true, logo: true, accent: true } as const
 
 // Every column of `Product` a public answer may carry. Not here, on purpose: costPrice,
 // supplierId, barcode, lowStockThreshold (private), aiDescAt, aiFaqAt, reviewsCheckedAt,
@@ -116,7 +116,7 @@ export const PRIVATE_KEYS: readonly string[] = ['costPrice', 'supplierId', 'supp
 
 // ── Shapes ───────────────────────────────────────────────────────────────────
 
-export interface PublicShop { id: string; name: string; slug: string; logo: string | null }
+export interface PublicShop { id: string; name: string; slug: string; logo: string | null; accent: string | null }
 
 /** A row read with PUBLIC_PRODUCT_SELECT or PUBLIC_DETAIL_SELECT. Only what the rules read is named. */
 export interface ProductRow {

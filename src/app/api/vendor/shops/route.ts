@@ -10,6 +10,8 @@ export async function GET() {
   return Response.json({ shops: await listShops(gate.access), canAdd: gate.access.can('shops.manage') })
 }
 
+// POST { name, phone?, pickupAddress? } creates a shop. A `logo` sent here is ignored, so a new
+// shop's logo is null: the appearance route ([shopId]/appearance) is the only writer of a shop's pictures.
 export async function POST(req: Request) {
   const gate = await requireVendor('shops.manage')
   if ('error' in gate) return gate.error
