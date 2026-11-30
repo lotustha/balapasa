@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Ban, Check, Copy, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Ban, Check, Copy, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import { previewStoreHref } from '@/lib/catalog/preview'
 import {
   ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
 } from '@/components/vendor/ui'
@@ -177,6 +178,12 @@ function StoreControls({ shop, isPlatform, busy, save, onDelete }:
           }} />
         <LimitField shop={shop} busy={working('limit')} save={save} />
       </div>
+
+      {/* The store page as customers would see it with vendor listings on, listed or not. */}
+      <Link href={previewStoreHref(shop.slug)}
+        className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-bold text-primary transition-colors duration-200 hover:text-primary-dark cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
+        Preview store <ArrowRight size={15} aria-hidden="true" />
+      </Link>
     </div>
   )
 }

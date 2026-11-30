@@ -23,7 +23,8 @@ export default function ProductCard({ product: p, priority = false, linkBase }: 
   const router = useRouter()
   const href = productHref(linkBase, p.slug)
   // A seller's product cannot be ordered yet: the card opens its page and offers no add-to-cart.
-  const viewOnly = p.canOrder === false
+  // Nor does a card inside the admin preview, where nothing can be ordered.
+  const viewOnly = p.canOrder === false || Boolean(linkBase)
   // A grid of cards would otherwise fetch every product page in the background.
   const warm = () => router.prefetch(href)
   const soldOut = isSoldOut(p as { stock: number; trackInventory?: boolean })

@@ -119,10 +119,12 @@ function Section({
 
 // ── Main sidebar ─────────────────────────────────────────────────────────────
 
-export default function ProductSidebar({ totalCount, bestMatch = false }: { totalCount: number; bestMatch?: boolean }) {
+// `linkBase` keeps the filters inside the admin preview; without it they go to /products as always.
+export default function ProductSidebar({ totalCount, bestMatch = false, linkBase = '' }: { totalCount: number; bestMatch?: boolean; linkBase?: string }) {
   const router       = useRouter()
   const searchParams = useSearchParams()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const listing = `${linkBase}/products`
 
   // Local state
   const [searchInput, setSearchInput] = useState(searchParams.get('search') ?? '')
@@ -159,8 +161,8 @@ export default function ProductSidebar({ totalCount, bestMatch = false }: { tota
         p.set(k, v)
       }
     }
-    router.push(`/products?${p.toString()}`, { scroll: false })
-  }, [searchParams, router])
+    router.push(`${listing}?${p.toString()}`, { scroll: false })
+  }, [searchParams, router, listing])
 
   // Debounced search
   useEffect(() => {
@@ -181,7 +183,7 @@ export default function ProductSidebar({ totalCount, bestMatch = false }: { tota
     setSearchInput('')
     setPriceRange([0, PRICE_MAX])
     const category = searchParams.get('category')
-    router.push(category ? `/products?category=${encodeURIComponent(category)}` : '/products', { scroll: false })
+    router.push(category ? `${listing}?category=${encodeURIComponent(category)}` : listing, { scroll: false })
   }
 
   const SidebarContent = (

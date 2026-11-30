@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server'
 import { apiMinRole, hasRole, pageMinRole } from '@/lib/admin-access'
 import { messagePage, printHeaders } from '@/lib/vendor/print-html'
 import { SAY } from '@/lib/vendor/print-rules'
+import { isPreviewPath, mayPreview, previewLoginHref } from '@/lib/catalog/preview'
 
 const AUTH_COOKIE = 'auth-token'
 
@@ -77,6 +78,14 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
+  // The admin's preview of what is not public yet: platform admins only. Anyone else, signed in
+  // or not, is sent to sign in and comes back to the same page. Each preview page checks again.
+  if (isPreviewPath(pathname)) {
+    const role = await roleOf(request.cookies.get(AUTH_COOKIE)?.value)
+    if (mayPreview(role)) return NextResponse.next()
+    return NextResponse.redirect(new URL(previewLoginHref(pathname), request.url))
+  }
+
   const isAdmin   = pathname.startsWith('/admin')
   const isAccount = pathname.startsWith('/account')
   if (!isAdmin && !isAccount) return NextResponse.next()
@@ -93,5 +102,5 @@ export async function middleware(request: NextRequest) {
 // /api/admin/upload is left out on purpose: a request that passes through here is buffered and cut
 // off at 10 MB, which would break video uploads (up to 200 MB). That route checks the role itself.
 export const config = {
-  matcher: ['/admin/:path*', '/account/:path*', '/api/admin/((?!upload).*)', '/vendor/:path*', '/api/vendor/:path*'],
+  matcher: ['/admin/:path*', '/account/:path*', '/api/admin/((?!upload).*)', '/vendor/:path*', '/api/vendor/:path*', '/preview/:path*'],
 }

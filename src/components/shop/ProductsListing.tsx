@@ -368,7 +368,7 @@ export async function ProductsListing({ scope, searchParams, linkBase = '', view
             </div>
           }>
             {/* The prop is sent only when it is true, so the page's data is unchanged with the marketplace off. */}
-            <ProductSidebar totalCount={total} {...(scope.marketplace ? { bestMatch: true } : {})} />
+            <ProductSidebar totalCount={total} {...(scope.marketplace ? { bestMatch: true } : {})} {...(linkBase ? { linkBase } : {})} />
           </Suspense>
 
           {/* Grid area */}

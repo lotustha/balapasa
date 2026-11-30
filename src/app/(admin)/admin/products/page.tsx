@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { offerDarazPriceSync } from '@/lib/daraz-push-client'
+import { previewProductHref } from '@/lib/catalog/preview'
 
 interface Product {
   id: string; name: string; slug: string; sku: string | null; brand: string | null
@@ -422,10 +423,19 @@ export default function ProductsPage() {
       return (
         <div className="flex items-center gap-1.5 justify-end">
           <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">Copied from Daraz</span>
-          <Link href={`/products/${p.slug}`} title="View on storefront"
-            className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary-bg rounded-lg transition-colors cursor-pointer">
-            <Eye size={13} />
-          </Link>
+          {isAdmin ? (
+            // A seller's product is not public until vendor listings are on: the admin opens its preview.
+            <Link href={previewProductHref(p.slug)} title="Preview: how customers would see it" aria-label={`Preview ${p.name}`}
+              className="inline-flex shrink-0 items-center gap-1 px-2 py-1.5 text-[10px] font-bold text-primary bg-primary-bg hover:bg-primary hover:text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap">
+              {/* The word is dropped on a phone, where the row has no room for it. */}
+              <Eye size={12} aria-hidden="true" /><span className="hidden sm:inline">Preview</span>
+            </Link>
+          ) : (
+            <Link href={`/products/${p.slug}`} title="View on storefront"
+              className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary-bg rounded-lg transition-colors cursor-pointer">
+              <Eye size={13} />
+            </Link>
+          )}
         </div>
       )
     }

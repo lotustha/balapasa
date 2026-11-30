@@ -487,6 +487,8 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
 
   async function toggleWishlist() {
     if (!p?.id || wishLoading) return
+    // The admin preview saves nothing: the wishlist would be the admin's own.
+    if (preview) { flashWishMsg('Saving is switched off in preview'); return }
     const prev = wished
     setWished(!prev)
     setWishLoading(true)
@@ -616,18 +618,22 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
   const [playingVideo, setPlayingVideo] = useState(false)
 
   // ── View tracking + recently viewed ─────────────────────────────────────
+  // Not in the admin preview: an admin looking is not a shopper, and a counted view moves
+  // the public trending list.
   useEffect(() => {
+    if (preview) return
     if (!p?.id) return
     const key = `viewed_${p.id}`
     if (sessionStorage.getItem(key)) return
     sessionStorage.setItem(key, '1')
     fetch(`/api/products/${p.id}/view`, { method: 'POST' }).catch(() => {})
-  }, [p?.id])
+  }, [p?.id, preview])
   useEffect(() => {
+    if (preview) return
     if (!p?.slug) return
     const prev = readRecentlyViewed().filter(s => s !== p.slug)
     writeRecentlyViewed([p.slug, ...prev])
-  }, [p?.slug])
+  }, [p?.slug, preview])
 
   // ── Tabs ────────────────────────────────────────────────────────────────
   const [openFaq,   setOpenFaq]   = useState<number | null>(null)
@@ -653,6 +659,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
   const sessionId = useRef(Math.random().toString(36).slice(2))
   const [viewers, setViewers] = useState<number | null>(null)
   useEffect(() => {
+    if (preview) return
     if (!p?.slug) return
     const slug = p.slug
     const sid  = sessionId.current
@@ -675,7 +682,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
         body: JSON.stringify({ sessionId: sid }), keepalive: true,
       }).catch(() => {})
     }
-  }, [p?.slug])
+  }, [p?.slug, preview])
 
   // ── Bundle / FBT ────────────────────────────────────────────────────────
   const [btSelected, setBtSelected] = useState<Set<string>>(new Set(boughtTogether.map(b => b.id)))
@@ -718,7 +725,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
     <div className="min-h-screen flex items-center justify-center">
       <div className="text-center">
         <p className="text-2xl font-bold text-slate-700 mb-2">Product not found</p>
-        <Link href="/products" className="text-primary underline">Browse all products</Link>
+        <Link href={`${linkBase ?? ''}/products`} className="text-primary underline">Browse all products</Link>
       </div>
     </div>
   )
@@ -753,7 +760,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
 
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="flex items-center flex-wrap gap-y-1 gap-x-1.5 text-xs text-slate-500 mb-6 min-w-0">
-          {[['/', 'Home'], ['/products','Products'], [`/products?category=${p.category.slug}`, p.category.name]].map(([href,label]) => (
+          {[['/', 'Home'], [`${linkBase ?? ''}/products`,'Products'], [`${linkBase ?? ''}/products?category=${p.category.slug}`, p.category.name]].map(([href,label]) => (
             <span key={href} className="flex items-center gap-1.5 min-w-0">
               <Link href={href} className="hover:text-primary transition-colors capitalize truncate">{label}</Link>
               <ChevronRight size={12} className="text-slate-300 shrink-0" aria-hidden="true" />
@@ -953,7 +960,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <Link prefetch={false} href={`/products/${c.slug}`} className="text-sm font-semibold text-slate-700 hover:text-primary transition-colors line-clamp-2">
+                            <Link prefetch={false} href={productHref(linkBase, c.slug)} className="text-sm font-semibold text-slate-700 hover:text-primary transition-colors line-clamp-2">
                               {c.name}
                             </Link>
                             {c.inStock === false && (
@@ -1394,7 +1401,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                         <Image src={item.images[0] ?? ''} alt={item.name} fill className="object-cover" sizes="56px" />
                       </div>
                       <div className="flex-grow min-w-0">
-                        <Link prefetch={false} href={`/products/${item.slug}`} className="text-xs font-bold text-slate-800 line-clamp-2 hover:text-primary">{item.name}</Link>
+                        <Link prefetch={false} href={productHref(linkBase, item.slug)} className="text-xs font-bold text-slate-800 line-clamp-2 hover:text-primary">{item.name}</Link>
                         <div className="flex items-center gap-1.5">
                           <p className="text-primary font-bold text-sm">{formatPrice(item.salePrice ?? item.price)}</p>
                           {item.salePrice && <p className="text-[10px] text-slate-400 line-through">{formatPrice(item.price)}</p>}
@@ -1423,7 +1430,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
             <div className="glass-panel flex items-center gap-3 px-4 py-3" style={{ borderRadius:'1rem' }}>
               <Package size={15} className="text-slate-400" />
               <span className="text-sm text-slate-500">Category:</span>
-              <Link href={`/products?category=${p.category.slug}`} className="text-sm font-bold capitalize text-primary hover:text-primary-dark transition-colors">{p.category.name}</Link>
+              <Link href={`${linkBase ?? ''}/products?category=${p.category.slug}`} className="text-sm font-bold capitalize text-primary hover:text-primary-dark transition-colors">{p.category.name}</Link>
               <ChevronRight size={13} className="text-slate-300 ml-auto" />
             </div>
           </div>
@@ -1594,7 +1601,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 <p className="text-[10px] font-extrabold uppercase tracking-widest text-primary mb-1.5">Curated for you</p>
                 <h2 id="similar-heading" className="font-heading font-bold text-slate-900 text-2xl sm:text-3xl">You May Also Like</h2>
               </div>
-              <Link href={`/products?category=${p.category.slug}`}
+              <Link href={`${linkBase ?? ''}/products?category=${p.category.slug}`}
                 className="text-sm font-semibold text-primary hover:text-primary-dark cursor-pointer flex items-center gap-1 shrink-0">
                 View all <ChevronRight size={14} />
               </Link>
@@ -1715,7 +1722,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                           <div className="relative w-24 h-24 rounded-xl overflow-hidden mb-2">
                             <Image src={c.images[0]??''} alt={c.name} fill className="object-cover" sizes="96px" />
                           </div>
-                          <Link prefetch={false} href={`/products/${c.slug}`} className="font-heading font-bold text-slate-900 text-sm line-clamp-2 hover:text-primary">{c.name}</Link>
+                          <Link prefetch={false} href={productHref(linkBase, c.slug)} className="font-heading font-bold text-slate-900 text-sm line-clamp-2 hover:text-primary">{c.name}</Link>
                         </th>
                       ))}
                     </tr>
