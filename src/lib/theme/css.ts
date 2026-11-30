@@ -1,4 +1,5 @@
 import { contrast, ensureContrast, isDark, mix, onColor, rgbTriplet } from './color'
+import { marketCss, marketTokens } from './market'
 import { FONT_OPTIONS, PRESETS, RADIUS_OPTIONS, type ThemeConfig } from './presets'
 
 // Turns a theme into CSS. The storefront reads everything through custom properties, so one
@@ -75,6 +76,9 @@ export function themeWarnings(t: ThemeConfig): string[] {
   }
   if (contrast(c.accent, c.surface) < 1.6) out.push('The accent colour is very close to the card colour: buttons will be hard to see.')
   if (c.accentText !== c.accent) out.push('The accent is too light or too dark to read as text here, so prices and links use an adjusted shade.')
+  if (t.shell === 'marketplace' && String(t.palette.accent).trim().toUpperCase() === '#F85606') {
+    out.push("This orange is another marketplace's brand colour. Choose your own accent.")
+  }
   return out
 }
 
@@ -146,6 +150,9 @@ export function buildThemeCss(t: ThemeConfig): string {
       set(`--radius-${name}`, radius === 0 ? '2px' : `${+(rem * radius).toFixed(3)}rem`)
     }
   }
+
+  // The Marketplace layout's own tokens, last in the block so Classic's string is untouched.
+  if (t.shell === 'marketplace') v.push(marketCss(marketTokens(c, t.radius)))
 
   // Scopes. A solid block (header bar, dark footer) re-points the same custom properties at its
   // own colours, so every utility class inside it follows without a second set of classes.
