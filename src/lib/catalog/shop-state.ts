@@ -92,6 +92,32 @@ export function orderIsReal(o: { status: string; paymentStatus: string }): boole
   return o.paymentStatus === 'PAID' || REAL_STATUSES.has(o.status)
 }
 
+/**
+ * Whether an order that has no row yet may be put on today's count: only one placed today
+ * or yesterday (Nepal days). An order placed at night and confirmed the next morning counts
+ * on the morning it became real. An older order became real on a day that is over (it is
+ * from before the counter existed, or its row was never written), and touching it now, for
+ * example marking last week's orders delivered, must not fill today.
+ */
+export function placedRecently(placedAt: Date, now: Date): boolean {
+  return nepalDay(placedAt) >= nepalDay(new Date(now.getTime() - DAY_MS))
+}
+
+/**
+ * After a counted order of a buyer is released: which of that buyer's remaining orders for
+ * the shop and day now count. `rows` are the remaining ones, oldest first; the oldest
+ * uncounted ones take the free places, so the buyer counts up to BUYER_DAILY_CAP times again.
+ */
+export function ordersToPromote(rows: { orderId: string; counted: boolean }[], cap: number = BUYER_DAILY_CAP): string[] {
+  const free = cap - rows.filter(r => r.counted).length
+  return free > 0 ? rows.filter(r => !r.counted).slice(0, free).map(r => r.orderId) : []
+}
+
+/** The shops an order has a row for and no longer holds anything of: its items were changed. */
+export function shopsToRelease(recorded: string[], current: string[]): string[] {
+  return recorded.filter(id => !current.includes(id))
+}
+
 // ── The admin's catalog patch ─────────────────────────────────────────────────
 
 export interface ShopCatalogPatch {
@@ -296,9 +322,10 @@ export function buildScope(
   }
 
   // The admin preview may open one shop that is not public yet. It is added to the visible
-  // list only: it enters no browsing list and nothing of it can be ordered.
+  // list only: it enters no browsing list and nothing of it can be ordered. A removed shop
+  // is never one of them.
   for (const id of opts.alsoVisible ?? []) {
-    if (facts[id] && !pageShopIds.includes(id)) pageShopIds.push(id)
+    if (facts[id] && facts[id].status !== 'ARCHIVED' && !pageShopIds.includes(id)) pageShopIds.push(id)
   }
 
   return {

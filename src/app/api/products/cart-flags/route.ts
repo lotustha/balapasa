@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     // the checkout stock guard treats an exhausted bundle as out of stock with
     // zero client changes (same `validity` shape).
     for (const r of rows.filter(r => r.kind === 'BUNDLE')) {
-      const avail = bundleAvailability(await getBundleComponents(r.id))
+      const avail = bundleAvailability(await getBundleComponents(r.id, scope))
       validity[r.id] = { active: r.isActive, stock: avail, trackInventory: true, name: r.name }
     }
     // The order gate, said the way the order route will say it: a product that cannot be

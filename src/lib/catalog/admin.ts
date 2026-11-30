@@ -113,8 +113,22 @@ export async function stampPublicSince(now: Date = new Date()): Promise<number> 
 }
 
 /**
+ * The stamp for a route that has already written what it was asked to: a failure is logged
+ * and changes nothing about the answer, so the storefront is still revalidated and the
+ * decision email still goes. The next write that can make a shop public stamps again.
+ */
+export async function stampPublicSinceQuietly(): Promise<void> {
+  try {
+    await stampPublicSince()
+  } catch (err) {
+    console.error(`public-since stamp failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+/**
  * Deletes every product of a removed shop of an outside seller, with their variants,
- * options, reviews, wishlist rows and inventory logs, in one transaction. The admin's tool
+ * options, reviews, questions and answers, restock requests, wishlist rows and inventory
+ * logs, in one transaction. The admin's tool
  * for a SKU conflict the catalog job could not settle by itself. Null when the vendor has no
  * such shop; `error` when the shop is not removed, is the platform's, or its name was not typed.
  */
@@ -137,6 +151,10 @@ export async function deleteArchivedCatalog(vendorId: string, shopId: string, co
     await tx.review.deleteMany({ where: of })
     // Wishlist rows have no relation to a product, so they are matched by a subquery.
     await tx.$executeRaw`DELETE FROM wishlist_items WHERE product_id IN (SELECT id FROM products WHERE shop_id = ${shopId})`
+    // Questions (with their answers) and restock requests hold a bare product id too.
+    await tx.$executeRaw`DELETE FROM product_answers WHERE question_id IN (SELECT q.id FROM product_questions q JOIN products p ON p.id = q.product_id WHERE p.shop_id = ${shopId})`
+    await tx.$executeRaw`DELETE FROM product_questions WHERE product_id IN (SELECT id FROM products WHERE shop_id = ${shopId})`
+    await tx.$executeRaw`DELETE FROM back_in_stock_subscriptions WHERE product_id IN (SELECT id FROM products WHERE shop_id = ${shopId})`
     await tx.inventoryLog.deleteMany({ where: of })
     await tx.productVariant.deleteMany({ where: of })
     await tx.productOption.deleteMany({ where: of })

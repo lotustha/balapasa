@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isPlatformProduct, SELLER_PRODUCT_NOT_SOLD_HERE } from '@/lib/catalog/shop-state'
+import { settleOrderCount } from '@/lib/catalog/shop-day'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -14,6 +15,9 @@ async function recalcTotals(orderId: string) {
   return { subtotal, total }
 }
 
+// After each change of the items, the day counts follow the shops the order now holds
+// something of (settleOrderCount is best effort and never throws).
+
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params
   try {
@@ -23,6 +27,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (action === 'remove') {
       await prisma.orderItem.delete({ where: { id: itemId } })
       const totals = await recalcTotals(id)
+      await settleOrderCount(id)
       return Response.json({ ok: true, ...totals })
     }
 
@@ -33,6 +38,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         await prisma.orderItem.update({ where: { id: itemId }, data: { quantity } })
       }
       const totals = await recalcTotals(id)
+      await settleOrderCount(id)
       return Response.json({ ok: true, ...totals })
     }
 
@@ -53,6 +59,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         await prisma.orderItem.create({ data: { orderId: id, productId, name, price, quantity, image: image ?? null } })
       }
       const totals = await recalcTotals(id)
+      await settleOrderCount(id)
       return Response.json({ ok: true, ...totals })
     }
 

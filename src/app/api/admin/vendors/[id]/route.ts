@@ -4,7 +4,7 @@ import { requireRole } from '@/lib/auth'
 import { nextStatus } from '@/lib/vendor/admin-rules'
 import { sendDecisionEmail } from '@/lib/vendor/emails'
 import { body } from '@/lib/vendor/http'
-import { deleteArchivedCatalog, stampPublicSince, updateShopCatalog } from '@/lib/catalog/admin'
+import { deleteArchivedCatalog, stampPublicSinceQuietly, updateShopCatalog } from '@/lib/catalog/admin'
 import { ordersToday } from '@/lib/catalog/shop-day'
 
 export const dynamic = 'force-dynamic'
@@ -89,7 +89,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       data: { status, ...(deciding ? { decisionNote: note } : {}), ...(input.action === 'approve' ? { approvedAt: new Date() } : {}) },
     })
     // Reinstating or approving a vendor can make its listed shops public; suspending hides them.
-    await stampPublicSince()
+    await stampPublicSinceQuietly()
     revalidatePath('/', 'layout')
     if (deciding) await sendDecisionEmail(vendor, input.action === 'approve', note)
   } else if (typeof input.notes === 'string') {
@@ -100,7 +100,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     if ('error' in result) return Response.json({ error: result.error }, { status: 400 })
     // The platform's own shop is not unlisted or limited until its name is typed. Nothing was written.
     if ('confirm' in result) return Response.json({ confirm: result.confirm, message: result.message }, { status: 409 })
-    await stampPublicSince()
+    await stampPublicSinceQuietly()
     revalidatePath('/', 'layout')
   } else if (typeof input.shopId === 'string' && input.deleteCatalog === true) {
     const result = await deleteArchivedCatalog(id, input.shopId, typeof input.confirm === 'string' ? input.confirm : '')

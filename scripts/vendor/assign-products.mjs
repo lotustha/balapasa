@@ -17,7 +17,7 @@ import { config } from 'dotenv'
 import pg from 'pg'
 import { HOUSE_SHOP_SLUG } from '../daraz/catalog-rules.mjs'
 import { databaseUrl, localOnlyRefusal } from './local-only.mjs'
-import { planAssignment, HOUSE_TIER, MIRROR_SHOP_SLUG } from './assign-products-plan.mjs'
+import { planAssignment, leftoverWarning, HOUSE_TIER, MIRROR_SHOP_SLUG } from './assign-products-plan.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -143,7 +143,9 @@ async function main() {
     throw new Error(`rolled back, nothing was written: after the run this was still to do: ${left.map(describe).join('; ')}`)
   }
   await db.query('COMMIT')
-  if (await report()) process.exitCode = 1
+  // What was planned is written. A product created meanwhile is said, and is not a failure.
+  const warning = leftoverWarning(await report())
+  if (warning) console.log(warning)
 }
 
 try {

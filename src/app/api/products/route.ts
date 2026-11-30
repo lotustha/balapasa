@@ -4,7 +4,7 @@ import { getCurrentUser, requireRole } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import type { Prisma } from '@prisma/client'
 import { searchProductIds } from '@/lib/product-search'
-import { getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
+import { FEATURED_WHERE, getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
 import { blockFor } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
@@ -86,12 +86,13 @@ export async function GET(req: NextRequest) {
 
     if (idsParam)            where.id          = { in: idsParam.split(',').map(s => s.trim()).filter(Boolean).slice(0, 50) }
     if (category)            where.category    = { slug: category }
-    if (featured === 'true') where.isFeatured  = true
     // The supplier is private: only staff may filter by it.
     if (supplierId && admin) where.supplierId  = supplierId
     if (stock === 'out')  where.stock = 0
     if (stock === 'low')  Object.assign(where, { trackInventory: true, stock: { gt: 0, lte: 10 } })
     const and: Prisma.ProductWhereInput[] = []
+    // Flagged by the sync or picked by the admin: the same rule as the `isFeatured` sent back.
+    if (featured === 'true') and.push(FEATURED_WHERE)
     if (flash === 'true') {
       const now = new Date()
       where.salePrice = { not: null }

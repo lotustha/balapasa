@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { getShopScope, listShopWhere } from '@/lib/catalog/scope'
+import type { ShopScope } from '@/lib/catalog/shop-state'
 
 // A bundle (Product.kind === 'BUNDLE') is a kit of regular products. Its
 // availability and order-time stock deduction are DERIVED from its components
@@ -47,7 +48,7 @@ export async function getBundleItemRows(
 // Components resolved with their product fields (for PDP / cart-flags / admin
 // display + availability + savings). A deleted component is returned with
 // missing=true so callers can mark the bundle unavailable.
-export async function getBundleComponents(bundleProductId: string): Promise<BundleComponent[]> {
+export async function getBundleComponents(bundleProductId: string, given?: ShopScope): Promise<BundleComponent[]> {
   const items = await prisma.bundleItem.findMany({
     where:   { bundleProductId },
     orderBy: { sortOrder: 'asc' },
@@ -57,8 +58,9 @@ export async function getBundleComponents(bundleProductId: string): Promise<Bund
 
   // A part in a shop that is not open for browsing is treated like a deleted one: the
   // bundle is unavailable and the part is not named. An inactive part of an open shop is
-  // still read, and reported inactive, as before.
-  const scope = await getShopScope()
+  // still read, and reported inactive, as before. A route handler passes the scope it
+  // already holds (cache() does not memoise there); a page leaves it out.
+  const scope = given ?? await getShopScope()
   const products = await prisma.product.findMany({
     where:  { id: { in: items.map(i => i.componentProductId) }, AND: listShopWhere(scope) },
     select: {

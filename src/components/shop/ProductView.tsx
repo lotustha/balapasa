@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import ProductDetailClient from '@/app/(shop)/products/[slug]/ProductDetailClient'
 import type { ClientProduct, ClientReview, ClientSlimProduct } from '@/app/(shop)/products/[slug]/types'
 import { PUBLIC_CARD_SELECT, PUBLIC_DETAIL_SELECT, toCard, type CardRow } from '@/lib/catalog/public-product'
-import { listWhere } from '@/lib/catalog/scope'
+import { FEATURED_WHERE, listWhere } from '@/lib/catalog/scope'
 import { blockFor, canOpen, orderingFor, type ShopScope } from '@/lib/catalog/shop-state'
 import { getPublicShop } from '@/lib/catalog/shops'
 import { shopSeller, soldByShop } from '@/lib/catalog/shop-face'
@@ -98,7 +98,7 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
     })).then(slim).catch(() => []) : Promise.resolve([]),
 
     listScope.then(list => prisma.product.findMany({
-      where: { isFeatured: true, isActive: true, AND: list },
+      where: { isActive: true, AND: [FEATURED_WHERE, list] },
       select: PUBLIC_CARD_SELECT,
       take: 2,
     })).then(slim).catch(() => []),

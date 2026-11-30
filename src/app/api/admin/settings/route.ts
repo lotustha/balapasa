@@ -9,7 +9,7 @@ import { invalidateEnabledPaymentMethodsCache } from '@/lib/payment-methods-serv
 import { invalidateReturnWindowCache } from '@/lib/return-eligibility'
 import { invalidateFcmConfigCache } from '@/lib/push'
 import { LIVE_KEY, isLiveValue } from '@/lib/catalog/shop-state'
-import { stampPublicSince } from '@/lib/catalog/admin'
+import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 
 const SECRET_KEYS = new Set([
   'ANTHROPIC_API_KEY', 'GEMINI_API_KEY',
@@ -103,9 +103,10 @@ export async function POST(req: NextRequest) {
     }
 
     // The switch going on makes every listed seller's shop public at this moment: that is
-    // the day its new-shop lift starts, not the day the admin listed it.
+    // the day its new-shop lift starts, not the day the admin listed it. The switch is saved
+    // by now, so a stamp that fails must not fail the request or skip the revalidation below.
     if (entries.some(([k]) => k === LIVE_KEY)) {
-      await stampPublicSince()
+      await stampPublicSinceQuietly()
     }
     if (entries.some(([k]) => PUBLIC_SITE_KEYS.has(k))) {
       revalidatePath('/', 'layout')

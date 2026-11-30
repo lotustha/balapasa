@@ -3,7 +3,7 @@ import { ArrowRight, Sparkles } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
-import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { FEATURED_WHERE, getShopScope, listWhere } from '@/lib/catalog/scope'
 import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
 import type { ShopScope } from '@/lib/catalog/shop-state'
 
@@ -24,7 +24,7 @@ async function readProducts(scope: ShopScope) {
       // Featured by a shop's own catalog run or picked by the admin, of every open shop; then
       // the best eight in ranked order, at most three of one shop. Under four, the fallback below.
       const candidates = await prisma.product.findMany({
-        where:   { isActive: true, OR: [{ isFeatured: true }, { featuredByAdmin: true }], AND: listWhere(scope) },
+        where:   { isActive: true, AND: [FEATURED_WHERE, listWhere(scope)] },
         orderBy: [{ rankScore: 'desc' }, { id: 'asc' }],
         select:  { id: true },
         take:    CANDIDATES,
@@ -45,7 +45,7 @@ async function readProducts(scope: ShopScope) {
       })
     }
     const featured = await prisma.product.findMany({
-      where:   { isActive: true, isFeatured: true, AND: listWhere(scope) },
+      where:   { isActive: true, AND: [FEATURED_WHERE, listWhere(scope)] },
       orderBy: { createdAt: 'desc' },
       select:  PUBLIC_CARD_SELECT,
       take: 8,

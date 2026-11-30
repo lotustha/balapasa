@@ -12,6 +12,18 @@ export const NO_PLATFORM_MESSAGE =
   'Run scripts/vendor/migrate-platform.mjs first if this store should have shops.'
 
 /**
+ * What to say when products with no shop are counted after the commit. The run itself left
+ * none (it would have rolled back), so these were created meanwhile, by the build still
+ * serving during a deploy. Not a failure: the storefront reads a product with no shop as the
+ * house shop's, and the script's exit code stays 0 so the deploy goes on to the new build.
+ */
+export function leftoverWarning(count) {
+  if (!(count > 0)) return null
+  return `WARNING: ${count} product${count === 1 ? ' was' : 's were'} created with no shop while this ran. ` +
+    "The storefront treats it as the house shop's; the next run gives it one."
+}
+
+/**
  * state: {
  *   platformVendor: boolean,
  *   house:  null | { id, backfilledAt: Date | null },    // the platform vendor's `trendwave` shop

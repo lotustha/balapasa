@@ -77,3 +77,19 @@ test('a database with no balapasa shop still backfills the house shop', () => {
 test('the house tier is one constant, Top', () => {
   assert.equal(HOUSE_TIER, 'TOP')
 })
+
+test('a product left with no shop after the commit is a warning, never a failed deploy', async () => {
+  const { leftoverWarning } = await import('./assign-products-plan.mjs')
+  assert.equal(leftoverWarning(0), null)
+  assert.equal(
+    leftoverWarning(1),
+    'WARNING: 1 product was created with no shop while this ran. The storefront treats it as the house shop\'s; the next run gives it one.',
+  )
+  assert.match(leftoverWarning(3), /^WARNING: 3 products were created with no shop while this ran\./)
+
+  const fs = await import('node:fs')
+  const source = fs.readFileSync(new URL('./assign-products.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const afterCommit = source.slice(source.indexOf("await db.query('COMMIT')"), source.indexOf('try {\n  await main()'))
+  assert.match(afterCommit, /leftoverWarning\(await report\(\)\)/)
+  assert.equal(afterCommit.includes('process.exitCode'), false, 'the work is committed: the exit code stays 0')
+})

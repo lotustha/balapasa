@@ -19,8 +19,10 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT },
     })
     if (!product) return Response.json({ error: 'Not found' }, { status: 404 })
+    // One load for the whole answer: a route handler has no per-request cache.
+    const scope = await getShopScope()
     // A product of a shop the public cannot see is answered like a missing one. Staff get it.
-    if (!(await callerCanOpen(product))) return Response.json({ error: 'Product not found' }, { status: 404 })
+    if (!(await callerCanOpen(product, scope))) return Response.json({ error: 'Product not found' }, { status: 404 })
     // canReview: logged-in (bearer/cookie) customer who has had an order for this
     // product delivered. Lets the mobile app gate the rating UI from one call.
     const me = await getCurrentUser().catch(() => null)
@@ -45,7 +47,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
         const comps = await prisma.product.findMany({
           where: {
             id: { in: items.map(i => i.componentProductId) },
-            ...(everyPart ? {} : { AND: listShopWhere(await getShopScope()) }),
+            ...(everyPart ? {} : { AND: listShopWhere(scope) }),
           },
           select: { id: true, name: true, images: true, price: true, salePrice: true },
         })
@@ -72,7 +74,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true } })
       : null
     const row: DetailRow = { ...product, ...staffOnly }
-    const takingOrders = blockFor(await getShopScope(), product.shopId) === null
+    const takingOrders = blockFor(scope, product.shopId) === null
     return Response.json(toPublicDetail(row, { takingOrders, staff, canReview, bundleComponents, route: 'id' }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })

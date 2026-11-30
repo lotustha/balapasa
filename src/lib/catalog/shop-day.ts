@@ -1,6 +1,8 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
-import { BUYER_DAILY_CAP, isOverLimit, nepalDay, orderIsReal } from '@/lib/catalog/shop-state'
+import {
+  BUYER_DAILY_CAP, isOverLimit, nepalDay, orderIsReal, ordersToPromote, placedRecently, shopsToRelease,
+} from '@/lib/catalog/shop-state'
 
 // The per-day counter behind a shop's daily order limit. It is kept by order, so it can
 // be neither drained nor padded: one row per shop and order, written once, and one buyer
@@ -43,13 +45,35 @@ export async function recordShopOrder(
 /**
  * Takes an order out of the shop's count. True when a row of today's Nepal day was
  * removed; a row of an earlier day is left alone, because yesterday is not rewritten.
+ *
+ * A counted row that goes frees one of its buyer's places: the buyer's oldest order of that
+ * shop and day that was recorded without counting takes it, so three real orders with one
+ * cancelled still count twice. (Two inserts of one buyer in the same instant can both count:
+ * the limit is a brake, not a lock.)
  */
 export async function releaseShopOrder(shopId: string, orderId: string, at: Date = new Date()): Promise<boolean> {
-  const removed = await prisma.$executeRaw`
+  const day = nepalDay(at)
+  const removed = await prisma.$queryRaw<{ buyer_key: string | null; counted: boolean }[]>`
     DELETE FROM shop_day_orders
-     WHERE shop_id = ${shopId} AND order_id = ${orderId} AND day = ${nepalDay(at)}
+     WHERE shop_id = ${shopId} AND order_id = ${orderId} AND day = ${day}
+    RETURNING buyer_key, counted
   `
-  return removed > 0
+  const gone = removed[0]
+  if (gone?.counted && gone.buyer_key !== null) {
+    const rest = await prisma.$queryRaw<{ order_id: string; counted: boolean }[]>`
+      SELECT order_id, counted FROM shop_day_orders
+       WHERE shop_id = ${shopId} AND day = ${day} AND buyer_key = ${gone.buyer_key}
+       ORDER BY created_at, order_id
+    `
+    const promote = ordersToPromote(rest.map(r => ({ orderId: r.order_id, counted: r.counted })))
+    if (promote.length > 0) {
+      await prisma.$executeRaw`
+        UPDATE shop_day_orders SET counted = TRUE
+         WHERE shop_id = ${shopId} AND day = ${day} AND order_id = ANY(${promote}::text[])
+      `
+    }
+  }
+  return removed.length > 0
 }
 
 /**
@@ -58,13 +82,23 @@ export async function releaseShopOrder(shopId: string, orderId: string, at: Date
  * real any more (cancelled, or put back to pending and unpaid) is released. A product
  * with no shop counts for the house shop; without a house shop nothing is counted.
  *
+ * An order is recorded on the day it is settled, and only when it was placed today or
+ * yesterday (placedRecently): an older order with no row became real on a day that is over,
+ * so marking last week's orders delivered does not fill today. A row that exists is never moved.
+ *
+ * It follows the order's items as well: a shop the order has a row for today and holds
+ * nothing of any more (staff changed the items) is released.
+ *
  * Best effort by contract: a failure is logged and never reaches the caller.
  */
 export async function settleOrderCount(orderId: string, at: Date = new Date()): Promise<void> {
   try {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { status: true, paymentStatus: true, userId: true, phone: true, items: { select: { productId: true } } },
+      select: {
+        status: true, paymentStatus: true, userId: true, phone: true, createdAt: true,
+        items: { select: { productId: true } },
+      },
     })
     if (!order) return
 
@@ -75,16 +109,27 @@ export async function settleOrderCount(orderId: string, at: Date = new Date()): 
     if (!house) return
 
     const productIds = [...new Set(order.items.map(i => i.productId))]
-    if (productIds.length === 0) return
-    const products = await prisma.product.findMany({ where: { id: { in: productIds } }, select: { shopId: true } })
+    const products = productIds.length
+      ? await prisma.product.findMany({ where: { id: { in: productIds } }, select: { shopId: true } })
+      : []
     const shopIds = [...new Set(products.map(p => p.shopId ?? house.id))]
+    const held = (await prisma.$queryRaw<{ shop_id: string }[]>`
+      SELECT shop_id FROM shop_day_orders WHERE order_id = ${orderId} AND day = ${nepalDay(at)}
+    `).map(r => r.shop_id)
 
     if (orderIsReal(order)) {
-      const digits = (order.phone ?? '').replace(/\D/g, '')
-      const buyerKey = order.userId ? order.userId : digits ? `phone:${digits}` : null
-      for (const shopId of shopIds) await recordShopOrder(shopId, orderId, { buyerKey, at })
+      if (placedRecently(order.createdAt, at)) {
+        const digits = (order.phone ?? '').replace(/D/g, '')
+        const buyerKey = order.userId ? order.userId : digits ? `phone:${digits}` : null
+        for (const shopId of shopIds) await recordShopOrder(shopId, orderId, { buyerKey, at })
+      }
+      // Only when every product of the order was found: the shop of a deleted product is not
+      // known, so its row stays.
+      if (products.length === productIds.length) {
+        for (const shopId of shopsToRelease(held, shopIds)) await releaseShopOrder(shopId, orderId, at)
+      }
     } else {
-      for (const shopId of shopIds) await releaseShopOrder(shopId, orderId, at)
+      for (const shopId of new Set([...shopIds, ...held])) await releaseShopOrder(shopId, orderId, at)
     }
   } catch (e) {
     console.error('[shop-day] settleOrderCount failed', orderId, e)

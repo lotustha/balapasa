@@ -41,15 +41,17 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
   const now = new Date()
   const day = nepalDay(now)
   const [rows, setting] = await Promise.all([
-    // Archived shops are never public, so they are not read. The house shop is read
-    // whatever its status: leaving it out would put the store in legacy mode.
+    // A seller's archived shop is never public, so it is not read. The house shop is read
+    // whatever its status: leaving it out would put the store in legacy mode. So is every
+    // platform shop: a removed one is hidden like any archived shop, and its products stay
+    // the platform's for staff to edit or delete (platformShopIds).
     prisma.$queryRaw<ShopRow[]>`
       SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
              s.catalog_synced_at, s.catalog_backfilled_at,
              v.status::text AS vendor_status, v.is_platform
         FROM shops s
         JOIN vendors v ON v.id = s.vendor_id
-       WHERE s.status <> 'ARCHIVED' OR s.slug = 'trendwave'
+       WHERE s.status <> 'ARCHIVED' OR s.slug = 'trendwave' OR v.is_platform
        ORDER BY s.created_at, s.id
     `,
     prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`,
@@ -132,6 +134,13 @@ export function orderableWhere(scope: ShopScope): Prisma.ProductWhereInput {
   return { isActive: true, OR: shopIn(scope.orderShopIds, scope.noShop.orderable) }
 }
 
+/**
+ * "Featured": flagged by a shop's catalog run, or picked by the admin. One filter, so a list
+ * of featured products and the `isFeatured` the API reports for a product cannot disagree.
+ * Callers put it in their `AND`.
+ */
+export const FEATURED_WHERE: Prisma.ProductWhereInput = { OR: [{ isFeatured: true }, { featuredByAdmin: true }] }
+
 /** No shop, or a platform shop: what staff tools may write. Says nothing about active. */
 export function platformProductWhere(scope: ShopScope): Prisma.ProductWhereInput {
   return { OR: shopIn(scope.platformShopIds, true) }
@@ -185,10 +194,11 @@ export async function shopNameFor(scope: ShopScope, shopId: string | null): Prom
 /**
  * Whether this request may be answered about one product, by id or slug: canOpen, or the
  * caller is staff. The login is read only when the product would otherwise be refused, so
- * an ordinary request for a visible product reads no cookie.
+ * an ordinary request for a visible product reads no cookie. A route handler that already
+ * holds the scope passes it: React's cache() does not memoise there, so each getShopScope()
+ * would be a fresh load.
  */
-export async function callerCanOpen(product: { shopId: string | null; isActive: boolean }): Promise<boolean> {
-  const scope = await getShopScope()
-  if (canOpen(scope, product)) return true
+export async function callerCanOpen(product: { shopId: string | null; isActive: boolean }, scope?: ShopScope): Promise<boolean> {
+  if (canOpen(scope ?? await getShopScope(), product)) return true
   return hasRole((await getCurrentUser().catch(() => null))?.role, 'STAFF')
 }
