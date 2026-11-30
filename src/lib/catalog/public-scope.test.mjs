@@ -12,19 +12,38 @@ const src = path => readFileSync(root + path, 'utf8').replace(/\r\n/g, '\n')
 
 const LIST = [
   'src/app/api/products/route.ts',
-  'src/app/api/products/trending/route.ts',
   'src/app/api/categories/route.ts',
-  'src/app/api/deals/route.ts',
   'src/app/api/promotions/route.ts',
   'src/app/(shop)/layout.tsx',
   'src/components/shop/ProductsListing.tsx',   // the body of /products
   'src/lib/catalog/listing.ts',                // the ranked lists
   'src/components/shop/ProductView.tsx',       // the body of a product page
-  'src/app/(shop)/deals/page.tsx',
   'src/components/home/NewlyAddedProducts.tsx',
   'src/components/home/FeaturedProducts.tsx',
   'src/lib/back-in-stock.ts',
+  'src/lib/catalog/home-market.ts',            // deals, trending, best-selling categories, category rows
 ]
+
+// Files whose list reads moved into src/lib/catalog/home-market.ts: each takes the scope and
+// hands it to the shared read, which is in LIST above.
+const SHARED_READ = {
+  'src/app/api/products/trending/route.ts': /\btrending\(scope\)/,
+  'src/app/api/categories/route.ts': /\btopCategories\(scope, limit\)/,
+  'src/app/api/deals/route.ts': /\bdealOfDay\(scope\)/,
+  'src/app/(shop)/deals/page.tsx': /getShopScope\(\)\.then\(scope => flashDeals\(scope, DEALS_SHOWN\)\)/,
+}
+
+test('the reads moved into home-market.ts are called with the scope', () => {
+  for (const [file, call] of Object.entries(SHARED_READ)) {
+    const text = src(file)
+    assert.match(text, /from '@\/lib\/catalog\/scope'/, `${file} does not import the scope`)
+    assert.match(text, /from '@\/lib\/catalog\/home-market'/, `${file} does not use the shared read`)
+    assert.match(text, call, `${file} does not pass the scope to the shared read`)
+  }
+  // Every query there takes the list filter: one listWhere or listSql per read.
+  const shared = src('src/lib/catalog/home-market.ts')
+  assert.ok((shared.match(/\blist(Where|Sql)\(scope/g) ?? []).length >= 7, 'every read in home-market.ts uses the list filter')
+})
 
 const BY_ID = [
   'src/app/api/products/[id]/route.ts',
@@ -130,7 +149,7 @@ test('the admin screens that used the public list now ask for staff mode', () =>
 
 test('no public file filters products by is_active without the scope beside it', () => {
   // Raw SQL in public code that reads products must carry the scope's SQL twin.
-  for (const file of ['src/app/api/categories/route.ts']) {
+  for (const file of ['src/app/api/categories/route.ts', 'src/lib/catalog/home-market.ts']) {
     const text = src(file)
     for (const m of text.matchAll(/p\.is_active = true[^\n]*/g)) {
       assert.match(m[0], /listSql\(scope, 'p'\)/, `${file}: ${m[0]}`)
