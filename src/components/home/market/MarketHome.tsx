@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import type { MarketSection } from '@/lib/theme/presets'
@@ -27,6 +27,8 @@ import type { HomeShop, MarketHomeData } from './types'
 // recently-viewed row, the last before the facts. Loaded only in this layout (HomeSections imports
 // it with next/dynamic), so Classic visitors never download it.
 
+const noSubscribe = () => () => {}
+
 function noteStore(): Storage | null {
   try { return window.localStorage } catch { return null }
 }
@@ -39,25 +41,40 @@ const HOLD_SCRIPT = `try{if(localStorage.getItem(${JSON.stringify(FOLLOWS_KEY)})
 /** "From shops you follow": up to eight new products of the shops this shopper follows. */
 function FollowedRow() {
   const [products, setProducts] = useState<CardProduct[] | null>(null)
+  const slot = useRef<HTMLDivElement>(null)
+  // true while the server renders and while the browser hydrates its HTML; false after.
+  const fromServer = useSyncExternalStore(noSubscribe, () => false, () => true)
 
   useEffect(() => {
     let active = true
+    // Nothing to show: the place held for the row (a stale note) is given back at once.
+    const release = () => slot.current?.removeAttribute('data-mk-hold')
     fetch(`/api/follows/products?limit=${FOLLOWED_ROW}`, { cache: 'no-store' })
-      .then(res => (res.ok ? res.json() : null))
+      .then(async res => {
+        // Signed out is an empty answer, as is following nobody: the note is cleared. A failure
+        // (the network, the server) keeps the note for next time.
+        if (res.status === 401) return { products: [] }
+        return res.ok ? res.json() : null
+      })
       .then(data => {
         if (!active) return
         const row = readFollowedRow<CardProduct>(data)
-        // An answer (signed out, or following nobody, is an empty one) sets the note; a failure does not.
         if (data) followsNote.write(noteStore(), row.length > 0)
+        if (row.length === 0) release()
         setProducts(row)
       })
-      .catch(() => { if (active) setProducts([]) })
+      .catch(() => {
+        if (!active) return
+        release()
+        setProducts([])
+      })
     return () => { active = false }
   }, [])
 
   return (
-    <div className="mk-fol-slot" data-mk-followed="" suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: HOLD_SCRIPT }} />
+    <div ref={slot} className="mk-fol-slot" data-mk-followed="" suppressHydrationWarning>
+      {/* In the server's HTML only: React drops it after hydration and never creates it on a client render. */}
+      {fromServer && <script dangerouslySetInnerHTML={{ __html: HOLD_SCRIPT }} />}
       {products && products.length > 0 && (
         <section className="mk-wrap mk-home-sec" aria-labelledby="mk-followed-h">
           <SectionHead id="mk-followed-h" title="From shops you follow" href="/account/following" linkLabel="Manage" />
