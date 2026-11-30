@@ -15,6 +15,10 @@ import Shelf from '@/components/market/Shelf'
 import ShopMark, { type MarkShop } from '@/components/shop/ShopMark'
 import Awning from '@/components/shop/Awning'
 import ShopSign from '@/components/shop/ShopSign'
+import ProductCard from '@/components/ui/ProductCard'
+import ProductRow from '@/components/market/ProductRow'
+import { ToastProvider } from '@/components/market/Toast'
+import { PUBLIC_CARD_SELECT, toCard, type CardProduct, type PublicShop } from '@/lib/catalog/public-product'
 import KitDemos from './KitDemos'
 
 // The look kit: every Marketplace primitive on one page, in the store's published theme (the
@@ -46,6 +50,21 @@ function Block({ id, title, note, children }: { id: string; title: string; note?
       {children}
     </section>
   )
+}
+
+/** Real products of this store, for the card samples' pictures, prices and ratings. */
+async function sampleProducts(): Promise<CardProduct[]> {
+  try {
+    const rows = await prisma.product.findMany({
+      where: { isActive: true, images: { isEmpty: false } },
+      orderBy: { createdAt: 'asc' },
+      take: 6,
+      select: PUBLIC_CARD_SELECT,
+    })
+    return rows.map(r => toCard(r, { marketplace: true, tracked: true }))
+  } catch {
+    return []
+  }
 }
 
 async function sampleShop(): Promise<MarkShop | null> {
@@ -100,6 +119,31 @@ export default async function LookKitPage() {
     { label: 'The last hour', endsAt: at(14 * 60_000 + 7_000) },
     { label: 'Already over', endsAt: at(-60_000) },
   ]
+
+  // The card in every state, built on real products of this store (their names, pictures, prices
+  // and ratings); only the state each sample shows is set here.
+  const products = await sampleProducts()
+  const logoShop: PublicShop = { id: 'kit-logo', name: local.name, slug: local.slug, logo: local.logo, accent: local.accent ?? null }
+  const longShop: PublicShop = { id: 'kit-long', name: 'Pokhara Handmade Paper and Lokta Crafts Collective', slug: 'kit-long-shop', logo: null, accent: 'teal' }
+  const pick = (i: number): CardProduct | null => products.length ? products[i % products.length] : null
+  const cards: { label: string; product: CardProduct; rank?: number; sponsored?: boolean }[] = []
+  const add = (label: string, i: number, over: Partial<CardProduct>, extra: { rank?: number; sponsored?: boolean } = {}) => {
+    const base = pick(i)
+    if (base) cards.push({ label, product: { ...base, id: `${base.id}`, ...over }, ...extra })
+  }
+  add('Plain', 0, { salePrice: null, isNew: false, stock: 9 })
+  add('On sale, with an end', 1, { salePrice: Math.round((pick(1)?.price ?? 0) * 0.78), saleEndsAt: timers[1].endsAt, stock: 9 })
+  add('On sale, no end', 2, { salePrice: Math.round((pick(2)?.price ?? 0) * 0.85), saleEndsAt: undefined, stock: 9 })
+  add('New', 3, { salePrice: null, isNew: true, stock: 9 })
+  add('Sold out', 4, { stock: 0, trackInventory: true })
+  add('No reviews', 5, { reviewCount: 0, rating: 0, salePrice: null, stock: 9 })
+  add('Long name', 0, { name: `${pick(0)?.name ?? ''} with a much longer name that runs past two lines on a phone`, stock: 9 })
+  add('Long shop name', 1, { shop: longShop, salePrice: null, stock: 9 })
+  add('Shop with an uploaded logo', 2, { shop: logoShop, stock: 9 })
+  add('No picture', 3, { images: [], stock: 9 })
+  add('Ranked', 4, { stock: 9 }, { rank: 1 })
+  add('Sponsored', 5, { stock: 9 }, { sponsored: true })
+  add('Sale already over', 0, { salePrice: Math.round((pick(0)?.price ?? 0) * 0.8), saleEndsAt: timers[3].endsAt, stock: 9 })
 
   return (
     <div className="mk:max-w-[1280px] mk:mx-auto mk:px-4 sm:mk:px-6 mk:py-6 mk:flex mk:flex-col mk:gap-5 mk:bg-mk-bg mk:text-mk-ink">
@@ -213,6 +257,37 @@ export default async function LookKitPage() {
           ))}
         </ul>
       </Block>
+
+      <ToastProvider>
+        <section aria-labelledby="kit-cards" className="mk:flex mk:flex-col" data-kit-cards="">
+          <SectionHead id="kit-cards" title="Product cards" />
+          <p className="mk:text-mk-muted mk:text-sm mk:mb-3 mk:max-w-prose">
+            Real products of this store, each set to one state. Two to a row on a phone. The heart and the add button work.
+          </p>
+          {cards.length === 0 ? (
+            <p className="mk:text-sm">There are no active products with a picture on this database.</p>
+          ) : (
+            <ul className="mk-grid">
+              {cards.map(c => (
+                <li key={c.label} className="mk:flex mk:flex-col mk:gap-1 mk:min-w-0">
+                  <span className="mk:text-xs mk:text-mk-muted">{c.label}</span>
+                  <ProductCard product={c.product} rank={c.rank} sponsored={c.sponsored} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {cards.length > 0 && (
+            <>
+              <h3 className="mk:font-heading mk:font-bold mk:text-[15px] mk:mt-5 mk:mb-2">The row form</h3>
+              <ul className="mk:grid lg:mk:grid-cols-2 mk:gap-2.5">
+                {cards.filter(c => ['On sale, with an end', 'Sold out', 'No picture', 'Long name'].includes(c.label)).map(c => (
+                  <li key={c.label}><ProductRow product={c.product} /></li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </ToastProvider>
 
       <section aria-labelledby="kit-shelf" className="mk:flex mk:flex-col">
         <SectionHead id="kit-shelf" title="A shelf" href={KIT} aside={<Countdown endsAt={timers[1].endsAt} />} />

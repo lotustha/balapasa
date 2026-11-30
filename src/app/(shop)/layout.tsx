@@ -3,6 +3,7 @@ import type { ChromeCategory } from '@/components/market/CategoryBar'
 import Footer from '@/components/layout/Footer'
 import BottomNav from '@/components/layout/BottomNav'
 import ScrollReset from '@/components/layout/ScrollReset'
+import ToastFrame from '@/components/layout/ToastFrame'
 import ThemeProvider from '@/components/theme/ThemeProvider'
 import { getActiveTheme } from '@/lib/theme/server'
 import PreviewLookBand from '@/components/market/PreviewLookBand'
@@ -70,6 +71,8 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   const storefront = (
     <ThemeProvider theme={active.theme} serverPreview={active.preview}>
     <ProductContextProvider>
+    {/* The Marketplace layout's notes; in Classic this renders its children and nothing else. */}
+    <ToastFrame>
       <FacebookPixel />
       <GoogleAnalytics gaId={settings.gaMeasurementId} />
       <CustomHeadCode code={settings.customHeadCode} />
@@ -123,6 +126,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
       </div>
       <BottomNav {...marketChrome} />
       <WhatsAppButton />
+    </ToastFrame>
     </ProductContextProvider>
     </ThemeProvider>
   )

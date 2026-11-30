@@ -1208,3 +1208,221 @@
   [data-shell="marketplace"] .mk-ft-col { display: block; }
   [data-shell="marketplace"] .mk-ft-base { border-top: 1px solid var(--mk-line); }
 }
+
+/* ── The product card (MarketCard) and its row form (ProductRow) ────────────────────────────
+   An article on the surface inside a 1px line. The picture and the name are links; the heart
+   (top right) and the add button (bottom right of the picture) are 44px buttons beside them.
+   Every line has a fixed height or a minimum, so a card never grows after load: the name is
+   two lines tall whatever its length, the timer line is drawn by the server at its final height,
+   the rating line holds "No reviews yet". */
+[data-shell="marketplace"] .mk-pc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-pc-top { position: relative; }
+[data-shell="marketplace"] .mk-pc-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--mk-sunk);
+}
+[data-shell="marketplace"] .mk-pc-media .mk-pc-img { object-fit: cover; }
+[data-shell="marketplace"] .mk-pc-ph {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--mk-muted);
+}
+[data-shell="marketplace"] .mk-pc-ph svg { width: 36%; height: 36%; stroke-width: 1.25; }
+/* Sold out: the picture is dimmed; the badge says it in words, so colour is not alone. */
+[data-shell="marketplace"] .mk-pc-sold .mk-pc-media > * { opacity: 0.5; }
+
+[data-shell="marketplace"] .mk-pc-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 3px 7px;
+  border-radius: var(--mk-r-sm);
+  background: var(--mk-deal-bg);
+  color: var(--mk-deal-fg);
+  font: 700 12px / 1.2 var(--th-font-body);
+  pointer-events: none;
+}
+[data-shell="marketplace"] .mk-pc-badge-new { background: var(--th-ink); color: var(--th-surface); }
+[data-shell="marketplace"] .mk-pc-badge-out {
+  background: var(--th-surface);
+  color: var(--th-ink);
+  border: 1px solid var(--mk-line-strong);
+}
+[data-shell="marketplace"] .mk-pc-rank {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  padding-inline: 6px;
+  border-radius: 0 0 var(--mk-r-sm) 0;
+  background: var(--th-ink);
+  color: var(--th-surface);
+  font: 800 14px / 1 var(--th-font-heading);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* The heart and the add button: 44px to the finger, a smaller drawn shape inside. */
+[data-shell="marketplace"] .mk-pc-wish,
+[data-shell="marketplace"] .mk-pc-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-pc-top .mk-pc-wish { position: absolute; right: 2px; top: 2px; }
+[data-shell="marketplace"] .mk-pc-top .mk-pc-add { position: absolute; right: 2px; bottom: 2px; }
+[data-shell="marketplace"] .mk-pc-wish { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-pc-wish > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--mk-line-strong);
+  border-radius: 50%;
+  background: var(--th-surface);
+  transition: transform 150ms;
+}
+[data-shell="marketplace"] .mk-pc-wish:hover > span { border-color: var(--th-ink); }
+/* Saved: the heart is filled (a shape, not only a colour). */
+[data-shell="marketplace"] .mk-pc-wish[aria-pressed="true"] svg { fill: currentColor; }
+[data-shell="marketplace"] .mk-pc-wish:active > span { transform: scale(0.9); }
+[data-shell="marketplace"] .mk-pc-add > span {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--mk-action-line);
+  border-radius: var(--mk-r-sm);
+  background: var(--mk-action);
+  color: var(--mk-on-action);
+  transition: background-color 150ms, transform 150ms;
+}
+[data-shell="marketplace"] .mk-pc-top .mk-pc-add > span { box-shadow: 0 0 0 2px var(--th-surface); }
+[data-shell="marketplace"] .mk-pc-add:hover > span { background: color-mix(in srgb, var(--mk-action) 88%, var(--mk-on-action)); }
+[data-shell="marketplace"] .mk-pc-add:active > span { transform: scale(0.92); }
+[data-shell="marketplace"] .mk-pc-wish:focus-visible,
+[data-shell="marketplace"] .mk-pc-add:focus-visible { outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-shell="marketplace"] .mk-pc-wish > span,
+  [data-shell="marketplace"] .mk-pc-add > span { transition: none; transform: none; }
+}
+
+[data-shell="marketplace"] .mk-pc-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px 8px;
+}
+[data-shell="marketplace"] .mk-pc-sp {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border: 1px solid var(--mk-line-strong);
+  border-radius: min(4px, var(--mk-r-sm));
+  color: var(--mk-muted);
+  font: 600 12px / 1.3 var(--th-font-body);
+}
+/* The name: two lines tall always (and a 44px target), cut after two. */
+[data-shell="marketplace"] .mk-pc-name {
+  display: block;
+  min-height: 44px;
+  color: var(--th-ink);
+  font: 500 13.5px / 1.35 var(--th-font-body);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+[data-shell="marketplace"] .mk-pc-name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+[data-shell="marketplace"] .mk-pc-name:hover > span { text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-pc-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+[data-shell="marketplace"] .mk-pc-now { font: 700 16px / 1.3 var(--th-font-body); }
+[data-shell="marketplace"] .mk-pc-was { color: var(--mk-muted); font-size: 12.5px; }
+[data-shell="marketplace"] .mk-pc-timer { display: flex; min-width: 0; height: 24px; }
+[data-shell="marketplace"] .mk-pc-rate {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 18px;
+  margin: 0;
+  color: var(--mk-muted);
+  font-size: 12.5px;
+}
+[data-shell="marketplace"] .mk-pc-rate b { color: var(--th-ink); font-weight: 700; }
+[data-shell="marketplace"] .mk-pc-rate svg { flex: none; color: var(--mk-star); fill: currentColor; }
+[data-shell="marketplace"] .mk-pc-foot { display: flex; align-items: center; min-width: 0; margin-top: auto; }
+
+/* The shop line (ShopLine's Marketplace form): the 18px letters and the name, a 44px link. */
+[data-shell="marketplace"] .mk-shopline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  color: var(--mk-muted);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-pc-foot .mk-shopline { margin-block: -8px -8px; }
+[data-shell="marketplace"] .mk-shopline-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-shell="marketplace"] .mk-shopline:hover .mk-shopline-name { color: var(--th-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The row form: picture 88px on the left, the card's content on the right. */
+[data-shell="marketplace"] .mk-pl {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-pl-pic { position: relative; }
+[data-shell="marketplace"] .mk-pl-b > .mk-shopline { margin-block: -6px -10px; }
+[data-shell="marketplace"] .mk-pl-pic .mk-pc-media { border-radius: var(--mk-r-sm); }
+[data-shell="marketplace"] .mk-pl-pic .mk-pc-badge { left: 4px; top: 4px; padding: 2px 5px; }
+[data-shell="marketplace"] .mk-pl-b { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+[data-shell="marketplace"] .mk-pl-f { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+[data-shell="marketplace"] .mk-pl-act { display: flex; align-items: center; gap: 2px; margin-right: -6px; }
+[data-shell="marketplace"] .mk-pc-note { margin-right: 4px; color: var(--mk-muted); font: 600 12.5px / 1.2 var(--th-font-body); white-space: nowrap; }

@@ -156,6 +156,52 @@ test('the card carries trackInventory only when asked and its sale price as stor
   assert.equal(toCard(listRow({ featuredByAdmin: true }), { marketplace: false, tracked: false }).isFeatured, true)
 })
 
+test('a card asked for without the sale window is what it was', () => {
+  const rows = [
+    listRow(),
+    listRow({ salePriceExpiresAt: hours(-1) }),
+    listRow({ salePriceStartsAt: hours(2), salePriceExpiresAt: hours(5) }),
+    listRow({ salePriceExpiresAt: hours(5) }),
+  ]
+  for (const row of rows) {
+    for (const opts of [{ marketplace: false, tracked: false }, { marketplace: true, tracked: true }]) {
+      const card = toCard(row, opts)
+      assert.ok(!('saleEndsAt' in card))
+      assert.equal(card.salePrice, 900)
+      assert.deepEqual(card, toCard(row, { ...opts, now }))
+    }
+  }
+})
+
+test('with it, a live sale carries its end and a sale outside its dates is left out', () => {
+  const win = (row, over = {}) => toCard(row, { marketplace: false, tracked: false, saleWindow: true, now, ...over })
+  // Live, with an end: the price and its end as an ISO time.
+  const live = win(listRow({ salePriceStartsAt: hours(-3), salePriceExpiresAt: hours(5) }))
+  assert.equal(live.salePrice, 900)
+  assert.equal(live.saleEndsAt, hours(5).toISOString())
+  // Live, with no end: the price, no end.
+  const open = win(listRow())
+  assert.equal(open.salePrice, 900)
+  assert.ok(!('saleEndsAt' in open))
+  // Over, or not started: no sale price and no end.
+  for (const row of [
+    listRow({ salePriceExpiresAt: hours(-1) }),
+    listRow({ salePriceExpiresAt: now }),
+    listRow({ salePriceStartsAt: hours(2), salePriceExpiresAt: hours(5) }),
+  ]) {
+    const card = win(row)
+    assert.equal(card.salePrice, null)
+    assert.ok(!('saleEndsAt' in card))
+  }
+  // No sale price, or one that is not lower: nothing to time.
+  assert.ok(!('saleEndsAt' in win(listRow({ salePrice: null, salePriceExpiresAt: hours(5) }))))
+  assert.ok(!('saleEndsAt' in win(listRow({ salePrice: 1200, salePriceExpiresAt: hours(5) }))))
+  // Everything else on the card is as without the window.
+  const rest = { ...live }
+  delete rest.saleEndsAt
+  assert.deepEqual(rest, toCard(listRow({ salePriceStartsAt: hours(-3), salePriceExpiresAt: hours(5) }), { marketplace: false, tracked: false }))
+})
+
 // ── The selects ──────────────────────────────────────────────────────────────
 
 test('the select never names a private column', () => {

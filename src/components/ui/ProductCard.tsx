@@ -4,6 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import dynamic from 'next/dynamic'
 import { Heart, ShoppingCart, Star, Zap } from 'lucide-react'
 import { useCart } from '@/context/CartContext'
 import { formatPrice, discountPercent } from '@/lib/utils'
@@ -16,10 +17,34 @@ import ShopLine from '@/components/shop/ShopLine'
 // What a card receives is defined with the public product shape (toCard builds it).
 export type Product = CardProduct
 
+// The Marketplace card is its own chunk, loaded only where that layout is in force, so Classic
+// visitors do not download it. Rendered on the server too (ssr is on by default).
+const MarketCard = dynamic(() => import('@/components/market/MarketCard'))
+
+/**
+ * A product card. In the Marketplace layout it is MarketCard, which alone reads `rank`, `noShop`
+ * and `sponsored`; otherwise it is exactly today's card, in the theme's four variants.
+ */
+export default function ProductCard({ rank, noShop, sponsored, ...props }: {
+  product: Product
+  priority?: boolean
+  linkBase?: string
+  /** Marketplace only: 1 to 5 in the trending row. */
+  rank?: number
+  /** Marketplace only: no shop line (a shop's own page). */
+  noShop?: boolean
+  /** Marketplace only: a card piece 4 marks as paid for. */
+  sponsored?: boolean
+}) {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') return <MarketCard {...props} rank={rank} noShop={noShop} sponsored={sponsored} />
+  return <ClassicCard {...props} />
+}
+
 // Without `shop` on the product and without `linkBase` the card's markup is what it always
 // was. With the marketplace on the product carries its shop, and the card names it under the
 // price; `linkBase` keeps the link inside the admin preview.
-export default function ProductCard({ product: p, priority = false, linkBase }: { product: Product; priority?: boolean; linkBase?: string }) {
+function ClassicCard({ product: p, priority = false, linkBase }: { product: Product; priority?: boolean; linkBase?: string }) {
   const router = useRouter()
   const href = productHref(linkBase, p.slug)
   // A seller's product cannot be ordered yet: the card opens its page and offers no add-to-cart.
