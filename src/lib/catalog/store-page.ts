@@ -90,6 +90,35 @@ export function logoSrc(logo: string | null | undefined): string | null {
   return /^https:\/\//i.test(logo) ? logo : null
 }
 
+// ── The home page's two rows ─────────────────────────────────────────────────
+
+/** How many shops the home page's "Featured shops" row holds. */
+export const FEATURED_SHOPS_ROW = 8
+/** How many products the home page's "From shops you follow" row holds. */
+export const FOLLOWED_ROW = 8
+
+/**
+ * The shops of the "Featured shops" row, in the order given: none with the marketplace off,
+ * none when fewer than two shops are visible (one shop is not a row), and never more than eight.
+ */
+export function featuredShopsRow<T>(marketplace: boolean, shops: readonly T[]): T[] {
+  if (!marketplace || shops.length < 2) return []
+  return shops.slice(0, FEATURED_SHOPS_ROW)
+}
+
+/**
+ * What GET /api/follows/products answered, as the home row reads it: its product cards, or
+ * nothing for any other body (an error, a signed-out or empty answer).
+ */
+export function readFollowedRow<T extends { id: string; slug: string }>(raw: unknown): T[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+  const list = (raw as { products?: unknown }).products
+  if (!Array.isArray(list)) return []
+  const cards = list.filter((p): p is T =>
+    !!p && typeof p === 'object' && typeof (p as { id?: unknown }).id === 'string' && typeof (p as { slug?: unknown }).slug === 'string')
+  return cards.slice(0, FOLLOWED_ROW)
+}
+
 /** The sitemap's shop addresses: the directory and each visible shop, and nothing with the marketplace off. */
 export function shopSitemapPaths(marketplace: boolean, slugs: readonly string[]): string[] {
   if (!marketplace) return []

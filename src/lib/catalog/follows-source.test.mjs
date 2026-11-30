@@ -71,7 +71,7 @@ test('products from followed shops come from open shops only, and only with the 
   assert.match(text, /new Set\(scope\.listShopIds\)/)
   assert.match(text, /rankedRow\(/)
   assert.match(text, /AND: listWhere\(scope\)/)
-  assert.match(text, /toCard\(row, \{ marketplace: true, tracked: true \}\)/)
+  assert.match(text, /toCard\(row, \{ marketplace: true, tracked: true, platformShopIds: scope\.platformShopIds \}\)/)
 })
 
 test('no caller of the ranked list passes an empty followed list literally', () => {

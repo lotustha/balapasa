@@ -104,9 +104,15 @@ export const HOME_SECTIONS = {
   deals:      'Flash deals',
   trust:      'Trust bar (delivery, returns, support)',
   newsletter: 'Newsletter sign-up',
+  featuredShops: 'Featured shops',
+  followedShops: 'From shops you follow',
 } as const
 export type HomeSection = keyof typeof HOME_SECTIONS
-export const DEFAULT_HOME: HomeSection[] = ['hero', 'dealOfDay', 'categories', 'newArrivals', 'featured', 'deals', 'trust', 'newsletter']
+export const DEFAULT_HOME: HomeSection[] = ['hero', 'followedShops', 'dealOfDay', 'categories', 'featuredShops', 'newArrivals', 'featured', 'deals', 'trust', 'newsletter']
+/** Every section there is today: what a theme saved now knows about. */
+const HOME_KNOWN = Object.keys(HOME_SECTIONS) as HomeSection[]
+/** The sections a theme knew when it was saved before it recorded which ones it knew. */
+const ORIGINAL_HOME: HomeSection[] = ['hero', 'dealOfDay', 'categories', 'newArrivals', 'featured', 'deals', 'trust', 'newsletter']
 
 export interface ThemeConfig {
   preset:  string
@@ -119,6 +125,11 @@ export interface ThemeConfig {
   layout:  ThemeLayout
   /** Homepage sections in display order. A section left out is hidden. */
   home:    HomeSection[]
+  /**
+   * The sections that existed when the theme was saved. A section added to the storefront
+   * later is not in this list, which is how it is told apart from one the admin hid.
+   */
+  homeKnown: HomeSection[]
 }
 
 export interface ThemePreset extends ThemeConfig {
@@ -133,42 +144,46 @@ export const PRESETS: Record<string, ThemePreset> = {
     preset: 'aurora', name: 'Aurora', tagline: 'Soft glass over a pastel glow. The original look.',
     palette: { dominant: '#F4F6FF', secondary: '#FFFFFF', accent: '#16A34A' },
     font: 'modern', radius: 'round', decor: 'aurora', chrome: 'surface',
-    layout: AURORA_LAYOUT, home: DEFAULT_HOME,
+    layout: AURORA_LAYOUT, home: DEFAULT_HOME, homeKnown: HOME_KNOWN,
   },
   bazaar: {
     preset: 'bazaar', name: 'Bazaar', tagline: 'Busy marketplace: big search, dense shelves, loud deals.',
     palette: { dominant: '#F1F3F6', secondary: '#FFFFFF', accent: '#F85606' },
     font: 'clean', radius: 'soft', decor: 'none', chrome: 'accent',
     layout: { header: 'bar', hero: 'banner', card: 'compact', grid: 'dense', categories: 'circles', footer: 'classic' },
-    home: ['hero', 'categories', 'deals', 'dealOfDay', 'featured', 'newArrivals', 'trust', 'newsletter'],
+    home: ['hero', 'followedShops', 'categories', 'featuredShops', 'deals', 'dealOfDay', 'featured', 'newArrivals', 'trust', 'newsletter'],
+    homeKnown: HOME_KNOWN,
   },
   atelier: {
     preset: 'atelier', name: 'Atelier', tagline: 'Quiet and editorial: serif headlines, big pictures, room to breathe.',
     palette: { dominant: '#F7F4EF', secondary: '#EDE8E0', accent: '#1C1917' },
     font: 'editorial', radius: 'sharp', decor: 'none', chrome: 'dominant',
     layout: { header: 'minimal', hero: 'editorial', card: 'minimal', grid: 'spacious', categories: 'strip', footer: 'minimal' },
-    home: ['hero', 'featured', 'categories', 'newArrivals', 'deals', 'trust', 'newsletter'],
+    home: ['hero', 'followedShops', 'featured', 'categories', 'featuredShops', 'newArrivals', 'deals', 'trust', 'newsletter'],
+    homeKnown: HOME_KNOWN,
   },
   midnight: {
     preset: 'midnight', name: 'Midnight', tagline: 'Dark and electric, made for gadgets.',
     palette: { dominant: '#0B0F14', secondary: '#151B23', accent: '#B6F23C' },
     font: 'tech', radius: 'soft', decor: 'none', chrome: 'surface',
     layout: { header: 'bar', hero: 'banner', card: 'glass', grid: 'cozy', categories: 'tiles', footer: 'dark' },
-    home: DEFAULT_HOME,
+    home: DEFAULT_HOME, homeKnown: HOME_KNOWN,
   },
   bloom: {
     preset: 'bloom', name: 'Bloom', tagline: 'Soft and warm, made for beauty and gifts.',
     palette: { dominant: '#FFF4F1', secondary: '#FFFBF7', accent: '#BE185D' },
     font: 'editorial', radius: 'pill', decor: 'none', chrome: 'surface',
     layout: { header: 'floating', hero: 'editorial', card: 'glass', grid: 'cozy', categories: 'circles', footer: 'classic' },
-    home: ['hero', 'categories', 'featured', 'dealOfDay', 'newArrivals', 'deals', 'trust', 'newsletter'],
+    home: ['hero', 'followedShops', 'categories', 'featuredShops', 'featured', 'dealOfDay', 'newArrivals', 'deals', 'trust', 'newsletter'],
+    homeKnown: HOME_KNOWN,
   },
   bolt: {
     preset: 'bolt', name: 'Bolt', tagline: 'Loud and blunt: black, white and one shout of yellow.',
     palette: { dominant: '#FAFAF7', secondary: '#FFFFFF', accent: '#FFD60A' },
     font: 'modern', radius: 'sharp', decor: 'none', chrome: 'ink',
     layout: { header: 'bar', hero: 'banner', card: 'bold', grid: 'cozy', categories: 'strip', footer: 'dark' },
-    home: ['hero', 'deals', 'categories', 'featured', 'newArrivals', 'dealOfDay', 'trust', 'newsletter'],
+    home: ['hero', 'followedShops', 'deals', 'categories', 'featuredShops', 'featured', 'newArrivals', 'dealOfDay', 'trust', 'newsletter'],
+    homeKnown: HOME_KNOWN,
   },
 }
 
@@ -183,6 +198,26 @@ export const LEGACY_ACCENTS: Record<string, string> = {
 const pick = <T extends string>(value: unknown, allowed: Record<string, unknown>, fallback: T): T =>
   typeof value === 'string' && value in allowed ? (value as T) : fallback
 
+const isSection = (s: unknown): s is HomeSection => typeof s === 'string' && s in HOME_SECTIONS
+
+/**
+ * A saved list of sections, with every section the theme never knew put where the preset has
+ * it: directly after the section it follows there, at the end when that one is hidden, first
+ * when it leads the preset. A section the theme knew and left out stays out.
+ */
+function placeNewSections(saved: HomeSection[], known: HomeSection[], order: HomeSection[]): HomeSection[] {
+  const home = [...saved]
+  for (const section of HOME_KNOWN) {
+    if (known.includes(section) || home.includes(section)) continue
+    const at = order.indexOf(section)
+    if (at === 0) { home.unshift(section); continue }
+    const after = at > 0 ? home.indexOf(order[at - 1]) : -1
+    if (after < 0) home.push(section)
+    else home.splice(after + 1, 0, section)
+  }
+  return home
+}
+
 /** Turns anything (saved JSON, a draft from the admin page, garbage) into a complete, valid theme. */
 export function normalizeTheme(input: unknown, legacyAccent?: string): ThemeConfig {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
@@ -191,8 +226,10 @@ export function normalizeTheme(input: unknown, legacyAccent?: string): ThemeConf
   const layout = (raw.layout && typeof raw.layout === 'object' ? raw.layout : {}) as Record<string, unknown>
   const accentFallback = !input && legacyAccent && LEGACY_ACCENTS[legacyAccent] ? LEGACY_ACCENTS[legacyAccent] : base.palette.accent
 
+  // A theme saved before it recorded what it knew is taken to know the original eight.
+  const known = Array.isArray(raw.homeKnown) ? raw.homeKnown.filter(isSection) : ORIGINAL_HOME
   const home = Array.isArray(raw.home)
-    ? [...new Set(raw.home.filter((s): s is HomeSection => typeof s === 'string' && s in HOME_SECTIONS))]
+    ? placeNewSections([...new Set(raw.home.filter(isSection))], known, base.home)
     : base.home
 
   return {
@@ -210,6 +247,8 @@ export function normalizeTheme(input: unknown, legacyAccent?: string): ThemeConf
       (Object.keys(LAYOUT_OPTIONS) as LayoutKey[]).map(k => [k, pick(layout[k], LAYOUT_OPTIONS[k].options, base.layout[k])]),
     ) as ThemeLayout,
     home,
+    // Whatever comes out of here has been shown every current section.
+    homeKnown: [...HOME_KNOWN],
   }
 }
 

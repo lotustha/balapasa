@@ -12,8 +12,11 @@ import FeaturedProducts from '@/components/home/FeaturedProducts'
 import DealsSection from '@/components/home/DealsSection'
 import HeroDealOfTheDay from '@/components/home/HeroDealOfTheDay'
 import Newsletter from '@/components/home/Newsletter'
+import FeaturedShops from '@/components/home/FeaturedShops'
+import FollowedShopsRow from '@/components/home/FollowedShopsRow'
 import { ShieldCheck, Truck, RefreshCcw, Headphones } from 'lucide-react'
 import { getSiteSettings } from '@/lib/site-settings'
+import { getShopScope } from '@/lib/catalog/scope'
 
 // Dynamic — title + OG content come from the DB so a freshly-renamed
 // store (or a multi-tenant deploy) gets the right SEO immediately.
@@ -59,6 +62,9 @@ const TRUST = [
 
 export default async function HomePage() {
   const settings = await getSiteSettings()
+  // The followed row asks the server for its products from the browser. With the marketplace
+  // off there is nothing to ask for, so the row is not placed at all.
+  const marketplace = await getShopScope().then(scope => scope.marketplace, () => false)
   const logoAbsolute = settings.logoUrl.startsWith('http') ? settings.logoUrl : `${settings.storeUrl}${settings.logoUrl}`
   return (
     <>
@@ -87,6 +93,8 @@ export default async function HomePage() {
         featured:    <FeaturedProducts />,
         deals:       <DealsSection />,
         newsletter:  <Newsletter />,
+        featuredShops: <FeaturedShops />,
+        followedShops: marketplace ? <FollowedShopsRow /> : null,
         trust: (
           <section
             className="relative py-14 overflow-hidden glass-section"
