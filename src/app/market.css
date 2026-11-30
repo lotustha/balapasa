@@ -235,3 +235,420 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* ── Primitives (src/components/market/ui.tsx and its neighbours) ───────────────────────────
+   Every control is at least 44px; no text under 12px; inputs 16px. Nothing fades text with
+   opacity (it would fall under 4.5:1), and no primary button is drawn disabled: where an action
+   cannot go ahead the page says why. The only motion is a 150ms hover tint. */
+
+[data-shell="marketplace"] .mk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--mk-r-md);
+  font: 600 14px / 1.15 var(--th-font-body);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms;
+}
+[data-shell="marketplace"] .mk-btn svg { flex: none; }
+[data-shell="marketplace"] .mk-btn-pri {
+  background: var(--mk-action);
+  color: var(--mk-on-action);
+  border-color: var(--mk-action-line);
+}
+[data-shell="marketplace"] .mk-btn-pri:hover { background: color-mix(in srgb, var(--mk-action) 88%, var(--mk-on-action)); }
+[data-shell="marketplace"] .mk-btn-sec {
+  background: var(--th-surface);
+  color: var(--th-ink);
+  border-color: var(--mk-line-strong);
+}
+[data-shell="marketplace"] .mk-btn-sec:hover,
+[data-shell="marketplace"] .mk-btn-quiet:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-btn-on {
+  background: var(--mk-tint);
+  color: var(--th-ink);
+  border-color: var(--mk-accent-text);
+}
+[data-shell="marketplace"] .mk-btn-quiet {
+  background: transparent;
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-btn-lg { min-height: 48px; font-size: 15px; padding-inline: 20px; }
+[data-shell="marketplace"] .mk-btn-block { display: flex; width: 100%; }
+[data-shell="marketplace"] .mk-btn[aria-busy="true"] { cursor: progress; }
+[data-shell="marketplace"] .mk-btn:disabled { cursor: not-allowed; }
+
+[data-shell="marketplace"] .mk-ibtn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mk-r-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 150ms;
+}
+[data-shell="marketplace"] .mk-ibtn:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-ibtn-line { border: 1px solid var(--mk-line-strong); background: var(--th-surface); }
+
+/* A text link that is a control on its own ("See all"): 44px tall, the accent text colour. */
+[data-shell="marketplace"] .mk-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  color: var(--mk-accent-text);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+[data-shell="marketplace"] .mk-more:hover { text-decoration: underline; }
+
+/* Fields: a visible label tied to the input, 46px, 16px text, a 3:1 border. */
+[data-shell="marketplace"] .mk-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+[data-shell="marketplace"] .mk-label { color: var(--th-ink); font: 600 13.5px / 1.3 var(--th-font-body); }
+[data-shell="marketplace"] .mk-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1.5px solid var(--mk-line-strong);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  font: 400 16px / 1.3 var(--th-font-body);
+}
+[data-shell="marketplace"] textarea.mk-input { padding-block: 10px; min-height: 96px; resize: vertical; }
+[data-shell="marketplace"] .mk-input::placeholder { color: var(--mk-muted); opacity: 1; }
+[data-shell="marketplace"] .mk-input:focus { border-color: var(--th-ink); }
+[data-shell="marketplace"] .mk-input[aria-invalid="true"] { border-color: var(--mk-danger); }
+[data-shell="marketplace"] .mk-select { position: relative; display: flex; }
+[data-shell="marketplace"] .mk-select .mk-input { appearance: none; padding-right: 40px; cursor: pointer; }
+[data-shell="marketplace"] .mk-select svg {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-select option { background: var(--th-surface); color: var(--th-ink); }
+[data-shell="marketplace"] .mk-hint { color: var(--mk-muted); font-size: 13px; line-height: 1.4; }
+[data-shell="marketplace"] .mk-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--mk-danger);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+[data-shell="marketplace"] .mk-error svg { flex: none; margin-top: 1px; }
+
+/* Chips. A label chip is small; a chip that is a control (a link, a remove button) is 44px. */
+[data-shell="marketplace"] .mk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-pill);
+  background: var(--mk-sunk);
+  color: var(--th-ink);
+  font: 600 12.5px / 1.2 var(--th-font-body);
+  white-space: nowrap;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-chip svg { flex: none; }
+[data-shell="marketplace"] .mk-chip-ok { background: var(--mk-tint); border-color: var(--mk-tint-line); }
+[data-shell="marketplace"] .mk-chip-warn { background: var(--mk-warn-bg); color: var(--mk-warn-fg); border-color: var(--mk-warn-line); }
+[data-shell="marketplace"] .mk-chip-deal { background: var(--mk-deal-bg); color: var(--mk-deal-fg); border-color: transparent; }
+[data-shell="marketplace"] .mk-chip-ctl {
+  min-height: 44px;
+  padding-inline: 14px;
+  background: var(--th-surface);
+  border-color: var(--mk-line-strong);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+[data-shell="marketplace"] .mk-chip-ctl:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-chip-ctl[aria-current] { background: var(--th-ink); color: var(--th-surface); border-color: var(--th-ink); }
+[data-shell="marketplace"] .mk-chip-remove { padding-right: 10px; }
+/* A row of chips scrolls inside itself, bleeding to the screen edge like a shelf. */
+[data-shell="marketplace"] .mk-chips {
+  --mk-gutter: 16px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  margin-inline: calc(var(--mk-gutter) * -1);
+  padding: 6px var(--mk-gutter);
+}
+[data-shell="marketplace"] .mk-chips::-webkit-scrollbar { display: none; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-chips { --mk-gutter: 24px; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-chips { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; }
+}
+
+/* A notice: the warning colours (a closed shop) or the tint (information), always with an icon
+   and a title, so the colour is never the only carrier. */
+[data-shell="marketplace"] .mk-notice {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--mk-warn-line);
+  border-radius: var(--mk-r-md);
+  background: var(--mk-warn-bg);
+  color: var(--mk-warn-fg);
+  font-size: 14px;
+  line-height: 1.45;
+}
+[data-shell="marketplace"] .mk-notice-info { background: var(--mk-tint); border-color: var(--mk-tint-line); color: var(--th-ink); }
+[data-shell="marketplace"] .mk-notice > svg { flex: none; margin-top: 2px; }
+[data-shell="marketplace"] .mk-notice-title { display: block; font: 700 14.5px / 1.3 var(--th-font-body); }
+[data-shell="marketplace"] .mk-notice-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* The empty state: an icon in a quiet square, a heading, one sentence, one or two buttons. */
+[data-shell="marketplace"] .mk-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 16px;
+  text-align: center;
+}
+[data-shell="marketplace"] .mk-empty-ic {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--mk-r-lg);
+  background: var(--mk-sunk);
+  color: var(--mk-muted);
+}
+[data-shell="marketplace"] .mk-empty-title { color: var(--th-ink); font: 800 18px / 1.25 var(--th-font-heading); margin: 0; }
+[data-shell="marketplace"] .mk-empty-text { max-width: 36ch; color: var(--mk-muted); font-size: 14px; line-height: 1.5; margin: 0; }
+[data-shell="marketplace"] .mk-empty-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+
+/* A section's heading, with its link (or a timer) on the right. */
+[data-shell="marketplace"] .mk-sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+[data-shell="marketplace"] .mk-sec-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--th-ink);
+  font: 800 18px / 1.2 var(--th-font-heading);
+  letter-spacing: -0.01em;
+}
+[data-shell="marketplace"] .mk-sec-aside { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+
+/* Breadcrumb: muted links, 44px tall, the current page in ink. */
+[data-shell="marketplace"] .mk-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--mk-muted);
+  font-size: 13px;
+}
+[data-shell="marketplace"] .mk-crumbs li { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+[data-shell="marketplace"] .mk-crumbs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-crumbs a:hover { text-decoration: underline; }
+[data-shell="marketplace"] .mk-crumbs [aria-current] { color: var(--th-ink); font-weight: 600; padding-block: 12px; }
+
+/* Page links. Previous and Next are left out where they do not apply, never drawn faded. */
+[data-shell="marketplace"] .mk-pager ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+[data-shell="marketplace"] .mk-pager a,
+[data-shell="marketplace"] .mk-pager .mk-pager-gap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--mk-r-md);
+  font: 600 14px / 1 var(--th-font-body);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-pager a {
+  border: 1px solid var(--mk-line-strong);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  transition: background-color 150ms;
+}
+[data-shell="marketplace"] .mk-pager a:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-pager a[aria-current] { background: var(--th-ink); color: var(--th-surface); border-color: var(--th-ink); }
+[data-shell="marketplace"] .mk-pager .mk-pager-gap { min-width: 24px; padding: 0; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-pager .mk-pager-compact a { padding-inline: 10px; }
+[data-shell="marketplace"] .mk-pager .mk-pager-at { padding-inline: 4px; color: var(--th-ink); font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-pager .mk-pager-full { display: none; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-pager .mk-pager-compact { display: none; }
+  [data-shell="marketplace"] .mk-pager .mk-pager-full { display: flex; }
+}
+
+/* The sale timer: a line of its own at its final height from the first paint. The server sends
+   it with an empty slot; the digits are written in the browser. The slot keeps a fixed minimum
+   width in tabular figures; when the line is narrow, the words "Ends in" give way, never the
+   digits, and the line never wraps, so its height never changes. */
+[data-shell="marketplace"] .mk-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: var(--mk-r-sm);
+  background: var(--mk-deal-bg);
+  color: var(--mk-deal-fg);
+  font: 600 12.5px / 1.2 var(--th-font-body);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+[data-shell="marketplace"] .mk-timer svg { flex: none; }
+[data-shell="marketplace"] .mk-timer-lead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-shell="marketplace"] .mk-timer-slot { flex: none; display: inline-block; min-width: 5ch; font-variant-numeric: tabular-nums; }
+
+/* The four-step line: Placed, Confirmed, Shipped, Delivered. Done steps are filled and bold, so
+   the state is not carried by colour alone. */
+[data-shell="marketplace"] .mk-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 10px 0 2px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+[data-shell="marketplace"] .mk-steps li { position: relative; padding-top: 12px; color: var(--mk-muted); line-height: 1.3; }
+[data-shell="marketplace"] .mk-steps li::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 6px;
+  border: 1px solid var(--mk-line-strong);
+  border-radius: 3px;
+  background: var(--mk-sunk);
+}
+[data-shell="marketplace"] .mk-steps li.mk-done { color: var(--th-ink); font-weight: 700; }
+[data-shell="marketplace"] .mk-steps li.mk-done::before { background: var(--mk-accent-text); border-color: var(--mk-accent-text); }
+
+/* The sheet: a native dialog. A panel rising from the bottom on a phone, a centred panel from
+   640px. No animation; the backdrop is a flat veil of the ink colour. */
+[data-shell="marketplace"] .mk-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: min(88dvh, 720px);
+  margin: auto 0 0;
+  padding: 0;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg) var(--mk-r-lg) 0 0;
+  background: var(--th-surface);
+  color: var(--th-ink);
+  font-family: var(--th-font-body);
+  overflow: hidden;
+}
+[data-shell="marketplace"] .mk-sheet[open] { display: flex; flex-direction: column; }
+[data-shell="marketplace"] .mk-sheet::backdrop { background: color-mix(in srgb, var(--th-ink) 55%, transparent); }
+[data-shell="marketplace"] .mk-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 6px 6px 16px;
+  border-bottom: 1px solid var(--mk-line);
+}
+[data-shell="marketplace"] .mk-sheet-title { margin: 0; font: 800 17px / 1.25 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+[data-shell="marketplace"] .mk-sheet-foot {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--mk-line);
+}
+[data-shell="marketplace"] .mk-sheet-foot > * { flex: 1; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-sheet {
+    width: min(480px, calc(100% - 48px));
+    margin: auto;
+    border-radius: var(--mk-r-lg);
+  }
+}
+
+/* The note (Toast): one status region at the bottom, above whichever bottom bar the page has
+   (--mk-bottom is that bar's height). Ink with surface text; its button is surface with ink. */
+[data-shell="marketplace"] .mk-toast-region {
+  position: fixed;
+  inset-inline: 16px;
+  bottom: calc(var(--mk-bottom) + 12px + env(safe-area-inset-bottom));
+  z-index: 90;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+[data-shell="marketplace"] .mk-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 2px 2px 2px 14px;
+  border-radius: var(--mk-r-md);
+  background: var(--th-ink);
+  color: var(--th-surface);
+  font: 500 14px / 1.35 var(--th-font-body);
+  pointer-events: auto;
+}
+[data-shell="marketplace"] .mk-toast-text { padding-block: 10px; min-width: 0; }
+[data-shell="marketplace"] .mk-toast .mk-btn { flex: none; background: var(--th-surface); color: var(--th-ink); border-color: transparent; }
+[data-shell="marketplace"] .mk-toast .mk-ibtn { color: var(--th-surface); }
+[data-shell="marketplace"] .mk-toast .mk-ibtn:hover { background: color-mix(in srgb, var(--th-surface) 14%, var(--th-ink)); }
+[data-shell="marketplace"] .mk-toast :focus-visible { outline-color: var(--th-surface); }
