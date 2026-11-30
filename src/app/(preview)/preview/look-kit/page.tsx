@@ -29,7 +29,7 @@ const KIT = '/preview/look-kit'
 
 const TOKENS: [string, string][] = [
   ['Action', '--mk-action'], ['Label on action', '--mk-on-action'], ['Accent text', '--mk-accent-text'],
-  ['Header accent', '--mk-chrome-accent'], ['Muted text', '--mk-muted'], ['Line', '--mk-line'],
+  ['Header accent', '--mk-chrome-accent'], ['Header text', '--mk-chrome-text'], ['Muted text', '--mk-muted'], ['Line', '--mk-line'],
   ['Strong line', '--mk-line-strong'], ['Sunk', '--mk-sunk'], ['Tint', '--mk-tint'], ['Tint line', '--mk-tint-line'],
   ['Deal', '--mk-deal-bg'], ['Deal text', '--mk-deal-fg'], ['Deal fill', '--mk-deal-fill'], ['Warning', '--mk-warn-bg'],
   ['Warning text', '--mk-warn-fg'], ['Warning line', '--mk-warn-line'], ['Danger', '--mk-danger'], ['Star', '--mk-star'],
@@ -128,7 +128,7 @@ export default async function LookKitPage() {
           <span className="mk:bg-mk-tint mk:px-2 mk:rounded-mk-sm">Ink on tint</span>
           <span className="mk:bg-mk-deal mk:text-mk-deal-fg mk:px-2 mk:rounded-mk-sm mk:font-semibold">22% off</span>
           <span className="mk:bg-mk-warn mk:text-mk-warn-fg mk:px-2 mk:rounded-mk-sm mk:font-semibold">Warning</span>
-          <span className="th-chrome-scope mk:px-2 mk:rounded-mk-sm mk:font-extrabold" style={{ background: 'var(--th-chrome-bg)', color: 'var(--th-chrome-fg)' }}>
+          <span className="th-chrome-scope mk:px-2 mk:rounded-mk-sm mk:font-extrabold" style={{ background: 'var(--th-chrome-bg)', color: 'var(--mk-chrome-text)' }}>
             Store<b style={{ color: 'var(--mk-chrome-accent)' }}>name</b>
           </span>
         </div>

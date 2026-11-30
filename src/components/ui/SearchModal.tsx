@@ -5,6 +5,8 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Search, X, ArrowRight, Loader2 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import { SearchForm, SuggestList, useSearchBox, type SearchScope } from '@/components/market/SearchBox'
 
 interface SearchResult {
   id: string
@@ -19,9 +21,69 @@ interface SearchResult {
 interface Props {
   isOpen: boolean
   onClose: () => void
+  /** Marketplace layout: whether vendor listings are live (the Shops scope is offered). */
+  marketplace?: boolean
+  /** Marketplace layout: the store's name, for the field's label. */
+  siteName?: string
+  /** Marketplace layout: the scope the header's search had. */
+  scope?: SearchScope
 }
 
-export default function SearchModal({ isOpen, onClose }: Props) {
+/** The full-screen search. In the Marketplace layout it is that layout's form; otherwise today's. */
+export default function SearchModal(props: Props) {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') return props.isOpen ? <MarketSearchScreen {...props} /> : null
+  return <ClassicSearchModal isOpen={props.isOpen} onClose={props.onClose} />
+}
+
+/**
+ * The phone's search in the Marketplace layout: a native dialog over the whole window (the
+ * browser holds focus inside it; Escape closes it), the same scope, field and suggestions as the
+ * desktop header. Recent searches are shown before anything is typed: no made-up "popular" list.
+ */
+function MarketSearchScreen({ onClose, marketplace = false, siteName = 'the store', scope = 'products' }: Props) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const box = useSearchBox({ marketplace, initialScope: scope, onDone: onClose })
+  const { loadRecent } = box
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    loadRecent()
+    inputRef.current?.focus()
+    const onCancel = (e: Event) => { e.preventDefault(); onClose() }
+    dialog.addEventListener('cancel', onCancel)
+    return () => {
+      dialog.removeEventListener('cancel', onCancel)
+      if (dialog.open) dialog.close()
+    }
+    // Opened once per mount; the parent unmounts it to close it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <dialog ref={dialogRef} className="mk-fs" aria-label="Search">
+      <div className="mk-fs-head">
+        <button type="button" className="mk-ibtn" aria-label="Close search" onClick={onClose}>
+          <X size={22} aria-hidden="true" />
+        </button>
+        <SearchForm box={box} inputRef={inputRef} expanded={box.options.length > 0} siteName={siteName}
+          onFieldKeyDown={e => {
+            // A search field would spend Escape on clearing itself; here it closes the search.
+            if (e.key === 'Escape') { e.preventDefault(); onClose(); return }
+            box.move(e)
+          }} />
+      </div>
+      <div className="mk-fs-body">
+        <SuggestList box={box} />
+      </div>
+    </dialog>
+  )
+}
+
+function ClassicSearchModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
   const [loading, setLoading] = useState(false)

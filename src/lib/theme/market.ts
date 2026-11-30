@@ -9,7 +9,7 @@ import type { ThemeColors } from './css'
 // writes these tokens only when the theme's shell is 'marketplace'.
 
 export interface MarketTokens {
-  action: string; onAction: string; actionLine: string; accentText: string; chromeAccent: string
+  action: string; onAction: string; actionLine: string; accentText: string; chromeAccent: string; chromeText: string
   muted: string; line: string; lineStrong: string; sunk: string; tint: string; tintLine: string
   dealBg: string; dealFg: string; dealFill: string; warnBg: string; warnFg: string; warnLine: string
   danger: string; star: string
@@ -26,6 +26,7 @@ export const MARKET_PAIRS: readonly (readonly [string, string, number])[] = [
   ['accentText', 'surface', 4.5],
   ['accentText', 'bg', 4.5],
   ['chromeAccent', 'chromeBg', 4.5],
+  ['chromeText', 'chromeBg', 4.5],
   ['muted', 'surface', 4.5],
   ['muted', 'bg', 4.5],
   ['muted', 'sunk', 4.5],
@@ -102,6 +103,16 @@ function actionPair(accent: string, bg: string, dark: boolean): { action: string
   return { action: '#000000', onAction: WHITE }
 }
 
+/**
+ * The header's text. The theme's own header text where it reads at 4.5:1; otherwise (Bazaar's
+ * white on orange, 3.3:1) near-black or white, whichever reads better, moved until it reaches 4.5.
+ */
+function headerText(fg: string, chromeBg: string): string {
+  if (contrast(fg, chromeBg) >= 4.5) return fg
+  const pole = contrast(NEAR_BLACK, chromeBg) >= contrast(WHITE, chromeBg) ? NEAR_BLACK : WHITE
+  return readable(pole, [chromeBg], 4.5)
+}
+
 function corner(rem: number, scale: number): string {
   const value = +(rem * scale).toFixed(4)
   return value * 16 < 2 ? '2px' : `${value}rem`
@@ -137,6 +148,7 @@ export function marketTokens(c: ThemeColors, radius: keyof typeof RADIUS_OPTIONS
     actionLine: contrast(action, surface) < 3 ? ink : 'transparent',
     accentText: readable(accent, [surface, bg], 4.5, ink),
     chromeAccent: readable(accent, [chromeBg], 4.5),
+    chromeText: headerText(c.chromeFg, chromeBg),
     muted: readable(mix(surface, ink, 0.56), [surface, bg, sunk], 4.5, ink),
     line: mix(surface, ink, dark ? 0.16 : 0.12),
     lineStrong: readable(mix(surface, ink, 0.4), [surface], 3, ink),
@@ -161,7 +173,7 @@ export function marketTokens(c: ThemeColors, radius: keyof typeof RADIUS_OPTIONS
 
 const CSS_NAMES: [keyof MarketTokens, string][] = [
   ['action', 'action'], ['onAction', 'on-action'], ['actionLine', 'action-line'],
-  ['accentText', 'accent-text'], ['chromeAccent', 'chrome-accent'], ['muted', 'muted'],
+  ['accentText', 'accent-text'], ['chromeAccent', 'chrome-accent'], ['chromeText', 'chrome-text'], ['muted', 'muted'],
   ['line', 'line'], ['lineStrong', 'line-strong'], ['sunk', 'sunk'], ['tint', 'tint'], ['tintLine', 'tint-line'],
   ['dealBg', 'deal-bg'], ['dealFg', 'deal-fg'], ['dealFill', 'deal-fill'],
   ['warnBg', 'warn-bg'], ['warnFg', 'warn-fg'], ['warnLine', 'warn-line'],

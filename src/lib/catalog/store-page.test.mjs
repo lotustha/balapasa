@@ -140,3 +140,19 @@ test('the sitemap adds the shops through the marketplace rule', () => {
   assert.match(text, /shopSitemapPaths\(scope\.marketplace,/)
   assert.match(text, /listPublicShops\(scope\)/)
 })
+
+// ── Finding a shop by name ───────────────────────────────────────────────────
+
+test('a shop search is trimmed and cut at 60 characters', async () => {
+  const { shopQuery } = await import('./store-page.ts')
+  assert.equal(shopQuery('  Gadget   House \n'), 'Gadget House')
+  assert.equal(shopQuery('a'.repeat(80)), 'a'.repeat(60))
+  // A cut that ends on a space leaves no space at the end.
+  assert.equal(shopQuery('b'.repeat(59) + ' cdef'), 'b'.repeat(59))
+  assert.equal(shopQuery('   '), '')
+})
+
+test('something that is not text is an empty search', async () => {
+  const { shopQuery } = await import('./store-page.ts')
+  for (const raw of [undefined, null, 5, ['shop'], { q: 'shop' }, true]) assert.equal(shopQuery(raw), '', String(raw))
+})

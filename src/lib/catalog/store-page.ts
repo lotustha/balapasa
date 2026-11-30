@@ -76,6 +76,18 @@ export function storeEmptyText(v: { shopHasProducts: boolean; filtered: boolean 
     : { title: 'This page is empty', hint: 'Go back to the first page of the shop.', clear: true }
 }
 
+/** The longest shop search kept. */
+export const SHOP_QUERY_MAX = 60
+
+/**
+ * What a "find a shop by name" search looks for: the words trimmed, runs of spaces made one,
+ * at most 60 characters (and no space left at the cut). Anything that is not text is no search.
+ */
+export function shopQuery(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return raw.replace(/\s+/g, ' ').trim().slice(0, SHOP_QUERY_MAX).trimEnd()
+}
+
 /** Two letters that stand for a shop with no logo. */
 export function shopInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean)

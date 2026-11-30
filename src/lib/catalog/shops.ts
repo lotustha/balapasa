@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { ShopScope } from '@/lib/catalog/shop-state'
 import { shopListOrder } from '@/lib/catalog/shop-order'
+import { shopQuery } from '@/lib/catalog/store-page'
 
 // Public shop reads. A shop reaches a customer only through PUBLIC_SHOP_PAGE_SELECT (or the
 // five-column PUBLIC_SHOP_SELECT on a product), and only when the scope says it is visible.
@@ -40,12 +41,21 @@ export async function listPublicShops(
   opts: { featuredFirst?: boolean; take?: number } = {},
 ): Promise<PublicShopPage[]> {
   if (scope.pageShopIds.length === 0) return []
+  return orderedShops({ id: { in: scope.pageShopIds } }, scope.pageShopIds, opts)
+}
+
+/**
+ * The shops matching `where`, in the directory's order (shopListOrder), as the public sees them.
+ * `followerIds` are the shops whose counted followers decide the order.
+ */
+async function orderedShops(
+  where: Prisma.ShopWhereInput,
+  followerIds: string[],
+  opts: { featuredFirst?: boolean; take?: number },
+): Promise<PublicShopPage[]> {
   const [order, followers] = await Promise.all([
-    prisma.shop.findMany({
-      where: { id: { in: scope.pageShopIds } },
-      select: { id: true, featured: true, tier: true, createdAt: true },
-    }),
-    followerCounts(scope.pageShopIds),
+    prisma.shop.findMany({ where, select: { id: true, featured: true, tier: true, createdAt: true } }),
+    followerCounts(followerIds),
   ])
   let ids = shopListOrder(order, followers, { featuredFirst: opts.featuredFirst !== false })
   if (opts.take && opts.take > 0) ids = ids.slice(0, Math.floor(opts.take))
@@ -53,6 +63,30 @@ export async function listPublicShops(
   const rows = await prisma.shop.findMany({ where: { id: { in: ids } }, select: PUBLIC_SHOP_PAGE_SELECT })
   const byId = new Map(rows.map(r => [r.id, r]))
   return ids.flatMap(id => byId.get(id) ?? [])
+}
+
+/** `%`, `_` and the backslash taken literally inside a LIKE pattern. */
+const likeLiteral = (s: string) => s.replace(/[\\%_]/g, ch => `\\${ch}`)
+
+/**
+ * Visible shops whose name contains the words (in any letter case), in the directory's order.
+ * Nothing for an empty search, or while the marketplace is off or shows no shop: with the
+ * switch off no shop name reaches a shopper. Serves GET /api/shops (the Shops search).
+ */
+export async function searchPublicShops(
+  scope: ShopScope,
+  q: unknown,
+  opts: { take?: number } = {},
+): Promise<PublicShopPage[]> {
+  const words = shopQuery(q)
+  if (!words || !scope.marketplace || scope.pageShopIds.length === 0) return []
+  const found = await prisma.shop.findMany({
+    where: { id: { in: scope.pageShopIds }, name: { contains: likeLiteral(words), mode: 'insensitive' } },
+    select: { id: true },
+  })
+  if (found.length === 0) return []
+  const ids = found.map(r => r.id)
+  return orderedShops({ id: { in: ids } }, ids, { take: opts.take })
 }
 
 /**

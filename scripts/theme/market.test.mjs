@@ -126,7 +126,7 @@ test('the Classic stylesheet carries no --mk- token', () => {
 })
 
 const TOKEN_NAMES = [
-  'action', 'on-action', 'action-line', 'accent-text', 'chrome-accent', 'muted', 'line', 'line-strong',
+  'action', 'on-action', 'action-line', 'accent-text', 'chrome-accent', 'chrome-text', 'muted', 'line', 'line-strong',
   'sunk', 'tint', 'tint-line', 'deal-bg', 'deal-fg', 'deal-fill', 'warn-bg', 'warn-fg', 'warn-line',
   'danger', 'star', 'r-sm', 'r-md', 'r-lg', 'r-pill', 'awning',
 ]
@@ -187,4 +187,19 @@ test('a hex smuggled through the palette cannot add CSS', () => {
   // Every brace in the output is one the builder wrote: one open and one close per rule.
   assert.equal(css.split('{').length, css.split('}').length)
   for (const rule of css.split('}').filter(Boolean)) assert.equal(rule.split('{').length, 2, rule.slice(0, 60))
+})
+
+test('the header text reads at 4.5 to 1 on the header, Bazaar included', () => {
+  assert.ok(MARKET_PAIRS.some(([a, b, n]) => a === 'chromeText' && b === 'chromeBg' && n >= 4.5), 'the pair is walked')
+  for (const name of NAMES) {
+    const { c, t } = tokensOf(normalizeTheme({ preset: name, shell: 'marketplace' }))
+    assert.match(String(t.chromeText), HEX, name)
+    assert.ok(contrast(t.chromeText, c.chromeBg) >= 4.5, `${name}: ${t.chromeText} on ${c.chromeBg}`)
+    // Where the theme's own header text already reads, it is kept as it is.
+    if (contrast(c.chromeFg, c.chromeBg) >= 4.5) assert.equal(t.chromeText, c.chromeFg, name)
+  }
+  // Bazaar's white on orange (3.3 to 1) becomes a dark text.
+  const bazaar = tokensOf(normalizeTheme({ preset: 'bazaar', shell: 'marketplace' }))
+  assert.ok(contrast(bazaar.c.chromeFg, bazaar.c.chromeBg) < 4.5)
+  assert.ok(luminance(bazaar.t.chromeText) < 0.1)
 })

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, usePathname } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { useCart } from '@/context/CartContext'
 import CartDrawer from '@/components/ui/CartDrawer'
@@ -13,6 +14,11 @@ import {
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import BrandText from '@/components/ui/BrandText'
+import type { MarketHeaderProps } from '@/components/market/MarketHeader'
+
+// The Marketplace header is its own chunk, loaded only where that layout is in force, so Classic
+// visitors do not download it. Rendered on the server too (ssr is on by default).
+const MarketHeader = dynamic(() => import('@/components/market/MarketHeader'))
 
 interface SearchResult {
   id: string; name: string; slug: string; price: number;
@@ -203,6 +209,17 @@ interface NavbarProps {
   brandSplit?: { primary: string; accent: string }
 }
 
+/**
+ * The storefront header. In the Marketplace layout it is MarketHeader, which also takes the
+ * layout's categories and whether the marketplace is on (the layout passes those only in that
+ * layout); otherwise it is exactly today's header.
+ */
+export default function Navbar(props: NavbarProps & Pick<MarketHeaderProps, 'categories' | 'marketplace'>) {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') return <MarketHeader {...props} />
+  return <ClassicNavbar siteName={props.siteName} logoUrl={props.logoUrl} brandSplit={props.brandSplit} />
+}
+
 interface NavProfile {
   name:   string | null
   email:  string
@@ -215,7 +232,7 @@ function navInitials(p: NavProfile): string {
   return parts.map(s => s[0]?.toUpperCase() ?? '').join('') || src[0].toUpperCase()
 }
 
-export default function Navbar({
+function ClassicNavbar({
   siteName,
   logoUrl,
   brandSplit = { primary: 'Bala', accent: 'pasa' },
