@@ -23,6 +23,8 @@ interface Props {
   initial?: FollowState
   /** Told after every read and every change, so a follower count beside the button stays true. */
   onChange?: (state: FollowState) => void
+  /** What the button says while the shop is not followed (default "Follow"). */
+  followLabel?: string
   /** `manage` words the button for a list of followed shops: "Unfollow" / "Follow again". */
   variant?: 'follow' | 'manage'
   size?: 'sm' | 'md'
@@ -38,7 +40,7 @@ function storage(): Storage | null {
 }
 
 export default function FollowButton({
-  slug, shopName, initial, onChange, variant = 'follow', size = 'md', align = 'start', className = '',
+  slug, shopName, initial, onChange, followLabel = 'Follow', variant = 'follow', size = 'md', align = 'start', className = '',
 }: Props) {
   // undefined: not read yet. The button holds its place meanwhile, so nothing jumps.
   const [state, setState] = useState<FollowState | undefined>(initial)
@@ -151,7 +153,7 @@ export default function FollowButton({
   const following = state?.following === true
   const label = variant === 'manage'
     ? (following ? 'Unfollow' : changed ? 'Follow again' : 'Follow')
-    : (following ? 'Following' : 'Follow')
+    : (following ? 'Following' : followLabel)
   const spoken = following ? `Unfollow ${shopName}` : `Follow ${shopName}`
   // Quiet when there is nothing left to ask for; the strong fill is the invitation.
   const quiet = following

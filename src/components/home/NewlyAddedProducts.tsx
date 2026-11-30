@@ -5,14 +5,21 @@ import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
+import type { ShopScope } from '@/lib/catalog/shop-state'
 
 const ROW = 8
 // With the marketplace on: the newest listable products the row is picked from.
 const CANDIDATES = 40
 
+// The row and the scope it was read with (the cards name the shop when the marketplace is on).
 async function getNewProducts() {
   try {
     const scope = await getShopScope()
+    return { scope, products: await readNewProducts(scope) }
+  } catch { return null }
+}
+
+async function readNewProducts(scope: ShopScope) {
     if (scope.marketplace) {
       // The newest products of every open shop, then the best eight of them in ranked order,
       // at most three of one shop.
@@ -35,12 +42,12 @@ async function getNewProducts() {
       select: PUBLIC_CARD_SELECT,
       take: 8,
     })
-  } catch { return [] }
 }
 
 export default async function NewlyAddedProducts() {
-  const products = await getNewProducts()
-  if (!products.length) return null
+  const read = await getNewProducts()
+  if (!read || !read.products.length) return null
+  const { scope, products } = read
 
   return (
     <section
@@ -85,7 +92,7 @@ export default async function NewlyAddedProducts() {
           {products.map((p, i) => (
             <div key={p.id} className="animate-fade-in-up" style={{ animationDelay: `${Math.min(i * 0.05, 0.3)}s` }}>
               {/* As before, this section's cards are not told whether stock is tracked. */}
-              <ProductCard product={toCard(p, { marketplace: false, tracked: false })} />
+              <ProductCard product={toCard(p, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds })} />
             </div>
           ))}
         </div>

@@ -77,7 +77,8 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
     // Only what a card shows reaches the page (and so the HTML): this grid's cards know
     // whether stock is tracked, as before.
     const select = PUBLIC_CARD_SELECT
-    const card = (row: CardRow) => toCard(row, { marketplace: false, tracked: true })
+    // With the marketplace on each card also carries its shop, and whether it can be ordered.
+    const card = (row: CardRow) => toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds })
 
     // The marketplace's own order: ranked, when no other sort was asked for. Everything
     // below this block is the single-seller listing, untouched.
@@ -396,7 +397,7 @@ export async function ProductsListing({ scope, searchParams, linkBase = '', view
                   {products.map((product, i) => (
                     <div key={product.id} className="animate-fade-in-up"
                       style={{ animationDelay: `${Math.min(i * 0.04, 0.32)}s` }}>
-                      <ProductCard product={product} priority={i < 4} />
+                      <ProductCard product={product} priority={i < 4} {...(linkBase ? { linkBase } : {})} />
                     </div>
                   ))}
                 </div>

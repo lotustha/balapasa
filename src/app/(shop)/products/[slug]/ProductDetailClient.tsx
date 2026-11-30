@@ -21,7 +21,11 @@ import { formatPrice, discountPercent } from '@/lib/utils'
 import { getClaimedPercent } from '@/lib/sale-status'
 import { estimateDelivery, estimateDeliveryByCoords, isInValleyCoords, DELIVERY_CITIES, type DeliveryEstimate } from '@/lib/delivery-zone'
 import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } from './types'
-import { ORDERING_NOT_OPEN } from '@/lib/catalog/shop-state'
+import { NOT_TAKING_TITLE, notTakingReason, productHref, type ShopLive } from '@/lib/catalog/shop-face'
+import type { FollowState } from '@/components/shop/FollowButton'
+import SoldBy from '@/components/shop/SoldBy'
+import NotTakingOrders from '@/components/shop/NotTakingOrders'
+import ShopLine from '@/components/shop/ShopLine'
 import OrderOnWhatsApp from '@/components/product/OrderOnWhatsApp'
 
 // ── Countdown hook ──────────────────────────────────────────────────────────
@@ -239,6 +243,10 @@ interface Props {
   reviews: ClientReview[]
   /** 'open' renders the page exactly as before; 'not-open' has no buy buttons. */
   ordering?: ProductOrdering
+  /** Keeps the page's product and store links inside the admin preview. */
+  linkBase?: string
+  /** The admin preview: nothing can be bought, followed or saved from it. */
+  preview?: boolean
 }
 
 // Reviews block (incl. its modal) is the largest below-the-fold chunk and is
@@ -246,10 +254,23 @@ interface Props {
 // DeferOnVisible below, the chunk only downloads when the user scrolls near it.
 const ProductReviews = dynamic(() => import('./ProductReviews'))
 
-export default function ProductDetailClient({ initialProduct, similar, shopsChoice, boughtTogether, reviews, ordering = 'open' }: Props) {
+export default function ProductDetailClient({ initialProduct, similar, shopsChoice, boughtTogether, reviews, ordering = 'open', linkBase, preview = false }: Props) {
   const { addItem, setBuyNow } = useCart()
   const router = useRouter()
   const p = initialProduct
+
+  // ── The shop (marketplace on) ───────────────────────────────────────────
+  // The "Sold by" box reads the shop's state route once and reports here. Its answer alone
+  // decides whether the buy buttons give way to the notice; until it arrives the page shows
+  // what it was built with. `follow` is shared by the page's one follow button, wherever it sits.
+  const [shopLive, setShopLive] = useState<ShopLive | null>(null)
+  const [follow, setFollow] = useState<FollowState | null | undefined>(undefined)
+  const onShopLive = useCallback((live: ShopLive | null) => {
+    setShopLive(live)
+    setFollow(live ? { following: live.following, followers: live.followers } : null)
+  }, [])
+  const notTaking = notTakingReason({ live: shopLive, baked: ordering, preview })
+  const showShops = p?.marketplace === true
 
   useRegisterProduct(p?.name ?? null, p ? (p.salePrice ?? p.price) : null, p?.slug ?? null)
 
@@ -1044,9 +1065,18 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 </div>
               )}
 
-              {ordering === 'not-open' ? (
-                /* ── A seller's product: nothing to buy yet, the wishlist stays ── */
-                <p className="text-sm font-semibold text-slate-600">{ORDERING_NOT_OPEN}</p>
+              {notTaking ? (
+                /* ── The shop is not taking orders: follow it, or save this for later ── */
+                <NotTakingOrders
+                  reason={notTaking}
+                  shopName={p.shop?.name ?? null}
+                  shopSlug={p.shop?.slug ?? null}
+                  productId={p.id}
+                  follow={p.shop ? follow : null}
+                  onFollowChange={setFollow}
+                  saved={wished}
+                  onSaved={() => setWished(true)}
+                />
               ) : p.kind === 'SUBSCRIPTION' && p.plan ? (
                 /* ── Subscription product ── */
                 <div className="space-y-4">
@@ -1192,6 +1222,18 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 </>
               )}
             </div>
+
+            {/* Sold by: only with the marketplace on */}
+            {showShops && p.shop && (
+              <SoldBy
+                shop={p.shop}
+                {...(linkBase ? { linkBase } : {})}
+                showFollow={!notTaking}
+                onLive={onShopLive}
+                follow={follow}
+                onFollowChange={setFollow}
+              />
+            )}
 
             {/* Guarantees + share */}
             <div className="glass-panel p-5 space-y-4">
@@ -1437,7 +1479,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
             </h2>
             <div className="grid sm:grid-cols-2 gap-5">
               {shopsChoice.map(item => (
-                <Link key={item.id} prefetch={false} href={`/products/${item.slug}`}
+                <Link key={item.id} prefetch={false} href={productHref(linkBase, item.slug)}
                   className="glass-panel p-4 flex gap-4 cursor-pointer hover:scale-[1.02] transition-transform duration-200">
                   <div className="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0">
                     <Image src={item.images[0]??''} alt={item.name} fill className="object-cover" sizes="96px" />
@@ -1452,6 +1494,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                       <span className="text-[10px] text-slate-400">({item.reviewCount})</span>
                     </div>
                     <p className="font-extrabold text-primary text-base mt-1">{formatPrice(item.salePrice??item.price)}</p>
+                    {item.shop !== undefined && <ShopLine name={item.shop?.name} className="mt-1" />}
                   </div>
                   <ChevronRight size={16} className="text-slate-300 self-center shrink-0" />
                 </Link>
@@ -1479,7 +1522,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 const inCompare = !!compareList.find(c => c.id === item.id)
                 const sale = item.salePrice ?? null
                 return (
-                  <Link key={item.id} prefetch={false} href={`/products/${item.slug}`}
+                  <Link key={item.id} prefetch={false} href={productHref(linkBase, item.slug)}
                     className="group block cursor-pointer">
                     <div className="relative aspect-square rounded-2xl overflow-hidden mb-3"
                       style={{ background:'rgba(var(--th-surface-rgb),0.55)', border:'1px solid rgba(var(--th-surface-rgb),0.75)' }}>
@@ -1499,6 +1542,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                         <GitCompareArrows size={13} />
                       </button>
 
+                      {!(preview || (showShops && item.takingOrders === false)) && (
                       <div className="hidden lg:flex absolute inset-0 flex-col items-stretch justify-end p-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none group-hover:pointer-events-auto"
                         style={{ background:'linear-gradient(to top, rgba(15,23,42,0.65) 0%, rgba(15,23,42,0.25) 55%, transparent 100%)' }}>
                         <button
@@ -1513,6 +1557,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                           Tap image for details
                         </p>
                       </div>
+                      )}
                     </div>
 
                     <div className="px-0.5">
@@ -1529,6 +1574,8 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                         <span className="font-bold text-slate-900 text-sm">{formatPrice(item.salePrice ?? item.price)}</span>
                         {item.salePrice && <span className="text-[10px] text-slate-400 line-through">{formatPrice(item.price)}</span>}
                       </div>
+                      {/* The lookup behind this row always names the shop; it is shown only with the marketplace on. */}
+                      {showShops && item.shop !== undefined && <ShopLine name={item.shop?.name} className="mt-1" />}
                     </div>
                   </Link>
                 )
@@ -1558,7 +1605,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                 const inCompare = !!compareList.find(c => c.id === item.id)
                 const sale = item.salePrice ?? null
                 return (
-                  <Link key={item.id} prefetch={false} href={`/products/${item.slug}`}
+                  <Link key={item.id} prefetch={false} href={productHref(linkBase, item.slug)}
                     className="group block cursor-pointer">
                     {/* Image — square, with hover overlay (desktop only) */}
                     <div className="relative aspect-square rounded-2xl overflow-hidden mb-3"
@@ -1582,6 +1629,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                       </button>
 
                       {/* Hover overlay — desktop only */}
+                      {!(preview || item.canOrder === false) && (
                       <div className="hidden lg:flex absolute inset-0 flex-col items-stretch justify-end p-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none group-hover:pointer-events-auto"
                         style={{ background:'linear-gradient(to top, rgba(15,23,42,0.65) 0%, rgba(15,23,42,0.25) 55%, transparent 100%)' }}>
                         <button
@@ -1596,6 +1644,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                           Tap image for details
                         </p>
                       </div>
+                      )}
                     </div>
 
                     {/* Card body — clean text below image */}
@@ -1613,6 +1662,7 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
                         <span className="font-bold text-slate-900 text-sm">{formatPrice(item.salePrice ?? item.price)}</span>
                         {item.salePrice && <span className="text-[10px] text-slate-400 line-through">{formatPrice(item.price)}</span>}
                       </div>
+                      {item.shop !== undefined && <ShopLine name={item.shop?.name} className="mt-1" />}
                     </div>
                   </Link>
                 )
@@ -1708,8 +1758,10 @@ export default function ProductDetailClient({ initialProduct, similar, shopsChoi
               <p className="font-bold text-slate-900 text-sm truncate">{p.name}</p>
               <span className="text-primary font-extrabold">{formatPrice(effectivePrice)}</span>
             </div>
-            {ordering === 'not-open' ? (
-              <p className="text-xs font-semibold text-slate-600 text-right max-w-[11rem]">{ORDERING_NOT_OPEN}</p>
+            {notTaking ? (
+              <p className="text-xs font-semibold text-slate-700 text-right max-w-[11rem]">
+                {notTaking === 'preview' ? 'Ordering is off in preview' : NOT_TAKING_TITLE}
+              </p>
             ) : (
             <button onClick={handleAdd} disabled={variantStock===0}
               className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-2xl text-sm cursor-pointer transition-colors shadow-lg shadow-primary/20 shrink-0">

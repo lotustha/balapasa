@@ -5,9 +5,11 @@ import { isSoldOut } from '@/lib/stock'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useState, useCallback } from 'react'
-import { ArrowLeft, Heart, ShoppingBag, ArrowRight, ShoppingCart, X, Star, Zap, LogIn } from 'lucide-react'
+import { ArrowLeft, Heart, ShoppingBag, ArrowRight, ShoppingCart, X, Star, Zap, LogIn, PauseCircle } from 'lucide-react'
 import { useCart } from '@/context/CartContext'
 import { formatPrice, discountPercent } from '@/lib/utils'
+import { NOT_TAKING_TAG } from '@/lib/catalog/shop-face'
+import ShopLine from '@/components/shop/ShopLine'
 
 interface WishlistProduct {
   id: string
@@ -21,6 +23,9 @@ interface WishlistProduct {
   stock: number
   brand?: string | null
   category?: { name: string; slug: string } | null
+  shop?: { name: string; slug: string } | null
+  /** false: the product's shop is not taking orders now. It stays saved; it cannot be added to the cart. */
+  takingOrders?: boolean
 }
 
 type Status = 'loading' | 'unauthenticated' | 'ready' | 'error'
@@ -31,6 +36,8 @@ export default function WishlistPage() {
   const [items, setItems]     = useState<WishlistProduct[]>([])
   const [added, setAdded]     = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
+  // Shops are named on the cards only while the marketplace is on (the route says so).
+  const [showShops, setShowShops] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -42,6 +49,7 @@ export default function WishlistPage() {
         const data = await res.json()
         if (!active) return
         setItems(Array.isArray(data.wishlist) ? data.wishlist : [])
+        setShowShops(data.marketplace === true)
         setStatus('ready')
       } catch {
         if (active) setStatus('error')
@@ -169,6 +177,8 @@ export default function WishlistPage() {
               const effectivePrice = p.salePrice ?? p.price
               const discount = p.salePrice ? discountPercent(p.price, p.salePrice) : 0
               const soldOut = isSoldOut(p as { stock: number; trackInventory?: boolean })
+              // A saved product of a shop that is closed for now: kept, named as such, not addable.
+              const closed = p.takingOrders === false
               return (
                 <div
                   key={p.id}
@@ -245,14 +255,21 @@ export default function WishlistPage() {
                         <span className="text-xs text-slate-400 line-through">{formatPrice(p.price)}</span>
                       )}
                     </div>
+                    {showShops && <ShopLine name={p.shop?.name} className="mt-1.5" />}
+                    {closed && (
+                      <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold leading-tight text-amber-900">
+                        <PauseCircle size={12} className="mt-px shrink-0 text-amber-700" aria-hidden="true" />
+                        {NOT_TAKING_TAG}
+                      </p>
+                    )}
 
                     <button
                       onClick={() => handleAdd(p)}
-                      disabled={soldOut}
+                      disabled={soldOut || closed}
                       className={`mt-3 w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-semibold text-xs transition-all duration-200 cursor-pointer ${
                         added === p.id
                           ? 'bg-primary text-white'
-                          : soldOut
+                          : soldOut || closed
                           ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
                           : 'bg-primary text-white hover:bg-primary-dark shadow-md shadow-primary/15'
                       }`}

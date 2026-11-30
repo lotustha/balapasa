@@ -19,7 +19,7 @@ const LIST = [
   'src/app/(shop)/layout.tsx',
   'src/components/shop/ProductsListing.tsx',   // the body of /products
   'src/lib/catalog/listing.ts',                // the ranked lists
-  'src/app/(shop)/products/[slug]/page.tsx',
+  'src/components/shop/ProductView.tsx',       // the body of a product page
   'src/app/(shop)/deals/page.tsx',
   'src/components/home/NewlyAddedProducts.tsx',
   'src/components/home/FeaturedProducts.tsx',
@@ -34,7 +34,8 @@ const BY_ID = [
   'src/app/api/products/[id]/questions/route.ts',
   'src/app/api/products/[id]/notify-restock/route.ts',
   'src/app/api/reviews/route.ts',
-  'src/app/(shop)/products/[slug]/page.tsx',
+  'src/app/(shop)/products/[slug]/page.tsx',   // its metadata
+  'src/components/shop/ProductView.tsx',
   'src/app/(shop)/products/[slug]/opengraph-image.tsx',
 ]
 
@@ -63,7 +64,7 @@ test('a product that may not be opened is answered like a missing one', () => {
   for (const file of BY_ID.filter(f => f.includes('/api/') && !f.includes('cart-flags'))) {
     assert.match(src(file), /Product not found/, `${file} does not answer Product not found`)
   }
-  assert.match(src('src/app/(shop)/products/[slug]/page.tsx'), /notFound\(\)/)
+  assert.match(src('src/components/shop/ProductView.tsx'), /notFound\(\)/)
 })
 
 test('the product page decides its 404 in the layout, outside the loading boundary', () => {
@@ -110,7 +111,7 @@ test('bundle components come only from listable shops', () => {
 })
 
 test('a seller\'s description is cleaned on the server before the page shows it', () => {
-  const text = src('src/app/(shop)/products/[slug]/page.tsx')
+  const text = src('src/components/shop/ProductView.tsx')
   assert.match(text, /cleanHtml\(/)
   assert.match(text, /platformShopIds/)
 })

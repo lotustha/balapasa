@@ -5,14 +5,21 @@ import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
+import type { ShopScope } from '@/lib/catalog/shop-state'
 
 const ROW = 8
 // With the marketplace on: at most this many featured products are read to pick the row from.
 const CANDIDATES = 200
 
+// The row and the scope it was read with (the cards name the shop when the marketplace is on).
 async function getProducts() {
   try {
     const scope = await getShopScope()
+    return { scope, products: await readProducts(scope) }
+  } catch { return null }
+}
+
+async function readProducts(scope: ShopScope) {
     if (scope.marketplace) {
       // Featured by a shop's own catalog run or picked by the admin, of every open shop; then
       // the best eight in ranked order, at most three of one shop. Under four, the fallback below.
@@ -51,12 +58,12 @@ async function getProducts() {
       select:  PUBLIC_CARD_SELECT,
       take: 8,
     })
-  } catch { return [] }
 }
 
 export default async function FeaturedProducts() {
-  const products = await getProducts()
-  if (!products.length) return null
+  const read = await getProducts()
+  if (!read || !read.products.length) return null
+  const { scope, products } = read
 
   return (
     <section
@@ -104,7 +111,7 @@ export default async function FeaturedProducts() {
           {products.map((p, i) => (
             <div key={p.id} className="animate-fade-in-up" style={{ animationDelay: `${Math.min(i * 0.05, 0.3)}s` }}>
               {/* As before: every card here reads as featured, and is not told whether stock is tracked. */}
-              <ProductCard product={{ ...toCard(p, { marketplace: false, tracked: false }), isFeatured: true }} />
+              <ProductCard product={{ ...toCard(p, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds }), isFeatured: true }} />
             </div>
           ))}
         </div>

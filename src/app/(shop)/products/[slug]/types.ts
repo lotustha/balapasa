@@ -1,3 +1,5 @@
+import type { SoldByShop } from '@/lib/catalog/shop-face'
+
 export interface ClientProduct {
   id: string; name: string; slug: string; description: string
   price: number; salePrice: number | null; stock: number
@@ -34,11 +36,19 @@ export interface ClientProduct {
     price: number; salePrice: number | null
     image: string | null; quantity: number; inStock: boolean
   }> | null
+  /**
+   * Set (to true) only while the marketplace is on; the page of the single-seller store
+   * carries neither key. With it the page names shops and asks the shop's state route.
+   */
+  marketplace?: boolean
+  /** The shop of the "Sold by" box: no tier, nothing of the vendor. Only with `marketplace`. */
+  shop?: SoldByShop
 }
 
 /**
- * Whether the page shows its buy buttons. 'not-open' is a product of a seller's shop, which
- * cannot be ordered yet: the buttons give way to one plain line and the wishlist stays.
+ * What the cached page may say about ordering. 'not-open' is a product of a seller's shop,
+ * which cannot be ordered yet: the notice stands where the buy buttons would be from the first
+ * paint. A shop closed for the day is learnt from the shop's state route, in the browser.
  */
 export type ProductOrdering = 'open' | 'not-open'
 
@@ -53,6 +63,12 @@ export interface ClientSlimProduct {
   price: number; salePrice: number | null
   images: string[]; rating: number; reviewCount: number
   brand?: string | null
+  /** With the marketplace on: the shop named under the price (null for a product with none). */
+  shop?: { name: string; slug: string } | null
+  /** false: a seller's product, which cannot be ordered yet (no Quick Add). */
+  canOrder?: false
+  /** Sent by the lookup behind Recently Viewed: false when the product cannot be ordered now. */
+  takingOrders?: boolean
 }
 
 export interface ClientAnswer {

@@ -10,13 +10,20 @@ import { formatPrice, discountPercent } from '@/lib/utils'
 import { isSoldOut } from '@/lib/stock'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import type { CardProduct } from '@/lib/catalog/public-product'
+import { productHref } from '@/lib/catalog/shop-face'
+import ShopLine from '@/components/shop/ShopLine'
 
 // What a card receives is defined with the public product shape (toCard builds it).
 export type Product = CardProduct
 
-export default function ProductCard({ product: p, priority = false }: { product: Product; priority?: boolean }) {
+// Without `shop` on the product and without `linkBase` the card's markup is what it always
+// was. With the marketplace on the product carries its shop, and the card names it under the
+// price; `linkBase` keeps the link inside the admin preview.
+export default function ProductCard({ product: p, priority = false, linkBase }: { product: Product; priority?: boolean; linkBase?: string }) {
   const router = useRouter()
-  const href = `/products/${p.slug}`
+  const href = productHref(linkBase, p.slug)
+  // A seller's product cannot be ordered yet: the card opens its page and offers no add-to-cart.
+  const viewOnly = p.canOrder === false
   // A grid of cards would otherwise fetch every product page in the background.
   const warm = () => router.prefetch(href)
   const soldOut = isSoldOut(p as { stock: number; trackInventory?: boolean })
@@ -56,7 +63,15 @@ export default function ProductCard({ product: p, priority = false }: { product:
       }
   const badgeShape = bold || minimal ? 'rounded-none' : 'rounded-lg'
 
-  const addButton = (
+  const addButton = viewOnly ? (
+    // Only the bold card keeps a strip here, so its cards stay the same height in a row.
+    bold ? (
+      <span className="w-full flex items-center justify-center py-2.5 border-t-2 font-semibold text-xs uppercase tracking-wide text-slate-700"
+        style={{ borderColor:'var(--th-ink)' }}>
+        View product
+      </span>
+    ) : null
+  ) : (
     <button
       onClick={handleAdd}
       disabled={soldOut}
@@ -127,7 +142,7 @@ export default function ProductCard({ product: p, priority = false }: { product:
           </button>
 
           {/* Quick add: slides up over the picture, except on the bold card where it is always visible below */}
-          {!bold && (
+          {!bold && addButton && (
             <div className={`absolute inset-x-0 bottom-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ${compact ? 'p-2' : 'p-3'}`}>
               {addButton}
             </div>
@@ -172,6 +187,8 @@ export default function ProductCard({ product: p, priority = false }: { product:
               <span className="text-xs text-slate-400 line-through">{formatPrice(p.price)}</span>
             )}
           </div>
+          {/* The shop, with the marketplace on: one line of reserved height in every variant. */}
+          {p.shop !== undefined && <ShopLine name={p.shop?.name} className={compact ? 'mt-1' : 'mt-1.5'} />}
         </div>
         {bold && addButton}
       </div>

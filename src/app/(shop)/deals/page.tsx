@@ -31,6 +31,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function DealsPage() {
   const now = new Date()
 
+  // The scope is read once more for the cards (the same request-cached read): a failure costs
+  // the shop line, not the page.
+  const scope = await getShopScope().catch(() => null)
   const deals = await getShopScope().then(async scope => {
     const where = {
       isActive:  true,
@@ -71,7 +74,7 @@ export default async function DealsPage() {
   // The card's fields as this grid always had them (it does not know whether stock is
   // tracked), plus the sale's end as text for the countdown.
   const serialised = deals.map(p => ({
-    ...toCard(p, { marketplace: false, tracked: false }),
+    ...toCard(p, { marketplace: scope?.marketplace === true, tracked: false, platformShopIds: scope?.platformShopIds }),
     salePriceExpiresAt: p.salePriceExpiresAt ? p.salePriceExpiresAt.toISOString() : null,
   }))
 

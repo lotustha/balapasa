@@ -1,0 +1,182 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import {
+  NOT_TAKING_TITLE, NOT_TAKING_TAG, notTakingLine, readShopLive, notTakingReason,
+  joinedText, ratingText, countText, shopSeller, productHref, storeHref, soldByShop,
+} from './shop-face.ts'
+import { toCard } from './public-product.ts'
+import { TIER_LABELS } from './shop-state.ts'
+
+const root = fileURLToPath(new URL('../../../', import.meta.url))
+const src = path => readFileSync(root + path, 'utf8').replace(/\r\n/g, '\n')
+
+// ── The closed notice ────────────────────────────────────────────────────────
+
+test('the notice has one title and a second line chosen by the reason', () => {
+  assert.equal(NOT_TAKING_TITLE, 'Not taking orders right now')
+  assert.equal(NOT_TAKING_TAG, 'Not taking orders right now')
+  assert.equal(notTakingLine('limit', 'SEED Kitchen Corner'), "SEED Kitchen Corner has reached today's order limit. It opens again tomorrow.")
+  assert.equal(notTakingLine('paused', 'SEED Kitchen Corner'), 'This shop is taking a break.')
+  assert.equal(notTakingLine('stale', 'SEED Kitchen Corner'), "This shop's listings are being updated.")
+  assert.equal(notTakingLine('not-open', 'SEED Kitchen Corner'), 'Ordering from this shop has not opened yet.')
+  assert.equal(notTakingLine('preview', 'SEED Kitchen Corner'), 'Ordering is switched off in preview.')
+})
+
+test('a limit notice with no shop name still reads as a sentence', () => {
+  assert.equal(notTakingLine('limit', null), "This shop has reached today's order limit. It opens again tomorrow.")
+  assert.equal(notTakingLine('limit', '   '), "This shop has reached today's order limit. It opens again tomorrow.")
+})
+
+test('the state route answer is read strictly: anything odd is no answer', () => {
+  assert.deepEqual(readShopLive({ takingOrders: true, reason: null, followers: 12, following: false }),
+    { takingOrders: true, reason: null, followers: 12, following: false })
+  assert.deepEqual(readShopLive({ takingOrders: false, reason: 'limit', followers: 0, following: null }),
+    { takingOrders: false, reason: 'limit', followers: 0, following: null })
+  // A reason this page does not know is shown as the plain not-open line, never as nothing.
+  assert.deepEqual(readShopLive({ takingOrders: false, reason: 'holiday', followers: '3' }),
+    { takingOrders: false, reason: 'not-open', followers: 3, following: null })
+  assert.equal(readShopLive(null), null)
+  assert.equal(readShopLive({ error: 'Shop not found' }), null)
+  assert.equal(readShopLive({ takingOrders: 'yes' }), null)
+})
+
+test('the notice follows the state route once it has answered, and the baked fact until then', () => {
+  const closed = { takingOrders: false, reason: 'limit', followers: 0, following: null }
+  const open = { takingOrders: true, reason: null, followers: 0, following: null }
+  // Before the answer: a seller's product never flashes its buy buttons.
+  assert.equal(notTakingReason({ live: null, baked: 'not-open', preview: false }), 'not-open')
+  assert.equal(notTakingReason({ live: null, baked: 'open', preview: false }), null)
+  // After: the route alone decides, whatever was baked.
+  assert.equal(notTakingReason({ live: closed, baked: 'open', preview: false }), 'limit')
+  assert.equal(notTakingReason({ live: closed, baked: 'not-open', preview: false }), 'limit')
+  assert.equal(notTakingReason({ live: open, baked: 'open', preview: false }), null)
+  // The preview never sells, whatever the shop's state.
+  assert.equal(notTakingReason({ live: open, baked: 'open', preview: true }), 'preview')
+  assert.equal(notTakingReason({ live: null, baked: 'open', preview: true }), 'preview')
+})
+
+// ── The Sold by box ──────────────────────────────────────────────────────────
+
+test('joined is the month and year of the first public day, in Nepal', () => {
+  assert.equal(joinedText('2026-03-14T10:00:00.000Z'), 'Joined March 2026')
+  // 19:00 UTC on the 31st is already the 1st in Nepal (UTC+5:45).
+  assert.equal(joinedText('2026-03-31T19:00:00.000Z'), 'Joined April 2026')
+  assert.equal(joinedText(null), null)
+  assert.equal(joinedText('not a date'), null)
+})
+
+test('rating and counts are worded for one, many and none', () => {
+  assert.equal(ratingText(4.56, 312), '4.6 (312 reviews)')
+  assert.equal(ratingText(5, 1), '5.0 (1 review)')
+  assert.equal(ratingText(0, 0), 'No reviews yet')
+  assert.equal(ratingText(null, 3), 'No reviews yet')
+  assert.equal(countText(1240, 'follower'), '1,240 followers')
+  assert.equal(countText(1, 'product'), '1 product')
+  assert.equal(countText(0, 'follower'), '0 followers')
+})
+
+test('the box is given a shop without its tier, its id or anything of the vendor', () => {
+  const row = {
+    id: 'shop-1', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null,
+    publicSince: new Date('2026-03-14T10:00:00.000Z'), featured: true,
+    productCount: 214, ratingAvg: 4.6, ratingCount: 312, tier: 'TOP', dailyOrderLimit: 100,
+  }
+  assert.deepEqual(soldByShop(row), {
+    name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null,
+    productCount: 214, ratingAvg: 4.6, ratingCount: 312, joined: '2026-03-14T10:00:00.000Z',
+  })
+  assert.equal(soldByShop({ ...row, publicSince: null }).joined, null)
+  assert.equal(soldByShop(null), null)
+})
+
+test('the structured data names the shop as the seller only when there is one', () => {
+  assert.deepEqual(shopSeller({ name: 'SEED Gadget House', slug: 'seed-gadget-house' }, 'https://store.example.invalid', 'Store'),
+    { '@type': 'Organization', name: 'SEED Gadget House', url: 'https://store.example.invalid/shop/seed-gadget-house' })
+  assert.deepEqual(shopSeller(null, 'https://store.example.invalid', 'Store'),
+    { '@type': 'Organization', name: 'Store', url: 'https://store.example.invalid' })
+})
+
+test('links keep inside the preview when a base is given', () => {
+  assert.equal(productHref(undefined, 'seed-lamp'), '/products/seed-lamp')
+  assert.equal(productHref('', 'seed-lamp'), '/products/seed-lamp')
+  assert.equal(productHref('/preview', 'seed-lamp'), '/preview/products/seed-lamp')
+  assert.equal(storeHref('', 'seed-gadget-house'), '/shop/seed-gadget-house')
+  assert.equal(storeHref('/preview', 'seed-gadget-house'), '/preview/shop/seed-gadget-house')
+})
+
+// ── The card ─────────────────────────────────────────────────────────────────
+
+const cardRow = (over = {}) => ({
+  id: 'p1', name: 'SEED lamp', slug: 'seed-lamp-9920000001', price: 1200, salePrice: null,
+  images: ['/logo.png'], rating: 4.5, reviewCount: 2, isNew: false, isFeatured: false, featuredByAdmin: false,
+  brand: null, stock: 7, trackInventory: true, shopId: 'seller-shop',
+  shop: { id: 'seller-shop', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null },
+  ...over,
+})
+
+test('a card of a seller\'s product says it cannot be ordered, only with the marketplace on', () => {
+  const platformShopIds = ['house']
+  assert.equal(toCard(cardRow(), { marketplace: true, tracked: true, platformShopIds }).canOrder, false)
+  // The platform's own product, and a product with no shop, carry no such key.
+  assert.ok(!('canOrder' in toCard(cardRow({ shopId: 'house' }), { marketplace: true, tracked: true, platformShopIds })))
+  assert.ok(!('canOrder' in toCard(cardRow({ shopId: null, shop: null }), { marketplace: true, tracked: true, platformShopIds })))
+  // Off: the card is exactly what it was, whatever is passed.
+  const off = toCard(cardRow(), { marketplace: false, tracked: true, platformShopIds })
+  assert.ok(!('canOrder' in off))
+  assert.ok(!('shop' in off))
+  // A caller that does not say which shops are the platform's gets no key either.
+  assert.ok(!('canOrder' in toCard(cardRow(), { marketplace: true, tracked: true })))
+})
+
+// ── Source: what the public pages must and must not do ───────────────────────
+
+test('no tier name is used by any public shop component', () => {
+  for (const file of [
+    'src/components/shop/SoldBy.tsx', 'src/components/shop/NotTakingOrders.tsx', 'src/components/shop/ShopLine.tsx',
+    'src/components/shop/ProductView.tsx', 'src/components/ui/ProductCard.tsx', 'src/lib/catalog/shop-face.ts',
+  ]) {
+    const text = src(file)
+    assert.doesNotMatch(text, /TIER_LABELS|\btier\b/i, `${file} mentions the tier`)
+    for (const label of Object.values(TIER_LABELS)) assert.ok(!text.includes(label), `${file} says "${label}"`)
+  }
+})
+
+test('the card shows the shop line and the link base only when it is given them', () => {
+  const text = src('src/components/ui/ProductCard.tsx')
+  assert.match(text, /productHref\(linkBase, p\.slug\)/)
+  assert.match(text, /p\.shop !== undefined && <ShopLine/)
+})
+
+test('every card surface passes the marketplace from the scope, never a constant', () => {
+  for (const file of [
+    'src/components/home/NewlyAddedProducts.tsx', 'src/components/home/FeaturedProducts.tsx',
+    'src/app/(shop)/deals/page.tsx', 'src/components/shop/ProductsListing.tsx', 'src/components/shop/ProductView.tsx',
+  ]) {
+    const text = src(file)
+    assert.doesNotMatch(text, /toCard\([^)]*marketplace: (true|false)/, `${file} passes a constant`)
+    assert.match(text, /marketplace: scope\??\.marketplace/, `${file} does not pass the scope's marketplace`)
+  }
+})
+
+test('the product page file keeps its caching and hands the body to ProductView', () => {
+  const page = src('src/app/(shop)/products/[slug]/page.tsx')
+  assert.match(page, /export const revalidate = 300/)
+  assert.match(page, /export async function generateStaticParams\(\)/)
+  assert.match(page, /export async function generateMetadata\(/)
+  assert.match(page, /<ProductView scope=\{scope\} slug=\{slug\} \/>/)
+  const view = src('src/components/shop/ProductView.tsx')
+  assert.match(view, /export default async function ProductView\(\{ scope, slug, linkBase = '', preview = false \}/)
+  // The marketplace keys reach the browser only when the marketplace is on.
+  assert.match(view, /\.\.\.\(scope\.marketplace \? \{ marketplace: true/)
+})
+
+test('save for later signs in with returnTo and never touches the heart\'s redirect', () => {
+  const notice = src('src/components/shop/NotTakingOrders.tsx')
+  assert.match(notice, /rememberAction\(/)
+  assert.match(notice, /takeAction\(/)
+  assert.match(notice, /\/login\?returnTo=\$\{encodeURIComponent\(path\)\}/)
+  const page = src('src/app/(shop)/products/[slug]/ProductDetailClient.tsx')
+  assert.match(page, /\/login\?next=\$\{encodeURIComponent\(`\/products\/\$\{p\.slug\}`\)\}/)
+})

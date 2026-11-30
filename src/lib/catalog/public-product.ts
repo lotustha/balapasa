@@ -158,6 +158,7 @@ export interface CardRow {
   brand: string | null
   stock: number
   trackInventory: boolean
+  shopId?: string | null
   category?: { name: string } | null
   shop?: PublicShop | null
 }
@@ -178,7 +179,10 @@ export interface CardProduct {
   stock: number
   trackInventory?: boolean
   category?: { name: string }
+  /** Present (a shop, or null for a product with none) only with the marketplace on: the card then shows the shop line. */
   shop?: PublicShop | null
+  /** false: a seller's product, which cannot be ordered yet, so the card offers no add-to-cart. Never true. */
+  canOrder?: false
 }
 
 const publicTags = (tags: string[]) => tags.filter(t => !t.startsWith('_'))
@@ -273,9 +277,14 @@ export function toPublicDetail(
 /**
  * What a ProductCard is given. The sale price is passed as stored (cards do not check the sale
  * window), `trackInventory` only when the surface sent it before (`tracked`), the shop only
- * when the marketplace is on.
+ * when the marketplace is on. With the marketplace on and the platform's shops named, a
+ * product of any other shop is marked as not orderable: a fact that does not vary by viewer
+ * or by the hour, so a cached page may carry it (a shop closed for the day is never marked).
  */
-export function toCard(row: CardRow, opts: { marketplace: boolean; tracked: boolean }): CardProduct {
+export function toCard(
+  row: CardRow,
+  opts: { marketplace: boolean; tracked: boolean; platformShopIds?: readonly string[] },
+): CardProduct {
   const card: CardProduct = {
     id: row.id, name: row.name, slug: row.slug,
     price: row.price, salePrice: row.salePrice,
@@ -285,6 +294,9 @@ export function toCard(row: CardRow, opts: { marketplace: boolean; tracked: bool
   }
   if (row.category) card.category = { name: row.category.name }
   if (opts.tracked) card.trackInventory = row.trackInventory
-  if (opts.marketplace) card.shop = row.shop ?? null
+  if (opts.marketplace) {
+    card.shop = row.shop ?? null
+    if (opts.platformShopIds && row.shopId && !opts.platformShopIds.includes(row.shopId)) card.canOrder = false
+  }
   return card
 }

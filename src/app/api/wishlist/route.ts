@@ -40,6 +40,8 @@ export async function GET(req: NextRequest) {
   const now = new Date()
   return NextResponse.json({
     wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: blockFor(scope, p.shopId) === null, maskEndedSale: false })),
+    // Added only while the marketplace is on: the web wishlist then names each product's shop.
+    ...(scope.marketplace ? { marketplace: true } : {}),
   })
 }
 
