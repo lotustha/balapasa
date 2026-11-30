@@ -2,7 +2,7 @@ import Link from 'next/link'
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Home, Package, Truck, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { ORDER_STEPS, statusView, type StatusIcon } from '@/lib/market/order-status'
+import { statusView, type StatusIcon } from '@/lib/market/order-status'
 import { pagerItems } from '@/lib/market/pager'
 
 // The Marketplace layout's small parts. Drawn by market.css (every rule under
@@ -198,23 +198,6 @@ export function StatusChip({ status, label }: { status: string; label?: string }
     <Chip tone={view.step === 3 ? 'ok' : 'plain'} icon={STATUS_ICONS[view.icon]}>
       {label ?? view.label}
     </Chip>
-  )
-}
-
-/** Placed, Confirmed, Shipped, Delivered. A cancelled order, or a status nobody knows, has no line. */
-export function OrderSteps({ status }: { status: string }) {
-  const view = statusView(status)
-  if (view.step === null) return null
-  const step = view.step
-  return (
-    <ol className="mk-steps" aria-label={`Progress: ${view.label}`}>
-      {ORDER_STEPS.map((name, i) => (
-        <li key={name} className={i <= step ? 'mk-done' : undefined} aria-current={i === step ? 'step' : undefined}>
-          {name}
-          {i <= step && <span className="mk-sr"> (done)</span>}
-        </li>
-      ))}
-    </ol>
   )
 }
 
