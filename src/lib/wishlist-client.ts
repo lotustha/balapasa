@@ -56,6 +56,26 @@ export function savedIds(): Promise<Set<string>> {
   return reading
 }
 
+let mounted = 0
+
+/**
+ * Called by each card while it is on the page. When the last one goes (the shopper left the
+ * page), what was read is forgotten, so a return by a client navigation (the sign-in page sends
+ * the shopper back with router.push, and Back keeps this module too) reads again and sees a
+ * sign-in or a save made elsewhere.
+ */
+export function retain(): () => void {
+  mounted++
+  return () => {
+    mounted = Math.max(0, mounted - 1)
+    if (mounted === 0) {
+      reading = null
+      readFor = null
+      signedIn = null
+    }
+  }
+}
+
 /** Whether the last read found somebody signed in (null before the first read answers). */
 export function knownSignedIn(): boolean | null {
   return signedIn

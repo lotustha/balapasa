@@ -11,7 +11,7 @@ import { productHref } from '@/lib/catalog/shop-face'
 import { PENDING_KEY, rememberAction, takeAction } from '@/lib/catalog/pending-action'
 import { cardBadge, canAdd, shownPrice } from '@/lib/market/card'
 import { hasTimer } from '@/lib/market/time'
-import { isSaved, knownSignedIn, savedIds, setSaved, subscribe } from '@/lib/wishlist-client'
+import { isSaved, knownSignedIn, retain, savedIds, setSaved, subscribe } from '@/lib/wishlist-client'
 import { useToast } from '@/components/market/Toast'
 import Countdown from '@/components/market/Countdown'
 import ShopLine from '@/components/shop/ShopLine'
@@ -55,6 +55,7 @@ export function useCardActions(p: CardProduct, linkBase: string | undefined) {
   useEffect(() => {
     if (preview) return
     let live = true
+    const release = retain()
     ;(async () => {
       await savedIds()
       if (!live) return
@@ -68,7 +69,7 @@ export function useCardActions(p: CardProduct, linkBase: string | undefined) {
       if (result === 'ok') toast.show('Saved to your wishlist')
       else toast.show('Could not save this product. Press the heart to try again.')
     })()
-    return () => { live = false }
+    return () => { live = false; release() }
     // Once per product; `toast` is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.id, preview])
