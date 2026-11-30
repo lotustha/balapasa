@@ -46,6 +46,19 @@ export function shownPrice(
   return { price: p.salePrice, was: p.price, endsAt: Number.isFinite(end) ? end : null }
 }
 
+/**
+ * Once a card's timer has ended, the old price it showed beside the sale price, whose room the
+ * price line keeps (drawn invisible) so the card's height does not change; null otherwise.
+ */
+export function heldPrice(
+  p: { price: number; salePrice?: number | null; saleEndsAt?: string | null },
+  ended: boolean,
+): number | null {
+  const ends = p.saleEndsAt
+  if (!ended || typeof ends !== 'string' || !Number.isFinite(Date.parse(ends)) || !onSale(p)) return null
+  return p.price
+}
+
 /** Whether the card draws its add button: not for a sold-out product, nor one that cannot be ordered. */
 export function canAdd(p: { stock: number; trackInventory?: boolean; canOrder?: false }): boolean {
   return p.canOrder !== false && !soldOut(p)

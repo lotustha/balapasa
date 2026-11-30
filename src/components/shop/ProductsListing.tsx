@@ -13,7 +13,14 @@ import type { ShopScope } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../scripts/catalog/listing-rules.mjs'
-import { PackageOpen, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { PackageOpen, ChevronLeft, ChevronRight, X, SearchX } from 'lucide-react'
+import { getActiveTheme } from '@/lib/theme/server'
+import { searchPublicShops } from '@/lib/catalog/shops'
+import { activeFilters, filterCount, priceValue, resultsHref, sortOptions, sortValue, type ResultsParams } from '@/lib/market/filters'
+import { Btn, Crumbs, EmptyState, Pager } from '@/components/market/ui'
+import ResultsTools, { ReadMore } from '@/components/market/ResultsTools'
+import ResultsFilters from '@/components/market/ResultsFilters'
+import ShopStrip from '@/components/market/ShopStrip'
 
 // The body of the /products page: everything the page did, for the scope it is given.
 // With the marketplace off the HTML is what the page always rendered.
@@ -67,9 +74,12 @@ function listingUrl(params: ListingParams, overrides: Partial<Record<(typeof FIL
 }
 
 // ── Data fetching ────────────────────────────────────────────────────────────
-async function getProducts(params: ListingParams, scope: ShopScope, viewerId: string | null): Promise<{ products: Product[]; total: number }> {
-  const minP = Number(params.minPrice ?? 0)
-  const maxP = Number(params.maxPrice ?? 50000)
+// `market` (the Marketplace layout only): the price fields have no ceiling, so a blank highest
+// price filters nothing, and a price that is not a whole amount above zero is ignored. Without it
+// the prices are read exactly as before (a blank highest price is NPR 50,000).
+async function getProducts(params: ListingParams, scope: ShopScope, viewerId: string | null, market = false): Promise<{ products: Product[]; total: number }> {
+  const minP = market ? priceValue(params.minPrice) ?? 0 : Number(params.minPrice ?? 0)
+  const maxP = market ? priceValue(params.maxPrice) ?? Infinity : Number(params.maxPrice ?? 50000)
   const page = Math.max(1, Number(params.page ?? 1))
   const skip = (page - 1) * PAGE_SIZE
 
@@ -125,7 +135,7 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
     // Search goes through the shared ranked search; the other filters then narrow its matches.
     const matchIds = params.search ? await searchProductIds(params.search, { shopIds: scope.listShopIds, noShop: scope.noShop.listable }) : null
     if (matchIds) where.id = { in: matchIds }
-    where.price = { gte: minP, lte: maxP }
+    where.price = market && maxP === Infinity ? { gte: minP } : { gte: minP, lte: maxP }
 
     const orderBy: Record<string, string> =
       params.sort === 'price-asc'  ? { price:     'asc'  } :
@@ -294,6 +304,12 @@ export async function ProductsListing({ scope, searchParams, linkBase = '', view
   viewerId?: string | null
 }) {
   const params: ListingParams = searchParams
+  // The layout in force (the same request-cached read the shop layout made). The Marketplace
+  // results are their own arrangement; Classic renders below exactly as it always did.
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    return <MarketResults scope={scope} params={params} linkBase={linkBase} viewerId={viewerId} />
+  }
   const [{ products, total }, categories, categoryIntro] = await Promise.all([
     getProducts(params, scope, viewerId),
     getCategories(scope),
@@ -408,6 +424,157 @@ export async function ProductsListing({ scope, searchParams, linkBase = '', view
         {/* Pagination outside flex — sidebar stops at product grid bottom */}
         <Pagination page={page} totalPages={totalPages}
           pageUrl={p => listingUrl(params, { page: p > 1 ? String(p) : '' }, linkBase)} />
+      </div>
+    </div>
+  )
+}
+
+// ── The Marketplace results ──────────────────────────────────────────────────
+// The spec's "Search and category results": crumbs, title and count, the category's intro, the
+// Products / Shops tabs and the shop strip (a search with the switch on), the tools (Filters and
+// Sort), the active filters as chips, the filter column from 1024px, the grid and the pager.
+// The reads are the listing's own; the only one added is the shop strip's, made only for a
+// search with the switch on.
+
+const RESULT_KEYS = ['category', 'search', 'sort', 'featured', 'minPrice', 'maxPrice', 'onSale', 'flash', 'isNew', 'inStock', 'page'] as const
+
+/** Only the listing's own parameters, each as one string (a repeated parameter keeps its first). */
+function resultParams(params: ListingParams): ResultsParams {
+  const out: ResultsParams = {}
+  const raw = params as Record<string, unknown>
+  for (const k of RESULT_KEYS) {
+    const v = raw[k]
+    const s = Array.isArray(v) ? v[0] : v
+    if (typeof s === 'string' && s !== '') out[k] = s
+  }
+  return out
+}
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+/** A read of shops that fails costs the strip, not the page. */
+async function matchingShops(scope: ShopScope, words: string | undefined) {
+  if (!words || !scope.marketplace) return []
+  return searchPublicShops(scope, words, { take: SHOP_STRIP_MAX }).catch(() => [])
+}
+
+const SHOP_STRIP_MAX = 3
+
+async function MarketResults({ scope, params: rawParams, linkBase, viewerId }: {
+  scope: ShopScope
+  params: ListingParams
+  linkBase: string
+  viewerId: string | null
+}) {
+  const params = resultParams(rawParams)
+  const base = `${linkBase}/products`
+  const words = params.search?.trim() || undefined
+  const [{ products, total }, categories, categoryIntro, shops] = await Promise.all([
+    getProducts(params, scope, viewerId, true),
+    getCategories(scope),
+    getCategoryIntro(params.category),
+    matchingShops(scope, words),
+  ])
+
+  const page       = Math.max(1, Math.floor(Number(params.page ?? 1)) || 1)
+  const totalPages = Math.ceil(total / PAGE_SIZE)
+  const activeCategory = categories.find(c => c.slug === params.category) ?? null
+  const categoryName = activeCategory?.name ?? (params.category ? titleFromSlug(params.category) : null)
+  const allCount = categories.reduce((sum, c) => sum + c.count, 0)
+
+  const title = words ? `Results for “${words}”` : categoryName ?? 'All products'
+  const chips = activeFilters(params, { base, categoryName })
+  const count = filterCount(params)
+  // searchPublicShops stops at three, so a third shop means "three or more": no exact number then.
+  const exactShops = shops.length < SHOP_STRIP_MAX
+  const countLine = plural(total, 'product', 'products') + (shops.length > 0 && exactShops ? ` and ${plural(shops.length, 'shop', 'shops')}` : '')
+  // Only when some shop matched (a Shops tab that leads to nothing is no help). It leads to the
+  // public directory, so the admin preview has no tabs.
+  const tabs = !!words && scope.marketplace && !linkBase && shops.length > 0
+  // "Clear all filters" keeps the words searched for and the order chosen: neither is a filter.
+  const clearHref = resultsHref(base, { search: params.search, sort: params.sort }, {})
+  const marketplace = scope.marketplace
+  const filterProps = {
+    params, base, marketplace,
+    categories: categories.map(c => ({ slug: c.slug, name: c.name, count: c.count })),
+    allCount,
+    clearHref: count > 0 ? clearHref : null,
+  }
+
+  return (
+    <div className="mk-wrap mk-res">
+      <Crumbs items={[
+        { label: 'Home', href: linkBase || '/' },
+        words ? { label: 'Search' } : categoryName ? { label: 'All products', href: base } : { label: 'All products' },
+        ...(!words && categoryName ? [{ label: categoryName }] : []),
+      ]} />
+      <div className="mk-res-head">
+        <h1 className="mk-res-title">{title}</h1>
+        <p className="mk-res-count">{countLine}</p>
+        {categoryIntro && !words && <ReadMore text={categoryIntro.seoIntro} />}
+      </div>
+
+      {tabs && (
+        <nav className="mk-tabs" aria-label="Result type">
+          <Link href={resultsHref(base, params, { page: '' })} prefetch={false} aria-current="page">
+            Products <span className="mk-tab-n">{total.toLocaleString('en-US')}</span>
+          </Link>
+          <Link href={`/shops?q=${encodeURIComponent(words)}`} prefetch={false}>
+            Shops{shops.length > 0 && exactShops && <span className="mk-tab-n">{shops.length}</span>}
+          </Link>
+        </nav>
+      )}
+
+      {shops.length > 0 && <ShopStrip shops={shops} words={words!} exact={exactShops} linkBase={linkBase} />}
+
+      <div className="mk-res-body">
+        <aside className="mk-res-side" aria-label="Filters">
+          <ResultsFilters {...filterProps} idPrefix="side" />
+        </aside>
+        <div className="mk-res-main">
+          {/* Always in the same place, so the filter sheet stays open while its choices reload the list. */}
+          <ResultsTools
+            filters={filterProps}
+            total={total}
+            count={count}
+            sort={sortValue(params, marketplace)}
+            sortOptions={sortOptions(marketplace)}
+          />
+          {chips.length > 0 && (
+            <ul className="mk-actf" aria-label="Active filters">
+              {chips.map(c => (
+                <li key={c.key}>
+                  <Link href={c.removeHref} scroll={false} prefetch={false} aria-label={`Remove filter: ${c.label}`}
+                    className="mk-chip mk-chip-ctl mk-chip-remove">
+                    {c.label}<X size={16} strokeWidth={2} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {products.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title={words ? `No products match “${words}”` : 'No products match these filters'}
+              actions={count > 0
+                ? <Btn href={clearHref} variant="primary">Clear all filters</Btn>
+                : <Btn href={base} variant="secondary">See all products</Btn>}
+            >
+              {count > 0
+                ? 'Clear the filters to see more of what there is.'
+                : words ? 'Check the spelling, or try a shorter or more general word.' : 'Nothing is listed here right now.'}
+            </EmptyState>
+          ) : (
+            <div className="mk-grid mk-grid-side">
+              {products.map((product, i) => (
+                <ProductCard key={product.id} product={product} priority={i < 4} {...(linkBase ? { linkBase } : {})} />
+              ))}
+            </div>
+          )}
+
+          <Pager page={page} pages={totalPages} hrefFor={n => resultsHref(base, params, { page: String(n) })} />
+        </div>
       </div>
     </div>
   )

@@ -120,11 +120,12 @@ function Section({
 // ── Main sidebar ─────────────────────────────────────────────────────────────
 
 // `linkBase` keeps the filters inside the admin preview; without it they go to /products as always.
-export default function ProductSidebar({ totalCount, bestMatch = false, linkBase = '' }: { totalCount: number; bestMatch?: boolean; linkBase?: string }) {
+// `basePath` is the listing the filters lead to (a store page passes its own); /products by default.
+export default function ProductSidebar({ totalCount, bestMatch = false, linkBase = '', basePath = '/products' }: { totalCount: number; bestMatch?: boolean; linkBase?: string; basePath?: string }) {
   const router       = useRouter()
   const searchParams = useSearchParams()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const listing = `${linkBase}/products`
+  const listing = `${linkBase}${basePath}`
 
   // Local state
   const [searchInput, setSearchInput] = useState(searchParams.get('search') ?? '')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cardBadge, shownPrice, canAdd } from './card.ts'
+import { cardBadge, shownPrice, canAdd, heldPrice } from './card.ts'
 
 const END = '2026-12-01T18:00:00.000Z'
 
@@ -47,6 +47,15 @@ test('before the timer ends the card shows the price it was given, whatever the 
 
 test('once the timer has ended the card shows the regular price and no end', () => {
   assert.deepEqual(shownPrice({ price: 1000, salePrice: 780, saleEndsAt: END }, true), { price: 1000, was: null, endsAt: null })
+})
+
+test('once the timer has ended the price line keeps the room of the old price, so the card does not shrink', () => {
+  // Before the end the old price is shown, so nothing is held; after it, the room it took is.
+  assert.equal(heldPrice({ price: 1000, salePrice: 780, saleEndsAt: END }, false), null)
+  assert.equal(heldPrice({ price: 1000, salePrice: 780, saleEndsAt: END }, true), 1000)
+  // No sale, or a sale with no timer, never had an end to reach.
+  assert.equal(heldPrice({ price: 1000 }, true), null)
+  assert.equal(heldPrice({ price: 1000, salePrice: 780 }, true), null)
 })
 
 test('a sale with no end time shows the sale price and no timer', () => {

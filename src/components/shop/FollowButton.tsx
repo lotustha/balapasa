@@ -165,11 +165,13 @@ export default function FollowButton({
   // Quiet when there is nothing left to ask for; the strong fill is the invitation.
   const quiet = following
   const sizing = size === 'sm' ? 'min-h-11 px-3.5 text-xs' : 'min-h-11 px-5 text-sm'
+  // The mk: classes are the Marketplace layout's colours (held to 4.5:1 by its tokens); in Classic
+  // they match nothing, so the button is what it always was.
   const tone = quiet
-    ? 'border border-slate-200 bg-surface text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-    : 'border border-transparent bg-primary text-white hover:bg-primary-dark'
+    ? 'border border-slate-200 bg-surface text-slate-700 hover:border-slate-300 hover:bg-slate-50 mk:border-mk-line-strong mk:bg-mk-surface mk:text-mk-ink mk:hover:border-mk-line-strong mk:hover:bg-mk-sunk'
+    : 'border border-transparent bg-primary text-white hover:bg-primary-dark mk:bg-mk-action mk:text-mk-on-action mk:hover:bg-mk-action'
   const Icon = busy || leaving ? Loader2 : following && variant === 'follow' ? Check : !following ? Plus : null
-  const messageTone = message?.tone === 'error' ? 'text-red-600' : message?.tone === 'ok' ? 'text-primary' : 'text-slate-600'
+  const messageTone = message?.tone === 'error' ? 'text-red-600 mk:text-mk-danger' : message?.tone === 'ok' ? 'text-primary mk:text-mk-accent' : 'text-slate-600 mk:text-mk-muted'
 
   return (
     <span className={`inline-flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'} ${className}`}>

@@ -4,7 +4,9 @@ import { getSiteSettings } from '@/lib/site-settings'
 import { toCard } from '@/lib/catalog/public-product'
 import { getShopScope } from '@/lib/catalog/scope'
 import { flashDeals } from '@/lib/catalog/home-market'
+import { getActiveTheme } from '@/lib/theme/server'
 import DealsGrid from './DealsGrid'
+import MarketDeals from './MarketDeals'
 
 const DEALS_SHOWN = 60
 
@@ -29,6 +31,20 @@ export default async function DealsPage() {
   // Live sales, ending soonest first; with the marketplace on, one shop kept to three places
   // (flashDeals in src/lib/catalog/home-market.ts, shared with the home page).
   const deals = await getShopScope().then(scope => flashDeals(scope, DEALS_SHOWN)).catch(() => [])
+
+  // The layout in force (the same request-cached read the shop layout made). The metadata above
+  // and the 60-second cache are the same in both layouts.
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    // The time the page is built: a sale that is not live then is left out of its card, and a
+    // live one with an end carries it, so the card draws its own timer line (no overlay on the
+    // badge). Read here, where the page is, never inside a card.
+    const now = new Date()
+    const cards = deals.map(p => toCard(p, {
+      marketplace: scope?.marketplace === true, tracked: true, platformShopIds: scope?.platformShopIds, saleWindow: true, now,
+    }))
+    return <MarketDeals cards={cards} limit={DEALS_SHOWN} />
+  }
 
   // The card's fields as this grid always had them (it does not know whether stock is
   // tracked), plus the sale's end as text for the countdown.

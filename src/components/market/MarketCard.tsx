@@ -9,7 +9,7 @@ import { formatPrice } from '@/lib/utils'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import { productHref } from '@/lib/catalog/shop-face'
 import { PENDING_KEY, rememberAction, takeAction } from '@/lib/catalog/pending-action'
-import { cardBadge, canAdd, shownPrice } from '@/lib/market/card'
+import { cardBadge, canAdd, heldPrice, shownPrice } from '@/lib/market/card'
 import { hasTimer } from '@/lib/market/time'
 import { isSaved, knownSignedIn, retain, savedIds, setSaved, subscribe } from '@/lib/wishlist-client'
 import { useToast } from '@/components/market/Toast'
@@ -105,7 +105,8 @@ export function useCardActions(p: CardProduct, linkBase: string | undefined) {
     toast.show('Added to cart', { label: 'View cart', href: '/cart' })
   }
 
-  const price = shownPrice(p, ended)
+  // After the timer ends the old price's room is kept, so the card does not shrink.
+  const price = { ...shownPrice(p, ended), hold: heldPrice(p, ended) }
   const badge = cardBadge({ ...p, salePrice: ended ? null : p.salePrice }, undefined)
   return {
     href: productHref(linkBase, p.slug),
@@ -137,11 +138,12 @@ export function CardPicture({ p, href, sizes, priority }: { p: CardProduct; href
   )
 }
 
-export function CardPrice({ price }: { price: { price: number; was: number | null } }) {
+export function CardPrice({ price }: { price: { price: number; was: number | null; hold?: number | null } }) {
   return (
     <p className="mk-pc-price">
       <span className="mk-pc-now">{formatPrice(price.price)}</span>
       {price.was !== null && <s className="mk-pc-was"><span className="mk-sr">was </span>{formatPrice(price.was)}</s>}
+      {price.was === null && typeof price.hold === 'number' && <s className="mk-pc-was mk-pc-held" aria-hidden="true">{formatPrice(price.hold)}</s>}
     </p>
   )
 }
