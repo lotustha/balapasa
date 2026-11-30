@@ -114,6 +114,36 @@ const HOME_KNOWN = Object.keys(HOME_SECTIONS) as HomeSection[]
 /** The sections a theme knew when it was saved before it recorded which ones it knew. */
 const ORIGINAL_HOME: HomeSection[] = ['hero', 'dealOfDay', 'categories', 'newArrivals', 'featured', 'deals', 'trust', 'newsletter']
 
+/**
+ * The storefront layout family. `classic` is the store as it has always been; `marketplace` is
+ * the dense multi-shop layout. A theme saved before this choice existed is Classic.
+ */
+export const SHELL_OPTIONS = {
+  classic:     { label: 'Classic',     hint: 'The storefront as it is today, with its own header, hero, card and footer choices' },
+  marketplace: { label: 'Marketplace', hint: 'A dense multi-shop layout: search always in view, categories, shop signs' },
+} as const
+export type Shell = keyof typeof SHELL_OPTIONS
+
+/** The Marketplace layout's homepage sections, in their default order. */
+export const MARKET_HOME_SECTIONS = {
+  categories:     'Categories (phones and tablets)',
+  welcome:        'Welcome block (your hero text, deal of the day)',
+  flashDeals:     'Flash deals',
+  featuredShops:  'Featured shops',
+  followedShops:  'From shops you follow',
+  featured:       'Featured products',
+  trending:       'Trending now',
+  newArrivals:    'New arrivals',
+  categoryRows:   'Rows by category',
+  recentlyViewed: 'Recently viewed',
+  facts:          'Payment and delivery facts',
+  sell:           'Sell with us',
+} as const
+export type MarketSection = keyof typeof MARKET_HOME_SECTIONS
+export const DEFAULT_MARKET_HOME: MarketSection[] = Object.keys(MARKET_HOME_SECTIONS) as MarketSection[]
+/** Every Marketplace section there is today: what a theme saved now knows about. */
+const MARKET_KNOWN = Object.keys(MARKET_HOME_SECTIONS) as MarketSection[]
+
 export interface ThemeConfig {
   preset:  string
   palette: ThemePalette
@@ -130,11 +160,22 @@ export interface ThemeConfig {
    * later is not in this list, which is how it is told apart from one the admin hid.
    */
   homeKnown: HomeSection[]
+  /** The storefront layout. Never taken from a preset: choosing a preset keeps the layout. */
+  shell:   Shell
+  /** Marketplace homepage sections in display order. A section left out is hidden. Classic ignores it. */
+  marketHome: MarketSection[]
+  /** The Marketplace sections that existed when the theme was saved, as `homeKnown` is for `home`. */
+  marketHomeKnown: MarketSection[]
 }
 
 export interface ThemePreset extends ThemeConfig {
   name:    string
   tagline: string
+}
+
+/** Every preset is Classic with the default Marketplace home. A preset never chooses the shell. */
+const MARKET_DEFAULTS: Pick<ThemeConfig, 'shell' | 'marketHome' | 'marketHomeKnown'> = {
+  shell: 'classic', marketHome: DEFAULT_MARKET_HOME, marketHomeKnown: MARKET_KNOWN,
 }
 
 const AURORA_LAYOUT: ThemeLayout = { header: 'floating', hero: 'showcase', card: 'glass', grid: 'cozy', categories: 'tiles', footer: 'classic' }
@@ -144,7 +185,7 @@ export const PRESETS: Record<string, ThemePreset> = {
     preset: 'aurora', name: 'Aurora', tagline: 'Soft glass over a pastel glow. The original look.',
     palette: { dominant: '#F4F6FF', secondary: '#FFFFFF', accent: '#16A34A' },
     font: 'modern', radius: 'round', decor: 'aurora', chrome: 'surface',
-    layout: AURORA_LAYOUT, home: DEFAULT_HOME, homeKnown: HOME_KNOWN,
+    layout: AURORA_LAYOUT, home: DEFAULT_HOME, homeKnown: HOME_KNOWN, ...MARKET_DEFAULTS,
   },
   bazaar: {
     preset: 'bazaar', name: 'Bazaar', tagline: 'Busy marketplace: big search, dense shelves, loud deals.',
@@ -152,7 +193,7 @@ export const PRESETS: Record<string, ThemePreset> = {
     font: 'clean', radius: 'soft', decor: 'none', chrome: 'accent',
     layout: { header: 'bar', hero: 'banner', card: 'compact', grid: 'dense', categories: 'circles', footer: 'classic' },
     home: ['hero', 'followedShops', 'categories', 'featuredShops', 'deals', 'dealOfDay', 'featured', 'newArrivals', 'trust', 'newsletter'],
-    homeKnown: HOME_KNOWN,
+    homeKnown: HOME_KNOWN, ...MARKET_DEFAULTS,
   },
   atelier: {
     preset: 'atelier', name: 'Atelier', tagline: 'Quiet and editorial: serif headlines, big pictures, room to breathe.',
@@ -160,14 +201,14 @@ export const PRESETS: Record<string, ThemePreset> = {
     font: 'editorial', radius: 'sharp', decor: 'none', chrome: 'dominant',
     layout: { header: 'minimal', hero: 'editorial', card: 'minimal', grid: 'spacious', categories: 'strip', footer: 'minimal' },
     home: ['hero', 'followedShops', 'featured', 'categories', 'featuredShops', 'newArrivals', 'deals', 'trust', 'newsletter'],
-    homeKnown: HOME_KNOWN,
+    homeKnown: HOME_KNOWN, ...MARKET_DEFAULTS,
   },
   midnight: {
     preset: 'midnight', name: 'Midnight', tagline: 'Dark and electric, made for gadgets.',
     palette: { dominant: '#0B0F14', secondary: '#151B23', accent: '#B6F23C' },
     font: 'tech', radius: 'soft', decor: 'none', chrome: 'surface',
     layout: { header: 'bar', hero: 'banner', card: 'glass', grid: 'cozy', categories: 'tiles', footer: 'dark' },
-    home: DEFAULT_HOME, homeKnown: HOME_KNOWN,
+    home: DEFAULT_HOME, homeKnown: HOME_KNOWN, ...MARKET_DEFAULTS,
   },
   bloom: {
     preset: 'bloom', name: 'Bloom', tagline: 'Soft and warm, made for beauty and gifts.',
@@ -175,7 +216,7 @@ export const PRESETS: Record<string, ThemePreset> = {
     font: 'editorial', radius: 'pill', decor: 'none', chrome: 'surface',
     layout: { header: 'floating', hero: 'editorial', card: 'glass', grid: 'cozy', categories: 'circles', footer: 'classic' },
     home: ['hero', 'followedShops', 'categories', 'featuredShops', 'featured', 'dealOfDay', 'newArrivals', 'deals', 'trust', 'newsletter'],
-    homeKnown: HOME_KNOWN,
+    homeKnown: HOME_KNOWN, ...MARKET_DEFAULTS,
   },
   bolt: {
     preset: 'bolt', name: 'Bolt', tagline: 'Loud and blunt: black, white and one shout of yellow.',
@@ -183,7 +224,7 @@ export const PRESETS: Record<string, ThemePreset> = {
     font: 'modern', radius: 'sharp', decor: 'none', chrome: 'ink',
     layout: { header: 'bar', hero: 'banner', card: 'bold', grid: 'cozy', categories: 'strip', footer: 'dark' },
     home: ['hero', 'followedShops', 'deals', 'categories', 'featuredShops', 'featured', 'newArrivals', 'dealOfDay', 'trust', 'newsletter'],
-    homeKnown: HOME_KNOWN,
+    homeKnown: HOME_KNOWN, ...MARKET_DEFAULTS,
   },
 }
 
@@ -200,14 +241,23 @@ const pick = <T extends string>(value: unknown, allowed: Record<string, unknown>
 
 const isSection = (s: unknown): s is HomeSection => typeof s === 'string' && s in HOME_SECTIONS
 
+// The fields added for the Marketplace layout accept only the object's own keys, so a name such
+// as "toString" or "__proto__" is never mistaken for a choice. (The older fields keep `pick` as
+// it was, so a Classic theme reads exactly as before.)
+const own = (allowed: Record<string, unknown>, value: unknown): value is string =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(allowed, value)
+const pickShell = (value: unknown): Shell => (own(SHELL_OPTIONS, value) ? (value as Shell) : 'classic')
+const isMarketSection = (s: unknown): s is MarketSection => own(MARKET_HOME_SECTIONS, s)
+
 /**
- * A saved list of sections, with every section the theme never knew put where the preset has
- * it: directly after the section it follows there, at the end when that one is hidden, first
- * when it leads the preset. A section the theme knew and left out stays out.
+ * A saved list of sections, with every section the theme never knew put where the reference
+ * order has it: directly after the section it follows there, at the end when that one is
+ * hidden, first when it leads the order. A section the theme knew and left out stays out.
+ * `all` is every section of that home there is today. Used for both homes.
  */
-function placeNewSections(saved: HomeSection[], known: HomeSection[], order: HomeSection[]): HomeSection[] {
+function placeNewSections<S extends string>(saved: S[], known: S[], order: S[], all: S[]): S[] {
   const home = [...saved]
-  for (const section of HOME_KNOWN) {
+  for (const section of all) {
     if (known.includes(section) || home.includes(section)) continue
     const at = order.indexOf(section)
     if (at === 0) { home.unshift(section); continue }
@@ -229,8 +279,15 @@ export function normalizeTheme(input: unknown, legacyAccent?: string): ThemeConf
   // A theme saved before it recorded what it knew is taken to know the original eight.
   const known = Array.isArray(raw.homeKnown) ? raw.homeKnown.filter(isSection) : ORIGINAL_HOME
   const home = Array.isArray(raw.home)
-    ? placeNewSections([...new Set(raw.home.filter(isSection))], known, base.home)
+    ? placeNewSections([...new Set(raw.home.filter(isSection))], known, base.home, HOME_KNOWN)
     : base.home
+
+  // The Marketplace home came with its record of what it knew, so a saved list without that
+  // record was saved with all twelve to choose from. A theme with no list gets the default.
+  const marketKnown = Array.isArray(raw.marketHomeKnown) ? raw.marketHomeKnown.filter(isMarketSection) : MARKET_KNOWN
+  const marketHome = Array.isArray(raw.marketHome)
+    ? placeNewSections([...new Set(raw.marketHome.filter(isMarketSection))], marketKnown, DEFAULT_MARKET_HOME, MARKET_KNOWN)
+    : [...DEFAULT_MARKET_HOME]
 
   return {
     preset: base.preset,
@@ -249,6 +306,10 @@ export function normalizeTheme(input: unknown, legacyAccent?: string): ThemeConf
     home,
     // Whatever comes out of here has been shown every current section.
     homeKnown: [...HOME_KNOWN],
+    // Only ever from the saved theme, never from the preset.
+    shell: pickShell(raw.shell),
+    marketHome,
+    marketHomeKnown: [...MARKET_KNOWN],
   }
 }
 
