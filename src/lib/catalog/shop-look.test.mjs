@@ -187,3 +187,34 @@ test('an empty shop has the header and the empty text and no tools', () => {
   assert.deepEqual(storeBlocks({ ...base, template: 'catalogue', products: 0, closed: true }), ['head-slim', 'notice', 'empty'])
   for (const v of cases.filter(c => c.products > 0)) assert.equal(storeBlocks(v).includes('empty'), false)
 })
+
+// ── The mark ─────────────────────────────────────────────────────────────────
+
+test('the mark has five sizes', async () => {
+  const { MARK_SIZES } = await import('./shop-look.ts')
+  assert.deepEqual([...MARK_SIZES], [18, 32, 44, 56, 80])
+})
+
+test('at 18px the mark is always the two letters, logo or not', async () => {
+  const { markFace } = await import('./shop-look.ts')
+  for (const logo of [LOGO, 'https://cdn.example.invalid/logo.png', '/logo.png', null, '', 'javascript:x']) {
+    assert.equal(markFace(logo, 18), 'letters', String(logo))
+  }
+})
+
+test('from 32px a file of this site is drawn as a local picture, https as an outside one', async () => {
+  const { markFace } = await import('./shop-look.ts')
+  for (const size of [32, 44, 56, 80]) {
+    assert.equal(markFace(LOGO, size), 'local')
+    assert.equal(markFace('/logo.png', size), 'local')
+    assert.equal(markFace('https://cdn.example.invalid/logo.png', size), 'remote')
+    assert.equal(markFace('HTTPS://cdn.example.invalid/logo.png', size), 'remote')
+  }
+})
+
+test('a missing or unusable logo is the two letters at every size', async () => {
+  const { markFace } = await import('./shop-look.ts')
+  for (const logo of [null, undefined, '', '//host.example.invalid/x.webp', 'http://host.example.invalid/x.png', 'javascript:alert(1)', 'data:image/png;base64,AAAA', 'logo.png']) {
+    for (const size of [32, 44, 56, 80]) assert.equal(markFace(logo, size), 'letters', `${logo} ${size}`)
+  }
+})

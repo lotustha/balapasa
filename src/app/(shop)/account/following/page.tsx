@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, LogIn, Star, Store } from 'lucide-react'
 import FollowButton from '@/components/shop/FollowButton'
+import ShopMark from '@/components/shop/ShopMark'
 
 // The shops this customer follows. A shop that is not taking orders right now is still
 // listed, with a note: a follower should be able to reach it and save something for later.
@@ -23,29 +24,6 @@ interface FollowedShop {
 type Status = 'loading' | 'unauthenticated' | 'ready' | 'error'
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
-
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  return (words.length > 1 ? words[0][0] + words[1][0] : name.trim().slice(0, 2)).toUpperCase()
-}
-
-/** The shop's logo, or its initials when it has none or the picture does not load. */
-function ShopMark({ shop }: { shop: FollowedShop }) {
-  const [broken, setBroken] = useState(false)
-  const src = shop.logo && (shop.logo.startsWith('/') || /^https:\/\//i.test(shop.logo)) ? shop.logo : null
-  return (
-    <span className="w-12 h-12 shrink-0 rounded-2xl overflow-hidden bg-primary-bg text-primary flex items-center justify-center font-heading font-extrabold text-sm">
-      {src && !broken ? (
-        // A seller's logo can sit on any host, so it is not sent through the image optimizer.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" width={48} height={48} loading="lazy" referrerPolicy="no-referrer"
-          className="w-full h-full object-cover" onError={() => setBroken(true)} />
-      ) : (
-        <span aria-hidden="true">{initials(shop.name)}</span>
-      )}
-    </span>
-  )
-}
 
 export default function FollowingPage() {
   const [status, setStatus] = useState<Status>('loading')
@@ -162,7 +140,8 @@ export default function FollowingPage() {
               const gone = left[shop.id] === true
               const body = (
                 <>
-                  <ShopMark shop={shop} />
+                  {/* The shop's logo, or its initials when it has none or the picture does not load. */}
+                  <ShopMark shop={shop} size={44} decorative classic="following" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-heading font-bold text-slate-900 text-sm sm:text-base leading-tight line-clamp-2 break-words group-hover:text-primary transition-colors">
                       {shop.name}

@@ -1,9 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { ChevronRight, Star } from 'lucide-react'
 import FollowButton, { type FollowState } from '@/components/shop/FollowButton'
+import ShopMark from '@/components/shop/ShopMark'
 import {
   countText, joinedText, ratingText, readShopLive, storeHref, type ShopLive, type SoldByShop,
 } from '@/lib/catalog/shop-face'
@@ -23,29 +24,6 @@ interface Props {
   /** A follow or unfollow made by the page's other follow button. */
   follow?: FollowState | null
   onFollowChange?: (state: FollowState) => void
-}
-
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  return (words.length > 1 ? words[0][0] + words[1][0] : name.trim().slice(0, 2)).toUpperCase()
-}
-
-/** The shop's logo, or its initials when it has none or the picture does not load. */
-function ShopMark({ shop }: { shop: SoldByShop }) {
-  const [broken, setBroken] = useState(false)
-  const src = shop.logo && (shop.logo.startsWith('/') || /^https:\/\//i.test(shop.logo)) ? shop.logo : null
-  return (
-    <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-primary-bg font-heading text-sm font-extrabold text-primary">
-      {src && !broken ? (
-        // A seller's logo can sit on any host, so it is not sent through the image optimizer.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" width={48} height={48} loading="lazy" referrerPolicy="no-referrer"
-          className="h-full w-full object-cover" onError={() => setBroken(true)} />
-      ) : (
-        <span aria-hidden="true">{initials(shop.name)}</span>
-      )}
-    </span>
-  )
 }
 
 export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onFollowChange }: Props) {
@@ -71,7 +49,8 @@ export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onF
       className="glass-panel p-5">
       <p className="text-xs font-semibold text-slate-500">Sold by</p>
       <div className="mt-2 flex items-start gap-3">
-        <ShopMark shop={shop} />
+        {/* The shop's logo, or its initials when it has none or the picture does not load. */}
+        <ShopMark shop={shop} size={56} decorative classic="sold-by" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-3">
             <Link href={store} className="min-w-0 font-heading text-base font-bold leading-snug text-slate-900 break-words transition-colors duration-200 hover:text-primary">

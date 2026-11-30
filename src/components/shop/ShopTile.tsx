@@ -1,12 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Star } from 'lucide-react'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { countText, ratingText, storeHref } from '@/lib/catalog/shop-face'
-import { logoSrc, shopInitials } from '@/lib/catalog/store-page'
+import Mark from '@/components/shop/ShopMark'
 
 // A shop as a tile: its mark, its name, its rating and how much it sells. The directory is a
 // grid of these, and the home page's featured row uses the same tile. The tile takes the
@@ -17,6 +16,8 @@ export interface TileShop {
   name: string
   slug: string
   logo: string | null
+  /** The shop's colour name; null or absent is the one its slug gives. */
+  accent?: string | null
   productCount: number
   ratingAvg: number
   ratingCount: number
@@ -38,27 +39,16 @@ export function useShopSurface(): { variant: string; className: string; style: C
   return { variant, className: 'glass-card', style: {} }
 }
 
-const MARK_SIZES = {
-  md: { box: 'h-14 w-14 rounded-2xl text-base', px: 56 },
-  lg: { box: 'h-16 w-16 rounded-2xl text-lg sm:h-20 sm:w-20 sm:rounded-3xl sm:text-2xl', px: 80 },
-} as const
-
-/** The shop's logo, or its initials when it has none or the picture does not load. */
-export function ShopMark({ name, logo, size = 'md' }: { name: string; logo: string | null; size?: keyof typeof MARK_SIZES }) {
-  const [broken, setBroken] = useState(false)
-  const src = logoSrc(logo)
-  const { box, px } = MARK_SIZES[size]
+/**
+ * The shop's logo, or its initials when it has none or the picture does not load: the one mark
+ * (ShopMark) in the tile's Classic form, md on a tile, lg in the store header.
+ */
+export function ShopMark({ name, logo, size = 'md', slug, accent }: {
+  name: string; logo: string | null; size?: 'md' | 'lg'; slug?: string; accent?: string | null
+}) {
   return (
-    <span className={`flex shrink-0 items-center justify-center overflow-hidden bg-primary-bg font-heading font-extrabold text-primary ${box}`}>
-      {src && !broken ? (
-        // A seller's logo can sit on any host, so it is not sent through the image optimizer.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" width={px} height={px} loading="lazy" referrerPolicy="no-referrer"
-          className="h-full w-full object-cover" onError={() => setBroken(true)} />
-      ) : (
-        <span aria-hidden="true">{shopInitials(name)}</span>
-      )}
-    </span>
+    <Mark shop={{ name, slug: slug ?? name, logo, accent }} size={size === 'lg' ? 80 : 56} decorative
+      classic={size === 'lg' ? 'tile-lg' : 'tile-md'} />
   )
 }
 
@@ -85,7 +75,7 @@ export default function ShopTile({ shop, linkBase }: { shop: TileShop; linkBase?
     <Link href={storeHref(linkBase, shop.slug)} prefetch={false} data-shop-tile={surface.variant}
       className="group block h-full cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
       <span className={`flex h-full flex-col gap-3 ${boxed ? 'p-4' : 'py-2'} ${surface.className} ${hover}`} style={surface.style}>
-        <ShopMark name={shop.name} logo={shop.logo} />
+        <ShopMark name={shop.name} logo={shop.logo} slug={shop.slug} accent={shop.accent} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-heading text-sm font-bold leading-snug text-slate-900 line-clamp-2 break-words transition-colors duration-200 group-hover:text-primary sm:text-base">
             {shop.name}
