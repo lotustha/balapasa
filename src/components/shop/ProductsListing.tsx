@@ -504,7 +504,8 @@ async function MarketResults({ scope, params: rawParams, linkBase, viewerId }: {
   return (
     <div className="mk-wrap mk-res">
       <Crumbs items={[
-        { label: 'Home', href: linkBase || '/' },
+        // The admin preview has no home page of its own: Home is the store's.
+        { label: 'Home', href: '/' },
         words ? { label: 'Search' } : categoryName ? { label: 'All products', href: base } : { label: 'All products' },
         ...(!words && categoryName ? [{ label: categoryName }] : []),
       ]} />
