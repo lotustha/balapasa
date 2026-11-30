@@ -2103,15 +2103,15 @@ is turned on.
 3. **The caps, and how the account is paid.** The budget is answered: USD 200 a month. Default
    suggestion: monthly cap $100, daily cap $10, alert at 80%, no lifetime cap, and the
    per-feature figures above (they add up to $100). The code ships with every cap at $0, so
-   nothing spends until you set them. Still open: is the account prepaid (its balance is a
-   hard stop at Anthropic) or billed after use (nothing at Anthropic stops at USD 200)?
-   Default: treated as billed after use, so the Console spend limit, if offered, is set to the
-   gateway's monthly cap.
+   nothing spends until you set them. **Answered by the owner on 2026-11-30: the account is
+   prepaid; USD 200 a month is loaded and spending stops at zero at Anthropic.** That balance
+   is the outer hard stop; the gateway's caps stay the inner control, and a `billing_error`
+   (402) when the balance runs out pauses all AI until an admin resumes it after a top-up.
 4. **Human approval and staff time.** Default: every search mapping, tidied listing and review
    summary waits for a person to approve it. At the suggested daily limits that is about 30
    minutes a week for search help, 2 hours for listings, 1 hour 45 minutes for summaries and 30
-   minutes for moderation flags ("Staff time is the limiting resource"). Can the staff give that
-   time, or should the limits be lower? Auto-approve of results that pass every check exists in
+   minutes for moderation flags ("Staff time is the limiting resource"). **Answered by the owner
+   on 2026-11-30: yes, staff can give that time; every result waits for a person.** Auto-approve of results that pass every check exists in
    the settings but is locked off. Do you want it ever enabled for any feature?
 5. **AI text that is already live.** The FAQ is shown and published as FAQPage JSON-LD with
    no AI label. Category intros and rewritten house-product descriptions are saved straight
