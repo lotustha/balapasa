@@ -40,7 +40,8 @@ export function expectedStatus(route, state) {
  * Failed whenever the page was not the Marketplace layout, did not answer as expected, or left
  * no picture, whatever the page check said: a picture of Classic is never counted.
  */
-export function cellVerdict({ shell, status, expected, picture, pictureExists, findings }) {
+export function cellVerdict({ shell, status, expected, picture, pictureExists, findings, sessionFailure = null }) {
+  if (sessionFailure) return { status: 'failed', reason: sessionFailure }
   if (shell !== 'marketplace') return { status: 'failed', reason: shell ? `data-shell is ${shell}` : 'no data-shell on the page' }
   if (status !== expected) return { status: 'failed', reason: `answered ${status ?? 'nothing'}, expected ${expected}` }
   if (!picture || !pictureExists) return { status: 'failed', reason: 'no picture' }
@@ -98,15 +99,39 @@ export function prepareState(route, state) {
   return { ready: false, note: `no preparation is defined for the state "${state}" of ${route.path} yet` }
 }
 
+/**
+ * The address of a cell: the route's path and its state's query with {name} filled from the
+ * snapshot's picks. Null when a pick is missing, so the cell is recorded as not prepared instead
+ * of being opened as some other page.
+ */
+export function fillAddress(pagePath, query, picks) {
+  if (!query) return pagePath
+  let missing = false
+  const filled = query.replace(/\{(\w+)\}/g, (_, key) => {
+    const value = picks?.[key]
+    if (value == null || value === '') { missing = true; return '' }
+    return encodeURIComponent(String(value))
+  })
+  return missing ? null : pagePath + filled
+}
+
+/** The [slug] of a product state from the look seed's picks: → { slug } or { note } when it is not there. */
+export function productPick(name, lookPicks) {
+  const slug = lookPicks?.[name]
+  if (typeof slug === 'string' && slug !== '') return { slug }
+  return { note: `no "${name}" product in the look picks: run scripts/look/seed-look.mjs` }
+}
+
 /** One line of the manifest. Its keys are fixed: sheets.mjs and the reader rely on them. */
 export function manifestLine({ route, state, preset, width, session, shot, pictureExists, expected, at }) {
   const verdict = cellVerdict({
     shell: shot?.shell ?? null, status: shot?.status ?? null, expected, picture: shot?.picture ?? null, pictureExists, findings: shot?.findings ?? [],
+    sessionFailure: shot?.sessionFailure ?? null,
   })
   return {
     route, state, preset, width, session,
     status: verdict.status, httpStatus: shot?.status ?? null, shell: shot?.shell ?? null, picture: shot?.picture ?? null,
-    findings: shot?.findings ?? [], reason: verdict.reason || shot?.error || '', at,
+    findings: shot?.findings ?? [], reason: [verdict.reason, shot?.error].filter(Boolean).join('; '), at,
   }
 }
 

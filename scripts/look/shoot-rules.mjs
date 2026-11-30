@@ -71,6 +71,22 @@ export function shellFailure({ expected, found }) {
   return null
 }
 
+const CUSTOMER = 'seed-look-customer@example.invalid'
+
+/**
+ * Why the browser was not in the session the picture was meant for, or null. `who` is what the
+ * page's own GET /api/auth/me answered from inside the browser ({ role: null } when signed out),
+ * or null when it could not be asked. A cell is labelled with its session only when this is null.
+ */
+export function sessionFailure({ session, who }) {
+  if (!who || typeof who !== 'object') return 'could not tell who the browser is signed in as'
+  const as = who.role ? `signed in as ${who.email ?? who.role}` : 'signed out'
+  if (session === 'signed-out') return who.role ? `${as}, expected signed out` : null
+  if (session === 'customer') return who.role && who.email === CUSTOMER ? null : `${as}, expected ${CUSTOMER}`
+  if (session === 'admin') return who.role === 'ADMIN' ? null : `${as}, expected an admin`
+  return `unknown session ${session}`
+}
+
 const slug = text => String(text).replace(/\[([^\]]+)\]/g, '$1').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase()
 
 /** The file name of one cell's picture: <preset>-<width>-<session>-<page>-<state>.png. */

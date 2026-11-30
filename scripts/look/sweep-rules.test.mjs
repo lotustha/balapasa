@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ROUTES, NOT_FOUND_PATH } from './routes.mjs'
-import { sessionsFor, cellsFor, expectedStatus, cellVerdict, prepareState, resultsTable, manifestLine } from './sweep-rules.mjs'
+import { sessionsFor, cellsFor, expectedStatus, cellVerdict, prepareState, resultsTable, manifestLine, fillAddress, productPick } from './sweep-rules.mjs'
 
 const route = p => ROUTES.find(r => r.path === p)
 
@@ -68,6 +68,27 @@ test('a state that needs data nobody has prepared yet is said so, not opened as 
   const closed = prepareState(route('/products/[slug]'), 'closed-shop')
   assert.equal(closed.ready, false)
   assert.ok(closed.note.length > 0)
+})
+
+test('an address whose pick is missing is not opened as some other page', () => {
+  assert.equal(fillAddress('/products', '?category={category}', { category: 'bags' }), '/products?category=bags')
+  assert.equal(fillAddress('/products', '?search={word}', { word: 'lamp shade' }), '/products?search=lamp%20shade')
+  assert.equal(fillAddress('/products', '?category={category}', {}), null)
+  assert.equal(fillAddress('/products', '?category={category}', { category: '' }), null)
+  assert.equal(fillAddress('/products', undefined, {}), '/products')
+})
+
+test('a product pick the look seed did not write leaves the state unprepared', () => {
+  assert.deepEqual(productPick('onSale', { onSale: 'seed-look-on-sale' }), { slug: 'seed-look-on-sale' })
+  assert.match(productPick('soldOut', {}).note, /seed-look/)
+  assert.match(productPick('soldOut', { soldOut: null }).note, /seed-look/)
+})
+
+test('a cell taken in the wrong session is failed', () => {
+  const good = { shell: 'marketplace', status: 200, expected: 200, picture: 'a.png', pictureExists: true, findings: [] }
+  const verdict = cellVerdict({ ...good, sessionFailure: 'signed in as seed-look-customer@example.invalid, expected signed out' })
+  assert.equal(verdict.status, 'failed')
+  assert.match(verdict.reason, /signed in as/)
 })
 
 test('a manifest line carries everything the table and the reader need', () => {

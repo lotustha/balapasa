@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { LIVE_MASKS, FREEZE_CSS, shellFailure, differingShare, masksFor, maskCss, pictureName, selectorClasses } from './shoot-rules.mjs'
+import { LIVE_MASKS, FREEZE_CSS, shellFailure, differingShare, masksFor, maskCss, pictureName, selectorClasses, sessionFailure } from './shoot-rules.mjs'
 
 test('the live masks name the countdown, the viewers line and the trending stack', () => {
   const names = new Set(LIVE_MASKS.map(m => m.name))
@@ -53,6 +53,19 @@ test('a page whose shell is not the expected one is a failure', () => {
   assert.match(shellFailure({ expected: 'classic', found: 'marketplace' }), /marketplace/)
   // Nothing expected: nothing to fail.
   assert.equal(shellFailure({ expected: null, found: 'classic' }), null)
+})
+
+test('a picture taken in another session than the one asked for is a failure', () => {
+  const customer = 'seed-look-customer@example.invalid'
+  assert.equal(sessionFailure({ session: 'signed-out', who: { role: null } }), null)
+  assert.equal(sessionFailure({ session: 'customer', who: { role: 'CUSTOMER', email: customer } }), null)
+  assert.equal(sessionFailure({ session: 'admin', who: { role: 'ADMIN', email: 'someone@example.invalid' } }), null)
+  assert.match(sessionFailure({ session: 'signed-out', who: { role: 'CUSTOMER', email: customer } }), /signed in as seed-look-customer/)
+  assert.match(sessionFailure({ session: 'customer', who: { role: null } }), /signed out/)
+  assert.match(sessionFailure({ session: 'customer', who: { role: 'ADMIN', email: 'a@example.invalid' } }), /a@example\.invalid/)
+  assert.match(sessionFailure({ session: 'admin', who: { role: 'CUSTOMER', email: customer } }), /expected an admin/)
+  // Nobody could say who the browser is: that is not a pass either.
+  assert.match(sessionFailure({ session: 'signed-out', who: null }), /could not tell/)
 })
 
 test('the masks are the live ones plus whatever the step adds', () => {

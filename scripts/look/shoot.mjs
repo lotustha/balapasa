@@ -15,9 +15,10 @@
  * browse tool shrinks a whole-page picture to fit 2000px, which turns a long phone page into a
  * strip too narrow to look at. The page check covers the whole page either way.
  *
- * It prints one JSON line, { url, width, session, status, shell, picture, findings }, and exits 1
- * when --expect-shell is given and the page's data-shell differs, or when the page or the picture
- * could not be had. `status` is the HTTP status of the address for that session, asked with the
+ * It prints one JSON line, { url, width, session, status, shell, who, picture, findings }, and
+ * exits 1 when --expect-shell is given and the page's data-shell differs, when the page says the
+ * browser is not in the session asked for (`who`, from GET /api/auth/me inside the page), or when
+ * the page or the picture could not be had. `status` is the HTTP status of the address for that session, asked with the
  * same sign-in and no redirect followed.
  *
  * Local only: assertLocalOnly, and a non-local address is refused. It reads nothing but pages.
@@ -32,7 +33,7 @@ import pg from 'pg'
 import { SignJWT } from 'jose'
 import { assertLocalOnly, databaseUrl } from '../vendor/local-only.mjs'
 import { isLocalBase } from '../vendor/storefront-snapshot.mjs'
-import { FREEZE_CSS, maskCss, masksFor, shellFailure } from './shoot-rules.mjs'
+import { FREEZE_CSS, maskCss, masksFor, sessionFailure, shellFailure } from './shoot-rules.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -67,18 +68,35 @@ export async function tokenFor(session) {
   }
 }
 
-/** Signs the shared browser in as `session`, unless it already is (with a token under 50 minutes old). → the token. */
+/**
+ * The browse commands that put the shared browser in `session`, run before every picture: the
+ * browser is shared, so whatever signed it in last (another tool, a person) is never trusted.
+ * The cookie is first overwritten (a login's cookie is httpOnly and cannot be removed from the
+ * page), then removed, then set to the session's token. A token is minted once per session and
+ * reused for 50 minutes. → { token, commands }. The page itself then confirms who it is
+ * (GET /api/auth/me) and a picture in the wrong session is a failure (sessionFailure).
+ */
 export async function signInAs(origin, session) {
-  let last = null
-  try { last = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8')) } catch { /* first use */ }
-  if (last && last.session === session && last.origin === origin && Date.now() - last.at < 50 * 60_000) return last.token
-  const token = await tokenFor(session)
-  const commands = [['goto', `${origin}/robots.txt`], ['js', "document.cookie = 'auth-token=; Max-Age=0; path=/'; 1"]]
+  let tokens = {}
+  try { tokens = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8')) } catch { /* first use */ }
+  let token = null
+  if (session !== 'signed-out') {
+    const kept = tokens[session]
+    if (kept && Date.now() - kept.at < 50 * 60_000) token = kept.token
+    else {
+      token = await tokenFor(session)
+      tokens[session] = { token, at: Date.now() }
+      fs.mkdirSync(SCRATCH, { recursive: true })
+      fs.writeFileSync(SESSION_FILE, JSON.stringify(tokens))
+    }
+  }
+  const commands = [
+    ['goto', `${origin}/robots.txt`],
+    ['cookie', 'auth-token=signed-out'],
+    ['js', "document.cookie = 'auth-token=; Max-Age=0; path=/'; 1"],
+  ]
   if (token) commands.push(['cookie', `auth-token=${token}`])
-  chain(commands)
-  fs.mkdirSync(SCRATCH, { recursive: true })
-  fs.writeFileSync(SESSION_FILE, JSON.stringify({ session, origin, token, at: Date.now() }))
-  return token
+  return { token, commands }
 }
 
 // The browse tool runs code that contains `await` as the body of an async function, so this is a
@@ -103,27 +121,35 @@ const settle = masks => `
     for (const el of found) { el.setAttribute('data-shoot-mask', ''); masked++ }
   }
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-  return JSON.stringify({ shell: document.querySelector('[data-shell]')?.getAttribute('data-shell') ?? null, masked });`
+  // Who the browser really is, asked by the page with its own cookie.
+  let who = null;
+  try { const r = await fetch('/api/auth/me', { cache: 'no-store' }); const j = await r.json(); who = { role: j.role ?? null, email: j.email ?? null } } catch {}
+  return JSON.stringify({ shell: document.querySelector('[data-shell]')?.getAttribute('data-shell') ?? null, masked, who });`
 
 /** One picture: → { url, width, session, status, shell, picture, findings, masked, error? }. */
 export async function shoot({ url, width, out, expectShell = null, session = 'signed-out', mask = null, height = null, localStorage = null }) {
   const origin = new URL(url).origin
-  const token = await signInAs(origin, session)
+  const { token, commands: signIn } = await signInAs(origin, session)
   const result = { url, width, session, status: null, shell: null, picture: null, findings: [] }
-  try {
-    const res = await fetch(url, { redirect: 'manual', headers: token ? { cookie: `auth-token=${token}` } : {} })
-    result.status = res.status
-    await res.arrayBuffer()
-  } catch (err) {
-    result.error = `could not open ${url}: ${err.message}`
-    return result
+  // A reused connection the dev server has dropped fails a fetch now and then: asked twice, a
+  // GET changes nothing.
+  for (let tries = 1; tries <= 2 && result.status === null; tries++) {
+    try {
+      const res = await fetch(url, { redirect: 'manual', headers: token ? { cookie: `auth-token=${token}` } : {} })
+      result.status = res.status
+      await res.arrayBuffer()
+    } catch (err) {
+      if (tries === 2) {
+        result.error = `could not open ${url}: ${err.cause?.code ?? err.message}`
+        return result
+      }
+    }
   }
   const h = height ?? (width >= 768 ? 900 : 800)
   fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true })
   if (fs.existsSync(out)) fs.rmSync(out)
-  const commands = [['viewport', `${width}x${h}`]]
+  const commands = [['viewport', `${width}x${h}`], ...signIn]
   if (localStorage) {
-    commands.push(['goto', `${origin}/robots.txt`])
     for (const [k, v] of Object.entries(localStorage)) commands.push(['js', `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)}); 1`])
   }
   commands.push(['goto', url], ['wait', '--networkidle'], ['js', "window.scrollTo(0, 0); 1"], ['js', settle(masksFor(mask))])
@@ -137,6 +163,9 @@ export async function shoot({ url, width, out, expectShell = null, session = 'si
   }
   result.shell = state.shell
   result.masked = state.masked
+  result.who = state.who
+  const wrongSession = sessionFailure({ session, who: state.who })
+  if (wrongSession) result.sessionFailure = wrongSession
   let out2 = ''
   // Forward slashes: the browse tool drops backslashes from what it is given.
   const slashed = file => path.resolve(file).replace(/\\/g, '/')
@@ -168,8 +197,8 @@ if (import.meta.main) {
     url, width, out, expectShell, session, mask: arg('--mask'), height: arg('--height') ? Number(arg('--height')) : null,
     localStorage: arg('--local-storage') ? JSON.parse(arg('--local-storage')) : null,
   })
-  const failure = result.failure ?? null
-  console.log(JSON.stringify({ url: result.url, width, session, status: result.status, shell: result.shell, picture: result.picture, masked: result.masked, findings: result.findings,
-    ...(result.error ? { error: result.error } : {}), ...(failure ? { failure } : {}) }))
+  const failure = result.sessionFailure ?? result.failure ?? null
+  console.log(JSON.stringify({ url: result.url, width, session, status: result.status, shell: result.shell, who: result.who ?? null, picture: result.picture, masked: result.masked,
+    findings: result.findings, ...(result.error ? { error: result.error } : {}), ...(failure ? { failure } : {}) }))
   if (failure || result.error || !result.picture) process.exitCode = 1
 }

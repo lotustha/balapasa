@@ -30,7 +30,7 @@ import { config } from 'dotenv'
 import { assertLocalOnly } from '../vendor/local-only.mjs'
 import { isLocalBase } from '../vendor/storefront-snapshot.mjs'
 import { routesFor, ROUTES } from './routes.mjs'
-import { cellsFor, prepareState, expectedStatus, manifestLine } from './sweep-rules.mjs'
+import { cellsFor, prepareState, expectedStatus, manifestLine, fillAddress, productPick } from './sweep-rules.mjs'
 import { pictureName } from './shoot-rules.mjs'
 import { shoot } from './shoot.mjs'
 
@@ -79,7 +79,6 @@ if (!routes.length) {
   console.error(`no route matches --only ${only}${phase === 'B' ? ' in phase B' : ''}${switchOn ? '' : ' with the switch off'}`)
   process.exit(2)
 }
-const fill = text => text.replace(/\{(\w+)\}/g, (_, key) => encodeURIComponent(String(snapshotPicks[key] ?? `{${key}}`)))
 
 fs.mkdirSync(out, { recursive: true })
 const manifest = path.join(out, 'manifest.jsonl')
@@ -92,23 +91,36 @@ try {
       for (const { state, session } of cellsFor(route).filter(c => !onlyState || c.state === onlyState)) {
         const prep = prepareState(route, state)
         const at = () => new Date().toISOString()
-        if (!prep.ready) {
+        // Whatever the state needs and nobody has: the cell is recorded as not prepared, never
+        // opened as some other page.
+        let note = prep.ready ? null : prep.note
+        const picks = { ...(prep.params ?? {}) }
+        if (!note && prep.pick) {
+          const pick = productPick(prep.pick, lookPicks)
+          if (pick.note) note = pick.note
+          else picks.slug = pick.slug
+        }
+        let address = null
+        if (!note) {
+          const [concrete] = routesFor({ switchOn: true, signedIn: true, checkoutLive: true }, { routes: [route], picks })
+          address = fillAddress(concrete.path, prep.query, snapshotPicks)
+          if (address === null) note = `its address needs a pick from a storefront snapshot (${prep.query}): pass --like <snapshot.json>`
+        }
+        let localStorage = prep.localStorage ?? null
+        if (!note && prep.cart) {
+          if (!lookPicks.cartItem) note = 'a filled cart needs the look seed: run scripts/look/seed-look.mjs'
+          else localStorage = { balapasa_cart: JSON.stringify([lookPicks.cartItem]) }
+        }
+        if (note) {
           for (const width of widths) {
-            const line = { route: route.path, state, preset, width, session, status: 'not-prepared', httpStatus: null, shell: null, picture: null, findings: [], reason: prep.note, at: at() }
+            const line = { route: route.path, state, preset, width, session, status: 'not-prepared', httpStatus: null, shell: null, picture: null, findings: [], reason: note, at: at() }
             fs.appendFileSync(manifest, JSON.stringify(line) + '\n')
             tally[line.status] = (tally[line.status] ?? 0) + 1
+            console.log(`not-prepared ${preset} ${width} ${session} ${route.path} [${state}]: ${note}`)
           }
           continue
         }
-        const picks = { ...(prep.params ?? {}) }
-        if (prep.pick) picks.slug = lookPicks[prep.pick] ?? (prep.pick === 'plain' ? 'seed-look-plain' : null)
-        const [concrete] = routesFor({ switchOn: true, signedIn: true, checkoutLive: true }, { routes: [route], picks })
-        const url = `${base}${concrete.path}${prep.query ? fill(prep.query) : ''}`
-        let localStorage = prep.localStorage ?? null
-        if (prep.cart) {
-          if (!lookPicks.cartItem) throw new Error('a filled cart needs the look seed: run scripts/look/seed-look.mjs')
-          localStorage = { balapasa_cart: JSON.stringify([lookPicks.cartItem]) }
-        }
+        const url = `${base}${address}`
         for (const width of widths) {
           const picture = path.join(pictures, pictureName({ preset, width, session, route: route.path, state }))
           const shot = await shoot({ url, width, out: picture, expectShell: 'marketplace', session, localStorage })
