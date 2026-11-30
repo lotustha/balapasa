@@ -33,6 +33,59 @@ export function quietRefusal({ env, settingKeys }) {
   return null
 }
 
+/** The tier names. A tier orders lists; no customer is ever shown one. */
+export const TIER_WORDS = ['Top seller', 'Trusted seller', 'Rising seller', 'New seller']
+
+/**
+ * The tier name a public body carries, or null: one of the labels as words of their own (any
+ * case), or a `tier` key. A page sends its data with the quotes escaped, which is still a key.
+ */
+export function tierNameIn(text) {
+  for (const words of TIER_WORDS) {
+    if (new RegExp(`\\b${words}\\b`, 'i').test(text)) return words
+  }
+  return /\\?"tier\\?"/.test(text) ? '"tier"' : null
+}
+
+const SHOP_PRIVATE_KEYS = [
+  'pickupAddress', 'pickup_address', 'pricePercent', 'price_percent', 'dailyOrderLimit', 'daily_order_limit',
+  'tokensEnc', 'tokens_enc', 'accessToken', 'refreshToken',
+]
+
+/**
+ * The private thing of a shop that a public body carries, or null: a key that is never public,
+ * or one of `values` (a pickup address, a phone number, an admin's note) under any key. With
+ * `json`, the body is a JSON answer about shops, where a `phone` or `notes` key is private too;
+ * a page is not asked that, because every page carries the store's own phone number.
+ */
+export function shopPrivateIn(text, { values = [], json = false } = {}) {
+  for (const key of SHOP_PRIVATE_KEYS) if (text.includes(key)) return key
+  for (const value of values) if (typeof value === 'string' && value !== '' && text.includes(value)) return value
+  if (json) for (const key of ['"phone"', '"notes"']) if (text.includes(key)) return key
+  return null
+}
+
+/**
+ * The in-stock products a list shows below a sold-out one; an empty list is what a ranked list
+ * must give. Null when the sold-out product is not in the list, which proves nothing.
+ */
+export function inStockBelow(ids, soldOutId, inStockIds) {
+  const at = ids.indexOf(soldOutId)
+  if (at < 0) return null
+  const inStock = new Set(inStockIds)
+  return ids.slice(at + 1).filter(id => inStock.has(id))
+}
+
+/**
+ * Whether the check asks the server the same thing once more. Only a read answered with 500, and
+ * only once: "next dev" answers one request with 500 when it has to compile a route again, and a
+ * read can be repeated without changing anything. A write is never sent twice. The check prints
+ * every address it asked twice, so a real fault that comes and goes is not hidden.
+ */
+export function asksAgain({ method, status, tries }) {
+  return method === 'GET' && status === 500 && tries === 1
+}
+
 const isText = value => typeof value === 'string'
 const isWhole = value => typeof value === 'number' && Number.isInteger(value)
 

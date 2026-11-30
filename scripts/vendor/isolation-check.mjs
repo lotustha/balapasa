@@ -10,6 +10,12 @@
  * all. With the switch on: unlisting, suspending, the daily limit and a stale catalog each take
  * effect on the next request.
  *
+ * And for the marketplace face: follows are each customer's own and exist only while the switch is
+ * on, store pages and the shops directory are not found while it is off, the preview opens for a
+ * platform admin and nobody else, a shop at its limit leaves the ranked lists while its own page,
+ * its followers and saved products keep it, a search lifts a followed shop but never past stock
+ * or a better match, and no public answer names a tier or carries anything private of a shop.
+ *
  *   npm run dev                                   (in another terminal)
  *   node scripts/vendor/isolation-check.mjs [--base http://localhost:3000] [--keep]
  *
@@ -23,6 +29,13 @@
  * a test order send a message (they are set aside while orders are placed). What they were is
  * kept in the database while the check runs, so a run that was killed is put right by the next.
  * The test orders are a guest's, with no email address, for products the check made itself.
+ * At the very end it works the stored ranking scores out once more, as the hourly job does: the
+ * admin routes it calls refresh them while its own products are in the store.
+ *
+ * Against "next dev" a route that has to be compiled again can answer one request with 500
+ * ("Unexpected end of JSON input" in the server's log). A read answered with 500 is therefore
+ * asked once more, and the run prints each address it had to ask twice; a write is never sent
+ * twice. A production build ("npm run build", "npm run start") does not do this at all.
  *
  * It never reaches Daraz. ISO Alpha's shops have no Daraz connection and ISO Beta's holds a marker
  * that cannot be opened, so every label or invoice request here ends before a Daraz call; no
@@ -34,8 +47,9 @@ import pg from 'pg'
 import { SignJWT } from 'jose'
 import { createId } from '@paralleldrive/cuid2'
 import { useUtc } from '../daraz/utc.mjs'
+import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
 import { assertLocalOnly, databaseUrl } from './local-only.mjs'
-import { PARK_KEYS, PARKED_PREFIX, quietRefusal, shapeFault } from './isolation-rules.mjs'
+import { PARK_KEYS, PARKED_PREFIX, asksAgain, inStockBelow, quietRefusal, shapeFault, shopPrivateIn, tierNameIn } from './isolation-rules.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -74,11 +88,20 @@ async function tokenFor(profile) {
   }
   return tokens.get(profile.id)
 }
+const askedTwice = [] // reads the server answered with 500 once: printed at the end
+/** One request. A read answered with 500 is asked once more (asksAgain says why); both answers are kept for the leak scans. */
+async function ask(profile, method, path, headers, body) {
+  for (let tries = 1; ; tries++) {
+    const res = await fetch(`${BASE}${path}`, { method, headers, body, redirect: 'manual' })
+    const text = await res.text()
+    bodies.push({ path: `${method} ${path}`, url: path, text, who: profile?.id ?? null })
+    if (!asksAgain({ method, status: res.status, tries })) return { res, text }
+    askedTwice.push(path)
+  }
+}
 async function send(profile, method, path, headers, body) {
   if (profile) headers.Authorization = `Bearer ${await tokenFor(profile)}`
-  const res = await fetch(`${BASE}${path}`, { method, headers, body, redirect: 'manual' })
-  const text = await res.text()
-  bodies.push({ path: `${method} ${path}`, url: path, text, who: profile?.id ?? null })
+  const { res, text } = await ask(profile, method, path, headers, body)
   let json = null
   try { json = JSON.parse(text) } catch { /* not JSON */ }
   return { status: res.status, json, text, headers: res.headers }
@@ -87,6 +110,12 @@ async function call(profile, method, path, body, extraHeaders = {}) {
   const headers = { ...extraHeaders }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   return send(profile, method, path, headers, body === undefined ? undefined : JSON.stringify(body))
+}
+/** A page as a browser asks for it: signed in by the session cookie, with no Authorization header. */
+async function browse(profile, path) {
+  const headers = profile ? { Cookie: `auth-token=${await tokenFor(profile)}` } : {}
+  const { res, text } = await ask(profile, 'GET', path, headers)
+  return { status: res.status, json: null, text, headers: res.headers }
 }
 /** A POST as the panel's hidden form sends it. */
 async function callForm(profile, path, fields, extraHeaders = {}) {
@@ -197,7 +226,12 @@ async function finish(code) {
   if (ending) return
   ending = true
   try { await restoreState() } catch (err) { console.error(`could not put the settings back: ${err.message}. Run the check again to put them back.`) }
-  if (!KEEP) await cleanup().catch(err => console.error(`cleanup failed: ${err.message}`))
+  if (!KEEP) {
+    await cleanup().catch(err => console.error(`cleanup failed: ${err.message}`))
+    // The admin routes worked the ranking out while the ISO products were in the store, and those
+    // products were in the price comparison of the real ones: once more, without them.
+    await refreshRanks(db).catch(err => console.error(`could not refresh the ranking: ${err.message}. Run "node scripts/catalog/rank-refresh.mjs".`))
+  }
   await db.end().catch(() => {})
   process.exit(code)
 }
@@ -671,7 +705,8 @@ try {
   const hiddenOwn = [houseOff, balaOn].filter(Boolean)
   await db.query('INSERT INTO wishlist_items (id, user_id, product_id, created_at) VALUES ($1, $2, $3, now())', [createId(), outsider.id, a11.id])
   // Every column of the sellers' products in one figure: "nothing changed" means this did not.
-  const sums = async () => JSON.stringify(await q('SELECT p.id, md5(p::text) AS sum FROM products p WHERE p.id = ANY($1::text[]) ORDER BY p.id', [sellerIds]))
+  // All but the stored ranking score: that one is the platform's, and an admin's change to any shop works it out again.
+  const sums = async () => JSON.stringify(await q(`SELECT p.id, md5((to_jsonb(p) - 'rank_score')::text) AS sum FROM products p WHERE p.id = ANY($1::text[]) ORDER BY p.id`, [sellerIds]))
   const sumsBefore = await sums()
   /** Whether a response names any of these products: by id, by slug or by name. */
   const shows = (r, list) => list.some(p => [p.id, p.slug, p.name].some(mark => r.text.includes(mark)))
@@ -999,7 +1034,160 @@ try {
   }
   await live(false)
 
-  // ── 24. Nothing private left the server ───────────────────────────────────
+  // ══ The marketplace face ═══════════════════════════════════════════════════
+  // Follows, store pages, the preview, ranked lists. All of it exists only while the switch is on.
+  const fanX = await profile('fan-x'), fanY = await profile('fan-y'), fanZ = await profile('fan-z') // Z follows nothing
+  const followRows = (userId, shopId) => q('SELECT id, created_at::text AS at FROM shop_follows WHERE user_id = $1 AND shop_id = $2', [userId, shopId])
+  const follow = (who, s) => call(who, 'POST', `/api/shops/${s.slug}/follow`)
+  const stateOf = (who, s) => call(who, 'GET', `/api/shops/${s.slug}/state`)
+  const followed = async who => (await call(who, 'GET', '/api/follows')).json?.shops ?? null
+  const followedRow = who => call(who, 'GET', '/api/follows/products')
+  const slugsOf = shops => (shops ?? []).map(s => s.slug).sort().join(' ')
+
+  // ── 24. Follows ───────────────────────────────────────────────────────────
+  await live(true)
+  const followSignedOut = await follow(null, A1)
+  check('signed out, following a shop is refused', followSignedOut.status === 401, `${followSignedOut.status}`)
+  const followOnce = await follow(fanX, A1)
+  const rowOnce = await followRows(fanX.id, A1.id)
+  check('switch on: a customer follows a shop', followOnce.status === 200 && followOnce.json?.following === true && rowOnce.length === 1, `${followOnce.status} ${rowOnce.length} rows`)
+  // The server half of "follow after signing in": the browser may send the same follow again.
+  const followTwice = await follow(fanX, A1)
+  const rowTwice = await followRows(fanX.id, A1.id)
+  check('following a shop a second time is success and leaves the one row', followTwice.status === 200 && followTwice.json?.following === true && rowTwice.length === 1 && rowTwice[0].id === rowOnce[0]?.id, `${followTwice.status} ${rowTwice.length} rows`)
+  check('switch on: another customer follows another shop', (await follow(fanY, B1)).status === 200 && (await followRows(fanY.id, B1.id)).length === 1)
+  const xFollows = await followed(fanX), yFollows = await followed(fanY), zFollows = await followed(fanZ)
+  check('a customer\'s followed shops never hold a shop only another customer follows',
+    slugsOf(xFollows) === A1.slug && slugsOf(yFollows) === B1.slug && Array.isArray(zFollows) && zFollows.length === 0, `X: ${slugsOf(xFollows)} | Y: ${slugsOf(yFollows)} | Z: ${slugsOf(zFollows)}`)
+  check('following needs a signed-in customer to be read too', (await call(null, 'GET', '/api/follows')).status === 401)
+  const a1Followers = Number((await one('SELECT count(*)::int AS n FROM shop_follows WHERE shop_id = $1', [A1.id])).n)
+  const stateOut = await stateOf(null, A1), stateX = await stateOf(fanX, A1), stateY = await stateOf(fanY, A1)
+  check('a shop\'s state says who is asking follows it, and to a signed-out visitor nothing about anyone',
+    stateOut.status === 200 && stateOut.json?.following === null && stateX.json?.following === true && stateY.json?.following === false
+    && [stateOut, stateX, stateY].every(r => r.json?.followers === a1Followers) && a1Followers >= 2, `${stateOut.status} ${JSON.stringify(stateX.json)} ${JSON.stringify(stateY.json)}`)
+
+  // ── 25. Store pages ───────────────────────────────────────────────────────
+  await db.query('UPDATE shops SET listed = false WHERE id = $1', [A2.id])
+  const storeOn = await pub(`/shop/${A1.slug}`), directoryOn = await pub('/shops'), storeUnlisted = await pub(`/shop/${A2.slug}`)
+  check('switch on: a listed shop\'s store page opens', storeOn.status === 200 && storeOn.text.includes(A1.name) && storeOn.text.includes(a11.slug), `${storeOn.status}`)
+  check('switch on: the shops directory holds the listed shops and not an unlisted one',
+    directoryOn.status === 200 && directoryOn.text.includes(`/shop/${A1.slug}`) && directoryOn.text.includes(`/shop/${B1.slug}`) && !directoryOn.text.includes(A2.slug), `${directoryOn.status}`)
+  check('switch on: an unlisted shop\'s store page is not found', storeUnlisted.status === 404 && !storeUnlisted.text.includes(a21.slug), `${storeUnlisted.status}`)
+  const followUnlisted = await follow(fanX, A2)
+  check('an unlisted shop cannot be followed', followUnlisted.status === 404 && (await followRows(fanX.id, A2.id)).length === 0 && (await stateOf(fanX, A2)).status === 404, `${followUnlisted.status}`)
+  await db.query('UPDATE shops SET listed = true WHERE id = $1', [A2.id])
+
+  // ── 26. Switch off: no store page, no follow, and what was followed is kept ─
+  await live(false)
+  for (const path of [`/shop/${A1.slug}`, '/shops']) {
+    const r = await pub(path)
+    check(`switch off: ${path === '/shops' ? path : '/shop/<slug>'} is not found`, r.status === 404 && !shows(r, sellers) && !r.text.includes(A1.name), `${r.status}`)
+  }
+  const followOff = await follow(fanY, A1)
+  check('switch off: a seller\'s shop cannot be followed', followOff.status === 404 && (await followRows(fanY.id, A1.id)).length === 0, `${followOff.status}`)
+  const stateOff = await stateOf(fanX, A1)
+  check('switch off: a seller\'s shop has no state to read', stateOff.status === 404 && !stateOff.text.includes('followers'), `${stateOff.status}`)
+  const rowOff = await followedRow(fanX)
+  check('switch off: "from shops you follow" is empty', rowOff.status === 200 && JSON.stringify(rowOff.json) === '{"products":[]}', `${rowOff.status} ${rowOff.text.slice(0, 80)}`)
+  const followsOff = await call(fanX, 'GET', '/api/follows')
+  check('switch off: the followed list names no seller\'s shop', followsOff.status === 200 && followsOff.json?.shops?.length === 0 && !followsOff.text.includes(A1.slug), `${followsOff.status}`)
+  check('switch off: the customer\'s follow is untouched', JSON.stringify(await followRows(fanX.id, A1.id)) === JSON.stringify(rowOnce))
+
+  // ── 27. The preview is the platform admin's alone ─────────────────────────
+  // A browser's request: the session is the cookie, which is all the preview reads.
+  const previewPath = `/preview/shop/${A1.slug}`
+  for (const [name, who] of [['a signed-out visitor', null], ['a customer', outsider], ['the shop\'s own owner', aOwner], ['a platform manager', pManager]]) {
+    const r = await browse(who, previewPath)
+    check(`the preview sends ${name} to sign in`,
+      [302, 303, 307, 308].includes(r.status) && header(r, 'location').includes('/login?returnTo=') && !r.text.includes(A1.name) && !shows(r, sellers), `${r.status} ${header(r, 'location').slice(0, 60)}`)
+  }
+  const previewAdmin = await browse(admin, previewPath)
+  check('the preview opens for an admin while the switch is off, and says what it is',
+    previewAdmin.status === 200 && previewAdmin.text.includes('Customers cannot see this yet.') && previewAdmin.text.includes(A1.name), `${previewAdmin.status}`)
+  check('looking at the preview made nothing public', (await pub(`/shop/${A1.slug}`)).status === 404 && (await pub(`/api/products/${a11.id}`)).status === 404)
+
+  // ── 28. Ranked lists, and a closed shop's own page ────────────────────────
+  await live(true)
+  const b1Empty = await product(B1.id, category.id, 'B1 Empty', { stock: 0 })
+  /** Every id of the ranked list, page after page, or null when a page fails. */
+  const bestIds = async () => {
+    const ids = []
+    for (let n = 1, pages = 1; n <= pages && n <= 60; n++) {
+      const r = await pub(`/api/products?sort=best&limit=200&page=${n}`)
+      if (r.status !== 200 || !Array.isArray(r.json?.products)) return null
+      pages = r.json.totalPages
+      ids.push(...r.json.products.map(p => p.id))
+    }
+    return ids
+  }
+  const inStockOf = async ids => (await q('SELECT id FROM products WHERE id = ANY($1::text[]) AND (NOT track_inventory OR stock > 0)', [ids])).map(r => r.id)
+  const bestOpen = await bestIds()
+  check('switch on: the ranked list holds an open shop\'s products', bestOpen !== null && [a11, a12, b11].every(p => bestOpen.includes(p.id)), `${bestOpen?.length ?? 'no'} products`)
+  await db.query('UPDATE shops SET daily_order_limit = 2 WHERE id = $1', [A1.id])
+  await dayRow(A1.id, 'ranked-1'); await dayRow(A1.id, 'ranked-2')
+  const bestFirst = await pub('/api/products?sort=best&limit=200'), bestClosed = await bestIds()
+  check('a shop at its limit has no product on any page of the ranked list',
+    bestFirst.status === 200 && !shows(bestFirst, [a11, a12]) && bestClosed !== null && ![a11, a12].some(p => bestClosed.includes(p.id)) && bestClosed.includes(b11.id), `${bestFirst.status}`)
+  const below = bestClosed === null ? null : inStockBelow(bestClosed, b1Empty.id, await inStockOf(bestClosed))
+  check('a sold-out product is below every in-stock product of the ranked list', below !== null && below.length === 0, below === null ? 'the sold-out product is not listed' : `${below.length} in stock below it`)
+
+  const closedStore = await pub(`/shop/${A1.slug}`)
+  check('a shop at its limit: its own page opens with the notice and its products',
+    closedStore.status === 200 && closedStore.text.includes('Not taking orders right now') && closedStore.text.includes('It opens again tomorrow.') && closedStore.text.includes(a11.slug) && closedStore.text.includes(a12.slug), `${closedStore.status}`)
+  const closedState = await stateOf(fanX, A1)
+  check('a shop at its limit: its state says it is not taking orders, and why', closedState.status === 200 && closedState.json?.takingOrders === false && closedState.json.reason === 'limit' && closedState.json.following === true, `${closedState.status} ${closedState.text.slice(0, 80)}`)
+  const closedFollowed = (await followed(fanX))?.find(s => s.slug === A1.slug)
+  check('a shop at its limit stays among the shops its follower follows', closedFollowed?.takingOrders === false, JSON.stringify(closedFollowed ?? null).slice(0, 80))
+  const closedSaved = (await call(outsider, 'GET', '/api/wishlist')).json?.wishlist?.find(p => p.id === a11.id)
+  check('a shop at its limit: a saved product of it stays on the wishlist', closedSaved?.takingOrders === false, JSON.stringify(closedSaved?.takingOrders ?? null))
+  const closedRow = await followedRow(fanX)
+  check('a followed shop at its limit gives "from shops you follow" nothing', closedRow.status === 200 && Array.isArray(closedRow.json?.products) && closedRow.json.products.length === 0, `${closedRow.status}`)
+  await db.query('DELETE FROM shop_day_orders WHERE shop_id = $1', [A1.id])
+  await db.query('UPDATE shops SET daily_order_limit = 10 WHERE id = $1', [A1.id])
+  const openStore = await pub(`/shop/${A1.slug}`), openRow = await followedRow(fanX)
+  check('the same shop below its limit: no closed notice, and its products are in its follower\'s row',
+    openStore.status === 200 && !openStore.text.includes('It opens again tomorrow.') && openRow.json?.products?.length > 0 && openRow.json.products.every(p => [a11.id, a12.id].includes(p.id)), `${openStore.status} ${openRow.json?.products?.length}`)
+
+  // ── 29. The follower lift in search ───────────────────────────────────────
+  // Two products that match one invented word equally well, A1's with the higher score.
+  const WORD = 'zorvex'
+  const liftA = await product(A1.id, category.id, 'Zorvex Cup'), liftB = await product(B1.id, category.id, 'Zorvex Mug')
+  await db.query('UPDATE products SET rank_score = 50 WHERE id = $1', [liftA.id])
+  await db.query('UPDATE products SET rank_score = 45 WHERE id = $1', [liftB.id])
+  /** Which shop's product a search for the word lists first for this caller. */
+  const firstFor = async who => {
+    const r = await call(who, 'GET', `/api/products?search=${WORD}&sort=best`)
+    const two = (r.json?.products ?? []).map(p => p.id).filter(id => id === liftA.id || id === liftB.id)
+    return two.length === 2 ? (two[0] === liftA.id ? 'A1' : 'B1') : `${r.status}, ${two.length} of the two listed`
+  }
+  const plain = [await firstFor(null), await firstFor(fanZ)]
+  check('a search lists the higher score first for a visitor and for a customer who follows nothing', plain.every(first => first === 'A1'), plain.join(' | '))
+  const lifted = await firstFor(fanY)
+  check('a search lifts the shop its caller follows', lifted === 'B1', lifted)
+  await db.query('UPDATE products SET stock = 0 WHERE id = $1', [liftB.id])
+  const soldOut = await firstFor(fanY)
+  check('the lift never puts a sold-out product first', soldOut === 'A1', soldOut)
+  // The word leaves the name and stays in the brand: still a match, a weaker one.
+  await db.query(`UPDATE products SET stock = 20, name = 'ISO Plain Mug', brand = 'Zorvex' WHERE id = $1`, [liftB.id])
+  const weaker = [await firstFor(fanY), await firstFor(fanZ), await firstFor(null)]
+  check('the lift never puts a weaker match first, whatever is followed', weaker.every(first => first === 'A1'), weaker.join(' | '))
+
+  // ── 30. No tier name, and nothing private of a shop, on the marketplace face ─
+  // B's shop carries a pickup address, a phone and an admin's note; its connection a sealed token.
+  const faces = [
+    [await pub(`/shop/${B1.slug}`), false], [await pub('/shops'), false], [await pub('/'), false], [await pub(`/products/${b11.slug}`), false],
+    [await stateOf(null, B1), true], [await stateOf(fanY, B1), true], [await call(fanY, 'GET', '/api/follows'), true], [await followedRow(fanY), true],
+  ]
+  check('switch on: the store page, the directory, the home page, a product page, the state and the follows all answer', faces.every(([r]) => r.status === 200), faces.map(([r]) => r.status).join(' '))
+  const privateShown = faces.map(([r, json]) => shopPrivateIn(r.text, { values: [PICKUP, PICKUP_PHONE, NOTE, SECRET_MARK], json })).filter(Boolean)
+  check('nothing private of a shop is on its store page, the directory, its state or the follows', privateShown.length === 0, privateShown.join(', '))
+  const everyone = bodies.filter(b => !b.url.startsWith('/api/vendor') && !b.url.startsWith('/api/admin') && !b.url.startsWith('/preview') && b.who !== admin.id && b.who !== pManager.id)
+  const tierNames = everyone.map(b => [b.path, tierNameIn(b.text)]).filter(([, name]) => name !== null)
+  check('no public answer or page names a tier', everyone.length > 100 && tierNames.length === 0,
+    tierNames.length ? [...new Set(tierNames.map(([path, name]) => `${name} in ${path.slice(0, 50)}`))].slice(0, 6).join(', ') : `only ${everyone.length} answers were read`)
+  await live(false)
+
+  // ── 31. Nothing private left the server ───────────────────────────────────
   // The sellers' products carry a cost price, a barcode and a supplier; B carries an admin note and a pickup address.
   const since = bodies.slice(privateFrom)
   const staff = [admin.id, pManager.id], bPeople = [bOwner.id, bManager.id]
@@ -1010,7 +1198,7 @@ try {
   const rules = bodies.filter(b => !b.url.startsWith('/api/vendor') && !b.url.startsWith('/api/admin') && /pricePercent|dailyOrderLimit|price_percent/.test(b.text))
   check('no public response holds a shop\'s price rule or daily limit', rules.length === 0, rules.map(l => l.path.slice(0, 70)).join(', '))
 
-  // ── 25. No response anywhere carried a token ──────────────────────────────
+  // ── 32. No response anywhere carried a token ──────────────────────────────
   const leaks = bodies.filter(b => /tokensEnc|tokens_enc|accessToken|refreshToken/.test(b.text) || b.text.includes(SECRET_MARK))
   check('no response contains Daraz tokens', leaks.length === 0, leaks.map(l => l.path).join(', '))
 } catch (err) {
@@ -1018,6 +1206,7 @@ try {
 }
 
 for (const n of notes) console.log(`note: ${n}`)
+if (askedTwice.length) console.log(`note: ${askedTwice.length} read(s) were answered with 500 and asked again: ${[...new Set(askedTwice)].map(p => p.slice(0, 70)).join(', ')}`)
 if (failures.length) {
   exitCode = 1
   console.error(`FAILED ${failures.length} of ${passed + failures.length} checks:`)

@@ -102,3 +102,33 @@ test('the catalog cron line of the note is not on a quarter hour', () => {
   assert.ok(minute % 15 !== 0, 'the orders job starts on every quarter hour')
   assert.ok(!line.includes('DARAZ_TOKEN_FORCE_RENEW'))
 })
+
+// ── Phase B ─────────────────────────────────────────────────────────────────
+
+test('the rank refresh cron line of the note runs once an hour and carries nothing of Daraz', () => {
+  const note = fs.readFileSync(new URL('../../docs/vendor-catalog-deploy.md', import.meta.url), 'utf8')
+  const found = note.split('\n').filter(l => /^\d+ \* \* \* \* .*rank-refresh\.mjs/.test(l.trim()))
+  assert.equal(found.length, 1, 'the note gives the cron line once')
+  const line = found[0].trim()
+  const minute = Number(line.split(' ')[0])
+  assert.ok(Number.isInteger(minute) && minute >= 0 && minute <= 59)
+  assert.ok(!/DARAZ_TOKEN/.test(line), 'it needs no token, so no renewal flag belongs on it')
+  assert.ok(!line.includes('--dry-run'))
+})
+
+test('the rank refresh loads no Daraz client and nothing that holds a token', () => {
+  assert.deepEqual(loadedBy(new URL('../catalog/rank-refresh.mjs', import.meta.url)),
+    ['scripts/catalog/rank-refresh-lib.mjs', 'scripts/catalog/rank-refresh.mjs', 'scripts/catalog/rank.mjs', 'scripts/daraz/utc.mjs'])
+})
+
+test('the note says how to look before the switch, what the apps need first, and what a seller is told', () => {
+  const note = fs.readFileSync(new URL('../../docs/vendor-catalog-deploy.md', import.meta.url), 'utf8')
+  const at = note.indexOf('# Phase B')
+  assert.ok(at > 0, 'the note has a Phase B part')
+  const part = note.slice(at)
+  for (const words of ['/preview/shop/', '/preview/products', 'sort=best', 'takingOrders', 'two per buyer', 'rank-refresh.mjs --dry-run']) {
+    assert.ok(part.includes(words), `"${words}" is not in the Phase B part`)
+  }
+  // No tier is shown to a customer, and the note must not promise a seller one.
+  assert.ok(/names are not shown/.test(part))
+})

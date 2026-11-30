@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PARK_KEYS, PARKED_PREFIX, quietRefusal, shapeFault } from './isolation-rules.mjs'
+import { PARK_KEYS, PARKED_PREFIX, TIER_WORDS, asksAgain, inStockBelow, quietRefusal, shapeFault, shopPrivateIn, tierNameIn } from './isolation-rules.mjs'
 
 const good = { id: 'p1', price: 450, stock: 3, reviewCount: 0, images: ['/a.png'], tags: [] }
 
@@ -67,4 +67,62 @@ test('what the environment configures cannot be set aside, so it refuses', () =>
 test('push to staff phones refuses even from the database: the app remembers it for half a minute', () => {
   assert.match(quietRefusal({ env: {}, settingKeys: ['FCM_PRIVATE_KEY'] }), /FCM_PRIVATE_KEY/)
   assert.ok(!PARK_KEYS.includes('FCM_PRIVATE_KEY'))
+})
+
+test('a tier name in a public body is found, as a label or as a key', () => {
+  for (const words of TIER_WORDS) assert.equal(tierNameIn(`<p>${words}</p>`), words, words)
+  assert.equal(tierNameIn('<span>top SELLER</span>'), 'Top seller')
+  assert.equal(tierNameIn('{"id":"s1","tier":"TOP"}'), '"tier"')
+  // A page carries its data with the quotes escaped.
+  assert.equal(tierNameIn('self.__next_f.push([1,"{\\"tier\\":\\"NEW\\"}"])'), '"tier"')
+})
+
+test('ordinary words of a store are not a tier name', () => {
+  assert.equal(tierNameIn('{"name":"Best sellers","tiers":3,"sort":"best","frontier":"x"}'), null)
+  assert.equal(tierNameIn('New sellers are welcome. Top selling this week. Trusted by sellers.'), null)
+  assert.equal(tierNameIn(''), null)
+})
+
+test('a private key of a shop in a public body is named', () => {
+  for (const key of ['pickupAddress', 'pickup_address', 'pricePercent', 'price_percent', 'dailyOrderLimit', 'daily_order_limit', 'tokensEnc', 'tokens_enc', 'accessToken', 'refreshToken']) {
+    assert.equal(shopPrivateIn(`{"${key}":1}`), key, key)
+  }
+})
+
+test('a private value of a shop in a public body is named, whatever key carries it', () => {
+  assert.equal(shopPrivateIn('<p>Call 9800000042</p>', { values: ['ISO Pickup Lane', '9800000042'] }), '9800000042')
+  assert.equal(shopPrivateIn('{"a":"ISO Pickup Lane 1"}', { values: ['ISO Pickup Lane', '9800000042'] }), 'ISO Pickup Lane')
+  // A value that was never set is not looked for.
+  assert.equal(shopPrivateIn('{"a":""}', { values: ['', null] }), null)
+})
+
+test('a phone or a note key is private in a JSON answer about a shop, and not in a page, which carries the store\'s own phone', () => {
+  assert.equal(shopPrivateIn('{"shops":[{"name":"A","phone":null}]}', { json: true }), '"phone"')
+  assert.equal(shopPrivateIn('{"shops":[{"name":"A","notes":"x"}]}', { json: true }), '"notes"')
+  assert.equal(shopPrivateIn('<script>{"phone":"01-5550000"}</script>'), null)
+  assert.equal(shopPrivateIn('{"shops":[{"id":"s1","name":"A","slug":"a","followers":2,"takingOrders":true}]}', { json: true }), null)
+})
+
+test('a sold-out product at the end of a list has no in-stock product below it', () => {
+  assert.deepEqual(inStockBelow(['a', 'b', 'out', 'gone'], 'out', ['a', 'b']), [])
+  assert.deepEqual(inStockBelow(['a', 'out'], 'out', ['a']), [])
+})
+
+test('in-stock products listed after a sold-out one are named', () => {
+  assert.deepEqual(inStockBelow(['a', 'out', 'b', 'gone', 'c'], 'out', ['a', 'b', 'c']), ['b', 'c'])
+})
+
+test('a sold-out product that is not in the list at all proves nothing', () => {
+  assert.equal(inStockBelow(['a', 'b'], 'out', ['a', 'b']), null)
+  assert.equal(inStockBelow([], 'out', []), null)
+})
+
+test('a read that the server answered with 500 is asked once more, and only once', () => {
+  assert.equal(asksAgain({ method: 'GET', status: 500, tries: 1 }), true)
+  assert.equal(asksAgain({ method: 'GET', status: 500, tries: 2 }), false)
+})
+
+test('a write is never sent twice, and no other answer is asked again', () => {
+  for (const method of ['POST', 'PATCH', 'DELETE', 'PUT']) assert.equal(asksAgain({ method, status: 500, tries: 1 }), false, method)
+  for (const status of [200, 401, 403, 404, 409, 502, 503]) assert.equal(asksAgain({ method: 'GET', status, tries: 1 }), false, String(status))
 })

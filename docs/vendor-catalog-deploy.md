@@ -1,5 +1,7 @@
 # Deploying the vendor catalog (phase A)
 
+Phase B, the marketplace face, is the second part of this note: sections 13 to 19.
+
 What this release adds: every product belongs to a shop; any connected shop's Daraz catalog can be
 copied to the website the way TrendWave's is; a Products page in the vendor panel; shop controls
 and a "Vendor listings" switch in the admin Vendors area; and public answers no longer carry
@@ -233,8 +235,8 @@ With no outside seller's shop in the database, turning it on shows nothing new.
   the list above the table.
 - Products copied from a seller's Daraz shop **cannot be edited** here, cannot be bulk-deleted
   and are not rewritten by the AI tools. The seller changes them on Daraz. The one thing an admin
-  can set on them is "Featured (manual)", which has no effect on the home page until the next
-  release.
+  can set on them is "Featured (manual)", which puts the product in the home page's featured
+  row once "Vendor listings" is on (section 17).
 - **Private fields are gone from public answers**: cost price, supplier, low-stock threshold and
   the like are no longer sent to browsers or the apps. Staff screens still get them.
 - In Vendors, each shop has "List on the store", "Copy Daraz catalog", a tier and a daily order
@@ -398,3 +400,207 @@ outside seller's catalog has been copied, this cannot happen.
   is connected, and only the first time, so that an admin who switched copying off is not
   overruled by a reconnect. Until then a new seller's shop has copying off and an admin switches
   it on in Vendors, the vendor, the shop.
+
+# Phase B: the marketplace face
+
+What this part adds: the shop's name on product cards and a "Sold by" box on product pages, a
+store page for each shop (`/shop/<slug>`) and a directory (`/shops`), "Follow" and a "Shops you
+follow" page, a ranked order for lists and search ("Best match"), two home page rows ("Featured
+shops" and "From shops you follow"), and an admin preview.
+
+**All of it is behind "Vendor listings". With the switch off, customers see none of it**: the
+store pages answer "not found", no card names a shop, lists keep their order, and the home page
+is the home page of today. That was compared address by address against a record of the store
+taken before any of this work, with the switch off, and nothing differed. The same comparison was
+clean on a database whose products have not been moved to their shops, and on one with no shops
+at all.
+
+## 13. How Phase B reaches the server
+
+The same way as Phase A: a push to `master`, which the workflow turns into a build and a restart
+on both sites. The timing rule of section 1 applies unchanged: the whole run ends before 06:10 or
+starts after 06:55, and does not cross 01:45.
+
+- **If Phase A and Phase B reach `master` in one push**, sections 1 to 12 describe that deploy
+  completely. Phase B adds nothing to what the workflow does.
+- **If Phase A is already live**, the Phase B push changes neither `prisma/schema.prisma` nor
+  `package-lock.json`. The workflow then skips `npm ci` and the schema push, runs the backfill
+  line (which prints `nothing to do`), builds and restarts. Cron jobs do not fail in between,
+  because `node_modules` stays complete.
+
+No schema change is expected in Phase B. Look anyway before the push, with the preview command of
+section 2, once per site's database:
+
+```bash
+npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script
+```
+
+See, on a database where Phase A is live: no statement at all (an empty migration). If it prints
+statements, read them as in section 2: additions only, no `DROP` of any kind, no unique index on
+a table that already exists. Otherwise do not push.
+
+The rollback rules of section 11 hold for Phase B as they stand. Rule 1 above all: never push an
+older `prisma/schema.prisma` to `master`.
+
+## 14. Checks after the deploy
+
+The checks of section 4, and these two, signed out, on both sites:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://<site>/shops
+curl -s -o /dev/null -w "%{http_code}\n" https://<site>/shop/trendwave
+```
+
+See: `404` twice. That is right: with "Vendor listings" off there are no store pages.
+
+Signed in as an admin: `/admin/vendors` opens and the switch is still off. In Appearance, the
+home page list has two new entries, "Featured shops" and "From shops you follow". Both show
+nothing on the store while the switch is off; they can be moved or hidden now, ready for later.
+
+## 15. Cron: one more line
+
+The ranking keeps a score on every product. The score is worked out again after a catalog run
+and after an admin's change to a shop. This line also moves it as time passes (a new shop's lift
+fades over four weeks; sales older than 30 days drop out):
+
+```
+17 * * * * cd /www/wwwroot/balapasa && node scripts/catalog/rank-refresh.mjs >> /var/log/balapasa-rank.log 2>&1
+```
+
+- It talks to the database only. It makes no Daraz call and uses no token, so **no
+  `DARAZ_TOKEN_RENEW` belongs on it**, and it may sit on any minute, a quarter hour included.
+- Add it after the checks of section 14 passed. Try it first without writing anything (server
+  only for your database; the same command was run on a local one):
+
+  ```bash
+  node scripts/catalog/rank-refresh.mjs --dry-run
+  ```
+
+  See one line: `Rank refresh <time> UTC (dry run, nothing written): products: N, changed: N,
+  shops: N, stamped: N`, where "products" is the number of active products. The first real run
+  changes most of them. After that "changed" is small, and 0 on a quiet store. While a shop is in
+  its first four weeks every run changes that shop's products; that is expected.
+- It is needed on the first site. The second site needs it only if it has sellers of its own.
+- Without the line nothing breaks: scores are then only as fresh as the last catalog run or admin
+  change.
+
+With the switch off, the score orders nothing a customer sees.
+
+## 16. Looking at the marketplace before it is public
+
+An admin can look at everything while the switch is off. Role ADMIN only: a manager, a seller and
+a customer are sent to the sign-in page.
+
+- In admin, Vendors, open a vendor: each shop has a **"Preview store"** link. It opens
+  `/preview/shop/<the shop's slug>`, the store page as customers would see it. It works for a
+  shop that is not listed yet too.
+- `/preview/products` is the product list in its ranked order, with every listed shop's
+  products in it.
+- In admin, Products, a seller's product has a **"Preview"** link to
+  `/preview/products/<its slug>`: the product page with its "Sold by" box.
+
+Every preview page carries the band "Preview. Customers cannot see this yet." Links inside a
+preview stay inside the preview. Nothing can be bought or saved from it, and looking at it makes
+nothing public: right after an admin looked, the public addresses still answered "not found".
+
+The preview shows a shop's real state. A seller's shop says "Ordering from this shop has not
+opened yet."; a shop over its daily limit says it has reached today's order limit.
+
+On a database whose products have not been moved to their shops, the preview pages say "Run the
+backfill first." (section 10).
+
+## 17. Before "Vendor listings" is ever turned on
+
+Section 8 still holds: the switch stays off until the release that lets customers order from
+other sellers. On top of that, three things must be true first.
+
+**1. Both mobile apps have a release that reads the new answers.** The apps in the stores today
+do not know about shops. With the switch on they would show a seller's product as an ordinary
+product whose order is then refused, and their product list would change order without saying
+why. An app release must add, at least:
+
+- **the shop's name.** Every product answer carries `shop` (`id`, `name`, `slug`, `logo`). Show
+  the name on the card and on the product screen;
+- **`takingOrders`** on a product (`true` or `false`). When it is `false` the product cannot be
+  ordered right now, and the app must not offer "add to cart". Why, and how many follow the shop,
+  comes from `GET /api/shops/<slug>/state`;
+- **`sort=best`** on `GET /api/products`, the ranked order. With the switch on, **a list asked
+  for with no `sort` at all is ranked too**. An app that wants newest first must send
+  `sort=newest`, which keeps meaning newest;
+- optional: follow (`POST` and `DELETE /api/shops/<slug>/follow`, `GET /api/follows`).
+
+With the switch off the apps get the answers they get today, with `shop` and `takingOrders`
+added to each product. Nothing they read today was removed or renamed.
+
+**2. The rank refresh has run** (section 15), so that every product has a score and every shop
+its product count and rating. To check, open `/preview/shop/trendwave` and read the header: if it
+says "No reviews yet" although your products have reviews, the refresh has not run on that
+database.
+
+**3. You have looked at the preview** of each shop you are about to list (section 16).
+
+What turning it on does, the moment it is saved: every listed shop's products are in the lists
+and in search, in ranked order; cards name the shop; store pages and `/shops` open and enter the
+sitemap; "Featured (manual)" on a product and "Featured" on a shop take effect on the home page.
+Turning it off undoes all of it on the next page load. So does unlisting one shop, for that shop.
+No waiting for cached pages: each of these writes throws the cached pages away itself (see
+section 19).
+
+Your own shop under the switch: TrendWave has tier Top and no daily limit, so nothing about it
+changes except that its cards name it. If you give TrendWave a daily limit, then with the switch
+on your own store stops taking orders once the limit is reached, until midnight (section 9).
+
+## 18. What to tell a seller before they join
+
+These follow from how the ranking and the limit work in this release. A seller should hear them
+from you rather than find them out.
+
+- **Tiers are set by hand** for now, by the admin. They will be measured from delivery results
+  only in the release that opens ordering. A tier decides the daily order limit (New 10, Rising
+  30, Trusted 100, Top none) and a part of the ranking. **Tier names are not shown to customers**
+  anywhere: there is no "Top seller" or "New seller" label on the store. A seller sees their own
+  tier in the vendor panel.
+- **The sales part of the ranking can only be earned by the platform's own shop** until ordering
+  from sellers opens: only delivered website orders count, and a seller cannot have any yet. That
+  part is worth up to a quarter of the score. Price, rating and the tier count for everyone.
+- **A new shop gets a lift in the ranking for its first four weeks, and the four weeks start the
+  day the shop first becomes visible to customers**: listed, and with "Vendor listings" on. Not
+  the day it applied, was approved or was connected. The lift is largest on the first day and
+  fades evenly.
+- **The daily limit counts only orders that are paid or confirmed**, never one that is merely
+  placed, and **at most two per buyer** a day. An order cancelled the same day gives its place
+  back. When the limit is reached the shop's products leave the lists until midnight, Nepal
+  time. The shop's own page, its followers and customers who saved a product still see it, with a
+  notice that it is not taking orders.
+- Their products **cannot be ordered on the website yet**, whatever the tier. They can be seen,
+  followed and saved.
+- Products are copied from their Daraz shop once a day and are changed on Daraz, not here. The
+  one thing a seller sets here is a price rule: a percentage on the Daraz price, from -50% to
+  +100%. A shop whose last copy is more than three days old stops taking orders until it is
+  copied again.
+
+## 19. Also on record for Phase B
+
+- **Cached pages, tried against a production build** (`npm run build`, `npm run start`, a local
+  database with invented shops, scores refreshed). The home page and a seller's product page were
+  loaded twice each, so that both were served from the cache, and then again right after each
+  change made through the routes the admin screens call:
+  - switch off: the product page answered 404 at once, and the home page had no seller's
+    product, no "Featured shops" row and no shop name on any card;
+  - switch on, one shop unlisted: the same at once for that shop; the other shops stayed;
+  - listed again and moved from tier New to Top: its best product went from outside the first
+    200 of the ranked list to first place within that request, on `/products` too, and the home
+    page rows showed it on the next load;
+  - a product featured by hand: on the home page on the next load, and gone on the next load
+    after it was un-featured.
+- The build finished without errors. It prints one warning about `next.config.ts` and the admin
+  media route ("the whole project was traced unintentionally"); that warning is older than this
+  work.
+- Following a shop needs an account. A signed-out customer who presses "Follow" is sent to sign
+  in and comes back to the same page with the follow done.
+- A customer's follows are kept while the switch is off; they are simply not shown.
+- With the switch on, every home page visit makes one extra small request ("From shops you
+  follow"). For a signed-out visitor it answers before reading the database.
+- The developer's isolation check (`scripts/vendor/isolation-check.mjs`) now also covers follows,
+  store pages, the preview, the ranked lists, and that no public answer names a tier. Like the
+  other developer-only scripts it refuses to run on the server (section 12).
