@@ -3,7 +3,8 @@ import Footer from '@/components/layout/Footer'
 import BottomNav from '@/components/layout/BottomNav'
 import ScrollReset from '@/components/layout/ScrollReset'
 import ThemeProvider from '@/components/theme/ThemeProvider'
-import { getThemeSetting } from '@/lib/theme/server'
+import { getActiveTheme } from '@/lib/theme/server'
+import PreviewLookBand from '@/components/market/PreviewLookBand'
 import FacebookPixel from '@/components/layout/FacebookPixel'
 import GoogleAnalytics from '@/components/layout/GoogleAnalytics'
 import CustomHeadCode from '@/components/layout/CustomHeadCode'
@@ -39,9 +40,10 @@ async function getFooterCategories(): Promise<{ slug: string; name: string }[]> 
 }
 
 export default async function ShopLayout({ children }: { children: React.ReactNode }) {
-  const [settings, themeSetting, paymentMethods, shopCategories] = await Promise.all([
+  const [settings, active, paymentMethods, shopCategories] = await Promise.all([
     getSiteSettings(),
-    getThemeSetting(),
+    // The published theme; an admin's draft only in their own Draft Mode preview.
+    getActiveTheme(),
     getEnabledPaymentMethods().catch(() => ['COD'] as string[]),
     getFooterCategories(),
   ])
@@ -52,7 +54,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   const closedForVisitor = maintenance.closed && !isStaff
 
   const storefront = (
-    <ThemeProvider theme={themeSetting.published}>
+    <ThemeProvider theme={active.theme} serverPreview={active.preview}>
     <ProductContextProvider>
       <FacebookPixel />
       <GoogleAnalytics gaId={settings.gaMeasurementId} />
@@ -64,7 +66,10 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
           html has overflow-x: clip so the viewport is always bounded; we keep
           this element overflow-visible so sticky descendants (product gallery)
           can pin against the viewport. */}
-      <main className="flex-1 min-w-0 pt-20 pb-20 md:pb-0">
+      <main className="flex-1 min-w-0 pt-20 pb-20 md:pb-0 shop-main">
+        {/* Only in the admin's draft preview, never in a shopper's (cached) page. It sits at the
+            top of the page, under Classic's fixed navbar, so it is seen in either layout. */}
+        {active.preview && <PreviewLookBand />}
         {maintenance.closed && isStaff && (
           <p role="status" className="bg-amber-500 text-white text-xs font-bold text-center px-4 py-2">
             Maintenance mode is on: customers see a closed store. You see the site because you are signed in as staff.

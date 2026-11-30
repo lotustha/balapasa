@@ -1,0 +1,165 @@
+/*
+ * The Marketplace layout's ground rules. Every selector here starts with
+ * [data-shell="marketplace"], the attribute ThemeProvider puts on the storefront's wrapper, so
+ * nothing in this file can reach a Classic page (scripts/look/market-css.test.mjs checks it).
+ * Colours come from the theme's --th-* and the computed --mk-* tokens (src/lib/theme/market.ts).
+ * Written outside any layer, like the theme rules in globals.css, so these win over utilities.
+ */
+
+/* Room for the chrome. Until the Marketplace header and bottom navigation exist (Tasks 9, 10),
+   the page still draws Classic's fixed navbar and bottom bar, so these clear the same space
+   Classic's pt-20 pb-20 md:pb-0 do. Those tasks set the real heights. */
+[data-shell="marketplace"] {
+  --mk-head: 5rem;
+  --mk-bottom: 5rem;
+  /* The awning's lower edge: scallops, or square tabs on the sharp corner scale. */
+  --mk-awn-mask: radial-gradient(7px 9px at 50% 0, black 97%, transparent) 0 0 / 14px 9px repeat-x;
+}
+[data-shell="marketplace"][data-mk-awning="tab"] {
+  --mk-awn-mask: linear-gradient(90deg, black 0 11px, transparent 11px 14px) 0 0 / 14px 9px repeat-x;
+}
+@media (min-width: 768px) {
+  [data-shell="marketplace"] { --mk-bottom: 0px; }
+}
+[data-shell="marketplace"] .shop-main {
+  padding-top: var(--mk-head);
+  padding-bottom: var(--mk-bottom);
+}
+
+/* Focus: one rule. A 3px outline in the ink colour; in a solid block (the header, a dark
+   footer) the block's own text colour; on a filled button its label colour, inside the fill. */
+[data-shell="marketplace"] :focus-visible {
+  outline: 3px solid var(--th-ink);
+  outline-offset: 2px;
+}
+[data-shell="marketplace"] .th-chrome-scope :focus-visible,
+[data-shell="marketplace"] .th-ink-scope :focus-visible {
+  outline-color: currentColor;
+}
+[data-shell="marketplace"] .th-neutral :focus-visible {
+  outline-color: var(--th-ink);
+}
+/* The admin's preview band is ink-coloured: its outline is the surface colour. */
+[data-shell="marketplace"] [data-preview-band] :focus-visible {
+  outline-color: var(--th-surface);
+}
+[data-shell="marketplace"] .mk-fill:focus-visible {
+  outline-color: var(--mk-on-action);
+  outline-offset: -5px;
+}
+
+/* No decoration: no blobs, no washes, no glass. Surfaces are flat. */
+[data-shell="marketplace"] .blob,
+[data-shell="marketplace"] .th-decor {
+  display: none;
+}
+[data-shell="marketplace"] .glass,
+[data-shell="marketplace"] .glass-card,
+[data-shell="marketplace"] .glass-panel,
+[data-shell="marketplace"] .glass-section,
+[data-shell="marketplace"] .glass-colored,
+[data-shell="marketplace"] .glass-md {
+  background: var(--th-surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  box-shadow: none;
+}
+
+/* Product grid: 2 columns on a phone, 3 on a tablet, 4 on a desktop, 5 when wide; one fewer
+   beside a filter column (mk-grid-side) from 1024px. */
+[data-shell="marketplace"] .mk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  [data-shell="marketplace"] .mk-grid.mk-grid-side { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1280px) {
+  [data-shell="marketplace"] .mk-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-grid.mk-grid-side { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Shelf: 150px cards that scroll sideways inside the shelf, with snap, under 1024px (the page
+   itself never scrolls sideways); a fixed row of 5 from 1024px and of 6 when wide. The shelf
+   bleeds to the screen edge by the page gutter (--mk-gutter, 16px on a phone, 24px from 640px). */
+[data-shell="marketplace"] .mk-shelf {
+  --mk-gutter: 16px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 150px;
+  gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--mk-gutter);
+  margin-inline: calc(var(--mk-gutter) * -1);
+  padding: 4px var(--mk-gutter);
+  scrollbar-width: none;
+}
+[data-shell="marketplace"] .mk-shelf::-webkit-scrollbar { display: none; }
+[data-shell="marketplace"] .mk-shelf > * { scroll-snap-align: start; min-width: 0; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-shelf { --mk-gutter: 24px; gap: 12px; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-shelf {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    overflow: visible;
+    margin-inline: 0;
+    padding: 0;
+    gap: 14px;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  [data-shell="marketplace"] .mk-shelf > :nth-child(n+6) { display: none; }
+}
+@media (min-width: 1280px) {
+  [data-shell="marketplace"] .mk-shelf { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-shelf > :nth-child(n+7) { display: none; }
+}
+
+/* The awning: stripes of the shop's colour (--shop, set inline from the shop's accent) with a
+   scalloped or tabbed lower edge. Decoration only: the element carries aria-hidden. The light
+   stripe is the shop's colour mixed with white, the colour its letter mark is drawn in. */
+[data-shell="marketplace"] .mk-awning {
+  position: relative;
+  z-index: 1;
+  height: 22px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--shop, var(--th-ink)) 0 14px,
+    color-mix(in srgb, var(--shop, var(--th-ink)) 80%, white) 14px 28px
+  );
+}
+[data-shell="marketplace"] .mk-awning::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 9px;
+  background: inherit;
+  -webkit-mask: var(--mk-awn-mask);
+  mask: var(--mk-awn-mask);
+}
+[data-shell="marketplace"] .mk-awning-thin { height: 8px; }
+
+/* Text for screen readers only. */
+[data-shell="marketplace"] .mk-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

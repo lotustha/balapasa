@@ -107,6 +107,14 @@ function corner(rem: number, scale: number): string {
   return value * 16 < 2 ? '2px' : `${value}rem`
 }
 
+/**
+ * The awning's lower edge: square tabs on the sharp corner scale, scallops otherwise. The
+ * storefront wrapper carries it as `data-mk-awning`, which is how market.css picks the mask.
+ */
+export function awningFor(radius: keyof typeof RADIUS_OPTIONS): MarketTokens['awning'] {
+  return (RADIUS_OPTIONS[radius]?.scale ?? 1) === 0 ? 'tab' : 'scallop'
+}
+
 export function marketTokens(c: ThemeColors, radius: keyof typeof RADIUS_OPTIONS): MarketTokens {
   const { bg, surface, ink, accent, chromeBg } = c
   const dark = isDark(bg)
@@ -147,7 +155,7 @@ export function marketTokens(c: ThemeColors, radius: keyof typeof RADIUS_OPTIONS
     rMd: corner(0.625, scale),
     rLg: corner(1, scale),
     rPill: scale === 0 ? '2px' : '999px',
-    awning: scale === 0 ? 'tab' : 'scallop',
+    awning: awningFor(radius),
   }
 }
 

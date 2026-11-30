@@ -98,6 +98,14 @@ test('sharp corners give square tabs and no pill', () => {
   assert.equal(t.awning, 'tab')
 })
 
+test('the wrapper\'s awning attribute agrees with the token for every corner scale', async () => {
+  const { awningFor } = await import('../../src/lib/theme/market.ts')
+  for (const radius of ['sharp', 'soft', 'round', 'pill']) {
+    assert.equal(awningFor(radius), tokensOf(normalizeTheme({ preset: 'aurora', radius })).t.awning, radius)
+  }
+  assert.equal(awningFor('sharp'), 'tab')
+})
+
 test('round corners give scallops', () => {
   const round = tokensOf(normalizeTheme({ preset: 'aurora', radius: 'round' })).t
   assert.deepEqual([round.rSm, round.rMd, round.rLg, round.rPill], ['0.375rem', '0.625rem', '1rem', '999px'])

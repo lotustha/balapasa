@@ -1,5 +1,10 @@
 @import "tailwindcss";
+/* The Marketplace layout's rules. Every one is under [data-shell="marketplace"]. */
+@import "./market.css";
 @plugin "@tailwindcss/typography";
+
+/* `mk:` applies a utility only inside the Marketplace layout: `mk:bg-mk-action`. */
+@custom-variant mk (&:where([data-shell="marketplace"] *));
 
 /* ── Design tokens ──────────────────────────────────────────────────── */
 :root {
@@ -87,6 +92,34 @@
   /* The accent as text can differ from the accent as a fill (a yellow button is fine, yellow
      text on white is not), so text utilities read their own value. */
   --text-color-primary: var(--th-accent-text);
+  /* The Marketplace layout's colours (src/lib/theme/market.ts). They are only defined while
+     the theme's shell is Marketplace, so use them behind the `mk:` variant. */
+  --color-mk-action:        var(--mk-action);
+  --color-mk-on-action:     var(--mk-on-action);
+  --color-mk-action-line:   var(--mk-action-line);
+  --color-mk-accent:        var(--mk-accent-text);
+  --color-mk-chrome-accent: var(--mk-chrome-accent);
+  --color-mk-muted:         var(--mk-muted);
+  --color-mk-line:          var(--mk-line);
+  --color-mk-line-strong:   var(--mk-line-strong);
+  --color-mk-sunk:          var(--mk-sunk);
+  --color-mk-tint:          var(--mk-tint);
+  --color-mk-tint-line:     var(--mk-tint-line);
+  --color-mk-deal:          var(--mk-deal-bg);
+  --color-mk-deal-fg:       var(--mk-deal-fg);
+  --color-mk-deal-fill:     var(--mk-deal-fill);
+  --color-mk-warn:          var(--mk-warn-bg);
+  --color-mk-warn-fg:       var(--mk-warn-fg);
+  --color-mk-warn-line:     var(--mk-warn-line);
+  --color-mk-danger:        var(--mk-danger);
+  --color-mk-star:          var(--mk-star);
+  --color-mk-surface:       var(--th-surface);
+  --color-mk-bg:            var(--th-bg);
+  --color-mk-ink:           var(--th-ink);
+  --radius-mk-sm:           var(--mk-r-sm);
+  --radius-mk-md:           var(--mk-r-md);
+  --radius-mk-lg:           var(--mk-r-lg);
+  --radius-mk-pill:         var(--mk-r-pill);
   --font-heading:       var(--th-font-heading), ui-sans-serif, system-ui, sans-serif;
   --font-body:          var(--th-font-body), ui-sans-serif, system-ui, sans-serif;
 }
