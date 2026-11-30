@@ -1,0 +1,85 @@
+'use client'
+
+import { useRouter } from 'next/navigation'
+import { useState, useTransition } from 'react'
+import { ChevronDown, Loader2, Search, X } from 'lucide-react'
+import { STORE_SORTS, storePageHref, storeSort, type StoreParams } from '@/lib/catalog/store-page'
+
+// The search box and the sort menu of a shop's store page. Both only change the page's
+// address; the page itself does the search. It is a plain form, so it also works before the
+// script has loaded.
+
+export default function ShopSearch({ slug, shopName, params, linkBase }: {
+  slug: string
+  shopName: string
+  /** What the page's address says now. */
+  params: StoreParams
+  /** Keeps the links inside the admin preview. */
+  linkBase?: string
+}) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const [text, setText] = useState(params.q ?? '')
+  const sort = storeSort(params.sort)
+
+  const go = (overrides: Partial<Record<keyof StoreParams, string>>) =>
+    startTransition(() => router.push(storePageHref(linkBase, slug, params, overrides), { scroll: false }))
+
+  return (
+    <form
+      role="search"
+      action={storePageHref(linkBase, slug, {})}
+      method="get"
+      onSubmit={e => { e.preventDefault(); go({ q: text.trim() }) }}
+      className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
+    >
+      <div className="relative min-w-0 flex-1">
+        <label htmlFor="shop-search" className="sr-only">Search in {shopName}</label>
+        <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+        <input
+          id="shop-search"
+          name="q"
+          type="search"
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder="Search in this shop"
+          maxLength={80}
+          autoComplete="off"
+          enterKeyHint="search"
+          className="h-12 w-full rounded-full border border-slate-200 bg-surface pl-11 pr-24 text-base text-slate-900 placeholder:text-slate-500 transition-colors duration-200 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 [&::-webkit-search-cancel-button]:hidden"
+        />
+        <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+          {text && (
+            <button type="button" aria-label="Clear the search"
+              onClick={() => { setText(''); if (params.q) go({ q: '' }) }}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-slate-500 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+          <button type="submit" aria-label={`Search in ${shopName}`} aria-busy={pending}
+            className="flex h-9 min-w-9 cursor-pointer items-center justify-center rounded-full bg-primary px-3 text-white transition-colors duration-200 hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
+            {pending
+              ? <Loader2 size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              : <Search size={15} aria-hidden="true" />}
+          </button>
+        </div>
+      </div>
+
+      {params.category && <input type="hidden" name="category" value={params.category} />}
+
+      <div className="relative shrink-0">
+        <label htmlFor="shop-sort" className="sr-only">Sort the products</label>
+        <select
+          id="shop-sort"
+          name="sort"
+          value={sort}
+          onChange={e => go({ sort: e.target.value === 'best' ? '' : e.target.value })}
+          className="h-12 w-full cursor-pointer appearance-none rounded-full border border-slate-200 bg-surface pl-4 pr-10 text-sm font-semibold text-slate-800 transition-colors duration-200 focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 sm:w-auto"
+        >
+          {STORE_SORTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        <ChevronDown size={15} className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+      </div>
+    </form>
+  )
+}

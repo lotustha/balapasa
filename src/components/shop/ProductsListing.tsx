@@ -230,10 +230,9 @@ function ActiveFilters({ params, categoryName, linkBase }: { params: ListingPara
 }
 
 // ── Pagination ───────────────────────────────────────────────────────────────
-function Pagination({ page, totalPages, params, linkBase }: { page: number; totalPages: number; params: ListingParams; linkBase: string }) {
+/** The page links under a grid. `pageUrl` gives the address of a page; a shop's store page shares it. */
+export function Pagination({ page, totalPages, pageUrl }: { page: number; totalPages: number; pageUrl: (page: number) => string }) {
   if (totalPages <= 1) return null
-
-  const pageUrl = (p: number) => listingUrl(params, { page: p > 1 ? String(p) : '' }, linkBase)
 
   const pages: (number | 'ellipsis-start' | 'ellipsis-end')[] = []
   if (totalPages <= 7) {
@@ -407,7 +406,8 @@ export async function ProductsListing({ scope, searchParams, linkBase = '', view
         </div>
 
         {/* Pagination outside flex — sidebar stops at product grid bottom */}
-        <Pagination page={page} totalPages={totalPages} params={params} linkBase={linkBase} />
+        <Pagination page={page} totalPages={totalPages}
+          pageUrl={p => listingUrl(params, { page: p > 1 ? String(p) : '' }, linkBase)} />
       </div>
     </div>
   )

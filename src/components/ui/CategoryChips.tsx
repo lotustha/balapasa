@@ -16,17 +16,19 @@ function Count({ n, active }: { n: number; active: boolean }) {
 }
 
 export default function CategoryChips({
-  categories, activeSlug, totalCount, hrefFor,
+  categories, activeSlug, totalCount, hrefFor, foldAt = SMALL_CATEGORY_MAX,
 }: {
   categories: ChipCategory[]
   activeSlug: string
   totalCount: number
   hrefFor: (slug: string) => string
+  /** Categories with this many products or fewer go into "More"; a shop with few categories passes 0 to show them all. */
+  foldAt?: number
 }) {
   if (categories.length === 0) return null
 
   const sorted  = [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-  const primary = sorted.filter(c => c.count > SMALL_CATEGORY_MAX || c.slug === activeSlug)
+  const primary = sorted.filter(c => c.count > foldAt || c.slug === activeSlug)
   const more    = sorted.filter(c => !primary.includes(c))
 
   return (

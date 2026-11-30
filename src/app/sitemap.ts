@@ -2,6 +2,8 @@ import type { MetadataRoute } from 'next'
 import { prisma } from '@/lib/prisma'
 import { getSiteSettings } from '@/lib/site-settings'
 import { getShopScope, pageWhere } from '@/lib/catalog/scope'
+import { listPublicShops } from '@/lib/catalog/shops'
+import { shopSitemapPaths } from '@/lib/catalog/store-page'
 
 // Force fresh resolution every request — sitemap must reflect the current
 // public URL from app_settings, not a build-time captured value.
@@ -45,6 +47,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })).catch(() => []),
   ])
 
+  // With the marketplace on: the shops directory and the store page of every visible shop.
+  // With it off there are no such pages, the shops are not read and nothing is added.
+  const shopPaths = await getShopScope()
+    .then(async scope => shopSitemapPaths(scope.marketplace, scope.marketplace ? (await listPublicShops(scope)).map(s => s.slug) : []))
+    .catch(() => [] as string[])
+  const shopRoutes: MetadataRoute.Sitemap = shopPaths.map(path => ({
+    url: `${BASE}${path}`,
+    changeFrequency: 'daily' as const,
+    priority: path === '/shops' ? 0.6 : 0.7,
+  }))
+
   // /track-order is disallowed in robots.txt — emitting it from the sitemap
   // is contradictory and Google logs it as a coverage warning. Keep only
   // routes meant to be indexed.
@@ -75,5 +88,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }))
 
-  return [...staticRoutes, ...categoryRoutes, ...productRoutes]
+  return [...staticRoutes, ...shopRoutes, ...categoryRoutes, ...productRoutes]
 }
