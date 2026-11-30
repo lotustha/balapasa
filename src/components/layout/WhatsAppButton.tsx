@@ -5,6 +5,7 @@ import { getStoreConfig } from '@/lib/client-cache'
 import { usePathname } from 'next/navigation'
 import { useCart } from '@/context/CartContext'
 import { useProductContext } from '@/context/ProductContext'
+import { useTheme } from '@/components/theme/ThemeProvider'
 
 export default function WhatsAppButton() {
   const [phone, setPhone]     = useState<string | null>(null)
@@ -14,6 +15,7 @@ export default function WhatsAppButton() {
   const pathname              = usePathname()
   const { items, subtotal }   = useCart()
   const { product, stickyBarVisible } = useProductContext()
+  const market = useTheme().shell === 'marketplace'
 
   // Load WhatsApp number from store config
   useEffect(() => {
@@ -44,7 +46,13 @@ export default function WhatsAppButton() {
   //   desktop → 1.5rem from the bottom edge (no BottomNav)
   // When the product-page sticky add-to-cart bar (~72px) is visible, lift the
   // button above it.
-  const buttonBottom = isMd
+  // Marketplace: --mk-bottom is the height of whichever bar is fixed to the bottom under 1024px
+  // (the bottom navigation or a page's action bar; 0 from 1024px), so the button clears it at
+  // every width. The product page's older sticky bar, until that page has its action bar, sits
+  // above it, and the button lifts over that too.
+  const buttonBottom = market
+    ? `max(1.5rem, calc(var(--mk-bottom) + env(safe-area-inset-bottom) + ${stickyBarVisible ? '5.5rem' : '0.75rem'}))`
+    : isMd
     ? (stickyBarVisible ? '6rem' : '1.5rem')
     : `calc(env(safe-area-inset-bottom) + ${stickyBarVisible ? '9rem' : '4.5rem'})`
 
@@ -100,13 +108,14 @@ export default function WhatsAppButton() {
         onFocus={() => setHint(true)}
         onBlur={() => setHint(false)}
         aria-label="Chat with us on WhatsApp"
-        className={`fixed right-5 z-50 w-14 h-14 rounded-full flex items-center justify-center shadow-xl transition-all duration-300 cursor-pointer group ${
+        className={`fixed right-5 z-50 w-14 h-14 rounded-full flex items-center justify-center shadow-xl transition-all duration-300 cursor-pointer group mk:shadow-none mk:transition-none ${
           visible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
         }`}
         style={{
           background:'#25D366',
           bottom: buttonBottom,
-          boxShadow: '0 10px 30px rgba(37,211,102,0.40)',
+          // Flat in the Marketplace layout: no drop shadow there.
+          boxShadow: market ? undefined : '0 10px 30px rgba(37,211,102,0.40)',
         }}
       >
         {/* WhatsApp glyph (inline SVG — no emoji) */}
@@ -117,7 +126,7 @@ export default function WhatsAppButton() {
         {/* Soft pulse ring */}
         <span
           aria-hidden="true"
-          className="absolute inset-0 rounded-full animate-pulse-glow opacity-60"
+          className="absolute inset-0 rounded-full animate-pulse-glow opacity-60 mk:hidden"
           style={{ boxShadow: '0 0 0 0 rgba(37,211,102,0.55)' }}
         />
       </button>

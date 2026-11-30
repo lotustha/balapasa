@@ -32,9 +32,9 @@ export default function StoreBanner({ banner }: { banner: Banner }) {
   }
 
   return (
-    <div className="relative w-full bg-gradient-to-r from-primary to-primary-dark text-white">
-      <div className="max-w-7xl mx-auto px-10 py-2.5 flex items-center justify-center text-center">
-        <p className="text-xs sm:text-sm font-semibold">
+    <div className="relative w-full bg-gradient-to-r from-primary to-primary-dark text-white mk:bg-none mk:bg-mk-action mk:text-mk-on-action mk:font-body">
+      <div className="max-w-7xl mx-auto px-10 py-2.5 flex items-center justify-center text-center mk:min-h-11 mk:py-1.5 mk:pl-4 mk:pr-12">
+        <p className="text-xs sm:text-sm font-semibold mk:text-[13px] mk:sm:text-sm">
           {banner.message}
           {banner.linkUrl.trim() && banner.linkLabel.trim() && (
             <a href={banner.linkUrl} className="ml-2 underline underline-offset-2 font-bold hover:opacity-90">{banner.linkLabel} →</a>
@@ -43,7 +43,7 @@ export default function StoreBanner({ banner }: { banner: Banner }) {
       </div>
       {banner.dismissible && (
         <button onClick={close} aria-label="Dismiss announcement"
-          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg hover:bg-white/15 transition-colors cursor-pointer">
+          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg hover:bg-white/15 transition-colors cursor-pointer mk:right-0 mk:p-0 mk:w-11 mk:h-11 mk:inline-grid mk:place-items-center mk:rounded-mk-md mk:hover:bg-mk-on-action/15">
           <X size={15} />
         </button>
       )}

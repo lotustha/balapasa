@@ -9,26 +9,25 @@
 /* Room for the chrome. The header is sticky and in the page's flow, so main has no top padding;
    --mk-head is the height of the part of the header that stays in view (the search row under
    1024px, the header row and the category bar from 1024px), for anything else that sticks
-   under it. Until the Marketplace bottom navigation exists (Task 10), the page still draws
-   Classic's fixed bottom bar, so --mk-bottom clears the space Classic's pb-20 md:pb-0 does. */
+   under it. --mk-bottom is the height of the bar fixed to the bottom under 1024px: the bottom
+   navigation, or a page's action bar in its place (both 60px, the safe area added where it is
+   used). The bottom navigation's spacer, the last thing in the page's flow, reserves it, so the
+   page's last line, the footer's included, is never under the bar. */
 [data-shell="marketplace"] {
   --mk-head: 57px;
-  --mk-bottom: 5rem;
+  --mk-bottom: 60px;
   /* The awning's lower edge: scallops, or square tabs on the sharp corner scale. */
   --mk-awn-mask: radial-gradient(7px 9px at 50% 0, black 97%, transparent) 0 0 / 14px 9px repeat-x;
 }
 [data-shell="marketplace"][data-mk-awning="tab"] {
   --mk-awn-mask: linear-gradient(90deg, black 0 11px, transparent 11px 14px) 0 0 / 14px 9px repeat-x;
 }
-@media (min-width: 768px) {
-  [data-shell="marketplace"] { --mk-bottom: 0px; }
-}
 @media (min-width: 1024px) {
-  [data-shell="marketplace"] { --mk-head: 118px; }
+  [data-shell="marketplace"] { --mk-head: 118px; --mk-bottom: 0px; }
 }
 [data-shell="marketplace"] .shop-main {
   padding-top: 0;
-  padding-bottom: var(--mk-bottom);
+  padding-bottom: 0;
 }
 [data-shell="marketplace"] .shop-main:focus { outline: none; }
 
@@ -1000,4 +999,212 @@
     display: block;
     border-top: 1px solid color-mix(in srgb, var(--mk-chrome-text) 14%, var(--th-chrome-bg));
   }
+}
+
+/* ── The bottom of the page: bottom navigation, category sheet, action bar, footer ────────────
+   Under 1024px one bar is fixed to the bottom: the bottom navigation, or a page's action bar in
+   its place. Both are 60px plus the safe area, flat surface with a hairline above. */
+[data-shell="marketplace"] .mk-bnav-space {
+  flex: none;
+  height: calc(var(--mk-bottom) + env(safe-area-inset-bottom));
+}
+[data-shell="marketplace"] .mk-bnav,
+[data-shell="marketplace"] .mk-abar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  background: var(--th-surface);
+  color: var(--th-ink);
+  border-top: 1px solid var(--mk-line);
+  padding-bottom: env(safe-area-inset-bottom);
+  font-family: var(--th-font-body);
+}
+[data-shell="marketplace"] .mk-bnav ul { display: flex; margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-bnav li { flex: 1 1 0; min-width: 0; }
+[data-shell="marketplace"] .mk-bnav a,
+[data-shell="marketplace"] .mk-bnav button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 60px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--mk-muted);
+  font: 600 12px / 1 var(--th-font-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-bnav a:hover,
+[data-shell="marketplace"] .mk-bnav button:hover { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-bnav a[aria-current="page"] { color: var(--th-ink); font-weight: 800; }
+/* The current entry's mark: the accent text colour, never the button colour, so it shows in Bolt. */
+[data-shell="marketplace"] .mk-bnav a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22%;
+  right: 22%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--mk-accent-text);
+}
+[data-shell="marketplace"] .mk-bnav :focus-visible { outline-offset: -4px; }
+[data-shell="marketplace"] .mk-bnav-cnt { position: absolute; top: 5px; left: calc(50% + 5px); }
+
+/* A page with an action bar: the bar takes the bottom navigation's place and its height. */
+@media (max-width: 1023.98px) {
+  [data-shell="marketplace"]:has([data-mk-bar]) { --mk-bottom: 60px; }
+  [data-shell="marketplace"]:has([data-mk-bar]) .mk-bnav { display: none; }
+}
+[data-shell="marketplace"] .mk-abar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(60px + env(safe-area-inset-bottom));
+  padding-inline: 16px;
+}
+[data-shell="marketplace"] .mk-abar > .mk-btn { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
+[data-shell="marketplace"] .mk-abar-cart { position: relative; }
+[data-shell="marketplace"] .mk-abar-cart .mk-cnt {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  box-shadow: 0 0 0 2px var(--th-surface);
+}
+/* The total: a muted word over the amount. */
+[data-shell="marketplace"] .mk-abar-t { flex: 1 1 0; min-width: 0; line-height: 1.25; font-size: 13px; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-abar-t b { display: block; color: var(--th-ink); font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* The reason in the place of the total, when the main action cannot go ahead. */
+[data-shell="marketplace"] .mk-abar-why {
+  flex: 2 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--th-ink);
+  font: 600 13px / 1.3 var(--th-font-body);
+}
+[data-shell="marketplace"] .mk-abar-why svg { flex: none; margin-top: 1px; }
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-bnav,
+  [data-shell="marketplace"] .mk-abar { display: none; }
+}
+
+/* The category sheet: one 52px row per category, its count on the right, then two more rows. */
+[data-shell="marketplace"] .mk-csheet { margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-csheet li:not(:first-child) { border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-csheet a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 4px;
+  color: var(--th-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-csheet a:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-csheet a > svg { flex: none; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-csheet-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-shell="marketplace"] .mk-csheet-n { flex: none; color: var(--mk-muted); font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-csheet-more { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--mk-line-strong); }
+
+/* The footer: a surface band with a hairline above. A phone shows the brand block and three
+   folding groups; a desktop shows four columns. One of the two forms is displayed at a time. */
+[data-shell="marketplace"] .mk-ft {
+  margin-top: 32px;
+  padding-block: 8px 20px;
+  background: var(--th-surface);
+  color: var(--th-ink);
+  border-top: 1px solid var(--mk-line);
+  font: 400 14px / 1.45 var(--th-font-body);
+}
+[data-shell="marketplace"] .mk-ft-cols { display: block; }
+[data-shell="marketplace"] .mk-ft-brand { padding-block: 16px 12px; }
+[data-shell="marketplace"] .mk-ft-word {
+  margin: 0 0 8px;
+  font: 800 20px / 1.2 var(--th-font-heading);
+  letter-spacing: -0.02em;
+}
+[data-shell="marketplace"] .mk-ft-word b { color: var(--mk-accent-text); font-weight: 800; }
+[data-shell="marketplace"] .mk-ft-contact,
+[data-shell="marketplace"] .mk-ft-social,
+[data-shell="marketplace"] .mk-ft-links,
+[data-shell="marketplace"] .mk-ft-pay ul { margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-ft-contact li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--mk-muted);
+  overflow-wrap: anywhere;
+}
+[data-shell="marketplace"] .mk-ft-contact svg { flex: none; }
+[data-shell="marketplace"] .mk-ft-contact a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; }
+[data-shell="marketplace"] .mk-ft-contact a:hover { color: var(--th-ink); text-decoration: underline; }
+[data-shell="marketplace"] .mk-ft-social { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+[data-shell="marketplace"] .mk-ft-social a { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-ft-acc details { border-bottom: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-ft-acc details:first-child { border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-ft-acc summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-ft-acc summary::-webkit-details-marker { display: none; }
+[data-shell="marketplace"] .mk-ft-acc summary svg { flex: none; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-ft-acc details[open] summary svg { rotate: 180deg; }
+[data-shell="marketplace"] .mk-ft-acc :focus-visible { outline-offset: -3px; }
+[data-shell="marketplace"] .mk-ft-acc .mk-ft-links { padding-bottom: 8px; }
+[data-shell="marketplace"] .mk-ft-links a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--th-ink);
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-ft-links a:hover { text-decoration: underline; }
+[data-shell="marketplace"] .mk-ft-col { display: none; }
+[data-shell="marketplace"] .mk-ft-h { margin: 0 0 4px; font: 700 15px / 1.3 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-ft-base {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 16px;
+  color: var(--mk-muted);
+  font-size: 13px;
+}
+[data-shell="marketplace"] .mk-ft-base p { margin: 0; }
+[data-shell="marketplace"] .mk-ft-pay { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-shell="marketplace"] .mk-ft-pay ul { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 1023.98px) {
+  [data-shell="marketplace"] .mk-ft-desk { display: none; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-ft { margin-top: 48px; padding-block: 12px 24px; }
+  [data-shell="marketplace"] .mk-ft-cols {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr 1fr;
+    gap: 32px;
+    padding-block: 24px 20px;
+  }
+  [data-shell="marketplace"] .mk-ft-brand { padding: 0; }
+  [data-shell="marketplace"] .mk-ft-acc { display: none; }
+  [data-shell="marketplace"] .mk-ft-col { display: block; }
+  [data-shell="marketplace"] .mk-ft-base { border-top: 1px solid var(--mk-line); }
 }

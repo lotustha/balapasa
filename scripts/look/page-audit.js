@@ -125,6 +125,12 @@
       const ns = style(node)
       if (ns.display === 'none' || ns.visibility === 'hidden' || Number(ns.opacity) === 0) return false
     }
+    // Inside a closed <details> only its summary is drawn; the rest is not rendered (a folded
+    // footer group), although the browser still reports a box for it.
+    for (let d = el.closest('details:not([open])'); d; d = d.parentElement && d.parentElement.closest('details:not([open])')) {
+      const summary = [...d.children].find(c => c.tagName === 'SUMMARY')
+      if (!summary || !summary.contains(el)) return false
+    }
     return true
   }
   const ownText = el => [...el.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim()

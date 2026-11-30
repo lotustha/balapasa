@@ -10,6 +10,8 @@ import CartDrawer from '@/components/ui/CartDrawer'
 import MarketSearch from '@/components/market/MarketSearch'
 import CategoryBar, { type ChromeCategory } from '@/components/market/CategoryBar'
 import { splitBrandName } from '@/lib/site-settings-shared'
+import { cartLabel as nameCart } from '@/lib/market/chrome'
+import { probeProfile, type ProbedProfile } from '@/components/market/profile-probe'
 
 // The Marketplace header, drawn by Navbar when the shell is Marketplace. Sticky and in the
 // page's flow (market.css, .mk-hd). Under 1024px: the brand and the account entry (and, from
@@ -18,7 +20,7 @@ import { splitBrandName } from '@/lib/site-settings-shared'
 // The HTML is the same for every visitor: who is signed in comes from the account probe, and
 // until it answers the account slot holds a person icon at its final width.
 
-interface Profile { name: string | null; email: string }
+type Profile = ProbedProfile
 
 function initials(p: Profile): string {
   const src = (p.name && p.name.trim()) || p.email.trim() || '?'
@@ -44,20 +46,18 @@ export default function MarketHeader({ siteName, logoUrl, brandSplit, categories
   // The same probe Classic's header makes, again on every route change, so the entry clears
   // after signing out. Where to come back to after signing in is read here, never in render.
   useEffect(() => {
+    // The bottom navigation asks in the same commit; they share the one request (profile-probe).
     let live = true
-    fetch('/api/account/profile', { cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (!live) return
-        setProfile(d?.profile ? { name: d.profile.name ?? null, email: String(d.profile.email ?? '') } : null)
-        setReturnTo(window.location.pathname + window.location.search)
-      })
-      .catch(() => { if (live) setProfile(null) })
+    probeProfile().then(p => {
+      if (!live) return
+      setProfile(p)
+      setReturnTo(window.location.pathname + window.location.search)
+    })
     return () => { live = false }
   }, [pathname])
 
   const { primary, accent } = brandSplit ?? splitBrandName(siteName)
-  const cartLabel = `Cart, ${count} ${count === 1 ? 'item' : 'items'}`
+  const cartLabel = nameCart(count)
 
   return (
     <>

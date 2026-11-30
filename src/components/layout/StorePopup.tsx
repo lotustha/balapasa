@@ -46,12 +46,12 @@ export default function StorePopup({ popup }: { popup: Popup }) {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in mk:bg-mk-ink/55 mk:backdrop-blur-none mk:animate-none"
       role="dialog" aria-modal="true" aria-label={popup.title || 'Announcement'} onClick={close}>
-      <div className="relative bg-surface rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-in-up"
+      <div className="relative bg-surface rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-fade-in-up mk:bg-mk-surface mk:text-mk-ink mk:rounded-mk-lg mk:shadow-none mk:border mk:border-mk-line mk:animate-none mk:font-body"
         onClick={e => e.stopPropagation()}>
         <button onClick={close} aria-label="Close"
-          className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface/85 hover:bg-surface flex items-center justify-center text-slate-600 shadow cursor-pointer">
+          className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface/85 hover:bg-surface flex items-center justify-center text-slate-600 shadow cursor-pointer mk:top-2 mk:right-2 mk:w-11 mk:h-11 mk:rounded-mk-md mk:bg-mk-surface mk:hover:bg-mk-sunk mk:text-mk-ink mk:shadow-none mk:border mk:border-mk-line">
           <X size={16} />
         </button>
         {popup.image.trim() && (
@@ -61,14 +61,14 @@ export default function StorePopup({ popup }: { popup: Popup }) {
         )}
         <div className="p-6 text-center">
           {popup.title.trim() && (
-            <h2 className="font-heading font-extrabold text-xl text-slate-900 mb-2">{popup.title}</h2>
+            <h2 className="font-heading font-extrabold text-xl text-slate-900 mb-2 mk:text-mk-ink">{popup.title}</h2>
           )}
           {popup.description.trim() && (
-            <p className="text-sm text-slate-500 leading-relaxed mb-5 whitespace-pre-line">{popup.description}</p>
+            <p className="text-sm text-slate-500 leading-relaxed mb-5 whitespace-pre-line mk:text-mk-muted mk:text-[15px]">{popup.description}</p>
           )}
           {popup.buttonLabel.trim() && popup.buttonUrl.trim() && (
             <a href={popup.buttonUrl} onClick={close}
-              className="inline-flex items-center justify-center px-6 py-3 rounded-2xl bg-primary hover:bg-primary-dark text-white font-bold text-sm cursor-pointer transition-colors shadow-md shadow-primary/20">
+              className="inline-flex items-center justify-center px-6 py-3 rounded-2xl bg-primary hover:bg-primary-dark text-white font-bold text-sm cursor-pointer transition-colors shadow-md shadow-primary/20 mk:min-h-12 mk:py-0 mk:rounded-mk-md mk:bg-mk-action mk:hover:bg-mk-action mk:text-mk-on-action mk:border mk:border-mk-action-line mk:shadow-none">
               {popup.buttonLabel}
             </a>
           )}

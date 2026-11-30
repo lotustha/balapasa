@@ -1,16 +1,28 @@
 'use client'
 
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { useTheme } from '@/components/theme/ThemeProvider'
+import type { MarketFooterProps } from '@/components/market/MarketFooter'
 
 const QUICK_LINKS = [
   ['/about', 'About'], ['/contact', 'Contact'], ['/faq', 'FAQ'], ['/track-order', 'Track order'],
   ['/shipping-policy', 'Shipping'], ['/refund-policy', 'Returns'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
 ] as const
 
-/** The footer's outer shell. Its look (light, dark block, or one line) comes from the theme. */
-export default function FooterFrame({ children }: { children: React.ReactNode }) {
-  const variant = useTheme().layout.footer
+// The Marketplace footer is its own chunk, loaded only where that layout is in force, so Classic
+// visitors do not download it. Rendered on the server too (ssr is on by default).
+const MarketFooter = dynamic(() => import('@/components/market/MarketFooter'))
+
+/**
+ * The footer's outer shell. Its look (light, dark block, or one line) comes from the theme. In
+ * the Marketplace layout it is MarketFooter, drawn from `market` (which the footer passes only in
+ * that layout, with no Classic children).
+ */
+export default function FooterFrame({ children, market }: { children?: React.ReactNode; market?: MarketFooterProps }) {
+  const theme = useTheme()
+  if (market && theme.shell === 'marketplace') return <MarketFooter {...market} />
+  const variant = theme.layout.footer
 
   if (variant === 'dark') {
     return <footer data-footer="dark" className="relative overflow-hidden th-ink-scope">{children}</footer>

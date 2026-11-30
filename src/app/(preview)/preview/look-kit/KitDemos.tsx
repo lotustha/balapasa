@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useState } from 'react'
-import { ShoppingCart, SlidersHorizontal } from 'lucide-react'
+import { PauseCircle, ShoppingCart, SlidersHorizontal } from 'lucide-react'
+import ActionBar from '@/components/market/ActionBar'
 import Sheet from '@/components/market/Sheet'
 import { ToastProvider, useToast } from '@/components/market/Toast'
 import { Btn, Chip } from '@/components/market/ui'
@@ -16,6 +17,8 @@ function Demos() {
   const [open, setOpen] = useState(false)
   const [filters, setFilters] = useState(FILTERS)
   const close = useCallback(() => setOpen(false), [])
+  // Which sample action bar is showing (under 1024px only, like the real ones).
+  const [bar, setBar] = useState<'product' | 'reason' | null>(null)
 
   return (
     <div className="mk:flex mk:flex-col mk:gap-4">
@@ -27,6 +30,24 @@ function Demos() {
         </Btn>
         <Btn variant="quiet" onClick={() => toast.show('Saved to your wishlist')}>Show a plain note</Btn>
       </div>
+      <div className="mk:flex mk:flex-wrap mk:gap-2">
+        <Btn aria-pressed={bar === 'product'} onClick={() => setBar(b => (b === 'product' ? null : 'product'))}>Action bar: product</Btn>
+        <Btn aria-pressed={bar === 'reason'} onClick={() => setBar(b => (b === 'reason' ? null : 'reason'))}>Action bar: with a reason</Btn>
+      </div>
+      <p className="mk:text-mk-muted mk:text-sm">Under 1024px an action bar takes the bottom navigation&apos;s place; from 1024px it is not drawn.</p>
+      {bar === 'product' && (
+        <ActionBar>
+          <ActionBar.Cart />
+          <Btn onClick={() => toast.show('Added to cart', { label: 'View cart', href: '/cart' })}>Add to cart</Btn>
+          <Btn variant="primary" onClick={() => setBar(null)}>Buy now</Btn>
+        </ActionBar>
+      )}
+      {bar === 'reason' && (
+        <ActionBar>
+          <ActionBar.Reason icon={PauseCircle}>Sample Shop is not taking orders right now.</ActionBar.Reason>
+          <Btn variant="primary" onClick={() => setBar(null)}>Review item</Btn>
+        </ActionBar>
+      )}
       <div>
         <p className="mk:text-mk-muted mk:text-sm mk:mb-1">Removable chips (press one to remove it)</p>
         <div className="mk-chips">

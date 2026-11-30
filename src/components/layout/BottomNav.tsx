@@ -3,9 +3,27 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Home, LayoutGrid, ShoppingCart, Heart, User } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { useCart } from '@/context/CartContext'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import type { ChromeCategory } from '@/components/market/CategoryBar'
 
-export default function BottomNav() {
+// The Marketplace bottom navigation is its own chunk, loaded only where that layout is in force,
+// so Classic visitors do not download it. Rendered on the server too (ssr is on by default).
+const MarketBottomNav = dynamic(() => import('@/components/market/MarketBottomNav'))
+
+/**
+ * The phone's bottom bar. In the Marketplace layout it is MarketBottomNav, which takes the
+ * layout's categories and whether the marketplace is on (the layout passes those only in that
+ * layout); otherwise it is exactly today's bar.
+ */
+export default function BottomNav(props: { categories?: ChromeCategory[]; marketplace?: boolean }) {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') return <MarketBottomNav {...props} />
+  return <ClassicBottomNav />
+}
+
+function ClassicBottomNav() {
   const pathname = usePathname()
   const { count, openCart } = useCart()
 

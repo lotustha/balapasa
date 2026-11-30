@@ -21,19 +21,42 @@ test('the rule reader finds selectors inside at-rules and ignores comments and s
   assert.deepEqual(selectorsOf(':is(.a, .b) .c, [x="1,2"]'), [':is(.a, .b) .c', '[x="1,2"]'])
 })
 
+/** Why a selector could reach outside the Marketplace layout, or null when it cannot. */
+function scopeProblem(s) {
+  if (!s.startsWith(SCOPE)) return `unscoped selector in market.css: "${s}"`
+  // `[data-shell="marketplace"]` alone (optionally narrowed by the wrapper's own data-mk-*
+  // attribute, or by holding an element with a data-mk-* attribute, as a page with an action bar
+  // does), then a descendant or a child; never a sibling or anything else.
+  const rest = s.slice(SCOPE.length)
+    .replace(/^\[data-mk-[\w-]+(="[\w-]*")?\]/, '')
+    .replace(/^:has\(\[data-mk-[\w-]+\]\)/, '')
+  if (!(rest === '' || /^\s|^>/.test(rest))) return `the scope must be a whole ancestor in "${s}"`
+  const bare = s.replace(/\([^)]*\)/g, '()').replace(/\[[^\]]*\]/g, '[]')
+  if (/[+~]/.test(bare)) return `"${s}" uses a sibling combinator`
+  return null
+}
+
+test('the scope check accepts only the layout element, narrowed by a data-mk-* attribute it has or holds', () => {
+  assert.equal(scopeProblem('[data-shell="marketplace"] .a'), null)
+  assert.equal(scopeProblem('[data-shell="marketplace"][data-mk-awning="tab"]'), null)
+  assert.equal(scopeProblem('[data-shell="marketplace"]:has([data-mk-bar]) .mk-bnav'), null)
+  assert.equal(scopeProblem('[data-shell="marketplace"]:has([data-mk-bar])'), null)
+  assert.notEqual(scopeProblem('.a [data-shell="marketplace"] .b'), null)
+  assert.notEqual(scopeProblem('[data-shell="marketplace"]:has(.a) .b'), null)
+  assert.notEqual(scopeProblem('[data-shell="marketplace"]:has(+ .a) .b'), null)
+  assert.notEqual(scopeProblem('[data-shell="marketplace"]:has([data-mk-bar]) + .b'), null)
+  assert.notEqual(scopeProblem('[data-shell="marketplace"].x .b'), null)
+  assert.notEqual(scopeProblem('[data-shell="marketplace"] li + li'), null)
+})
+
 test('every selector in market.css starts with [data-shell="marketplace"]', () => {
   const rules = cssRules(MARKET)
   const styles = rules.filter(r => r.type === 'style')
   assert.ok(styles.length >= 10, `market.css has its rules (${styles.length})`)
   for (const r of styles) {
     for (const s of selectorsOf(r.prelude)) {
-      assert.ok(s.startsWith(SCOPE), `unscoped selector in market.css: "${s}"`)
-      // `[data-shell="marketplace"]` alone (optionally narrowed by the wrapper's own
-      // data-mk-* attribute), then a descendant or a child; never a sibling or anything else.
-      const rest = s.slice(SCOPE.length).replace(/^\[data-mk-[\w-]+(="[\w-]*")?\]/, '')
-      assert.ok(rest === '' || /^\s|^>/.test(rest), `the scope must be a whole ancestor in "${s}"`)
-      const bare = s.replace(/\([^)]*\)/g, '()').replace(/\[[^\]]*\]/g, '[]')
-      assert.doesNotMatch(bare, /[+~]/, `"${s}" uses a sibling combinator`)
+      const problem = scopeProblem(s)
+      assert.equal(problem, null, problem ?? '')
     }
   }
   // Only these at-rules: their insides are checked above. @keyframes names are global, so none.
