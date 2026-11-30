@@ -7,7 +7,7 @@ import { Mail, Lock, Eye, EyeOff, Loader2, ArrowLeft, CheckCircle2 } from 'lucid
 import { useRouter, useSearchParams } from 'next/navigation'
 import BrandText from '@/components/ui/BrandText'
 import { STORE_NAME } from '@/lib/config'
-import { safeReturnTo } from '@/lib/catalog/pending-action'
+import { safeReturnTo, afterLoginPath } from '@/lib/catalog/pending-action'
 
 export default function LoginPage() {
   return (
@@ -56,8 +56,7 @@ function LoginInner() {
     })
     const data = await res.json()
     if (!res.ok) { setError(data.error ?? 'Login failed'); setLoading(false); return }
-    const isStaff = data.role === 'ADMIN' || data.role === 'MANAGER' || data.role === 'STAFF'
-    router.push(isStaff ? '/admin' : (returnTo ?? '/account'))
+    router.push(afterLoginPath(data.role, returnTo))
     router.refresh()
   }
 

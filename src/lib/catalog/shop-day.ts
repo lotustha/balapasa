@@ -1,7 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import {
-  BUYER_DAILY_CAP, isOverLimit, nepalDay, orderIsReal, ordersToPromote, placedRecently, shopsToRelease,
+  BUYER_DAILY_CAP, buyerKeyOf, countsOnShopDay, isOverLimit, nepalDay, ordersToPromote, placedRecently, shopsToRelease,
 } from '@/lib/catalog/shop-state'
 
 // The per-day counter behind a shop's daily order limit. It is kept by order, so it can
@@ -96,7 +96,7 @@ export async function settleOrderCount(orderId: string, at: Date = new Date()): 
     const order = await prisma.order.findUnique({
       where: { id: orderId },
       select: {
-        status: true, paymentStatus: true, userId: true, phone: true, createdAt: true,
+        status: true, paymentStatus: true, userId: true, phone: true, createdAt: true, source: true,
         items: { select: { productId: true } },
       },
     })
@@ -117,10 +117,9 @@ export async function settleOrderCount(orderId: string, at: Date = new Date()): 
       SELECT shop_id FROM shop_day_orders WHERE order_id = ${orderId} AND day = ${nepalDay(at)}
     `).map(r => r.shop_id)
 
-    if (orderIsReal(order)) {
+    if (countsOnShopDay(order)) {
       if (placedRecently(order.createdAt, at)) {
-        const digits = (order.phone ?? '').replace(/D/g, '')
-        const buyerKey = order.userId ? order.userId : digits ? `phone:${digits}` : null
+        const buyerKey = buyerKeyOf(order.userId, order.phone)
         for (const shopId of shopIds) await recordShopOrder(shopId, orderId, { buyerKey, at })
       }
       // Only when every product of the order was found: the shop of a deleted product is not

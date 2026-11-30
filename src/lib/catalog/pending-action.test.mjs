@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PENDING_KEY, rememberAction, takeAction, peekReturnPath, safeReturnTo, returnAfterRegister,
+  PENDING_KEY, rememberAction, takeAction, peekReturnPath, safeReturnTo, returnAfterRegister, afterLoginPath,
 } from './pending-action.ts'
 
 function fakeStorage(initial = {}) {
@@ -83,6 +83,19 @@ test('a return address is accepted only as a local path', () => {
   assert.equal(safeReturnTo('https://evil.example'), null)
   assert.equal(safeReturnTo('HTTP://evil.example'), null)
   assert.equal(safeReturnTo('cart'), null)
+  // browsers read a backslash after the first slash as a second slash: '/\evil' is '//evil'
+  assert.equal(safeReturnTo('/\\evil.example'), null)
+  assert.equal(safeReturnTo('/shop/a\\b'), null)
+})
+
+test('after signing in, staff go back to the page they asked for, otherwise to the admin', () => {
+  assert.equal(afterLoginPath('ADMIN', '/preview/shop/foo'), '/preview/shop/foo')
+  assert.equal(afterLoginPath('STAFF', '/vendor'), '/vendor')
+  assert.equal(afterLoginPath('MANAGER', null), '/admin')
+  assert.equal(afterLoginPath('ADMIN', '//evil.example'), '/admin')
+  assert.equal(afterLoginPath('CUSTOMER', '/cart'), '/cart')
+  assert.equal(afterLoginPath('CUSTOMER', null), '/account')
+  assert.equal(afterLoginPath(undefined, '/\\evil.example'), '/account')
 })
 
 test('after registering, the page returns to the shop only when an action is pending for that address', () => {

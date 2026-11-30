@@ -4,7 +4,27 @@ import {
   LIVE_KEY, TIER_LIMITS, TIER_LABELS, STALE_AFTER_DAYS, BUYER_DAILY_CAP,
   nepalDay, isOverLimit, isStale, shopState, orderBlock, nextPublicSince, orderIsReal,
   parseShopCatalogPatch, buildScope, blockFor, canOpen, shopTaking,
+  buyerKeyOf, countsOnShopDay,
 } from './shop-state.ts'
+
+test('one buyer is one key, however the phone number is typed', () => {
+  assert.equal(buyerKeyOf(null, '+977 9812345678'), 'phone:9812345678')
+  assert.equal(buyerKeyOf(null, '9812345678'), 'phone:9812345678')
+  assert.equal(buyerKeyOf(null, '981-234-5678'), 'phone:9812345678')
+  assert.equal(buyerKeyOf(null, '00977-9812345678'), 'phone:9812345678')
+  assert.equal(buyerKeyOf('user-1', '9812345678'), 'user-1')
+  assert.equal(buyerKeyOf(null, ''), null)
+  assert.equal(buyerKeyOf(null, null), null)
+  assert.equal(buyerKeyOf(null, 'n/a'), null)
+})
+
+test("till (POS) sales never count toward a shop's online day", () => {
+  assert.equal(countsOnShopDay({ status: 'CONFIRMED', paymentStatus: 'UNPAID', source: 'POS' }), false)
+  assert.equal(countsOnShopDay({ status: 'DELIVERED', paymentStatus: 'PAID', source: 'POS' }), false)
+  assert.equal(countsOnShopDay({ status: 'CONFIRMED', paymentStatus: 'UNPAID', source: 'ONLINE' }), true)
+  assert.equal(countsOnShopDay({ status: 'CANCELLED', paymentStatus: 'PAID', source: 'ONLINE' }), false)
+  assert.equal(countsOnShopDay({ status: 'PENDING', paymentStatus: 'UNPAID', source: 'ONLINE' }), false)
+})
 
 const now = new Date('2026-11-29T06:00:00Z')
 const daysAgo = n => new Date(now.getTime() - n * 86_400_000)

@@ -92,6 +92,23 @@ export function orderIsReal(o: { status: string; paymentStatus: string }): boole
   return o.paymentStatus === 'PAID' || REAL_STATUSES.has(o.status)
 }
 
+/** Whether an order goes on a shop's online day: a real order placed online. Till (POS) sales never do. */
+export function countsOnShopDay(o: { status: string; paymentStatus: string; source?: string | null }): boolean {
+  if (o.source === 'POS') return false
+  return orderIsReal(o)
+}
+
+/**
+ * The key that stops one buyer filling a shop's day: the account, or else the phone's last ten
+ * digits, so '+977 98…', '0097798…' and '98-…' are one buyer.
+ */
+export function buyerKeyOf(userId: string | null | undefined, phone: string | null | undefined): string | null {
+  if (userId) return userId
+  const digits = (phone ?? '').replace(/\D/g, '')
+  if (!digits) return null
+  return `phone:${digits.slice(-10)}`
+}
+
 /**
  * Whether an order that has no row yet may be put on today's count: only one placed today
  * or yesterday (Nepal days). An order placed at night and confirmed the next morning counts

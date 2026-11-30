@@ -57,7 +57,17 @@ export function safeReturnTo(raw: string | null): string | null {
   if (!raw) return null
   if (raw.startsWith('//') || /^https?:/i.test(raw)) return null
   if (!raw.startsWith('/')) return null
+  // Browsers read '\' as '/', so '/\evil.example' would leave the site.
+  if (raw.includes('\\')) return null
   return raw
+}
+
+/** Where the login page goes after signing in: the asked-for page when safe, else staff to the admin and customers to their account. */
+export function afterLoginPath(role: string | undefined | null, returnTo: string | null): string {
+  const safe = safeReturnTo(returnTo)
+  if (safe) return safe
+  const isStaff = role === 'ADMIN' || role === 'MANAGER' || role === 'STAFF'
+  return isStaff ? '/admin' : '/account'
 }
 
 /**

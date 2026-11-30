@@ -96,7 +96,7 @@ test('no caller of the ranked list passes an empty followed list literally', () 
 
 test('the sign-in pages share one return rule, and the register page returns only for a pending action', () => {
   const login = src('src/app/(shop)/login/page.tsx')
-  assert.match(login, /import \{ safeReturnTo \} from '@\/lib\/catalog\/pending-action'/)
+  assert.match(login, /import \{ safeReturnTo, afterLoginPath \} from '@\/lib\/catalog\/pending-action'/)
   assert.doesNotMatch(login, /function safeReturnTo/)
   const register = src('src/app/(shop)/register/page.tsx')
   assert.match(register, /returnAfterRegister\(window\.sessionStorage, /)
