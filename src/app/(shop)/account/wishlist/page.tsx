@@ -10,6 +10,11 @@ import { useCart } from '@/context/CartContext'
 import { formatPrice, discountPercent } from '@/lib/utils'
 import { NOT_TAKING_TAG } from '@/lib/catalog/shop-face'
 import ShopLine from '@/components/shop/ShopLine'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace wishlist: only that layout downloads it.
+const AccountWishlist = dynamic(() => import('@/components/market/AccountWishlist'))
 
 interface WishlistProduct {
   id: string
@@ -23,7 +28,8 @@ interface WishlistProduct {
   stock: number
   brand?: string | null
   category?: { name: string; slug: string } | null
-  shop?: { name: string; slug: string } | null
+  /** The whole public shop (the route sends toPublicProduct's); this page reads its name and slug. */
+  shop?: { id: string; name: string; slug: string; logo: string | null; accent: string | null } | null
   /** false: the product's shop is not taking orders now. It stays saved; it cannot be added to the cart. */
   takingOrders?: boolean
 }
@@ -38,6 +44,7 @@ export default function WishlistPage() {
   const [removing, setRemoving] = useState<string | null>(null)
   // Shops are named on the cards only while the marketplace is on (the route says so).
   const [showShops, setShowShops] = useState(false)
+  const market = useTheme().shell === 'marketplace'
 
   useEffect(() => {
     let active = true
@@ -79,21 +86,23 @@ export default function WishlistPage() {
     setTimeout(() => setAdded(a => (a === p.id ? null : a)), 1500)
   }
 
+  if (market) return <AccountWishlist status={status} items={items} showShops={showShops} />
+
   return (
     <div
-      className="min-h-screen pt-6 pb-16 relative"
+      className="min-h-screen pt-6 pb-16 relative mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible"
       style={{ background:'linear-gradient(135deg,var(--th-wash-6) 0%,var(--th-wash-5) 50%,var(--th-wash-4) 100%)' }}
     >
-      <div className="fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
+      <div className="mk:hidden fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
         <div className="blob animate-blob-morph animate-blob-float-c absolute bottom-10 -left-20 w-[360px] h-[360px]"
           style={{ background:'#EC4899', opacity: 0.07, animationDelay: '1s' }} />
       </div>
 
-      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6">
+      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 mk:max-w-none mk:px-0">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6 animate-fade-in-up">
           <Link href="/account"
-            className="w-9 h-9 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors cursor-pointer shadow-sm">
+            className="mk:hidden w-9 h-9 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors cursor-pointer shadow-sm">
             <ArrowLeft size={16} className="text-slate-600" />
           </Link>
           <div className="flex-1">

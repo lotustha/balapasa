@@ -10,6 +10,12 @@ import {
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace status chip, steps and courier icons: only that layout downloads them.
+const TrackStatus = dynamic(() => import('@/components/market/TrackStatus'))
+const CourierIcon = dynamic(() => import('@/components/market/CourierIcon'))
 
 // ── Shapes ─────────────────────────────────────────────────────────────────
 
@@ -148,9 +154,9 @@ function TrackOrderInner() {
   }, [])
 
   return (
-    <div className="min-h-screen pt-6 pb-16 relative" style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-2) 35%, var(--th-wash-3) 65%, var(--th-wash-4) 100%)' }}>
+    <div data-mk-skin="" className="min-h-screen pt-6 pb-16 relative mk:min-h-0 mk:pt-4 mk:pb-8 mk:!bg-none mk:overflow-visible" style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-2) 35%, var(--th-wash-3) 65%, var(--th-wash-4) 100%)' }}>
       {/* Aurora blobs */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 0 }}>
+      <div className="mk:hidden fixed inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 0 }}>
         <div className="blob animate-blob-morph animate-blob-float-a absolute -top-20 -left-20 w-[400px] h-[400px]"
           style={{ background:'#8B5CF6', opacity: 0.18 }} />
         <div className="blob animate-blob-morph animate-blob-float-b absolute top-1/4 -right-10 w-[320px] h-[320px]"
@@ -302,7 +308,7 @@ function ListView({ phone, orders, onBack, onOpen }: {
   return (
     <div className="animate-fade-in">
       <button onClick={onBack}
-        className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer mb-5 transition-colors">
+        className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer mb-5 transition-colors mk:min-h-11 mk:text-sm">
         <ArrowLeft size={13} aria-hidden="true" /> Different phone or code
       </button>
 
@@ -378,6 +384,7 @@ function Section({ title, subtitle, defaultOpen, forceOpen, children }: {
 }
 
 function OrderListCard({ order, onOpen }: { order: OrderSummary; onOpen: (code: string) => void }) {
+  const market = useTheme().shell === 'marketplace'
   const code = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
   return (
     <button type="button" onClick={() => onOpen(code)}
@@ -394,7 +401,8 @@ function OrderListCard({ order, onOpen }: { order: OrderSummary; onOpen: (code: 
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="font-mono font-bold text-sm text-slate-900">{code}</p>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_PILL[order.status] ?? 'bg-slate-100 text-slate-700'}`}>
+            {market && <TrackStatus status={order.status} steps={false} />}
+            <span className={`mk:hidden px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_PILL[order.status] ?? 'bg-slate-100 text-slate-700'}`}>
               {order.status}
             </span>
             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${PAYMENT_PILL[order.paymentStatus] ?? 'bg-slate-50 text-slate-600'}`}>
@@ -425,6 +433,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
   onRefresh: (fresh: OrderDetail) => void
 }) {
   const [order, setOrder] = useState<OrderDetail>(initialOrder)
+  const market = useTheme().shell === 'marketplace'
   useEffect(() => { setOrder(initialOrder) }, [initialOrder])
 
   const code = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
@@ -464,7 +473,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
   return (
     <div className="animate-fade-in">
       <button onClick={onBack}
-        className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer mb-4 transition-colors">
+        className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer mb-4 transition-colors mk:min-h-11 mk:text-sm">
         <ArrowLeft size={13} aria-hidden="true" /> {fromList ? 'All orders for this phone' : 'Track another'}
       </button>
 
@@ -473,7 +482,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
         <p className="text-[10px] font-bold text-primary uppercase tracking-[0.2em] mb-2">Order</p>
         <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-slate-900 font-mono break-all">{code}</h1>
         <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <span className={`px-3 py-1 rounded-full text-xs font-bold ${STATUS_PILL[order.status] ?? 'bg-slate-100 text-slate-700'}`}>
+          <span className={`mk:hidden px-3 py-1 rounded-full text-xs font-bold ${STATUS_PILL[order.status] ?? 'bg-slate-100 text-slate-700'}`}>
             {order.status}
           </span>
           <span className={`px-3 py-1 rounded-full text-xs font-bold ${PAYMENT_PILL[order.paymentStatus] ?? 'bg-slate-50 text-slate-600'}`}>
@@ -483,6 +492,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
             <Clock size={11} aria-hidden="true" /> Last update {timeAgo(lastUpdate)}
           </span>
         </div>
+        {market && <TrackStatus status={order.status} />}
         <p className="mt-4 text-sm text-slate-600">
           Total <span className="font-bold text-slate-900 ml-1">{formatPrice(order.total)}</span>
           <span className="mx-2 text-slate-300">·</span>
@@ -560,7 +570,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
       </div>
 
       {/* Help */}
-      <div className="glass-card p-5 sm:p-6">
+      <div className="glass-card p-5 sm:p-6 mk:hidden">
         <h2 className="font-heading font-bold text-slate-900 text-sm flex items-center gap-2 mb-3">
           <MessageCircle size={15} className="text-primary" aria-hidden="true" /> Need help?
         </h2>
@@ -584,6 +594,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
 
 function TimelineItem({ log, isFirst, isLast }: { log: OrderStatusLog; isFirst: boolean; isLast: boolean }) {
   const friendly = friendlyStatusLabel(log.rawStatus)
+  const market = useTheme().shell === 'marketplace'
   const when = new Date(log.createdAt)
   const timeStr = when.toLocaleString('en-NP', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -594,7 +605,7 @@ function TimelineItem({ log, isFirst, isLast }: { log: OrderStatusLog; isFirst: 
         className={`absolute left-0 top-0 w-8 h-8 rounded-full flex items-center justify-center text-base ${
           isFirst ? 'bg-primary text-white shadow-md shadow-primary/30' : 'bg-slate-100 text-slate-500'
         }`}>
-        {friendly.icon}
+        {market ? <CourierIcon name={friendly.iconName} /> : friendly.icon}
       </span>
       <div className="pt-0.5">
         <p className={`text-sm font-bold ${isFirst ? 'text-slate-900' : 'text-slate-700'}`}>{friendly.label}</p>

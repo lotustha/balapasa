@@ -5,6 +5,11 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, LogIn, Star, Store } from 'lucide-react'
 import FollowButton from '@/components/shop/FollowButton'
 import ShopMark from '@/components/shop/ShopMark'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace list of followed shops: only that layout downloads it.
+const AccountFollowing = dynamic(() => import('@/components/market/AccountFollowing'))
 
 // The shops this customer follows. A shop that is not taking orders right now is still
 // listed, with a note: a follower should be able to reach it and save something for later.
@@ -14,6 +19,7 @@ interface FollowedShop {
   name: string
   slug: string
   logo: string | null
+  accent?: string | null
   productCount: number
   ratingAvg: number
   ratingCount: number
@@ -31,6 +37,7 @@ export default function FollowingPage() {
   const [storePages, setStorePages] = useState(false)
   // Shops unfollowed on this visit stay in the list until the page is left, so a slip can be undone.
   const [left, setLeft] = useState<Record<string, boolean>>({})
+  const market = useTheme().shell === 'marketplace'
 
   useEffect(() => {
     let active = true
@@ -54,15 +61,25 @@ export default function FollowingPage() {
 
   const followingCount = shops.filter(s => !left[s.id]).length
 
+  if (market) {
+    return (
+      <AccountFollowing status={status} shops={shops} storePages={storePages}
+        onFollowChange={(id, st) => {
+          setLeft(l => ({ ...l, [id]: !st.following }))
+          setShops(list => list.map(x => (x.id === id ? { ...x, followers: st.followers } : x)))
+        }} />
+    )
+  }
+
   return (
     <div
-      className="min-h-screen pt-6 pb-16 relative"
+      className="min-h-screen pt-6 pb-16 relative mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible"
       style={{ background: 'linear-gradient(135deg,var(--th-wash-6) 0%,var(--th-wash-5) 50%,var(--th-wash-4) 100%)' }}
     >
-      <div className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6">
+      <div className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 mk:max-w-none mk:px-0">
         <div className="flex items-center gap-3 mb-6 animate-fade-in-up">
           <Link href="/account" aria-label="Back to your account"
-            className="w-11 h-11 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+            className="mk:hidden w-11 h-11 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
             <ArrowLeft size={16} className="text-slate-600" aria-hidden="true" />
           </Link>
           <div className="flex-1 min-w-0">

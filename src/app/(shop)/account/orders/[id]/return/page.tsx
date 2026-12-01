@@ -36,8 +36,8 @@ export default async function ReturnRequestPage({ params }: PageProps) {
   const code = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
 
   return (
-    <div className="min-h-screen pt-6 pb-16" style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-2) 35%, var(--th-wash-3) 65%, var(--th-wash-4) 100%)' }}>
-      <div className="max-w-2xl mx-auto px-4 sm:px-6">
+    <div className="min-h-screen pt-6 pb-16 mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible" style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-2) 35%, var(--th-wash-3) 65%, var(--th-wash-4) 100%)' }}>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 mk:max-w-none mk:px-0">
 
         <div className="mb-6">
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary mb-1">Return request</p>

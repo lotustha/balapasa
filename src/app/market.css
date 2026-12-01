@@ -2554,3 +2554,196 @@
 [data-shell="marketplace"] #mk-co-address .text-\[11px\] { font-size: 12px; }
 [data-shell="marketplace"] #mk-co-address button:disabled { opacity: 1; }
 [data-shell="marketplace"] #mk-co-address button:disabled * { opacity: 1; color: var(--mk-muted); }
+
+/* ── The account frame and its pages (Task 18) ─────────────────────────────────────────────────
+   AccountFrame: the shopper's initials and name, the navigation (a row that scrolls inside itself
+   under 1024px, a 232px column from it) and the page. Sign out sits beside the name from 640px;
+   under 640px it is the row's last entry and a full-width button at the foot of the page. */
+[data-shell="marketplace"] .mk-num { font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-acct-page { padding-block: 12px 28px; color: var(--th-ink); font-family: var(--th-font-body); }
+[data-shell="marketplace"] .mk-acct-head { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }
+[data-shell="marketplace"] .mk-acct-av { width: 48px; height: 48px; font-size: 16px; }
+[data-shell="marketplace"] .mk-acct-who { flex: 1; min-width: 0; }
+[data-shell="marketplace"] .mk-acct-title { margin: 0; color: var(--th-ink); font: 800 20px / 1.25 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-acct-name { margin: 2px 0 0; overflow: hidden; color: var(--mk-muted); font-size: 14px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+[data-shell="marketplace"] .mk-acct-out-head { display: none; }
+[data-shell="marketplace"] .mk-acct { display: grid; gap: 12px; }
+[data-shell="marketplace"] .mk-acct > * { min-width: 0; }
+[data-shell="marketplace"] .mk-acct-nav {
+  display: flex;
+  gap: 6px;
+  margin-inline: -16px;
+  padding: 6px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-shell="marketplace"] .mk-acct-nav::-webkit-scrollbar { display: none; }
+[data-shell="marketplace"] .mk-acct-nav a,
+[data-shell="marketplace"] .mk-acct-nav button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--mk-line-strong);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  font: 600 14px / 1.2 var(--th-font-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-acct-nav a[aria-current="page"] { border-color: var(--th-ink); background: var(--th-ink); color: var(--th-surface); }
+[data-shell="marketplace"] .mk-acct-nav a:focus-visible,
+[data-shell="marketplace"] .mk-acct-nav button:focus-visible { outline: 2px solid var(--th-ink); outline-offset: 2px; }
+[data-shell="marketplace"] .mk-acct-main { display: grid; gap: 14px; align-content: start; }
+[data-shell="marketplace"] .mk-acct-out-foot { margin-top: 8px; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-acct-out-head { display: inline-flex; }
+  [data-shell="marketplace"] .mk-acct-out-nav,
+  [data-shell="marketplace"] .mk-acct-out-foot { display: none !important; }
+}
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-acct-nav { margin-inline: -24px; padding-inline: 24px; }
+  [data-shell="marketplace"] .mk-acct-page { padding-block: 16px 48px; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-acct { grid-template-columns: 232px minmax(0, 1fr); gap: 20px; align-items: start; }
+  [data-shell="marketplace"] .mk-acct-nav {
+    position: sticky;
+    top: calc(var(--mk-head) + 12px);
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 8px;
+    overflow: visible;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--mk-r-lg);
+    background: var(--th-surface);
+  }
+  [data-shell="marketplace"] .mk-acct-nav a { border-color: transparent; background: transparent; }
+  [data-shell="marketplace"] .mk-acct-nav a:hover:not([aria-current]) { background: var(--mk-sunk); }
+}
+
+/* The parts the Marketplace account pages draw. */
+[data-shell="marketplace"] .mk-acct-stack { display: grid; gap: 14px; min-width: 0; }
+[data-shell="marketplace"] .mk-acct-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-acct-card p { margin: 4px 0 0; line-height: 1.5; }
+[data-shell="marketplace"] .mk-acct-pagehead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+[data-shell="marketplace"] .mk-acct-h1 { margin: 0; color: var(--th-ink); font: 800 22px / 1.25 var(--th-font-heading); overflow-wrap: anywhere; }
+[data-shell="marketplace"] .mk-acct-h2 { margin: 0; color: var(--th-ink); font: 700 17px / 1.3 var(--th-font-heading); overflow-wrap: anywhere; }
+[data-shell="marketplace"] .mk-acct-muted { color: var(--mk-muted); font-size: 14px; line-height: 1.45; }
+[data-shell="marketplace"] .mk-acct-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0; }
+[data-shell="marketplace"] .mk-acct-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+[data-shell="marketplace"] .mk-acct-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+[data-shell="marketplace"] .mk-acct-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--th-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+[data-shell="marketplace"] .mk-acct-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+[data-shell="marketplace"] .mk-acct-thumb {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-sm);
+  background: var(--mk-sunk);
+  color: var(--mk-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+[data-shell="marketplace"] .mk-acct-items { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-acct-items li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+[data-shell="marketplace"] .mk-acct-items .mk-acct-thumb { width: 56px; height: 56px; }
+[data-shell="marketplace"] .mk-acct-item-t { display: grid; flex: 1; gap: 2px; min-width: 0; }
+[data-shell="marketplace"] .mk-acct-item-name { color: var(--th-ink); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+[data-shell="marketplace"] a.mk-acct-item-name { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-decoration-color: var(--mk-line-strong); text-underline-offset: 3px; }
+[data-shell="marketplace"] .mk-acct-item-rev { margin-left: 68px; }
+[data-shell="marketplace"] .mk-acct-two { display: grid; gap: 14px; }
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-acct-two { grid-template-columns: 1fr 1fr; align-items: start; }
+}
+[data-shell="marketplace"] .mk-acct-dl { display: grid; gap: 6px; margin: 10px 0 0; font-size: 15px; }
+[data-shell="marketplace"] .mk-acct-dl > div { display: flex; justify-content: space-between; gap: 12px; }
+[data-shell="marketplace"] .mk-acct-dl dt { color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-acct-dl dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+[data-shell="marketplace"] .mk-acct-dl-tot { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--mk-line); font-weight: 800; }
+[data-shell="marketplace"] .mk-acct-dl-tot dt { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-acct-tl { display: grid; gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-acct-tl li { display: flex; gap: 12px; align-items: flex-start; }
+[data-shell="marketplace"] .mk-acct-tl li > span:last-child { display: grid; gap: 2px; }
+[data-shell="marketplace"] .mk-acct-tl-ic { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--mk-sunk); color: var(--th-ink); }
+[data-shell="marketplace"] .mk-acct-tl li:last-child .mk-acct-tl-ic { background: var(--mk-tint); color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-acct-tl-c { color: var(--th-ink); font-size: 14px; }
+[data-shell="marketplace"] .mk-acct-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-acct-figs a,
+[data-shell="marketplace"] .mk-acct-figs li > span {
+  display: grid;
+  gap: 2px;
+  min-height: 72px;
+  padding: 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-acct-figs b { font: 800 22px / 1.1 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-acct-figs span span { color: var(--mk-muted); font-size: 13px; line-height: 1.3; }
+[data-shell="marketplace"] .mk-acct-figs a:hover { border-color: var(--mk-line-strong); }
+[data-shell="marketplace"] .mk-acct-recent { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-acct-recent li { padding-block: 10px; border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-acct-recent li:first-child { border-top: 0; }
+[data-shell="marketplace"] .mk-acct-recent-a { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--th-ink); text-decoration: none; }
+[data-shell="marketplace"] .mk-acct-recent-t { display: grid; flex: 1; gap: 2px; min-width: 0; }
+[data-shell="marketplace"] .mk-acct-recent-s { margin-top: 8px; }
+[data-shell="marketplace"] .mk-acct-rows { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-acct-rows li:not(:first-child) { border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-acct-rows a { display: flex; align-items: center; gap: 12px; min-height: 52px; color: var(--th-ink); text-decoration: none; }
+[data-shell="marketplace"] .mk-acct-rows a span { flex: 1; }
+[data-shell="marketplace"] .mk-acct-rows a svg:last-child { color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-acct-shop { position: relative; overflow: hidden; padding-top: 22px; }
+[data-shell="marketplace"] .mk-acct-shop .mk-awning { position: absolute; inset: 0 0 auto; }
+[data-shell="marketplace"] .mk-acct-wish { margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-acct-wish-cell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; min-width: 0; }
+[data-shell="marketplace"] .mk-acct-wish-cell > .mk-chip { justify-self: start; max-width: 100%; height: auto; min-height: 28px; padding-block: 4px; line-height: 1.3; white-space: normal; }
+[data-shell="marketplace"] .mk-acct-ph { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-acct-ph-card { aspect-ratio: 3 / 5; border-radius: var(--mk-r-lg); background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-acct-reasons { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; border: 0; }
+[data-shell="marketplace"] .mk-acct-reasons legend { margin-bottom: 8px; padding: 0; color: var(--th-ink); font-weight: 600; }
+[data-shell="marketplace"] .mk-acct-sheet-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+[data-shell="marketplace"] .mk-acct-err { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; color: var(--mk-danger); font-weight: 600; }
+[data-shell="marketplace"] .mk-track-status { display: grid; justify-items: start; gap: 4px; margin-top: 12px; }
+[data-shell="marketplace"] .mk-track-status > .mk-steps { justify-self: stretch; }
+
+/* The account pages and the order lookup keep their own content inside this layout. Their private
+   backgrounds, blobs and back arrows are gone (mk: classes on each page); here their small and
+   faint words come up to 12px and to tokens that hold 4.5:1, their accents take the layout's
+   colours and nothing moves on load. */
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.text-slate-300, .text-slate-400, .text-slate-500) { color: var(--mk-muted); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.text-slate-600, .text-slate-700, .text-slate-800, .text-slate-900) { color: var(--th-ink); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.text-primary, .text-primary-dark, .text-indigo-600, .text-green-600, .text-emerald-600, .text-green-700, .text-emerald-700) { color: var(--mk-accent-text); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.text-red-500, .text-red-600, .text-red-700) { color: var(--mk-danger); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-yellow-700) { color: var(--mk-warn-fg); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.text-\[9px\], .text-\[10px\], .text-\[11px\]) { font-size: 12px; }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .bg-primary { background: var(--mk-action); color: var(--mk-on-action); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .bg-primary :is(.text-white, svg) { color: var(--mk-on-action); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.bg-primary-bg, .bg-slate-50, .bg-slate-100) { background: var(--mk-sunk); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.bg-surface, .bg-surface\/60, .bg-surface\/80) { background: var(--th-surface); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.border-slate-100, .border-slate-200, .border-slate-50) { border-color: var(--mk-line); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.animate-fade-in-up, .animate-fade-in) { animation: none; }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(input, select, textarea) { font-size: 16px; }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.font-heading) { font-family: var(--th-font-heading); }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) button:disabled { opacity: 1; }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-\[36px\] { min-height: 44px; }
+[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-[36px] { min-height: 44px; }

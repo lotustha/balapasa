@@ -10,6 +10,8 @@ import { getCurrentUser } from '@/lib/auth'
 import { isOrderReturnable } from '@/lib/return-eligibility'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
+import { getActiveTheme } from '@/lib/theme/server'
+import AccountOrderDetail from '@/components/market/AccountOrderDetail'
 
 export const metadata = {
   title: 'Order details',
@@ -74,21 +76,39 @@ export default async function OrderDetailPage({ params }: PageProps) {
   const returnInfo = order.status === 'DELIVERED' ? await isOrderReturnable(order.id) : null
   const canReturn  = returnInfo?.ok === true
 
+  // The Marketplace layout draws the same order with its own parts; only it reads the item links.
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    const products = await prisma.product.findMany({
+      where: { id: { in: order.items.map(i => i.productId) } },
+      select: { id: true, slug: true },
+    }).catch(() => [])
+    const slugOf = new Map(products.map(p => [p.id, p.slug]))
+    return (
+      <AccountOrderDetail
+        order={{ ...order, code, items: order.items.map(i => ({ ...i, slug: slugOf.get(i.productId) ?? null })) }}
+        timeline={timeline}
+        canEdit={canEdit}
+        canReturn={canReturn}
+      />
+    )
+  }
+
   return (
     <div
-      className="min-h-screen pt-6 pb-16 relative"
+      className="min-h-screen pt-6 pb-16 relative mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible"
       style={{ background:'linear-gradient(135deg,var(--th-wash-6) 0%,var(--th-wash-7) 40%,var(--th-wash-5) 70%,var(--th-wash-4) 100%)' }}
     >
-      <div className="fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
+      <div className="mk:hidden fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
         <div className="blob animate-blob-morph animate-blob-float-a absolute -top-32 -left-32 w-[500px] h-[500px]"
           style={{ background:'#8B5CF6', opacity: 0.07 }} />
       </div>
 
-      <div className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 space-y-5">
+      <div className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 space-y-5 mk:max-w-none mk:px-0">
         {/* Header */}
         <div className="flex items-center gap-3 animate-fade-in-up">
           <Link href="/account/orders"
-            className="w-9 h-9 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors shadow-sm">
+            className="mk:hidden w-9 h-9 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors shadow-sm">
             <ArrowLeft size={16} className="text-slate-600" />
           </Link>
           <div className="min-w-0">

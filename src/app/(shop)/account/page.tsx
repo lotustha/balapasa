@@ -11,6 +11,8 @@ import { getLoyaltyConfig } from '@/lib/loyalty'
 import { formatPrice } from '@/lib/utils'
 import SignOutButton from './SignOutButton'
 import { getShopScope } from '@/lib/catalog/scope'
+import { getActiveTheme } from '@/lib/theme/server'
+import AccountOverview from '@/components/market/AccountOverview'
 
 const NAV = [
   { href: '/account/orders',        icon: ShoppingBag, label: 'My Orders',          desc: 'Track & manage orders'     },
@@ -110,19 +112,33 @@ export default async function AccountPage() {
   const redeemPct      = minRedeem > 0 ? Math.min(100, Math.round((points / minRedeem) * 100)) : 100
   const showLoyalty    = signedIn && loyaltyEnabled
 
+  // The Marketplace overview: the same reads, drawn as figures, recent orders and two balance rows.
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    return (
+      <AccountOverview
+        counts={{ orders: orderCount, wishlist: wishlistCount, reviews: reviewCount }}
+        orders={recentOrders}
+        points={points}
+        showLoyalty={showLoyalty}
+        credit={creditBalance}
+      />
+    )
+  }
+
   return (
     <div
-      className="min-h-screen py-8 relative"
+      className="min-h-screen py-8 relative mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible"
       style={{ background:'linear-gradient(135deg,var(--th-wash-6) 0%,var(--th-wash-7) 40%,var(--th-wash-5) 70%,var(--th-wash-4) 100%)' }}
     >
-      <div className="fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
+      <div className="mk:hidden fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
         <div className="blob animate-blob-morph animate-blob-float-a absolute -top-32 -left-32 w-[500px] h-[500px]"
           style={{ background:'#8B5CF6', opacity: 0.08 }} />
         <div className="blob animate-blob-morph animate-blob-float-b absolute -bottom-20 -right-20 w-[400px] h-[400px]"
           style={{ background:'#06B6D4', opacity: 0.07, animationDelay: '2s' }} />
       </div>
 
-      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6">
+      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 mk:max-w-none mk:px-0">
 
         <div className="mb-7 animate-fade-in-up">
           <p className="text-xs font-bold text-primary uppercase tracking-[0.2em] mb-1">Dashboard</p>

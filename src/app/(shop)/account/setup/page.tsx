@@ -33,7 +33,7 @@ export default async function AccountSetupPage({ searchParams }: PageProps) {
 
   if (profile.password) {
     return (
-      <div className="min-h-[70vh] flex items-center justify-center p-4"
+      <div className="min-h-[70vh] flex items-center justify-center p-4 mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible mk:p-0"
         style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-4) 100%)' }}>
         <div className="text-center max-w-md w-full glass-card p-10">
           <div className="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-5">
@@ -52,7 +52,7 @@ export default async function AccountSetupPage({ searchParams }: PageProps) {
   }
 
   return (
-    <div className="min-h-screen pt-12 pb-16 relative overflow-hidden"
+    <div className="min-h-screen pt-12 pb-16 relative overflow-hidden mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible"
       style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-4) 60%, var(--th-wash-2) 100%)' }}>
 
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
@@ -83,7 +83,7 @@ export default async function AccountSetupPage({ searchParams }: PageProps) {
 
 function InvalidLinkScreen({ reason }: { reason: string }) {
   return (
-    <div className="min-h-[70vh] flex items-center justify-center p-4"
+    <div className="min-h-[70vh] flex items-center justify-center p-4 mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible mk:p-0"
       style={{ background:'linear-gradient(135deg, var(--th-wash-15) 0%, var(--th-wash-10) 100%)' }}>
       <div className="text-center max-w-md w-full glass-card p-10">
         <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-5">

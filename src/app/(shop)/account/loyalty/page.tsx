@@ -90,16 +90,16 @@ export default function LoyaltyPage() {
   }
 
   return (
-    <div className="min-h-screen pt-6 pb-16 relative" style={{ background:'linear-gradient(135deg,var(--th-wash-6) 0%,var(--th-wash-5) 50%,var(--th-wash-4) 100%)' }}>
-      <div className="fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
+    <div className="min-h-screen pt-6 pb-16 relative mk:min-h-0 mk:py-0 mk:!bg-none mk:overflow-visible" style={{ background:'linear-gradient(135deg,var(--th-wash-6) 0%,var(--th-wash-5) 50%,var(--th-wash-4) 100%)' }}>
+      <div className="mk:hidden fixed inset-0 pointer-events-none" style={{ zIndex: 0 }}>
         <div className="blob animate-blob-morph animate-blob-float-c absolute bottom-10 -left-20 w-[360px] h-[360px]"
           style={{ background:'#8B5CF6', opacity: 0.07, animationDelay: '1s' }} />
       </div>
 
-      <div className="relative z-10 max-w-2xl mx-auto px-4 sm:px-6">
+      <div className="relative z-10 max-w-2xl mx-auto px-4 sm:px-6 mk:max-w-none mk:px-0">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6 animate-fade-in-up">
-          <Link href="/account" className="w-9 h-9 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors cursor-pointer shadow-sm">
+          <Link href="/account" className="mk:hidden w-9 h-9 rounded-xl bg-surface/80 border border-slate-200 flex items-center justify-center hover:bg-surface transition-colors cursor-pointer shadow-sm">
             <ArrowLeft size={16} className="text-slate-600" />
           </Link>
           <div>

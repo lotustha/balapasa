@@ -81,7 +81,9 @@ export function useCardActions(p: CardProduct, linkBase: string | undefined, vie
     // Known to be signed out: no request, and no heart filled for a moment and emptied again.
     const result = knownSignedIn() === false ? 'signed-out' : await setSaved(p.id, on)
     if (result === 'ok') {
-      toast.show(on ? 'Saved to your wishlist' : 'Removed from your wishlist')
+      // A removal can be taken back from the note (the wishlist page shows the product again).
+      if (on) toast.show('Saved to your wishlist')
+      else toast.show('Removed from your wishlist', { label: 'Undo', onClick: () => { void setSaved(p.id, true) } })
       return
     }
     if (result === 'failed') {
