@@ -25,11 +25,15 @@ function readSlugs(): string[] {
   } catch { return [] }
 }
 
-export default function RecentlyViewedRow({ marketplace }: { marketplace: boolean }) {
+export default function RecentlyViewedRow({ marketplace, exclude }: {
+  marketplace: boolean
+  /** The product page leaves out the product it is showing. */
+  exclude?: string
+}) {
   const [products, setProducts] = useState<CardProduct[]>([])
 
   useEffect(() => {
-    const slugs = readSlugs()
+    const slugs = readSlugs().filter(s => s !== exclude)
     if (slugs.length === 0) return
     let live = true
     fetch(`/api/products?slugs=${slugs.map(encodeURIComponent).join(',')}`)
@@ -56,7 +60,7 @@ export default function RecentlyViewedRow({ marketplace }: { marketplace: boolea
       })
       .catch(() => { /* an extra row: a failed read shows nothing */ })
     return () => { live = false }
-  }, [marketplace])
+  }, [marketplace, exclude])
 
   if (products.length === 0) return null
   return (

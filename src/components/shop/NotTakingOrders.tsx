@@ -24,6 +24,8 @@ interface Props {
   /** Whether the page already knows the product is in the wishlist (its heart). */
   saved?: boolean
   onSaved?: () => void
+  /** The Marketplace form (the Marketplace product page passes it). */
+  market?: boolean
 }
 
 const SIGN_IN_DELAY_MS = 1200
@@ -73,7 +75,7 @@ async function save(productId: string): Promise<'saved' | 'signed-out' | 'failed
 }
 
 export default function NotTakingOrders({
-  reason, shopName, shopSlug, productId, follow, onFollowChange, saved = false, onSaved,
+  reason, shopName, shopSlug, productId, follow, onFollowChange, saved = false, onSaved, market = false,
 }: Props) {
   const [savedHere, setSavedHere] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -135,6 +137,42 @@ export default function NotTakingOrders({
     window.setTimeout(() => {
       window.location.assign(`/login?returnTo=${encodeURIComponent(path)}`)
     }, SIGN_IN_DELAY_MS)
+  }
+
+  // The Marketplace form: the warning notice (icon, title, the line), Follow and Save for later.
+  if (market) {
+    return (
+      <section aria-label={NOT_TAKING_TITLE} data-not-taking={reason} className="mk-notice mk-pd-closed">
+        <PauseCircle size={20} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="mk-notice-title">{NOT_TAKING_TITLE}</p>
+          <p>{notTakingLine(reason, shopName)}</p>
+          {!preview && (
+            <>
+              <div className="mk-notice-act">
+                {shopSlug && follow === undefined && <span className="mk-pd-hold" aria-hidden="true" />}
+                {shopSlug && follow && (
+                  <FollowButton slug={shopSlug} shopName={shopName ?? 'this shop'} initial={follow} onChange={onFollowChange} followLabel="Follow this shop" />
+                )}
+                {isSaved ? (
+                  <Link href="/account/wishlist" prefetch={false} className="mk-btn mk-btn-sec">
+                    <Check size={16} aria-hidden="true" /> Saved. View wishlist
+                  </Link>
+                ) : (
+                  <button type="button" onClick={pressSave} disabled={busy || leaving} aria-busy={busy || leaving} className="mk-btn mk-btn-sec">
+                    {busy || leaving
+                      ? <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      : <Bookmark size={16} aria-hidden="true" />}
+                    Save for later
+                  </button>
+                )}
+              </div>
+              <p role="status" aria-live="polite" className={message ? 'mk-pd-note' : 'mk-sr'}>{message?.text ?? ''}</p>
+            </>
+          )}
+        </div>
+      </section>
+    )
   }
 
   const messageTone = message?.tone === 'error' ? 'text-red-700' : message?.tone === 'ok' ? 'text-primary' : 'text-slate-700'

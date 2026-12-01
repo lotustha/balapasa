@@ -32,6 +32,8 @@ interface Props {
   /** Where the message sits relative to the button. */
   align?: 'start' | 'end'
   className?: string
+  /** Fills its cell (the Marketplace "Sold by" box, where it sits beside "Visit store"). */
+  block?: boolean
 }
 
 const SIGN_IN_DELAY_MS = 1200
@@ -45,7 +47,7 @@ function noteStore(): Storage | null {
 }
 
 export default function FollowButton({
-  slug, shopName, initial, onChange, followLabel = 'Follow', variant = 'follow', size = 'md', align = 'start', className = '',
+  slug, shopName, initial, onChange, followLabel = 'Follow', variant = 'follow', size = 'md', align = 'start', className = '', block = false,
 }: Props) {
   // undefined: not read yet. The button holds its place meanwhile, so nothing jumps.
   const [state, setState] = useState<FollowState | undefined>(initial)
@@ -174,7 +176,9 @@ export default function FollowButton({
   const messageTone = message?.tone === 'error' ? 'text-red-600 mk:text-mk-danger' : message?.tone === 'ok' ? 'text-primary mk:text-mk-accent' : 'text-slate-600 mk:text-mk-muted'
 
   return (
-    <span className={`inline-flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'} ${className}`}>
+    <span className={block
+      ? `flex min-w-0 flex-col gap-1 items-stretch ${className}`
+      : `inline-flex flex-col gap-1 ${align === 'end' ? 'items-end' : 'items-start'} ${className}`}>
       <button
         type="button"
         onClick={press}
@@ -182,7 +186,7 @@ export default function FollowButton({
         aria-pressed={state ? following : undefined}
         aria-label={spoken}
         aria-busy={busy || leaving || !state}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-full font-bold whitespace-nowrap transition-colors duration-200 cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 ${sizing} ${tone} ${!state ? 'opacity-60' : ''}`}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-full mk:rounded-mk-md font-bold whitespace-nowrap transition-colors duration-200 cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 ${sizing} ${tone} ${!state ? 'opacity-60' : ''}`}
       >
         {Icon && <Icon size={size === 'sm' ? 13 : 15} className={busy || leaving ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true" />}
         {label}

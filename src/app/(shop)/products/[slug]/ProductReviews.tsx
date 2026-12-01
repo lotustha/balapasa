@@ -126,20 +126,20 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
 
   return (
     <>
-      <section id="reviews" className="mt-16 animate-fade-in-up" aria-labelledby="reviews-heading">
+      <section id="reviews" className="mt-16 mk:mt-0 animate-fade-in-up" aria-labelledby="reviews-heading">
         <div className="flex items-center justify-between mb-5">
-          <h2 id="reviews-heading" className="font-heading font-bold text-slate-900 text-2xl flex items-center gap-2">
+          <h2 id="reviews-heading" className="font-heading font-bold text-slate-900 mk:text-mk-ink text-2xl flex items-center gap-2">
             <Star size={20} className="text-gold-bright fill-gold-bright" /> Customer Reviews
           </h2>
           <button onClick={() => setShowReviewForm(s=>!s)} aria-expanded={showReviewForm}
-            className="flex items-center gap-1.5 px-4 py-2 bg-primary text-white text-xs font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors">
+            className="flex items-center gap-1.5 px-4 py-2 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action text-white text-xs font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors">
             + Write Review
           </button>
         </div>
 
         {showReviewForm && (
           <div className="glass-panel p-5 space-y-3 mb-5 animate-fade-in-up">
-            <p className="text-xs text-slate-500">Only verified customers can submit reviews.</p>
+            <p className="text-xs text-slate-500 mk:text-mk-muted">Only verified customers can submit reviews.</p>
             <div className="flex items-center gap-2" role="radiogroup" aria-label="Your rating">
               {[1,2,3,4,5].map(i => (
                 <button key={i} onClick={() => setMyRating(i)} aria-label={`${i} star${i>1?'s':''}`} className="cursor-pointer">
@@ -148,15 +148,15 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
               ))}
             </div>
             <textarea value={myReview} onChange={e=>setMyReview(e.target.value)} placeholder="Share your experience…" rows={3}
-              className="w-full px-4 py-3 rounded-xl text-sm outline-none resize-none text-slate-800"
+              className="w-full px-4 py-3 rounded-xl text-sm outline-none resize-none text-slate-800 mk:text-mk-ink"
               style={{ background:'rgba(var(--th-surface-rgb),0.60)', border:'1px solid rgba(var(--th-surface-rgb),0.80)' }} />
             {reviewMsg && (
               <p className={`text-xs font-semibold ${reviewMsg.ok ? 'text-green-600' : 'text-red-500'}`}>{reviewMsg.text}</p>
             )}
             <div className="flex justify-end gap-2">
-              <button onClick={()=>{ setShowReviewForm(false); setEditingReviewId(null) }} className="px-4 py-2 text-sm text-slate-500 cursor-pointer">Cancel</button>
+              <button onClick={()=>{ setShowReviewForm(false); setEditingReviewId(null) }} className="px-4 py-2 text-sm text-slate-500 mk:text-mk-muted cursor-pointer">Cancel</button>
               <button onClick={submitReview} disabled={reviewSaving || myRating === 0}
-                className="flex items-center gap-1.5 px-5 py-2 bg-primary hover:bg-primary-dark disabled:opacity-50 text-white text-sm font-bold rounded-xl cursor-pointer transition-colors">
+                className="flex items-center gap-1.5 px-5 py-2 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark disabled:opacity-50 text-white text-sm font-bold rounded-xl cursor-pointer transition-colors">
                 {reviewSaving ? <><Loader2 size={13} className="animate-spin" /> {editingReviewId ? 'Saving…' : 'Submitting…'}</> : (editingReviewId ? 'Update Review' : 'Submit Review')}
               </button>
             </div>
@@ -164,19 +164,19 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
         )}
 
         {reviews.length === 0 ? (
-          <div className="glass-panel px-6 py-5 flex items-center justify-between gap-4 flex-wrap"
+          <div className="glass-panel px-6 py-5 flex items-center justify-between gap-4 flex-wrap mk:bg-none! mk:bg-mk-surface!"
             style={{ background:'linear-gradient(135deg, color-mix(in srgb, var(--clr-primary) 6%, transparent) 0%, rgba(6,182,212,0.04) 100%)' }}>
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1">
                 {[1,2,3,4,5].map(i => <Star key={i} size={18} className="text-slate-200" />)}
               </div>
               <div>
-                <p className="font-semibold text-slate-700 text-sm">No reviews yet</p>
-                <p className="text-xs text-slate-400 mt-0.5">Be the first to review this product</p>
+                <p className="font-semibold text-slate-700 mk:text-mk-ink text-sm">No reviews yet</p>
+                <p className="text-xs text-slate-400 mk:text-mk-muted mt-0.5">Be the first to review this product</p>
               </div>
             </div>
             <button onClick={() => setShowReviewForm(true)}
-              className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary-dark text-white text-sm font-bold rounded-xl cursor-pointer transition-colors shadow-md shadow-primary/20 shrink-0">
+              className="flex items-center gap-2 px-5 py-2.5 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white text-sm font-bold rounded-xl cursor-pointer transition-colors shadow-md shadow-primary/20 shrink-0">
               <Star size={13} className="fill-white" /> Write a Review
             </button>
           </div>
@@ -184,48 +184,48 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
             <div className="md:col-span-4 glass-panel p-5 h-fit">
               <div className="flex items-center gap-4">
-                <span className="font-heading font-extrabold text-5xl text-slate-900">{rating.toFixed(1)}</span>
+                <span className="font-heading font-extrabold text-5xl text-slate-900 mk:text-mk-ink">{rating.toFixed(1)}</span>
                 <div>
                   <div className="flex items-center gap-0.5 mb-1">
                     {[1,2,3,4,5].map(i=><Star key={i} size={16} className={i<=Math.round(rating)?'fill-gold-bright text-gold-bright':'text-slate-200'} aria-hidden="true" />)}
                   </div>
-                  <p className="text-xs text-slate-500">Based on {reviews.length} reviews</p>
+                  <p className="text-xs text-slate-500 mk:text-mk-muted">Based on {reviews.length} reviews</p>
                 </div>
               </div>
               <div className="mt-4 space-y-1.5">
                 {ratingBreakdown.map(({stars,pct,count})=>(
                   <button key={stars} onClick={() => setReviewFilter(stars as ReviewFilter)}
                     className={`flex items-center gap-2 w-full cursor-pointer p-1 rounded-lg transition-colors ${reviewFilter === stars ? 'bg-primary-bg' : 'hover:bg-white/40'}`} title={`${count} reviews`}>
-                    <span className="text-xs text-slate-600 w-3">{stars}</span>
+                    <span className="text-xs text-slate-600 mk:text-mk-muted w-3">{stars}</span>
                     <Star size={11} className="text-gold-bright fill-gold-bright shrink-0" aria-hidden="true" />
                     <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background:'rgba(0,0,0,0.06)' }}>
                       <div className="h-full bg-gradient-to-r from-amber-400 to-gold-bright rounded-full" style={{ width:`${pct}%` }} />
                     </div>
-                    <span className="text-[10px] text-slate-400 w-7 text-right">{pct}%</span>
+                    <span className="text-[10px] mk:text-xs text-slate-400 mk:text-mk-muted w-7 text-right">{pct}%</span>
                   </button>
                 ))}
               </div>
               {reviewFilter !== 0 && (
-                <button onClick={() => setReviewFilter(0)} className="mt-3 text-xs font-semibold text-primary hover:text-primary-dark cursor-pointer">Clear filter</button>
+                <button onClick={() => setReviewFilter(0)} className="mt-3 text-xs font-semibold text-primary mk:text-mk-accent hover:text-primary-dark cursor-pointer">Clear filter</button>
               )}
-              <button onClick={() => setShowReviewForm(true)} className="mt-4 w-full py-2.5 bg-primary text-white text-sm font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors shadow-sm">
+              <button onClick={() => setShowReviewForm(true)} className="mt-4 w-full py-2.5 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action text-white text-sm font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors shadow-sm">
                 Write a Review
               </button>
             </div>
 
             <div className="md:col-span-8 flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider mr-1">Filter:</span>
+                <span className="text-xs font-bold text-slate-500 mk:text-mk-muted uppercase tracking-wider mr-1">Filter:</span>
                 {([0,5,4,3,2,1] as ReviewFilter[]).map(n => (
                   <button key={n} onClick={() => setReviewFilter(n)}
-                    className={`text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer transition-colors ${reviewFilter === n ? 'bg-primary text-white' : 'bg-surface/60 text-slate-600 hover:bg-surface/90 border border-white/70'}`}>
+                    className={`text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer transition-colors ${reviewFilter === n ? 'bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action text-white' : 'bg-surface/60 text-slate-600 mk:text-mk-muted hover:bg-surface/90 border border-white/70'}`}>
                     {n === 0 ? 'All' : `${n}★`}
                   </button>
                 ))}
                 <div className="ml-auto flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Sort:</span>
+                  <span className="text-xs font-bold text-slate-500 mk:text-mk-muted uppercase tracking-wider">Sort:</span>
                   <select value={reviewSort} onChange={e => setReviewSort(e.target.value as ReviewSort)}
-                    className="text-xs font-semibold bg-surface/60 border border-white/70 rounded-lg px-2 py-1.5 cursor-pointer text-slate-700 outline-none">
+                    className="text-xs font-semibold bg-surface/60 border border-white/70 rounded-lg px-2 py-1.5 cursor-pointer text-slate-700 mk:text-mk-ink outline-none">
                     <option value="recent">Most Recent</option>
                     <option value="helpful">Most Helpful</option>
                     <option value="highest">Highest Rating</option>
@@ -246,37 +246,37 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
                           {r.user.avatar ? (
                             <Image src={r.user.avatar} alt={r.user.name??'User'} width={28} height={28} className="rounded-full object-cover" />
                           ) : (
-                            <span className="text-[11px] font-extrabold text-primary">{(r.user.name??'A')[0].toUpperCase()}</span>
+                            <span className="text-[11px] mk:text-xs font-extrabold text-primary mk:text-mk-accent">{(r.user.name??'A')[0].toUpperCase()}</span>
                           )}
                         </div>
-                        <span className="font-bold text-slate-800 text-sm">{r.user.name ?? 'Anonymous'}</span>
+                        <span className="font-bold text-slate-800 mk:text-mk-ink text-sm">{r.user.name ?? 'Anonymous'}</span>
                         <span className="flex items-center gap-0.5 px-1.5 py-0.5 bg-green-100 text-green-700 text-[9px] font-bold rounded-full">
                           <BadgeCheck size={9} /> {r.source === 'daraz' ? 'Bought on Daraz' : 'Verified'}
                         </span>
                       </div>
                     </div>
-                    <time className="text-xs text-slate-400 shrink-0">
+                    <time className="text-xs text-slate-400 mk:text-mk-muted shrink-0">
                       {new Date(r.createdAt).toLocaleDateString('en-NP',{year:'numeric',month:'short',day:'numeric'})}
                     </time>
                   </div>
-                  {r.variant && <p className="text-[11px] text-slate-400 mt-2">{r.variant}</p>}
+                  {r.variant && <p className="text-[11px] mk:text-xs text-slate-400 mk:text-mk-muted mt-2">{r.variant}</p>}
                   {(r.comment || r.images.length === 0) && (
-                    <p className="text-slate-600 text-sm leading-relaxed mt-3">{r.comment ?? 'No comment provided.'}</p>
+                    <p className="text-slate-600 mk:text-mk-muted text-sm leading-relaxed mt-3">{r.comment ?? 'No comment provided.'}</p>
                   )}
                   <ReviewPhotos images={r.images} />
                   <div className="mt-3 flex items-center gap-4 flex-wrap">
                     <button onClick={() => { const s=new Set(helpful); s.has(r.id)?s.delete(r.id):s.add(r.id); setHelpful(s) }}
-                      className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${helpful.has(r.id)?'text-primary':'text-slate-400 hover:text-slate-600'}`}>
+                      className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${helpful.has(r.id)?'text-primary mk:text-mk-accent':'text-slate-400 mk:text-mk-muted hover:text-slate-600'}`}>
                       <ThumbsUp size={12} /> {helpful.has(r.id)?'Helpful':'Mark helpful'}
                     </button>
                     {myReviewIds.has(r.id) && (
                       <>
                         <button onClick={() => startEditReview(r)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-primary cursor-pointer transition-colors">
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 mk:text-mk-muted hover:text-primary cursor-pointer transition-colors">
                           <Pencil size={11} /> Edit
                         </button>
                         <button onClick={() => deleteReview(r.id)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-red-500 cursor-pointer transition-colors">
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 mk:text-mk-muted hover:text-red-500 cursor-pointer transition-colors">
                           <Trash2 size={11} /> Delete
                         </button>
                       </>
@@ -286,12 +286,12 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
               ))}
 
               {filteredReviews.length === 0 && (
-                <div className="text-center py-8 text-slate-400 text-sm">No reviews match this filter</div>
+                <div className="text-center py-8 text-slate-400 mk:text-mk-muted text-sm">No reviews match this filter</div>
               )}
 
               {filteredReviews.length > 4 && (
                 <button onClick={() => reviewsExpanded ? setShowReviewModal(true) : setReviewsExpanded(true)}
-                  className="self-center text-sm font-bold text-primary hover:text-primary-dark cursor-pointer inline-flex items-center gap-1.5">
+                  className="self-center text-sm font-bold text-primary mk:text-mk-accent hover:text-primary-dark cursor-pointer inline-flex items-center gap-1.5">
                   {reviewsExpanded ? `View all ${filteredReviews.length} in modal` : `Show ${filteredReviews.length - 4} more`} <ChevronRight size={14} />
                 </button>
               )}
@@ -309,9 +309,9 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
             className="fixed inset-x-4 top-16 bottom-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-2xl z-50 flex flex-col rounded-3xl overflow-hidden animate-fade-in-up"
             style={{ background:'rgba(var(--th-surface-rgb),0.90)', backdropFilter:'blur(28px) saturate(200%)', border:'1px solid rgba(var(--th-surface-rgb),0.90)', boxShadow:'0 32px 80px rgba(0,0,0,0.18)' }}>
             <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor:'rgba(0,0,0,0.06)' }}>
-              <h3 id="review-modal-title" className="font-heading font-bold text-slate-900 text-lg">All Reviews ({filteredReviews.length})</h3>
+              <h3 id="review-modal-title" className="font-heading font-bold text-slate-900 mk:text-mk-ink text-lg">All Reviews ({filteredReviews.length})</h3>
               <button onClick={() => setShowReviewModal(false)} aria-label="Close"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-all cursor-pointer">
+                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 mk:text-mk-muted hover:text-slate-700 hover:bg-slate-100 transition-all cursor-pointer">
                 <X size={18} />
               </button>
             </div>
@@ -321,20 +321,20 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-full bg-primary/15 flex items-center justify-center shrink-0">
-                        <span className="text-sm font-extrabold text-primary">{(r.user.name??'A')[0].toUpperCase()}</span>
+                        <span className="text-sm font-extrabold text-primary mk:text-mk-accent">{(r.user.name??'A')[0].toUpperCase()}</span>
                       </div>
                       <div>
-                        <span className="font-bold text-slate-800 text-sm">{r.user.name ?? 'Anonymous'}</span>
+                        <span className="font-bold text-slate-800 mk:text-mk-ink text-sm">{r.user.name ?? 'Anonymous'}</span>
                         <div className="flex items-center gap-1 mt-0.5">
                           {[1,2,3,4,5].map(i=><Star key={i} size={11} className={i<=r.rating?'fill-gold-bright text-gold-bright':'text-slate-200'} aria-hidden="true" />)}
                         </div>
                       </div>
                     </div>
-                    <time className="text-xs text-slate-400 shrink-0">{new Date(r.createdAt).toLocaleDateString('en-NP',{year:'numeric',month:'short',day:'numeric'})}</time>
+                    <time className="text-xs text-slate-400 mk:text-mk-muted shrink-0">{new Date(r.createdAt).toLocaleDateString('en-NP',{year:'numeric',month:'short',day:'numeric'})}</time>
                   </div>
-                  {r.variant && <p className="text-[11px] text-slate-400 mb-2">{r.variant}</p>}
+                  {r.variant && <p className="text-[11px] mk:text-xs text-slate-400 mk:text-mk-muted mb-2">{r.variant}</p>}
                   {(r.comment || r.images.length === 0) && (
-                    <p className="text-slate-600 text-sm leading-relaxed">{r.comment ?? 'No comment provided.'}</p>
+                    <p className="text-slate-600 mk:text-mk-muted text-sm leading-relaxed">{r.comment ?? 'No comment provided.'}</p>
                   )}
                   <ReviewPhotos images={r.images} />
                 </article>
@@ -342,7 +342,7 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
             </div>
             <div className="px-6 py-4 border-t" style={{ borderColor:'rgba(0,0,0,0.06)' }}>
               <button onClick={() => { setShowReviewModal(false); setShowReviewForm(true) }}
-                className="w-full py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-2xl cursor-pointer transition-colors shadow-lg shadow-primary/20">
+                className="w-full py-3 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white font-bold rounded-2xl cursor-pointer transition-colors shadow-lg shadow-primary/20">
                 + Write a Review
               </button>
             </div>

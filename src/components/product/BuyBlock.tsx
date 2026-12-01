@@ -18,8 +18,8 @@ export function BundleContents({ p, d }: { p: ClientProduct; d: ProductDetail })
   return (
                   <div className="rounded-2xl p-4 space-y-3" style={{ background:'rgba(var(--th-surface-rgb),0.55)', border:'1px solid rgba(var(--th-surface-rgb),0.72)', backdropFilter:'blur(8px)' }}>
                     <div className="flex items-center gap-2">
-                      <Package size={15} className="text-primary" />
-                      <p className="text-xs font-bold text-primary uppercase tracking-wide">What&rsquo;s in this bundle</p>
+                      <Package size={15} className="text-primary mk:text-mk-accent" />
+                      <p className="text-xs font-bold text-primary mk:text-mk-accent uppercase tracking-wide">What&rsquo;s in this bundle</p>
                     </div>
                     <ul className="space-y-2.5">
                       {components.map(c => (
@@ -34,7 +34,7 @@ export function BundleContents({ p, d }: { p: ClientProduct; d: ProductDetail })
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <Link prefetch={false} href={productHref(d.linkBase, c.slug)} className="text-sm font-semibold text-slate-700 hover:text-primary transition-colors line-clamp-2">
+                            <Link prefetch={false} href={productHref(d.linkBase, c.slug)} className="text-sm font-semibold text-slate-700 mk:text-mk-ink hover:text-primary transition-colors line-clamp-2 mk:min-h-11 mk:flex mk:items-center">
                               {c.name}
                             </Link>
                             {c.inStock === false && (
@@ -64,8 +64,8 @@ export function SubscriptionBlock({ p, d }: { p: ClientProduct; d: ProductDetail
                 <div className="space-y-4">
                   <div className="rounded-2xl p-4 space-y-2" style={{ background:'rgba(var(--th-surface-rgb),0.55)', border:'1px solid rgba(var(--th-surface-rgb),0.72)', backdropFilter:'blur(8px)' }}>
                     <div className="flex items-center gap-2 mb-1">
-                      <Repeat size={15} className="text-primary" />
-                      <p className="text-xs font-bold text-primary uppercase tracking-wide">Subscription Plan</p>
+                      <Repeat size={15} className="text-primary mk:text-mk-accent" />
+                      <p className="text-xs font-bold text-primary mk:text-mk-accent uppercase tracking-wide">Subscription Plan</p>
                     </div>
                     <p className="font-extrabold text-2xl text-slate-900">
                       {formatPrice(p.plan.amount)}
@@ -91,7 +91,7 @@ export function SubscriptionBlock({ p, d }: { p: ClientProduct; d: ProductDetail
                       <p className="font-bold text-green-800 flex items-center justify-center gap-2">
                         <CheckCircle size={18} /> You&apos;re subscribed!
                       </p>
-                      <Link href="/account/subscriptions" className="text-sm font-semibold text-primary hover:underline cursor-pointer">
+                      <Link href="/account/subscriptions" className="text-sm font-semibold text-primary mk:text-mk-accent hover:underline cursor-pointer">
                         Manage subscription →
                       </Link>
                     </div>
@@ -116,7 +116,7 @@ export function SubscriptionBlock({ p, d }: { p: ClientProduct; d: ProductDetail
                     </div>
                   ) : (
                     <button onClick={handleSubscribe} disabled={subscribing}
-                      className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-base cursor-pointer shadow-lg transition-all duration-200 disabled:opacity-60"
+                      className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold text-base cursor-pointer shadow-lg transition-all duration-200 disabled:opacity-60 mk:bg-mk-action! mk:text-mk-on-action! mk:shadow-none! mk:rounded-mk-md"
                       style={{ background:'var(--clr-primary)', color: 'white', boxShadow: '0 8px 24px color-mix(in srgb, var(--clr-primary) 30%, transparent)' }}>
                       {subscribing
                         ? <><Loader2 size={19} className="animate-spin" /> Starting…</>
@@ -162,7 +162,7 @@ export function RestockForm({ d }: { d: ProductDetail }) {
                       ) : (
                         <>
                           <p className="text-sm font-bold text-slate-800 mb-1 flex items-center gap-1.5">
-                            <Bell size={15} className="text-primary" /> Notify me when available
+                            <Bell size={15} className="text-primary mk:text-mk-accent" /> Notify me when available
                           </p>
                           <p className="text-xs text-slate-500 mb-3">Out of stock right now. Drop your email and we&rsquo;ll alert you the moment it returns.</p>
                           <form onSubmit={handleNotifyRestock} className="flex gap-2">
@@ -174,7 +174,7 @@ export function RestockForm({ d }: { d: ProductDetail }) {
                             />
                             <button
                               type="submit" disabled={notifyStatus === 'sending'}
-                              className="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-dark text-white text-sm font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap flex items-center gap-1.5"
+                              className="px-4 py-2.5 rounded-xl bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white text-sm font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap flex items-center gap-1.5"
                             >
                               {notifyStatus === 'sending' ? <><Loader2 size={15} className="animate-spin" /> Saving</> : 'Notify me'}
                             </button>
@@ -219,7 +219,7 @@ export default function BuyBlock({ p, d }: { p: ClientProduct; d: ProductDetail 
                           ? 'bg-slate-200 text-slate-400'
                           : added
                             ? 'bg-primary-dark text-white'
-                            : 'bg-primary hover:bg-primary-dark text-white'
+                            : 'bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white'
                       }`}
                       style={{ boxShadow: variantStock > 0 ? '0 8px 24px color-mix(in srgb, var(--clr-primary) 30%, transparent)' : 'none' }}>
                       {added ? <><CheckCircle size={19} /> Added!</> : <><ShoppingCart size={19} /> Add to Cart</>}
@@ -257,7 +257,7 @@ export function StickyBuyBar({ p, d }: { p: ClientProduct; d: ProductDetail }) {
             </div>
             <div className="flex-1 min-w-0">
               <p className="font-bold text-slate-900 text-sm truncate">{p.name}</p>
-              <span className="text-primary font-extrabold">{formatPrice(effectivePrice)}</span>
+              <span className="text-primary mk:text-mk-accent font-extrabold">{formatPrice(effectivePrice)}</span>
             </div>
             {notTaking ? (
               <p className="text-xs font-semibold text-slate-700 text-right max-w-[11rem]">
@@ -265,7 +265,7 @@ export function StickyBuyBar({ p, d }: { p: ClientProduct; d: ProductDetail }) {
               </p>
             ) : (
             <button onClick={handleAdd} disabled={variantStock===0}
-              className="flex items-center gap-2 px-6 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-2xl text-sm cursor-pointer transition-colors shadow-lg shadow-primary/20 shrink-0">
+              className="flex items-center gap-2 px-6 py-3 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white font-bold rounded-2xl text-sm cursor-pointer transition-colors shadow-lg shadow-primary/20 shrink-0">
               <ShoppingCart size={16} /> {added ? 'Added!' : 'Add to Cart'}
             </button>
             )}

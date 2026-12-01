@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import { ChevronRight, Star } from 'lucide-react'
 import FollowButton, { type FollowState } from '@/components/shop/FollowButton'
 import ShopMark from '@/components/shop/ShopMark'
+import Awning from '@/components/shop/Awning'
 import {
   countText, joinedText, ratingText, readShopLive, storeHref, type ShopLive, type SoldByShop,
 } from '@/lib/catalog/shop-face'
@@ -24,9 +25,11 @@ interface Props {
   /** A follow or unfollow made by the page's other follow button. */
   follow?: FollowState | null
   onFollowChange?: (state: FollowState) => void
+  /** The Marketplace form (the Marketplace product page passes it). */
+  market?: boolean
 }
 
-export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onFollowChange }: Props) {
+export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onFollowChange, market = false }: Props) {
   const onLiveRef = useRef(onLive)
   useEffect(() => { onLiveRef.current = onLive }, [onLive])
 
@@ -43,6 +46,43 @@ export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onF
   const store = storeHref(linkBase, shop.slug)
   const joined = joinedText(shop.joined)
   const reviewed = shop.ratingCount > 0
+
+  // The Marketplace form: a thin awning in the shop's colour, the 56px mark, the name and when it
+  // joined, what the site measured, then Follow and "Visit store" side by side.
+  if (market) {
+    return (
+      <section aria-label={`Sold by ${shop.name}`} data-sold-by={shop.slug} className="mk-sold">
+        <Awning accent={shop.accent} slug={shop.slug} size="thin" />
+        <div className="mk-sold-in">
+          <p className="mk-sold-k">Sold by</p>
+          <div className="mk-sign">
+            <ShopMark shop={shop} size={56} decorative />
+            <div className="mk-sign-text">
+              <Link href={store} prefetch={false} className="mk-sign-name">{shop.name}</Link>
+              {joined && <span className="mk-sign-meta"><span>{joined}</span></span>}
+            </div>
+          </div>
+          <ul className="mk-sold-meta">
+            <li>
+              {reviewed && <Star size={14} aria-hidden="true" />}
+              {ratingText(shop.ratingAvg, shop.ratingCount)}
+            </li>
+            {follow && <li>{countText(follow.followers, 'follower')}</li>}
+            <li>{countText(shop.productCount, 'product')}</li>
+          </ul>
+          <div className={showFollow ? 'mk-sold-act' : 'mk-sold-act mk-sold-one'}>
+            {showFollow && (follow ? (
+              <FollowButton slug={shop.slug} shopName={shop.name} initial={follow} onChange={onFollowChange} block />
+            ) : (
+              // Holds the button's place while the shop's state is read, so nothing moves.
+              <span className="mk-sold-hold" aria-hidden="true" />
+            ))}
+            <Link href={store} prefetch={false} className="mk-btn mk-btn-sec">Visit store</Link>
+          </div>
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section aria-label={`Sold by ${shop.name}`} data-sold-by={shop.slug}

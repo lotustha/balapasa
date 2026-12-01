@@ -427,6 +427,13 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     addItem({ id: p.id, name: cartName, price: originalPrice, salePrice: effectivePrice, image: activeVariant?.image ?? images[0], slug: p.slug, codAvailable: true, variantId: activeVariant?.id ?? null, variantTitle: activeVariant?.title ?? null }, qty)
     setAdded(true); setTimeout(() => setAdded(false), 2000)
   }
+  // The Marketplace arrangement's add: the same item and quantity as handleAdd, without opening
+  // the drawer (the page shows the "Added to cart" note instead). Classic never calls it.
+  function addSilently(extra: ClientSlimProduct[] = []) {
+    if (!p) return
+    extra.forEach(b => addItem({ id:b.id, name:b.name, price:b.price, salePrice:b.salePrice, image:b.images[0], slug:b.slug }, 1, { silent: true }))
+    addItem({ id: p.id, name: cartName, price: originalPrice, salePrice: effectivePrice, image: activeVariant?.image ?? images[0], slug: p.slug, codAvailable: true, variantId: activeVariant?.id ?? null, variantTitle: activeVariant?.title ?? null }, qty, { silent: true })
+  }
   function handleBuyNow() {
     if (!p) return
     setBuyNow({ id:p.id, name:cartName, price:originalPrice, salePrice:effectivePrice, image:activeVariant?.image ?? images[0], slug:p.slug, codAvailable:true, variantId:activeVariant?.id ?? null, variantTitle:activeVariant?.title ?? null }, qty); router.push('/checkout')
@@ -628,7 +635,7 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     options, selected, selectOption, activeVariant,
     saleActive, effectivePrice, originalPrice, discount, cartName, variantStock, qtyMax,
     // cart and buying
-    qty, setQty, added, handleAdd, handleBuyNow, addItem, addToCartRef, showSticky,
+    qty, setQty, added, handleAdd, handleBuyNow, addItem, addToCartRef, showSticky, addSilently, untracked,
     // subscription
     subscribing, subscribed, subscribeError, pendingSubId, handleSubscribe, payVia,
     // wishlist, copy and share

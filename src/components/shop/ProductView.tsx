@@ -9,6 +9,7 @@ import { blockFor, canOpen, orderingFor, type ShopScope } from '@/lib/catalog/sh
 import { getPublicShop } from '@/lib/catalog/shops'
 import { shopSeller, soldByShop } from '@/lib/catalog/shop-face'
 import { jsonLdText } from '@/lib/json-ld'
+import { getActiveTheme } from '@/lib/theme/server'
 import { cleanHtml } from '../../../scripts/daraz/clean-html.mjs'
 import { HOUSE_SHOP_SLUG } from '../../../scripts/daraz/catalog-rules.mjs'
 
@@ -69,6 +70,11 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
   const bundleComps = product?.kind === 'BUNDLE' ? await getBundleComponents(product.id) : []
   const bundleStock = product?.kind === 'BUNDLE' ? bundleAvailability(bundleComps) : 0
 
+  // The arrangement the layout asks for. Read here only to know whether the Marketplace extras
+  // are wanted; the JSON-LD and metadata below do not depend on it.
+  const market = (await getActiveTheme()).theme.shell === 'marketplace'
+  const card = (row: CardRow) => toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds })
+
   // The three related rows are read with the card select and sent as the slim product they
   // always were (no stock, no flags): the same nine fields.
   const slim = (rows: CardRow[]): ClientSlimProduct[] => rows.map(row => {
@@ -90,12 +96,12 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
   // The three related rows are browsing lists: active products of shops that are open.
   const listScope = Promise.resolve(listWhere(scope))
 
-  const [similar, shopsChoice, boughtTogether, rawReviews] = await Promise.all([
+  const [similarRows, shopsChoice, boughtTogether, rawReviews, moreRows] = await Promise.all([
     product ? listScope.then(list => prisma.product.findMany({
       where: { categoryId: product.categoryId, id: { not: product.id }, isActive: true, AND: list },
       select: PUBLIC_CARD_SELECT,
       orderBy: { reviewCount: 'desc' }, take: 6,
-    })).then(slim).catch(() => []) : Promise.resolve([]),
+    })).catch((): CardRow[] => []) : Promise.resolve([] as CardRow[]),
 
     listScope.then(list => prisma.product.findMany({
       where: { isActive: true, AND: [FEATURED_WHERE, list] },
@@ -115,7 +121,24 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
       include: { user: { select: { name: true, avatar: true } } },
       orderBy: { createdAt: 'desc' }, take: 30,
     }).catch(() => []) : Promise.resolve([]),
+
+    // "More from <shop>": only in the Marketplace layout with the switch on, for a product of a
+    // shop. Up to six of the shop's other products, in the store's ranked order, from the same
+    // browsing list as the rows above.
+    market && scope.marketplace && product?.shopId
+      ? listScope.then(list => prisma.product.findMany({
+          where: { shopId: product.shopId, id: { not: product.id }, isActive: true, AND: list },
+          select: PUBLIC_CARD_SELECT,
+          orderBy: [{ rankScore: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }], take: 6,
+        })).catch((): CardRow[] => [])
+      : Promise.resolve(null),
   ])
+  const similar = slim(similarRows)
+  // The Marketplace extras travel only in that layout, so Classic's page is what it was.
+  const marketProps = market ? {
+    similarCards: similarRows.map(card),
+    ...(moreRows ? { moreFromShop: moreRows.map(card) } : {}),
+  } : {}
 
   // Serialize — no Date objects to client components
   const clientProduct: ClientProduct | null = product ? {
@@ -239,6 +262,7 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
         ordering={ordering}
         {...(linkBase ? { linkBase } : {})}
         {...(preview ? { preview: true } : {})}
+        {...marketProps}
       />
     </>
   )

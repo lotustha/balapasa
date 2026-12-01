@@ -18,6 +18,8 @@ import {
   GuaranteesShare, DescriptionSection, SpecsSection, FaqSection, BoughtTogether, CategoryLink, VideoSection,
 } from '@/components/product/LongSections'
 import { ShopsChoice, RecentlyViewedRow, SimilarRow, CompareBar, CompareModal } from '@/components/product/RelatedRow'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import type { CardProduct } from '@/lib/catalog/public-product'
 
 interface Props {
   initialProduct: ClientProduct | null
@@ -31,6 +33,23 @@ interface Props {
   linkBase?: string
   /** The admin preview: nothing can be bought, followed or saved from it. */
   preview?: boolean
+  /** Marketplace only (ProductView passes them in that layout): the similar products as cards. */
+  similarCards?: CardProduct[]
+  /** Marketplace only, with the switch on: up to six more of the shop's products. */
+  moreFromShop?: CardProduct[]
+}
+
+// The Marketplace arrangement, downloaded only by a visitor who sees that layout.
+const MarketProductDetail = dynamic(() => import('@/components/product/MarketProductDetail'))
+
+/**
+ * The product page. It chooses the arrangement by the layout the server rendered; both take the
+ * same props and use the same hook (useProductDetail) and blocks.
+ */
+export default function ProductDetailClient(props: Props) {
+  const market = useTheme().shell === 'marketplace'
+  if (market) return <MarketProductDetail {...props} />
+  return <ClassicProductDetail {...props} />
 }
 
 // Reviews block (incl. its modal) is the largest below-the-fold chunk and is
@@ -42,7 +61,7 @@ const ProductReviews = dynamic(() => import('./ProductReviews'))
  * The product page in the Classic arrangement. What the page does lives in useProductDetail and
  * each part is a block in src/components/product; this file only places them.
  */
-export default function ProductDetailClient({ initialProduct, similar, shopsChoice, boughtTogether, reviews, ordering = 'open', linkBase, preview = false }: Props) {
+function ClassicProductDetail({ initialProduct, similar, shopsChoice, boughtTogether, reviews, ordering = 'open', linkBase, preview = false }: Props) {
   const d = useProductDetail({ initialProduct, boughtTogether, ordering, linkBase, preview })
   const { p, blobs, notTaking, showShops, follow, setFollow, onShopLive } = d
 
