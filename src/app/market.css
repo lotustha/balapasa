@@ -2263,6 +2263,9 @@
   [data-shell="marketplace"] .mk-sf-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-shell="marketplace"] .mk-sf-coll-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   [data-shell="marketplace"] .mk-sf-coll-grid > :first-child { grid-column: span 2; grid-row: span 2; }
+  [data-shell="marketplace"] .mk-sf-coll-few > :first-child { grid-row: auto; }
+  /* One row tall and two wide: a wide picture keeps it near the height of the cards beside it. */
+  [data-shell="marketplace"] .mk-sf-coll-few > :first-child .mk-pc-media { aspect-ratio: 2 / 1; }
 }
 @media (min-width: 1024px) {
   [data-shell="marketplace"] .mk-sf-cover { height: 200px; }
@@ -2295,7 +2298,6 @@
   }
   [data-shell="marketplace"] .mk-sf-rail a:hover { background: var(--mk-sunk); }
   [data-shell="marketplace"] .mk-sf-rail a[aria-current="page"] { background: var(--mk-sunk); font-weight: 700; }
-  [data-shell="marketplace"] .mk-sf-coll-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 /* The shops list (src/app/(shop)/shops/page.tsx) and its full tile (ShopTileFull.tsx). */
@@ -2747,6 +2749,32 @@
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) button:disabled { opacity: 1; }
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-\[36px\] { min-height: 44px; }
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-[36px] { min-height: 44px; }
+
+/* Decorative tints in hues that mean nothing (the stat and history icons' squares) take the
+   layout's sunk colour and ink. Red, green, amber and yellow stay: they say danger, done, warning. */
+[data-shell="marketplace"] .mk-acct-main :is(.bg-violet-50, .bg-emerald-50, .bg-cyan-50, .bg-pink-50, .bg-indigo-50, .bg-blue-50, .bg-rose-50, .bg-sky-100, .bg-purple-100, .bg-indigo-100, .bg-blue-100) { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-acct-main :is(.bg-violet-50, .bg-emerald-50, .bg-cyan-50, .bg-pink-50, .bg-indigo-50, .bg-blue-50, .bg-rose-50) > svg { color: var(--th-ink); }
+
+/* The balance cards of Loyalty points, Store credit and Referrals carry a private gradient in
+   hard-coded colours (an inline style; the three share the classes rounded-3xl p-6 text-white, and
+   nothing else in the account pages does). Here they take the layout's action
+   colour, flat, with its own label colour; the large faint picture in the corner goes, and the
+   see-through chips become outlined ones, so every word sits on one solid colour (Task 22). */
+[data-shell="marketplace"] .mk-acct-main .rounded-3xl.p-6.text-white {
+  border-radius: var(--mk-r-lg);
+  background: var(--mk-action) !important;
+  box-shadow: none;
+  color: var(--mk-on-action);
+}
+[data-shell="marketplace"] .mk-acct-main .rounded-3xl.p-6.text-white [class*="text-white"] { color: var(--mk-on-action); }
+[data-shell="marketplace"] .mk-acct-main .rounded-3xl.p-6.text-white > svg.absolute { display: none; }
+[data-shell="marketplace"] .mk-acct-main .rounded-3xl.p-6.text-white :is(.bg-white\/15, .bg-white\/20) {
+  border: 1px solid var(--mk-on-action);
+  background: transparent;
+  backdrop-filter: none;
+}
+[data-shell="marketplace"] .mk-acct-main .rounded-3xl.p-6.text-white .bg-white\/20.h-2 { border: 0; background: var(--mk-action-line); }
+[data-shell="marketplace"] .mk-acct-main .rounded-3xl.p-6.text-white .bg-surface { background: var(--mk-on-action); }
 
 /* Sign in, create an account, a new password, set a password, the team invite: a centred card,
    420px at most, inside the layout's header and footer. Fields are the layout's (46px, 16px). */

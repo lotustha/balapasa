@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useId } from 'react'
 import { ChevronDown, Search, Check, X } from 'lucide-react'
+import { useTheme } from '@/components/theme/ThemeProvider'
 
 interface Props {
   label:       string
@@ -18,6 +19,8 @@ export default function SearchableSelect({
 }: Props) {
   const id                   = useId()
   const [open, setOpen]      = useState(false)
+  // Marketplace names the clear control; Classic gains no attribute (undefined is left out).
+  const mk = useTheme().shell === 'marketplace'
   const [query, setQuery]    = useState('')
   const containerRef         = useRef<HTMLDivElement>(null)
   const searchRef            = useRef<HTMLInputElement>(null)
@@ -142,7 +145,8 @@ export default function SearchableSelect({
           <span
             role="button"
             onClick={clearSelection}
-            className="shrink-0 w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition-colors cursor-pointer"
+            aria-label={mk ? `Clear ${label}` : undefined}
+            className="mk:w-11 mk:h-11 mk:-my-3 mk:-mr-2 mk:bg-transparent mk:text-mk-muted mk:hover:bg-mk-sunk shrink-0 w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition-colors cursor-pointer"
           >
             <X size={11} />
           </span>

@@ -112,6 +112,8 @@ const settle = masks => `
   // Parts that arrive late (a viewers count, the hero's trending card) are covered by the same
   // rules when they come; a moment is left for them.
   await new Promise(r => setTimeout(r, 1500));
+  // The store's welcome popup opens 900ms after hydration, often after the first click above.
+  document.querySelector('[role=dialog][aria-modal=true] button[aria-label=Close]')?.click();
   const inView = [...document.images].filter(i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0 });
   await Promise.race([Promise.all(inView.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r }))), new Promise(r => setTimeout(r, 8000))]);
   let masked = 0;
@@ -169,7 +171,11 @@ export async function shoot({ url, width, out, expectShell = null, session = 'si
   let out2 = ''
   // Forward slashes: the browse tool drops backslashes from what it is given.
   const slashed = file => path.resolve(file).replace(/\\/g, '/')
-  try { out2 = chain([['eval', slashed(AUDIT)], ['screenshot', '--viewport', slashed(out)]]) } catch (err) { out2 = String(err.stdout ?? '') + String(err.message ?? '') }
+  // Marked again just before the check: a live part that arrived or was re-rendered after the
+  // first marking (a sale timer's slot gets its digits in an effect) is grey in the picture by
+  // the mask's CSS, and must be left out of the check too.
+  const remark = `for (const sel of ${JSON.stringify(masksFor(mask))}) { try { document.querySelectorAll(sel).forEach(el => el.setAttribute('data-shoot-mask', '')) } catch {} } 1`
+  try { out2 = chain([['js', remark], ['eval', slashed(AUDIT)], ['screenshot', '--viewport', slashed(out)]]) } catch (err) { out2 = String(err.stdout ?? '') + String(err.message ?? '') }
   const auditLine = /^\[eval\] (.*)$/m.exec(out2)?.[1]
   try { result.findings = JSON.parse(auditLine) } catch { result.error = `the page check gave no list: ${String(auditLine).slice(0, 200)}` }
   if (fs.existsSync(out)) result.picture = out.replace(/\\/g, '/')

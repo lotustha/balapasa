@@ -146,7 +146,7 @@ export default function AddressesPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-bold text-slate-900 text-sm">{a.label}</p>
                         {a.isDefault && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-bg text-primary text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-bg text-primary text-[10px] font-bold mk:!bg-transparent mk:border mk:border-mk-line mk:!text-mk-ink">
                             <Star size={9} className="fill-primary" /> Default
                           </span>
                         )}
@@ -164,7 +164,7 @@ export default function AddressesPage() {
                     <button
                       onClick={() => setEditTarget(a)}
                       aria-label={`Edit ${a.label}`}
-                      className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary-bg rounded-lg transition-colors cursor-pointer shrink-0"
+                      className="p-1.5 text-slate-400 hover:text-primary hover:bg-primary-bg rounded-lg transition-colors cursor-pointer shrink-0 mk:w-11 mk:h-11 mk:-mt-2 mk:-mr-2 mk:inline-grid mk:place-items-center mk:p-0"
                     >
                       <Edit2 size={13} />
                     </button>
@@ -174,7 +174,7 @@ export default function AddressesPage() {
                     <button
                       onClick={() => setDefault(a.id)}
                       disabled={busyId === a.id}
-                      className="mt-3 w-full flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:border-primary hover:text-primary text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      className="mk:min-h-11 mt-3 w-full flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:border-primary hover:text-primary text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {busyId === a.id ? (
                         <><Loader2 size={11} className="animate-spin" /> Setting…</>

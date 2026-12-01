@@ -70,6 +70,14 @@ test('a state that needs data nobody has prepared yet is said so, not opened as 
   assert.ok(closed.note.length > 0)
 })
 
+test('the payment return page, which only redirects, is never opened as the page it sends to', () => {
+  for (const state of route('/checkout/verify').states) {
+    const prep = prepareState(route('/checkout/verify'), state)
+    assert.equal(prep.ready, false, state)
+    assert.match(prep.note, /redirect/)
+  }
+})
+
 test('an address whose pick is missing is not opened as some other page', () => {
   assert.equal(fillAddress('/products', '?category={category}', { category: 'bags' }), '/products?category=bags')
   assert.equal(fillAddress('/products', '?search={word}', { word: 'lamp shade' }), '/products?search=lamp%20shade')

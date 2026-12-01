@@ -101,8 +101,9 @@ export default function MarketHeader({ siteName, logoUrl, brandSplit, categories
         </div>
         <CategoryBar categories={categories} marketplace={marketplace} />
       </header>
-      {/* Product cards and the product page still open the drawer until their Marketplace forms
-          (Tasks 11, 14B) show "Added to cart" instead; without it an add would look like nothing. */}
+      {/* In Marketplace CartDrawer draws the "Added to cart" note (CartNote), not the drawer: a
+          non-silent add from a Classic part still rendered here (the wishlist, TrendingStack) needs
+          somewhere to show that it happened. */}
       <CartDrawer />
     </>
   )

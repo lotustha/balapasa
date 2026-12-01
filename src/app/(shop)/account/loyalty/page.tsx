@@ -192,7 +192,7 @@ export default function LoyaltyPage() {
             <div className="glass-card p-5 mt-4 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
               <div className="flex items-center justify-between mb-3">
                 <p className="text-xs font-extrabold text-slate-500 uppercase tracking-widest flex items-center gap-1.5"><Wallet size={13} /> Redeem for store credit</p>
-                <Link href="/account/store-credit" className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-0.5">Wallet <ArrowRight size={11} /></Link>
+                <Link href="/account/store-credit" className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-0.5 mk:min-h-11 mk:px-2 mk:-mr-2">Wallet <ArrowRight size={11} /></Link>
               </div>
 
               {canRedeem ? (

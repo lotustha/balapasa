@@ -167,7 +167,7 @@ function SubscriptionsContent() {
             </div>
             <p className="font-bold text-slate-700 text-sm">Sign in to view your subscriptions</p>
             <Link href="/login"
-              className="mt-5 inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white font-bold text-sm rounded-2xl hover:bg-primary-dark transition-colors cursor-pointer shadow-md shadow-primary/15">
+              className="mk:min-h-11 mt-5 inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white font-bold text-sm rounded-2xl hover:bg-primary-dark transition-colors cursor-pointer shadow-md shadow-primary/15">
               Sign In
             </Link>
           </div>
@@ -184,7 +184,7 @@ function SubscriptionsContent() {
               Subscription products you sign up for will appear here.
             </p>
             <Link href="/products"
-              className="mt-5 inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white font-bold text-sm rounded-2xl hover:bg-primary-dark transition-colors cursor-pointer shadow-md shadow-primary/15">
+              className="mk:min-h-11 mt-5 inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white font-bold text-sm rounded-2xl hover:bg-primary-dark transition-colors cursor-pointer shadow-md shadow-primary/15">
               Browse Products
             </Link>
           </div>

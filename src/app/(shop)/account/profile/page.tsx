@@ -7,6 +7,7 @@ import {
   ArrowLeft, User, Mail, Phone, Camera,
   Shield, Eye, EyeOff, Save, Loader2, AlertCircle, CheckCircle2,
 } from 'lucide-react'
+import { useTheme } from '@/components/theme/ThemeProvider'
 
 interface Profile {
   id: string
@@ -18,6 +19,10 @@ interface Profile {
 }
 
 export default function ProfilePage() {
+  // Marketplace ties each label to its field and names the icon buttons. Classic gains no
+  // attribute: every one below is undefined there, so React leaves it out.
+  const mk = useTheme().shell === 'marketplace'
+  const tie = (id: string) => (mk ? id : undefined)
   const [loading,  setLoading]   = useState(true)
   const [authed,   setAuthed]    = useState(false)
   const [profile,  setProfile]   = useState<Profile | null>(null)
@@ -187,7 +192,7 @@ export default function ProfilePage() {
                   onClick={() => fileRef.current?.click()}
                   disabled={uploading}
                   aria-label="Upload avatar"
-                  className="absolute -bottom-1.5 -right-1.5 w-7 h-7 bg-surface border border-slate-200 rounded-xl flex items-center justify-center shadow-sm hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50">
+                  className="mk:w-11 mk:h-11 mk:-bottom-3 mk:-right-3 absolute -bottom-1.5 -right-1.5 w-7 h-7 bg-surface border border-slate-200 rounded-xl flex items-center justify-center shadow-sm hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50">
                   {uploading ? <Loader2 size={12} className="animate-spin text-primary" /> : <Camera size={12} className="text-slate-500" />}
                 </button>
               </div>
@@ -207,10 +212,10 @@ export default function ProfilePage() {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Full Name</label>
+                <label htmlFor={tie('pf-name')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Full Name</label>
                 <div className="relative">
                   <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
+                  <input id={tie('pf-name')}
                     type="text" value={form.name}
                     onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                     placeholder="Your full name"
@@ -220,10 +225,10 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Email Address</label>
+                <label htmlFor={tie('pf-email')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Email Address</label>
                 <div className="relative">
                   <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
+                  <input id={tie('pf-email')}
                     type="email" value={profile.email} disabled
                     className="w-full pl-10 pr-4 py-3 rounded-xl text-sm border border-slate-200 bg-slate-100 text-slate-500 outline-none cursor-not-allowed"
                   />
@@ -232,10 +237,10 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Phone Number</label>
+                <label htmlFor={tie('pf-phone')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Phone Number</label>
                 <div className="relative">
                   <Phone size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
+                  <input id={tie('pf-phone')}
                     type="tel" inputMode="numeric" value={form.phone}
                     onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
                     placeholder="98XXXXXXXX"
@@ -271,8 +276,8 @@ export default function ProfilePage() {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Current Password</label>
-                <input
+                <label htmlFor={tie('pf-current')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Current Password</label>
+                <input id={tie('pf-current')}
                   type="password" value={currentPwd}
                   onChange={e => setCurrentPwd(e.target.value)}
                   placeholder="Required to change your password"
@@ -281,9 +286,9 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">New Password</label>
+                <label htmlFor={tie('pf-new')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">New Password</label>
                 <div className="relative">
-                  <input
+                  <input id={tie('pf-new')}
                     type={showPwd ? 'text' : 'password'} value={newPwd}
                     onChange={e => setNewPwd(e.target.value)}
                     placeholder="Min 8 characters"
@@ -292,7 +297,9 @@ export default function ProfilePage() {
                   />
                   <button
                     type="button" onClick={() => setShowPwd(s => !s)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                    aria-label={mk ? (showPwd ? 'Hide password' : 'Show password') : undefined}
+                    aria-pressed={mk ? showPwd : undefined}
+                    className="mk:right-0 mk:w-11 mk:h-11 mk:inline-grid mk:place-items-center absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                   >
                     {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>

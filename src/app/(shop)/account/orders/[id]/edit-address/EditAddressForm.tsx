@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Loader2, ArrowLeft, AlertCircle, CheckCircle } from 'lucide-react'
 import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
+import { useTheme } from '@/components/theme/ThemeProvider'
 
 interface Props {
   orderId: string
@@ -47,6 +48,7 @@ function decompose(initial: Props['initial']): NepalAddress {
 
 export default function EditAddressForm({ orderId, initial }: Props) {
   const router = useRouter()
+  const mk = useTheme().shell === 'marketplace'
   const [addr, setAddr]   = useState<NepalAddress>(() => decompose(initial))
   const [saving, setSaving] = useState(false)
   const [error,  setError]  = useState<string | null>(null)
@@ -97,7 +99,8 @@ export default function EditAddressForm({ orderId, initial }: Props) {
   return (
     <form onSubmit={submit} className="space-y-5">
       <div className="glass-card p-6">
-        <NepalAddressSelector value={addr} onChange={setAddr} />
+        {/* Marketplace ties the labels to their fields (idPrefix); Classic passes none, as before. */}
+        <NepalAddressSelector value={addr} onChange={setAddr} idPrefix={mk ? 'mk-ea-addr' : undefined} />
       </div>
 
       {error && (

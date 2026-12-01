@@ -83,6 +83,11 @@ const PREPARED = {
   },
   '/shop/[slug]': Object.fromEntries(['front', 'catalogue', 'collections', 'deals', 'closed', 'empty']
     .map(s => [s, { note: 'needs the seed shops\' templates and states (Tasks 6 and 15)' }])),
+  // The payment return address draws nothing: every request ends in a redirect (to the orders
+  // page, the subscriptions page or /checkout/failed), so the browser's page is another route's.
+  // /checkout/failed and the account pages are swept under their own names.
+  '/checkout/verify': Object.fromEntries(['waiting', 'notice']
+    .map(s => [s, { note: 'draws nothing: it only redirects (to /checkout/failed without a payment answer), so it is opened as that route' }])),
   '/cart': { empty: { localStorage: { balapasa_cart: '[]' } }, filled: { pick: 'plain', cart: true } },
   '/account/orders/[id]': {
     placed: { params: { id: 'seed-look-order-1' } }, shipped: { params: { id: 'seed-look-order-2' } },

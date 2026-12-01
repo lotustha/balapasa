@@ -182,7 +182,9 @@ export default function StoreFront(p: StoreFrontProps) {
               <section key={c.slug} className="mk-sf-coll" aria-labelledby={`sf-coll-${n}`}>
                 <SectionHead id={`sf-coll-${n}`} title={c.name} href={href({ category: c.slug })}
                   aside={<span className="mk-sf-n">{countText(c.count, 'product')}</span>} />
-                <div className="mk-sf-coll-grid">{c.products.map((product, i) => card(product, i, n === 0))}</div>
+                {/* Five products fill the wide form exactly (the lead's 2x2 and four beside it);
+                    with fewer the lead stays one row tall, so no hole opens beside it. */}
+                <div className={c.products.length < 5 ? 'mk-sf-coll-grid mk-sf-coll-few' : 'mk-sf-coll-grid'}>{c.products.map((product, i) => card(product, i, n === 0))}</div>
               </section>
             ))}
           </div>

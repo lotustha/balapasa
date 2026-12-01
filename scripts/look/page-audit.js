@@ -13,7 +13,7 @@
  *   no-alt           an img with no alt attribute (alt="" is a decorative picture and is fine)
  *   contrast         visible text under 4.5:1 against the solid colour behind it
  *   contrast-unknown text over a picture or gradient: the ratio cannot be measured, a person must look
- *   emoji            an emoji character in visible text
+ *   emoji            an emoji character in visible text (not inside [data-admin-text]: words an admin typed)
  *
  * It reports and changes nothing. With no document (a test evaluating this file in Node) it
  * hands back its copy of the rules instead; audit-rules.test.mjs holds that copy to
@@ -232,7 +232,9 @@
     if (text) {
       const size = parseFloat(s.fontSize)
       if (size < 12) add('small-text', el, `${size}px: "${text.slice(0, 40)}"`)
-      if (hasEmoji(text)) add('emoji', el, `"${text.slice(0, 40)}"`)
+      // Words an admin typed (the announcement strip, marked data-admin-text in Marketplace) are
+      // content, kept as written; the rule is about icons the layout draws.
+      if (hasEmoji(text) && !el.closest('[data-admin-text]')) add('emoji', el, `"${text.slice(0, 40)}"`)
       const fg = parseColor(s.color)
       const bg = background(el)
       if (!fg) continue
