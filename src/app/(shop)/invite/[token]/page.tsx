@@ -4,6 +4,50 @@ import AcceptInvite from '@/components/vendor/AcceptInvite'
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { previewInvite } from '@/lib/vendor/team'
+import { getActiveTheme } from '@/lib/theme/server'
+import { AuthCard } from '@/components/market/AuthCard'
+import { Btn } from '@/components/market/ui'
+
+type Invite = Awaited<ReturnType<typeof previewInvite>>
+
+function MarketInvite({ token, invite, email, returnTo }: { token: string; invite: Invite; email: string | null; returnTo: string }) {
+  if (!invite) {
+    return <AuthCard title="This invite link is not valid" lead={<p>Check that you opened the whole link from the email, or ask whoever invited you to send a new one.</p>} />
+  }
+  if (invite.used) {
+    return (
+      <AuthCard title="This invite has already been used" lead={<p>If that was you, your access is ready.</p>}>
+        <Btn href="/vendor" variant="primary" size="lg" block>Open the seller panel</Btn>
+      </AuthCard>
+    )
+  }
+  if (invite.expired) {
+    return <AuthCard title="This invite has expired" lead={<p>Ask {invite.vendorName} to send you a new one.</p>} />
+  }
+  const role = <p>You are invited as <b>{invite.roles}</b>.</p>
+  if (!email) {
+    return (
+      <AuthCard title={`Join ${invite.vendorName}`}
+        lead={<>{role}<p>Sign in as <b className="break-all">{invite.email}</b> to accept. If you do not have an account yet, create one with that address and open this link again.</p></>}>
+        <div className="mk-auth-acts">
+          <Btn href={`/login?returnTo=${encodeURIComponent(returnTo)}`} variant="primary" size="lg" block>Sign in</Btn>
+          <Btn href="/register" variant="secondary" block>Create account</Btn>
+        </div>
+      </AuthCard>
+    )
+  }
+  if (email.toLowerCase() !== invite.email.toLowerCase()) {
+    return (
+      <AuthCard title="This invite was sent to a different email address"
+        lead={<p>It is for <b className="break-all">{invite.email}</b>, and you are signed in as <b className="break-all">{email}</b>. Sign out, then sign in with the invited address.</p>} />
+    )
+  }
+  return (
+    <AuthCard title={`Join ${invite.vendorName}`} lead={role}>
+      <AcceptInvite token={token} vendorName={invite.vendorName} />
+    </AuthCard>
+  )
+}
 
 export const metadata: Metadata = { title: 'Team invite', robots: { index: false, follow: false } }
 export const dynamic = 'force-dynamic'
@@ -12,10 +56,14 @@ const linkButton = 'inline-flex items-center justify-center min-h-11 px-5 rounde
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
-  const [invite, user] = await Promise.all([previewInvite(token), getCurrentUser()])
+  const [invite, user, active] = await Promise.all([previewInvite(token), getCurrentUser(), getActiveTheme()])
   // The address is read from the profile, not the session token, which can be days old.
   const email = user ? (await prisma.profile.findUnique({ where: { id: user.sub }, select: { email: true } }))?.email ?? null : null
   const returnTo = `/invite/${token}`
+
+  // The Marketplace card: the sign-in card's shape, naming the shop that invites. The page is
+  // rendered per request already (force-dynamic). The Classic page below is unchanged.
+  if (active.theme.shell === 'marketplace') return <MarketInvite token={token} invite={invite} email={email} returnTo={returnTo} />
 
   let title: string
   let body: React.ReactNode

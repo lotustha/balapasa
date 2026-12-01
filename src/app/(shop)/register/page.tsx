@@ -8,9 +8,15 @@ import { useRouter } from 'next/navigation'
 import BrandText from '@/components/ui/BrandText'
 import { STORE_NAME } from '@/lib/config'
 import { returnAfterRegister } from '@/lib/catalog/pending-action'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace card: only that layout downloads it. The Classic page below is unchanged.
+const MarketRegister = dynamic(() => import('@/components/market/AuthCard').then(m => m.MarketRegister))
 
 export default function RegisterPage() {
   const router = useRouter()
+  const shell = useTheme().shell
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' })
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -54,6 +60,14 @@ export default function RegisterPage() {
     { key: 'email', label: 'Email', placeholder: 'you@email.com', type: 'email', icon: Mail },
     { key: 'phone', label: 'Phone', placeholder: '98XXXXXXXX', type: 'tel', icon: Phone },
   ]
+
+  // The same state and handler, drawn as the Marketplace card.
+  if (shell === 'marketplace') {
+    return (
+      <MarketRegister form={form} setField={setField} showPass={showPass} setShowPass={setShowPass}
+        loading={loading} error={error} onSubmit={handleSubmit} />
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center py-12 px-4">

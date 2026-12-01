@@ -8,6 +8,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import BrandText from '@/components/ui/BrandText'
 import { STORE_NAME } from '@/lib/config'
 import { safeReturnTo, afterLoginPath } from '@/lib/catalog/pending-action'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace card: only that layout downloads it. The Classic page below is unchanged.
+const MarketLogin = dynamic(() => import('@/components/market/AuthCard').then(m => m.MarketLogin))
+const AuthWait = dynamic(() => import('@/components/market/AuthCard').then(m => m.AuthWait))
 
 export default function LoginPage() {
   return (
@@ -18,6 +24,8 @@ export default function LoginPage() {
 }
 
 function LoginFallback() {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') return <AuthWait />
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center py-12 px-4">
       <Loader2 size={28} className="animate-spin text-primary" />
@@ -44,6 +52,7 @@ function LoginInner() {
   const [view,          setView]          = useState<'login' | 'forgot' | 'sent'>('login')
   const [forgotEmail,   setForgotEmail]   = useState('')
   const [forgotLoading, setForgotLoading] = useState(false)
+  const shell = useTheme().shell
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -71,6 +80,16 @@ function LoginInner() {
     }).catch(() => {})
     setView('sent')
     setForgotLoading(false)
+  }
+
+  // The same state and handlers, drawn as the Marketplace card.
+  if (shell === 'marketplace') {
+    return (
+      <MarketLogin view={view} setView={setView} email={email} setEmail={setEmail} password={password}
+        setPassword={setPassword} showPass={showPass} setShowPass={setShowPass} loading={loading} error={error}
+        forgotEmail={forgotEmail} setForgotEmail={setForgotEmail} forgotLoading={forgotLoading}
+        onSubmit={handleSubmit} onForgot={handleForgot} returnTo={returnTo} />
+    )
   }
 
   return (

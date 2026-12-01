@@ -81,7 +81,8 @@ export const SAMPLE_PICKS = {
   shop: 'seed-gadget-house',
   id: 'seed-look-order-1',
   orderId: 'seed-look-order-1',
-  token: 'seed-look-invite',
+  // The invite page accepts only a 64-hex token; this is sha256('seed-look-invite'), made by seed-look.mjs.
+  token: '80f618aef94553425aeeeb5e4a5d9ea4a8fc66630710a385d176d0190a6017d1',
   checkoutId: 'seed-look-checkout-1',
 }
 

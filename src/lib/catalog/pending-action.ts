@@ -52,6 +52,17 @@ export function peekReturnPath(storage: ActionStorage): string | null {
   return path
 }
 
+/**
+ * What the visitor was doing when sent to sign in, for the Marketplace sign-in card's note:
+ * the pending action's kind when it was left on exactly the page `returnTo` names, else null.
+ * The action is only read, never taken (the page it belongs to finishes it).
+ */
+export function pendingFor(storage: ActionStorage, returnTo: string | null): PendingAction['type'] | null {
+  const pending = peekReturnPath(storage)
+  if (pending === null || pending !== safeReturnTo(returnTo)) return null
+  return read(storage)?.type ?? null
+}
+
 /** The `returnTo` of the sign-in pages: a local path or nothing. (The login page's rule, unchanged.) */
 export function safeReturnTo(raw: string | null): string | null {
   if (!raw) return null

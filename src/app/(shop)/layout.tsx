@@ -6,6 +6,7 @@ import ToastFrame from '@/components/layout/ToastFrame'
 import ThemeProvider from '@/components/theme/ThemeProvider'
 import { getActiveTheme } from '@/lib/theme/server'
 import PreviewLookBand from '@/components/market/PreviewLookBand'
+import { SiteBrandProvider } from '@/components/market/SiteBrand'
 import FacebookPixel from '@/components/layout/FacebookPixel'
 import GoogleAnalytics from '@/components/layout/GoogleAnalytics'
 import CustomHeadCode from '@/components/layout/CustomHeadCode'
@@ -83,7 +84,10 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
         )}
         {/* Store announcement banner — sits below the floating navbar, in flow. */}
         <StoreBanner banner={settings.banner} />
-        {children}
+        {/* The Marketplace sign-in cards draw the store's own logo setting; Classic's tree is unchanged. */}
+        {market
+          ? <SiteBrandProvider value={{ siteName: settings.siteName, logoUrl: settings.logoUrl }}>{children}</SiteBrandProvider>
+          : children}
       </main>
       {/* Promotional popup — fixed overlay; self-suppresses on /checkout. */}
       <StorePopup popup={settings.popup} />

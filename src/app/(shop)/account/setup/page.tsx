@@ -3,6 +3,9 @@ import { AlertCircle, KeyRound } from 'lucide-react'
 import { verifyMagicToken } from '@/lib/magic-link'
 import { prisma } from '@/lib/prisma'
 import SetupPasswordForm from './SetupPasswordForm'
+import { getActiveTheme } from '@/lib/theme/server'
+import { AuthCard } from '@/components/market/AuthCard'
+import { Btn } from '@/components/market/ui'
 
 interface PageProps {
   searchParams: Promise<{ token?: string }>
@@ -12,14 +15,17 @@ export const dynamic = 'force-dynamic'
 
 export default async function AccountSetupPage({ searchParams }: PageProps) {
   const { token } = await searchParams
+  // The page is rendered per request already (force-dynamic), so it reads the layout here.
+  const market = (await getActiveTheme()).theme.shell === 'marketplace'
+  const Invalid = market ? MarketInvalidLink : InvalidLinkScreen
 
   if (!token) {
-    return <InvalidLinkScreen reason="No setup link found. Please use the link from your order confirmation." />
+    return <Invalid reason="No setup link found. Please use the link from your order confirmation." />
   }
 
   const payload = await verifyMagicToken(token)
   if (!payload) {
-    return <InvalidLinkScreen reason="This setup link is invalid or has expired (links last 7 days)." />
+    return <Invalid reason="This setup link is invalid or has expired (links last 7 days)." />
   }
 
   const profile = await prisma.profile.findUnique({
@@ -28,7 +34,19 @@ export default async function AccountSetupPage({ searchParams }: PageProps) {
   })
 
   if (!profile) {
-    return <InvalidLinkScreen reason="Account not found. Please contact support." />
+    return <Invalid reason="Account not found. Please contact support." />
+  }
+
+  // The Marketplace card: the sign-in card's shape, the same form state and request.
+  if (market) {
+    if (profile.password) {
+      return (
+        <AuthCard title="Already activated" lead={<p>Your account has already been set up. Sign in to continue shopping.</p>}>
+          <Btn href="/login" variant="primary" size="lg" block>Sign in</Btn>
+        </AuthCard>
+      )
+    }
+    return <SetupPasswordForm token={token} email={profile.email} name={profile.name} />
   }
 
   if (profile.password) {
@@ -78,6 +96,17 @@ export default async function AccountSetupPage({ searchParams }: PageProps) {
         <SetupPasswordForm token={token} email={profile.email} />
       </div>
     </div>
+  )
+}
+
+function MarketInvalidLink({ reason }: { reason: string }) {
+  return (
+    <AuthCard title="Link not valid" lead={<p>{reason}</p>}>
+      <div className="mk-auth-acts">
+        <Btn href="/login" variant="primary" size="lg" block>Sign in</Btn>
+        <Btn href="/" variant="secondary" block>Back to home</Btn>
+      </div>
+    </AuthCard>
   )
 }
 

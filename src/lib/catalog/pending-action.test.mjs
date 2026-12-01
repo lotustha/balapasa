@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PENDING_KEY, rememberAction, takeAction, peekReturnPath, safeReturnTo, returnAfterRegister, afterLoginPath,
+  PENDING_KEY, rememberAction, takeAction, peekReturnPath, safeReturnTo, returnAfterRegister, afterLoginPath, pendingFor,
 } from './pending-action.ts'
 
 function fakeStorage(initial = {}) {
@@ -111,4 +111,28 @@ test('after registering, the page returns to the shop only when an action is pen
   assert.equal(returnAfterRegister(s, '//evil.example'), '/account')
   // the action is still there for the button to take
   assert.deepEqual(takeAction(s, () => true), follow)
+})
+
+const save = { type: 'save', productId: 'p1', path: '/products/seed-look-part' }
+
+test('the sign-in note shows only when an action is pending for the page the visitor was sent from', () => {
+  const s = fakeStorage({ [PENDING_KEY]: JSON.stringify(follow) })
+  assert.equal(pendingFor(s, '/shop/seed-gadget-house'), 'follow')
+  assert.equal(pendingFor(s, '/cart'), null)
+  assert.equal(pendingFor(s, null), null)
+  assert.equal(pendingFor(s, '//evil.example'), null)
+  assert.equal(pendingFor(fakeStorage(), '/shop/seed-gadget-house'), null)
+  assert.equal(pendingFor(fakeStorage({ [PENDING_KEY]: JSON.stringify(save) }), '/products/seed-look-part'), 'save')
+})
+
+test('reading the note never takes the action', () => {
+  const s = fakeStorage({ [PENDING_KEY]: JSON.stringify(follow) })
+  pendingFor(s, '/shop/seed-gadget-house')
+  assert.equal(s.getItem(PENDING_KEY), JSON.stringify(follow))
+})
+
+test('a storage that refuses or holds garbage gives no note', () => {
+  const refusing = { getItem() { throw new Error('denied') }, setItem() {}, removeItem() {} }
+  assert.equal(pendingFor(refusing, '/x'), null)
+  assert.equal(pendingFor(fakeStorage({ [PENDING_KEY]: '{not json' }), '/x'), null)
 })

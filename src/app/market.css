@@ -2747,3 +2747,41 @@
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) button:disabled { opacity: 1; }
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-\[36px\] { min-height: 44px; }
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-[36px] { min-height: 44px; }
+
+/* Sign in, create an account, a new password, set a password, the team invite: a centred card,
+   420px at most, inside the layout's header and footer. Fields are the layout's (46px, 16px). */
+[data-shell="marketplace"] .mk-auth {
+  max-width: 420px;
+  margin: 20px auto 32px;
+  padding: 20px 16px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-auth { margin-top: 40px; padding: 28px 28px 24px; }
+}
+[data-shell="marketplace"] .mk-auth-wait { min-height: 460px; }
+[data-shell="marketplace"] .mk-auth-brand { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; font: 700 15px / 1.3 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-auth-brand img { width: 40px; height: 40px; flex: none; border-radius: var(--mk-r-md); object-fit: contain; }
+[data-shell="marketplace"] .mk-auth-h { margin: 0; font: 800 24px / 1.2 var(--th-font-heading); letter-spacing: -0.01em; }
+[data-shell="marketplace"] .mk-auth-lead { display: grid; gap: 8px; margin-top: 6px; color: var(--mk-muted); font-size: 15px; line-height: 1.5; }
+[data-shell="marketplace"] .mk-auth-lead b { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-auth-note { margin-top: 14px; }
+[data-shell="marketplace"] .mk-auth-form { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+[data-shell="marketplace"] .mk-auth > .mk-btn, [data-shell="marketplace"] .mk-auth > .mk-auth-acts { margin-top: 18px; }
+[data-shell="marketplace"] .mk-auth-acts { display: grid; gap: 8px; }
+[data-shell="marketplace"] .mk-auth-back { margin-top: 8px; }
+[data-shell="marketplace"] .mk-auth-err { padding: 10px 12px; border: 1px solid var(--mk-danger); border-radius: var(--mk-r-md); font-size: 14px; }
+[data-shell="marketplace"] .mk-pw { position: relative; display: flex; }
+[data-shell="marketplace"] .mk-pw .mk-input { padding-right: 52px; }
+[data-shell="marketplace"] .mk-pw .mk-ibtn { position: absolute; right: 1px; top: 1px; color: var(--th-ink); }
+[data-shell="marketplace"] .mk-auth-forgot { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; }
+[data-shell="marketplace"] .mk-auth-foot { display: grid; gap: 6px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--mk-line); font-size: 15px; }
+[data-shell="marketplace"] .mk-auth-link { color: var(--mk-accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-auth-small { color: var(--mk-muted); font-size: 13px; line-height: 1.45; }
+[data-shell="marketplace"] .mk-auth-terms { margin-top: 12px; text-align: center; }
+[data-shell="marketplace"] .mk-auth-ic { display: grid; place-items: center; width: 56px; height: 56px; margin: 18px 0 0; border-radius: var(--mk-r-md); background: var(--mk-tint); color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-auth-gift { margin-top: 18px; padding: 14px; border: 1.5px dashed var(--mk-line-strong); border-radius: var(--mk-r-md); text-align: center; }
+[data-shell="marketplace"] .mk-auth-code { margin: 4px 0; font: 800 22px / 1.2 var(--th-font-heading); letter-spacing: 0.06em; overflow-wrap: anywhere; }

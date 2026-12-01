@@ -2,9 +2,12 @@
 
 import { useState } from 'react'
 import { api, Button, ErrorNote } from '@/components/vendor/ui'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import { Btn } from '@/components/market/ui'
 
 /** The button that joins the signed-in invitee to the vendor, then opens that vendor's panel. */
 export default function AcceptInvite({ token, vendorName }: { token: string; vendorName: string }) {
+  const shell = useTheme().shell
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -19,6 +22,18 @@ export default function AcceptInvite({ token, vendorName }: { token: string; ven
       setError((e as Error).message)
       setBusy(false)
     }
+  }
+
+  // The Marketplace invite card: the same request, the layout's button and an announced error.
+  if (shell === 'marketplace') {
+    return (
+      <div className="mk-auth-form">
+        {error && <p role="alert" className="mk-error mk-auth-err">{error}</p>}
+        <Btn variant="primary" size="lg" block busy={busy} disabled={busy} onClick={accept}>
+          {busy ? `Joining ${vendorName}` : `Join ${vendorName}`}
+        </Btn>
+      </div>
+    )
   }
 
   return (

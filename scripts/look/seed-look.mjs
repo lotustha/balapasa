@@ -17,7 +17,7 @@
  *     that kind already: a subscription product (with a seed plan), a bundle (two parts), a product
  *     with a video (a local address, so no outside player loads) and a product on sale with
  *     maxPerCustomerOnSale 2 and a saleInitialStock;
- *   - a vendor invite with the token seed-look-invite, to SEED Vendor One, for a .invalid address.
+ *   - a vendor invite whose token is routes.mjs's SAMPLE_PICKS.token (64 hex, sha256 of 'seed-look-invite'), to SEED Vendor One, for a .invalid address.
  *
  * It writes the slugs to open for each kind (its own, or the existing product it found) to
  * .superpowers/sdd/2026-11-30-marketplace-look/look-picks.json, for the sweep.
@@ -45,6 +45,7 @@ import { createId } from '@paralleldrive/cuid2'
 import { useUtc } from '../daraz/utc.mjs'
 import { HOUSE_SHOP_SLUG } from '../daraz/catalog-rules.mjs'
 import { assertLocalOnly, databaseUrl } from '../vendor/local-only.mjs'
+import { SAMPLE_PICKS } from './routes.mjs'
 
 config({ path: '.env.local', quiet: true })
 assertLocalOnly('the look seed')
@@ -55,7 +56,8 @@ export const PICKS_FILE = path.join(SCRATCH, 'look-picks.json')
 
 export const CUSTOMER_EMAIL = 'seed-look-customer@example.invalid'
 const INVITEE = 'seed-look-invitee@example.invalid'
-const INVITE_TOKEN = 'seed-look-invite'
+// The invite page refuses anything but 64 hex characters, so the token is routes.mjs's pick (sha256 of 'seed-look-invite').
+const INVITE_TOKEN = SAMPLE_PICKS.token
 const PLAN = 'SEED Look Plan'
 const IMAGE = '/logo.png'
 const DAY = 86_400_000

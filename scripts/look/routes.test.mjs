@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ROUTES, routesFor, pageFiles, NOT_FOUND_PATH } from './routes.mjs'
+import { ROUTES, routesFor, pageFiles, NOT_FOUND_PATH, SAMPLE_PICKS } from './routes.mjs'
 
 const SHOP_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'app', '(shop)')
 const everything = { switchOn: true, signedIn: true, checkoutLive: true }
@@ -77,4 +77,8 @@ test('every [param] is given a concrete path', () => {
   assert.equal(at('/checkout/success/[orderId]'), '/checkout/success/order-2')
   assert.equal(at('/invite/[token]'), '/invite/t')
   assert.throws(() => routesFor(everything, { routes: [{ path: '/x/[nothing]', name: 'x', needs: 'none', states: ['plain'], phase: 'A' }] }), /nothing/)
+})
+
+test('the seed invite token has the shape the invite page accepts (64 hex), so the invite page opens its real states', () => {
+  assert.match(SAMPLE_PICKS.token, /^[a-f0-9]{64}$/)
 })

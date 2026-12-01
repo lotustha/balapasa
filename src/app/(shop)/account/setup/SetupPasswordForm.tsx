@@ -3,13 +3,21 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Eye, EyeOff, Loader2, AlertCircle, CheckCircle, Sparkles, Mail, Lock } from 'lucide-react'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace card: only that layout downloads it. The Classic form below is unchanged.
+const MarketSetup = dynamic(() => import('@/components/market/AuthCard').then(m => m.MarketSetup))
 
 interface Props {
   token: string
   email: string
+  /** The welcome line's name; given only by the Marketplace page, which draws the whole card here. */
+  name?: string | null
 }
 
-export default function SetupPasswordForm({ token, email }: Props) {
+export default function SetupPasswordForm({ token, email, name = null }: Props) {
+  const shell   = useTheme().shell
   const router  = useRouter()
   const [pw,        setPw]        = useState('')
   const [pw2,       setPw2]       = useState('')
@@ -43,6 +51,15 @@ export default function SetupPasswordForm({ token, email }: Props) {
       setError('Network error. Please check your connection.')
       setSubmitting(false)
     }
+  }
+
+  // The same state and request, drawn as the Marketplace card.
+  if (shell === 'marketplace') {
+    return (
+      <MarketSetup email={email} name={name} done={done} password={pw} setPassword={v => { setPw(v); setError('') }}
+        again={pw2} setAgain={v => { setPw2(v); setError('') }} busy={submitting} error={error}
+        onSubmit={handleSubmit} onAccount={() => router.push('/account')} onShop={() => router.push('/')} />
+    )
   }
 
   if (done) {

@@ -4,8 +4,15 @@ import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { CheckCircle2, KeyRound, Loader2 } from 'lucide-react'
+import dynamic from 'next/dynamic'
+import { useTheme } from '@/components/theme/ThemeProvider'
+
+// The Marketplace card: only that layout downloads it. The Classic page below is unchanged.
+const MarketReset = dynamic(() => import('@/components/market/AuthCard').then(m => m.MarketReset))
+const AuthWait = dynamic(() => import('@/components/market/AuthCard').then(m => m.AuthWait))
 
 function ResetForm() {
+  const shell = useTheme().shell
   const token = useSearchParams().get('token') ?? ''
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
@@ -30,6 +37,14 @@ function ResetForm() {
     } finally {
       setBusy(false)
     }
+  }
+
+  // The same state and check, drawn as the Marketplace card.
+  if (shell === 'marketplace') {
+    return (
+      <MarketReset token={token} done={done} password={password} setPassword={setPassword} again={again}
+        setAgain={setAgain} busy={busy} error={error} onSubmit={submit} />
+    )
   }
 
   const inputCls = 'w-full px-4 py-3 text-sm border border-slate-200 rounded-xl bg-surface text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10'
@@ -82,6 +97,10 @@ function ResetForm() {
 }
 
 export default function ResetPasswordPage() {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') {
+    return <Suspense fallback={<AuthWait />}><ResetForm /></Suspense>
+  }
   return (
     <div className="min-h-[70vh] bg-gray-50 flex items-center justify-center py-12 px-4">
       <div className="w-full max-w-md bg-surface rounded-3xl shadow-xl p-8">
