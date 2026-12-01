@@ -7,6 +7,9 @@ import { useCart, cartLineKey } from "@/context/CartContext";
 import { formatPrice, discountPercent } from "@/lib/utils";
 import { computeAutoDiscounts, type DiscountRule } from "@/lib/discounts";
 import { cartNotice } from "@/lib/catalog/shop-state";
+import dynamic from "next/dynamic";
+import { useTheme } from "@/components/theme/ThemeProvider";
+import { cartArrangement, MARKET_PACKAGES_BUILT, NO_SELLER_CHECKOUT_YET } from "@/lib/market/cart";
 import {
   ShoppingBag,
   Trash2,
@@ -28,6 +31,9 @@ const BASE_DELIVERY = 150;
 // Nepal standard VAT rate. Applied only to items whose product.isTaxable is
 // true — non-taxable products skip the VAT line at both cart and checkout.
 const VAT_RATE = 0.13;
+
+// The Marketplace cart: only that layout downloads it.
+const MarketCart = dynamic(() => import("@/components/market/MarketCart"));
 
 // Mock "you might also like"
 const SUGGESTED = [
@@ -75,6 +81,12 @@ const SUGGESTED = [
 
 export default function CartPage() {
   const { items, subtotal, removeItem, updateQty, clearCart } = useCart();
+  // Which body to draw: cartArrangement alone decides (src/lib/market/cart.ts).
+  const arrangement = cartArrangement({
+    shell: useTheme().shell,
+    hasSellerItems: NO_SELLER_CHECKOUT_YET,
+    packagesBuilt: MARKET_PACKAGES_BUILT,
+  });
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [freeThreshold, setFreeThreshold] = useState(5000);
   // Per-item flags pulled from the server so the cart matches checkout: VAT
@@ -123,10 +135,10 @@ export default function CartPage() {
     if (!v) return []
     // A shop closed for the day, or one not open for ordering yet: say which, not "taken off sale".
     const notice = cartNotice(v)
-    if (notice)                                              return [{ id: it.id, name: v.name || it.name, reason: notice }]
-    if (!v.active && !v.name)                                return [{ id: it.id, name: it.name, reason: 'No longer available' }]
-    if (!v.active)                                           return [{ id: it.id, name: v.name || it.name, reason: 'Was taken off sale' }]
-    if (v.trackInventory && v.stock < it.quantity)           return [{ id: it.id, name: v.name || it.name, reason: v.stock <= 0 ? 'Out of stock' : `Only ${v.stock} left` }]
+    if (notice)                                              return [{ id: it.id, key: cartLineKey(it), name: v.name || it.name, reason: notice }]
+    if (!v.active && !v.name)                                return [{ id: it.id, key: cartLineKey(it), name: it.name, reason: 'No longer available' }]
+    if (!v.active)                                           return [{ id: it.id, key: cartLineKey(it), name: v.name || it.name, reason: 'Was taken off sale' }]
+    if (v.trackInventory && v.stock < it.quantity)           return [{ id: it.id, key: cartLineKey(it), name: v.name || it.name, reason: v.stock <= 0 ? 'Out of stock' : `Only ${v.stock} left` }]
     return []
   })
 
@@ -144,6 +156,29 @@ export default function CartPage() {
     0,
   );
   const totalItems = items.reduce((s, i) => s + i.quantity, 0);
+
+  if (arrangement === "market-flat") {
+    return (
+      <MarketCart
+        items={items}
+        removeItem={removeItem}
+        updateQty={updateQty}
+        clearCart={clearCart}
+        subtotal={subtotal}
+        totalSavings={totalSavings}
+        autoDiscount={autoDiscount}
+        deliverySubsidy={deliverySubsidy}
+        vatAmount={vatAmount}
+        vatRate={VAT_RATE}
+        grandTotal={grandTotal}
+        toFreeDelivery={toFreeDelivery}
+        deliveryPct={deliveryPct}
+        freeThreshold={freeThreshold}
+        freeDeliveryUnlocked={deliveryFee === 0}
+        staleItems={staleItems}
+      />
+    );
+  }
 
   // ── Empty state ─────────────────────────────────────────────────────────────
   if (items.length === 0) {

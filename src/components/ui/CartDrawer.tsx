@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
+import { useTheme } from '@/components/theme/ThemeProvider'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { useCart, cartLineKey } from '@/context/CartContext'
@@ -12,7 +14,17 @@ import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight } from 'lucide-react'
 const OPEN_MS  = 420   // spring slide-in
 const CLOSE_MS = 320   // ease-in slide-out
 
+// The Marketplace layout shows the "Added to cart" note in the drawer's place; only that layout
+// downloads it.
+const CartNote = dynamic(() => import('@/components/market/CartNote'))
+
 export default function CartDrawer() {
+  const shell = useTheme().shell
+  if (shell === 'marketplace') return <CartNote />
+  return <ClassicCartDrawer />
+}
+
+function ClassicCartDrawer() {
   const { items, count, subtotal, isOpen, closeCart, removeItem, updateQty } = useCart()
   const pathname = usePathname()
   const unlockRef = useRef<ReturnType<typeof setTimeout> | null>(null)

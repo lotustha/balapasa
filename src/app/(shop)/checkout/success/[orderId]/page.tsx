@@ -6,6 +6,9 @@ import type { Metadata } from 'next'
 import { prisma } from '@/lib/prisma'
 import { formatPrice } from '@/lib/utils'
 import { verifyMagicToken } from '@/lib/magic-link'
+import { getActiveTheme } from '@/lib/theme/server'
+import { Btn, Notice, OutcomeCard } from '@/components/market/ui'
+import SummaryCard, { type SummaryRow } from '@/components/market/SummaryCard'
 
 // noindex is inherited from /checkout/layout.tsx; restated here so the
 // behaviour is grep-able and a refactor of the layout can't silently expose
@@ -50,6 +53,63 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
 
   const orderShort = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
   const itemCount  = order.items.reduce((s, i) => s + i.quantity, 0)
+
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    const rows: SummaryRow[] = [
+      { label: `Items (${itemCount})`, value: formatPrice(order.subtotal) },
+      { label: 'Delivery', value: order.deliveryCharge === 0 ? 'Free' : formatPrice(order.deliveryCharge) },
+    ]
+    if ((order.couponDiscount ?? 0) > 0) rows.push({ label: 'Promo code', value: `− ${formatPrice(order.couponDiscount ?? 0)}`, tone: 'save' })
+    return (
+      <div className="mk-wrap mk-after">
+        <OutcomeCard icon={CheckCircle} title="Order placed" code={orderShort}
+          actions={(
+            <>
+              <Btn variant="primary" href={`/track-order?id=${order.id}`} icon={<Package size={18} />}>Track this order</Btn>
+              <Btn href="/">Continue shopping</Btn>
+            </>
+          )}>
+          <p>Thank you, {order.name}. We will confirm your order shortly.</p>
+          {order.email && <p>The confirmation and receipt go to {order.email}.</p>}
+        </OutcomeCard>
+
+        {claimToken && (
+          <Notice tone="info" icon={KeyRound} title="Claim your account and 10% off your next order" className="mk-after-card"
+            actions={<Btn variant="primary" href={`/account/setup?token=${encodeURIComponent(claimToken)}`}>Claim my account</Btn>}>
+            <p>Your details are saved for next time. Set a password to get a one-time 10% off coupon, order tracking and a faster checkout.</p>
+            <p>The link works for 7 days. It is also sent to {order.email}.</p>
+          </Notice>
+        )}
+
+        <div className="mk-after-grid">
+          <SummaryCard id="mk-after-sum" title="Order details" rows={rows} total={formatPrice(order.total)}
+            before={(
+              <ul className="mk-cl" aria-label="Items in this order">
+                {order.items.map(item => (
+                  <li key={item.id} className="mk-cl-line">
+                    <span className="mk-cl-pic">{item.image && <Image src={item.image} alt="" fill sizes="72px" className="object-cover" />}</span>
+                    <div className="mk-cl-b">
+                      <span className="mk-cl-name">{item.name}</span>
+                      <p className="mk-cl-var">Quantity {item.quantity}</p>
+                    </div>
+                    <p className="mk-cl-total">{formatPrice(item.price * item.quantity)}</p>
+                  </li>
+                ))}
+              </ul>
+            )} />
+          <section className="mk-sum" aria-labelledby="mk-after-del">
+            <h2 id="mk-after-del" className="mk-sum-h">Delivery</h2>
+            <dl className="mk-after-dl">
+              <dt>Recipient</dt><dd>{order.name}, {order.phone}</dd>
+              <dt>Address</dt><dd>{order.address}</dd>
+              <dt>Delivery option</dt><dd>{order.shippingOption}</dd>
+            </dl>
+          </section>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen pt-6 pb-16 relative overflow-hidden"

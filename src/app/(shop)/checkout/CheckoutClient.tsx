@@ -30,6 +30,11 @@ import SaveMyInfoCheckbox from '@/components/checkout/SaveMyInfoCheckbox'
 import LoginPromptLink from '@/components/checkout/LoginPromptLink'
 import { matchBranchForAddress, rankBranches, type PndBranchLite } from '@/lib/pndBranchMatch'
 import { cartNotice } from '@/lib/catalog/shop-state'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import { cartArrangement, MARKET_PACKAGES_BUILT, NO_SELLER_CHECKOUT_YET, lineKey } from '@/lib/market/cart'
+
+// The Marketplace checkout: only that layout downloads it.
+const MarketCheckout = dynamic(() => import('@/components/market/MarketCheckout'))
 
 // PaymentMethod union lives in @/lib/features now; we import it as KnownPaymentMethod.
 
@@ -144,6 +149,12 @@ function savedToNepalAddress(addr: SavedAddress): NepalAddress {
 export default function CheckoutClient({ user, initialAddresses }: CheckoutClientProps) {
   const router = useRouter()
   const { items: cartItems, subtotal: cartSubtotal, clearCart, buyNowItem, clearBuyNow, syncPrices } = useCart()
+  // Which body to draw: cartArrangement alone decides (src/lib/market/cart.ts).
+  const arrangement = cartArrangement({
+    shell: useTheme().shell,
+    hasSellerItems: NO_SELLER_CHECKOUT_YET,
+    packagesBuilt: MARKET_PACKAGES_BUILT,
+  })
 
   const isBuyNow      = buyNowItem !== null
   const hasCartItems  = cartItems.length > 0
@@ -766,6 +777,117 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
   // Suppress unused-var warning for cartSubtotal (kept for future use)
   void cartSubtotal
+
+  if (arrangement === 'market-flat') {
+    // The same figures and rules as the Classic body below, handed to the Marketplace drawing.
+    const taxableTotal = items.reduce((s, i) => (taxableFlags[i.id] ? s + (i.salePrice ?? i.price) * i.quantity : s), 0)
+    const stale = items.flatMap(it => {
+      const v = cartValidity[it.id]
+      if (!v) return []
+      const notice = cartNotice(v)
+      const key = lineKey(it)
+      if (notice) return [{ key, name: v.name || it.name, reason: notice }]
+      if (!v.active && !v.name) return [{ key, name: it.name, reason: 'No longer available' }]
+      if (!v.active) return [{ key, name: v.name || it.name, reason: 'Was taken off sale' }]
+      if (v.trackInventory && v.stock < it.quantity) return [{ key, name: v.name || it.name, reason: v.stock <= 0 ? 'Out of stock' : `Only ${v.stock} left` }]
+      return []
+    })
+    return (
+      <MarketCheckout
+        user={user}
+        isEmpty={isEmpty}
+        items={items}
+        stale={stale}
+        checkoutError={checkoutError}
+        dismissError={() => setCheckoutError('')}
+        quick={isBuyNow ? {
+          item: buyNowItem!,
+          cartLines: cartItems.length,
+          cartTotal: cartItems.reduce((s, i) => s + (i.salePrice ?? i.price) * i.quantity, 0) + (buyNowItem!.salePrice ?? buyNowItem!.price) * buyNowItem!.quantity,
+          mode: checkoutMode,
+          setMode: setCheckoutMode,
+          cancel: () => { clearBuyNow(); router.push('/cart') },
+        } : null}
+        savedAddresses={savedAddresses}
+        selectedSavedId={selectedSavedId}
+        isAddingNew={isAddingNew}
+        selectSavedAddress={selectSavedAddress}
+        startAddNew={startAddNew}
+        startEdit={startEdit}
+        deleteSaved={deleteSaved}
+        recipientName={recipientName}
+        setName={setName}
+        recipientPhone={recipientPhone}
+        setPhone={setPhone}
+        recipientEmail={recipientEmail}
+        setEmail={setEmail}
+        loginHref={`/login?returnTo=${encodeURIComponent('/checkout')}`}
+        address={address}
+        handleAddressChange={handleAddressChange}
+        handleAddressComplete={handleAddressComplete}
+        deliveryNote={deliveryNote}
+        setDeliveryNote={setDeliveryNote}
+        deliveryMode={deliveryMode}
+        deliveryEnabled={deliveryEnabled}
+        options={options}
+        selectedOption={selectedOption}
+        setSelected={setSelected}
+        shippingLoading={shippingLoading}
+        shippingError={shippingError}
+        retryCoverage={() => fetchCoverage(address)}
+        freeDelivery={freeDelivery}
+        freeThreshold={FREE_DELIVERY_THRESHOLD}
+        allItemsFree={allItemsFree}
+        providerName={o => (PROVIDER_META[o.provider] ?? PROVIDER_META.COURIER).badge}
+        etaText={o => {
+          if (!(o.dropoff_eta > 0)) return null
+          const { secs, packMins, weatherMins, trafficMins, lateNote } = etaAfterConfirm(o.dropoff_eta, weatherData?.destination ?? null)
+          const extras = [
+            packMins > 0 ? `${packMins} min packing` : '',
+            trafficMins > 0 ? `${trafficMins} min traffic` : '',
+            weatherMins > 0 ? `${weatherMins} min weather` : '',
+          ].filter(Boolean).join(', ')
+          return { range: etaRangeLabel(secs), extras, late: lateNote }
+        }}
+        paymentMethods={ALL_PAYMENT_OPTS.filter(o => enabledPaymentMethods.includes(o.value))}
+        payment={payment}
+        setPayment={setPayment}
+        saveInfo={saveInfo}
+        setSaveInfo={setSaveInfo}
+        coupon={coupon}
+        setCoupon={v => { setCoupon(v); setCouponError('') }}
+        couponApplied={couponApplied}
+        couponError={couponError}
+        couponDiscount={couponDiscount}
+        couponValidating={couponValidating}
+        applyCoupon={applyCoupon}
+        removeCoupon={removeCoupon}
+        giftCard={giftCard}
+        setGiftCard={v => { setGiftCard(v); setGiftCardError('') }}
+        giftCardApplied={giftCardApplied}
+        giftCardError={giftCardError}
+        giftCardBalance={giftCardBalance}
+        giftCardDiscount={giftCardDiscount}
+        giftCardValidating={giftCardValidating}
+        applyGiftCard={applyGiftCard}
+        removeGiftCard={removeGiftCard}
+        storeCreditBalance={storeCreditBalance}
+        useStoreCredit={useStoreCredit}
+        toggleStoreCredit={() => { if (storeCreditEligible) setUseStoreCredit(v => !v) }}
+        storeCreditEligible={storeCreditEligible}
+        storeCreditUsed={storeCreditUsed}
+        subtotal={subtotal}
+        autoDiscount={autoDiscount}
+        deliverySubsidy={deliverySubsidy}
+        rawDelivery={rawDelivery}
+        vatAmount={taxableTotal > 0 ? Math.round(taxableTotal - taxableTotal / 1.13) : 0}
+        total={total}
+        totalKnown={deliveryMode === 'FREE' || !!selectedOption}
+        placing={placing}
+        onSubmit={handleSubmit}
+      />
+    )
+  }
 
   if (isEmpty) {
     return (

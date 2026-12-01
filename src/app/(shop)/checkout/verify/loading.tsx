@@ -1,6 +1,18 @@
 import { Loader2 } from 'lucide-react'
+import { getActiveTheme } from '@/lib/theme/server'
+import { OutcomeCard } from '@/components/market/ui'
 
-export default function VerifyLoading() {
+export default async function VerifyLoading() {
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    return (
+      <div className="mk-wrap mk-after" role="status">
+        <OutcomeCard icon={Loader2} tone="wait" title="Checking your payment" busy>
+          <p>Please wait while the payment is confirmed. Do not close this window.</p>
+        </OutcomeCard>
+      </div>
+    )
+  }
   return (
     <div
       className="min-h-[70vh] flex items-center justify-center p-4"

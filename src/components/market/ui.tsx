@@ -373,3 +373,34 @@ export function Pager({ page, pages, hrefFor, label = 'Pages' }: {
     </nav>
   )
 }
+
+// ── After checkout ───────────────────────────────────────────────────────────
+
+/**
+ * The pages after checkout: a centred card, an icon and a heading that say the same thing ("Order
+ * placed" with a tick, "Payment did not go through" with a cross), the order code, a sentence,
+ * and the next step as buttons.
+ */
+export function OutcomeCard({ icon: Icon, tone = 'ok', title, code, children, actions, busy }: {
+  icon: LucideIcon
+  tone?: 'ok' | 'bad' | 'wait'
+  title: string
+  /** The order code, when there is one. */
+  code?: string
+  children?: ReactNode
+  actions?: ReactNode
+  /** A waiting screen: announced as busy. */
+  busy?: boolean
+}) {
+  return (
+    <div className="mk-out" aria-busy={busy || undefined}>
+      <span className={cx('mk-out-ic', tone === 'ok' && 'mk-out-ok', tone === 'bad' && 'mk-out-bad')} aria-hidden="true">
+        <Icon size={32} strokeWidth={2} />
+      </span>
+      <h1 className="mk-out-title">{title}</h1>
+      {code && <p className="mk-out-code">Order <b>{code}</b></p>}
+      {children && <div className="mk-out-text">{children}</div>}
+      {actions && <div className="mk-out-act">{actions}</div>}
+    </div>
+  )
+}

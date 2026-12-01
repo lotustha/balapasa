@@ -2319,3 +2319,238 @@
 @media (min-width: 1280px) {
   [data-shell="marketplace"] .mk-shops-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+
+/* The cart, the checkout and the pages after it, in their single-seller form (Task 17):
+   MarketCart.tsx, MarketCheckout.tsx, CartLines.tsx, SummaryCard.tsx, OutcomeCard in ui.tsx. */
+@media (max-width: 1023.98px) {
+  /* Phone and tablet: the cart and the checkout end at the action bar, without the footer. */
+  [data-shell="marketplace"]:has([data-mk-nofoot]) .mk-ft { display: none; }
+}
+[data-shell="marketplace"] .mk-cart,
+[data-shell="marketplace"] .mk-co,
+[data-shell="marketplace"] .mk-after { padding-block: 16px 28px; color: var(--th-ink); }
+[data-shell="marketplace"] .mk-cart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+[data-shell="marketplace"] .mk-cart-count { margin: 2px 0 0; color: var(--mk-muted); font-size: 14px; }
+[data-shell="marketplace"] .mk-cart-empty { margin-top: 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); }
+[data-shell="marketplace"] .mk-cart-sec { margin-top: 20px; }
+[data-shell="marketplace"] .mk-cart-free {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--mk-tint-line);
+  border-radius: var(--mk-r-md);
+  background: var(--mk-tint);
+  font-size: 14px;
+}
+[data-shell="marketplace"] .mk-cart-free p { display: flex; align-items: flex-start; gap: 8px; margin: 0; }
+[data-shell="marketplace"] .mk-cart-free svg { flex: none; margin-top: 1px; }
+[data-shell="marketplace"] .mk-cart-bar { display: block; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--th-surface); border: 1px solid var(--mk-line); overflow: hidden; }
+[data-shell="marketplace"] .mk-cart-bar > span { display: block; height: 100%; background: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-cart-stale { margin-top: 12px; }
+[data-shell="marketplace"] .mk-cart-stale p { margin: 6px 0 0; }
+[data-shell="marketplace"] .mk-cart-stale-list { margin: 6px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-cart-stale-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding-block: 4px; }
+[data-shell="marketplace"] .mk-cart-grid,
+[data-shell="marketplace"] .mk-co-grid,
+[data-shell="marketplace"] .mk-after-grid { display: grid; gap: 14px; margin-top: 12px; }
+[data-shell="marketplace"] .mk-cart-grid > *,
+[data-shell="marketplace"] .mk-co-grid > *,
+[data-shell="marketplace"] .mk-after-grid > * { min-width: 0; }
+[data-shell="marketplace"] .mk-cart-card { border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); overflow: hidden; }
+
+/* Cart lines: picture 72px, the line's words, its total on the right from 640px. */
+[data-shell="marketplace"] .mk-cl { margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-cl-line {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--mk-line);
+}
+[data-shell="marketplace"] .mk-cl-line:last-child { border-bottom: 0; }
+[data-shell="marketplace"] .mk-cl-pic { position: relative; display: block; width: 72px; height: 72px; border-radius: var(--mk-r-sm); overflow: hidden; background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-cl-b { min-width: 0; }
+[data-shell="marketplace"] .mk-cl-name { display: inline-block; color: var(--th-ink); font-weight: 600; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; }
+[data-shell="marketplace"] a.mk-cl-name { padding-block: 12px; margin-block: -12px; }
+[data-shell="marketplace"] a.mk-cl-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-cl-var { margin: 2px 0 0; color: var(--mk-muted); font-size: 13px; }
+[data-shell="marketplace"] .mk-cl-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 4px 0 0; }
+[data-shell="marketplace"] .mk-cl-f { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
+[data-shell="marketplace"] .mk-cl-act { display: inline-flex; gap: 2px; margin-right: -6px; }
+[data-shell="marketplace"] .mk-cl-total { display: none; margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-cl-line { grid-template-columns: 72px minmax(0, 1fr) auto; }
+  [data-shell="marketplace"] .mk-cl-total { display: block; }
+}
+
+/* The order summary card. */
+[data-shell="marketplace"] .mk-sum { padding: 14px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); color: var(--th-ink); }
+[data-shell="marketplace"] .mk-sum-h { margin: 0 0 8px; font: 700 17px / 1.3 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-sum-intro { margin: -4px 0 8px; color: var(--mk-muted); font-size: 14px; }
+[data-shell="marketplace"] .mk-sum .mk-cl { margin-inline: -14px; border-block: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-sum-rows { margin: 10px 0 0; font-size: 14px; }
+[data-shell="marketplace"] .mk-sum-row { display: flex; justify-content: space-between; gap: 12px; padding-block: 4px; }
+[data-shell="marketplace"] .mk-sum-row dt { min-width: 0; }
+[data-shell="marketplace"] .mk-sum-row dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-sum-save dd { color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-sum-muted dd { color: var(--mk-muted); font-weight: 500; }
+[data-shell="marketplace"] .mk-sum-small { color: var(--mk-muted); font-size: 13px; }
+[data-shell="marketplace"] .mk-sum-tot { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--mk-line); font-size: 16px; }
+[data-shell="marketplace"] .mk-sum-tot dt,
+[data-shell="marketplace"] .mk-sum-tot dd { font-weight: 800; }
+[data-shell="marketplace"] .mk-sum-go { margin-top: 14px; }
+[data-shell="marketplace"] .mk-sum-back { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; margin-top: 4px; color: var(--mk-accent-text); font-weight: 600; font-size: 14px; text-decoration: none; }
+[data-shell="marketplace"] .mk-sum-back:hover { text-decoration: underline; }
+
+/* Checkout: numbered sections, radios, the closed summary on a phone. */
+[data-shell="marketplace"] .mk-co-form { display: grid; gap: 12px; min-width: 0; }
+[data-shell="marketplace"] .mk-co-sec { min-width: 0; padding: 14px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); scroll-margin-top: calc(var(--mk-head) + 12px); }
+[data-shell="marketplace"] .mk-co-sec:focus { outline: none; }
+[data-shell="marketplace"] .mk-co-step { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+[data-shell="marketplace"] .mk-co-n { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--th-ink); color: var(--th-surface); font: 700 13px / 1 var(--th-font-body); }
+[data-shell="marketplace"] .mk-co-h { flex: 1; min-width: 0; margin: 0; font: 700 17px / 1.3 var(--th-font-heading); color: var(--th-ink); }
+[data-shell="marketplace"] .mk-co-aside { flex: none; }
+[data-shell="marketplace"] .mk-co-sub { color: var(--mk-muted); font-size: 13px; line-height: 1.4; }
+[data-shell="marketplace"] .mk-co-fields { display: grid; gap: 12px; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-co-fields { grid-template-columns: 1fr 1fr; }
+  [data-shell="marketplace"] .mk-co-wide { grid-column: 1 / -1; }
+}
+[data-shell="marketplace"] .mk-co-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--mk-accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] .mk-co-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0; font-size: 14px; }
+[data-shell="marketplace"] p.mk-co-row { justify-content: flex-start; }
+[data-shell="marketplace"] .mk-co-note { min-height: 96px; resize: vertical; }
+[data-shell="marketplace"] .mk-co-opts { display: grid; gap: 10px; }
+[data-shell="marketplace"] .mk-co-opts > p { margin: 0; }
+[data-shell="marketplace"] .mk-co-radios { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+[data-shell="marketplace"] .mk-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--mk-line-strong);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-radio input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--th-ink); cursor: pointer; }
+[data-shell="marketplace"] .mk-radio:has(input:checked) { border-color: var(--th-ink); box-shadow: inset 0 0 0 1px var(--th-ink); }
+[data-shell="marketplace"] .mk-radio:has(input:focus-visible) { outline: 2px solid var(--th-ink); outline-offset: 2px; }
+[data-shell="marketplace"] .mk-radio > span:first-of-type { flex: 1; min-width: 0; }
+[data-shell="marketplace"] .mk-radio > svg { flex: none; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-co-price { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+[data-shell="marketplace"] .mk-co-price s { display: block; color: var(--mk-muted); font-weight: 500; font-size: 13px; }
+[data-shell="marketplace"] .mk-co-err { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--mk-warn-line); border-radius: var(--mk-r-md); background: var(--mk-warn-bg); color: var(--mk-warn-fg); font-size: 14px; }
+[data-shell="marketplace"] .mk-co-err > span { flex: 1; min-width: 12ch; }
+[data-shell="marketplace"] .mk-co-quick { display: grid; gap: 8px; margin: 12px 0 0; padding: 14px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); min-width: 0; }
+[data-shell="marketplace"] .mk-co-quick legend { float: left; width: 100%; margin-bottom: 4px; }
+[data-shell="marketplace"] .mk-co-quick > .mk-btn { justify-self: start; }
+[data-shell="marketplace"] .mk-co-save { align-items: flex-start; }
+[data-shell="marketplace"] .mk-co-save input { margin-top: 2px; }
+[data-shell="marketplace"] .mk-co-codes { display: grid; gap: 10px; margin-top: 12px; }
+[data-shell="marketplace"] .mk-co-code { display: flex; align-items: flex-start; gap: 8px; }
+[data-shell="marketplace"] .mk-co-code .mk-field { flex: 1; min-width: 0; }
+[data-shell="marketplace"] .mk-co-code > .mk-btn { flex: none; margin-top: 24px; }
+[data-shell="marketplace"] .mk-co-applied { display: flex; align-items: center; gap: 8px; margin: 0; padding-left: 12px; border: 1px solid var(--mk-tint-line); border-radius: var(--mk-r-md); background: var(--mk-tint); font-size: 14px; }
+[data-shell="marketplace"] .mk-co-applied > span { flex: 1; min-width: 0; }
+[data-shell="marketplace"] .mk-co-credit { align-items: flex-start; }
+[data-shell="marketplace"] .mk-co-credit input { margin-top: 2px; }
+[data-shell="marketplace"] .mk-co-credit svg { flex: none; margin-top: 1px; }
+[data-shell="marketplace"] .mk-co-why { margin: 14px 0 8px; }
+[data-shell="marketplace"] .mk-co-foot { margin: 10px 0 0; }
+[data-shell="marketplace"] .mk-co-sumd { margin-top: 12px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); }
+[data-shell="marketplace"] .mk-co-sumd > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-co-sumd > summary::-webkit-details-marker { display: none; }
+[data-shell="marketplace"] .mk-co-sumd > summary::after { content: "+"; margin-left: auto; font-size: 20px; font-weight: 600; line-height: 1; }
+[data-shell="marketplace"] .mk-co-sumd[open] > summary::after { content: "\2212"; }
+[data-shell="marketplace"] .mk-co-sumd-in { padding: 0 14px 14px; }
+[data-shell="marketplace"] .mk-co-sumd-in > .mk-cl { margin-inline: -14px; border-block: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-co-sum-flat { margin-top: 12px; padding: 0; border: 0; }
+[data-shell="marketplace"] .mk-co-alert {
+  position: fixed;
+  z-index: 45;
+  top: calc(var(--mk-head) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(560px, calc(100% - 32px));
+  padding: 10px 6px 10px 14px;
+  border: 1px solid var(--mk-warn-line);
+  border-radius: var(--mk-r-md);
+  background: var(--mk-warn-bg);
+  color: var(--mk-warn-fg);
+  font-size: 14px;
+}
+[data-shell="marketplace"] .mk-co-alert > svg { flex: none; margin-top: 2px; }
+[data-shell="marketplace"] .mk-co-alert > div { flex: 1; }
+[data-shell="marketplace"] .mk-co-alert p { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-cart,
+  [data-shell="marketplace"] .mk-co,
+  [data-shell="marketplace"] .mk-after { padding-top: 24px; }
+  [data-shell="marketplace"] .mk-cart .mk-res-title,
+  [data-shell="marketplace"] .mk-co .mk-res-title { font-size: 30px; }
+  [data-shell="marketplace"] .mk-cart-grid,
+  [data-shell="marketplace"] .mk-co-grid { grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+  [data-shell="marketplace"] .mk-cart-sum,
+  [data-shell="marketplace"] .mk-co-side { position: sticky; top: calc(var(--mk-head) + 16px); }
+  [data-shell="marketplace"] .mk-co-side .mk-sum .mk-cl { max-height: 280px; overflow-y: auto; }
+  [data-shell="marketplace"] .mk-after-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+
+/* The pages after checkout: one centred card. */
+[data-shell="marketplace"] .mk-out {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+  margin: 8px auto 0;
+  padding: 28px 18px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+  text-align: center;
+}
+[data-shell="marketplace"] .mk-out-ic { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--mk-sunk); color: var(--th-ink); }
+[data-shell="marketplace"] .mk-out-ok { background: var(--mk-tint); color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-out-bad { background: var(--mk-warn-bg); color: var(--mk-warn-fg); }
+[data-shell="marketplace"] .mk-out-title { margin: 4px 0 0; color: var(--th-ink); font: 800 22px / 1.25 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-out-code { margin: 0; color: var(--mk-muted); font-size: 14px; }
+[data-shell="marketplace"] .mk-out-code b { color: var(--th-ink); font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-out-text { max-width: 44ch; color: var(--th-ink); font-size: 15px; line-height: 1.5; }
+[data-shell="marketplace"] .mk-out-text p { margin: 0; }
+[data-shell="marketplace"] .mk-out-text p:not(:first-child) { margin-top: 4px; color: var(--mk-muted); font-size: 14px; }
+[data-shell="marketplace"] .mk-out-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+[data-shell="marketplace"] .mk-after-card { max-width: 720px; margin: 14px auto 0; }
+[data-shell="marketplace"] .mk-after-card p { margin: 4px 0 0; }
+[data-shell="marketplace"] .mk-after-grid { max-width: 960px; margin-inline: auto; }
+[data-shell="marketplace"] .mk-after-dl { display: grid; gap: 2px; margin: 0; font-size: 14px; }
+[data-shell="marketplace"] .mk-after-dl dt { margin-top: 8px; color: var(--mk-muted); font-size: 13px; font-weight: 600; }
+[data-shell="marketplace"] .mk-after-dl dt:first-child { margin-top: 0; }
+[data-shell="marketplace"] .mk-after-dl dd { margin: 0; overflow-wrap: anywhere; }
+
+/* The address picker inside the checkout is the shared one (NepalAddressSelector); in this layout
+   its small and faint words are brought up to 12px and to the muted token, which holds 4.5:1. */
+[data-shell="marketplace"] #mk-co-address .text-slate-300,
+[data-shell="marketplace"] #mk-co-address .text-slate-400,
+[data-shell="marketplace"] #mk-co-address .text-slate-500 { color: var(--mk-muted); }
+[data-shell="marketplace"] #mk-co-address .text-\[9px\],
+[data-shell="marketplace"] #mk-co-address .text-\[10px\],
+[data-shell="marketplace"] #mk-co-address .text-\[11px\] { font-size: 12px; }
+[data-shell="marketplace"] #mk-co-address button:disabled { opacity: 1; }
+[data-shell="marketplace"] #mk-co-address button:disabled * { opacity: 1; color: var(--mk-muted); }

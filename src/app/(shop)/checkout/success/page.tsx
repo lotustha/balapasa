@@ -1,9 +1,22 @@
 import Link from 'next/link'
 import { CheckCircle, ArrowRight } from 'lucide-react'
+import { getActiveTheme } from '@/lib/theme/server'
+import { Btn, OutcomeCard } from '@/components/market/ui'
 
 // Fallback success page when no orderId is in the URL (rare — only if the
 // redirect from checkout lost the order ID for some reason).
-export default function CheckoutSuccessFallback() {
+export default async function CheckoutSuccessFallback() {
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    return (
+      <div className="mk-wrap mk-after">
+        <OutcomeCard icon={CheckCircle} title="Order placed"
+          actions={<><Btn variant="primary" href="/account/orders">See your orders</Btn><Btn href="/">Continue shopping</Btn></>}>
+          <p>Thank you. We will confirm your order shortly.</p>
+        </OutcomeCard>
+      </div>
+    )
+  }
   return (
     <div className="min-h-[70vh] flex items-center justify-center p-4"
       style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-4) 100%)' }}>

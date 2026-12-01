@@ -1,5 +1,7 @@
 import Link from 'next/link'
 import { XCircle, ArrowLeft, RefreshCw } from 'lucide-react'
+import { getActiveTheme } from '@/lib/theme/server'
+import { Btn, OutcomeCard } from '@/components/market/ui'
 
 const REASON_MESSAGES: Record<string, string> = {
   missing_data:       'Payment data was not received.',
@@ -12,12 +14,30 @@ const REASON_MESSAGES: Record<string, string> = {
   Refunded:           'Payment was refunded.',
 }
 
-export default function CheckoutFailedPage({
+export default async function CheckoutFailedPage({
   searchParams,
 }: {
-  searchParams: { reason?: string }
+  searchParams: Promise<{ reason?: string | string[] }>
 }) {
-  const reason = searchParams?.reason ?? ''
+  const { theme } = await getActiveTheme()
+  if (theme.shell === 'marketplace') {
+    // searchParams is a Promise in this Next.js; the Marketplace page reads it as one. The Classic
+    // page below keeps its old reading of it as a plain object, which finds no reason (an existing
+    // defect left alone: Classic always shows the general sentence).
+    const sp = await searchParams
+    const raw = Array.isArray(sp?.reason) ? sp.reason[0] : sp?.reason
+    const why = raw ? REASON_MESSAGES[raw] : undefined
+    return (
+      <div className="mk-wrap mk-after">
+        <OutcomeCard icon={XCircle} tone="bad" title="Payment did not go through"
+          actions={<><Btn variant="primary" href="/checkout" icon={<RefreshCw size={18} />}>Try again</Btn><Btn href="/cart">Back to cart</Btn></>}>
+          <p>{why ?? 'Something went wrong with the payment.'}</p>
+          <p>Your cart is kept. No charge was made.</p>
+        </OutcomeCard>
+      </div>
+    )
+  }
+  const reason = (searchParams as unknown as { reason?: string })?.reason ?? ''
   const message = REASON_MESSAGES[reason] ?? 'Something went wrong with your payment.'
 
   return (

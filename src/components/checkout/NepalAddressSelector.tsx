@@ -30,11 +30,17 @@ interface Props {
   value:       NepalAddress
   onChange:    (addr: NepalAddress) => void
   onComplete?: (addr: NepalAddress) => void
+  /**
+   * Ties the three text fields to their labels (`<prefix>-landmark`, `-street`, `-tole`). Only
+   * the Marketplace checkout passes it; without it nothing gains an id or a for, as before.
+   */
+  idPrefix?: string
 }
 
 const PROVINCES = NEPAL_PROVINCES.map(p => p.name)
 
-export default function NepalAddressSelector({ value, onChange, onComplete }: Props) {
+export default function NepalAddressSelector({ value, onChange, onComplete, idPrefix }: Props) {
+  const fid = (name: string) => (idPrefix ? `${idPrefix}-${name}` : undefined)
   const districts      = value.province ? getDistricts(value.province).map(d => d.name) : []
   const municipalities = (value.province && value.district)
     ? getMunicipalities(value.province, value.district).map(m => m.name)
@@ -159,11 +165,12 @@ export default function NepalAddressSelector({ value, onChange, onComplete }: Pr
           placeholder={value.district ? 'Select Municipality' : 'Select District first'}
           disabled={!value.district} />
         <div>
-          <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+          <label htmlFor={fid('landmark')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
             Landmark
             <span className="ml-2 text-slate-300 font-normal normal-case text-[10px]">optional · helps the rider find you</span>
           </label>
           <input
+            id={fid('landmark')}
             type="text"
             value={value.landmark ?? ''}
             onChange={e => set('landmark', e.target.value)}
@@ -182,12 +189,13 @@ export default function NepalAddressSelector({ value, onChange, onComplete }: Pr
       <div className="grid sm:grid-cols-2 gap-4" style={{ overflow: 'visible' }}>
         {/* Street / Road */}
         <div>
-          <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+          <label htmlFor={fid('street')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
             Street / Road
             <span className="ml-1 text-red-400">*</span>
           </label>
           <div className="relative">
             <input
+              id={fid('street')}
               ref={streetRef}
               type="text"
               required
@@ -234,11 +242,12 @@ export default function NepalAddressSelector({ value, onChange, onComplete }: Pr
 
         {/* Tole / Locality */}
         <div>
-          <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+          <label htmlFor={fid('tole')} className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
             Tole / Locality
             <span className="ml-1 text-red-400">*</span>
           </label>
           <input
+            id={fid('tole')}
             type="text"
             required
             aria-required="true"
