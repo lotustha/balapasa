@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { PRESETS, normalizeTheme } = await import('../../src/lib/theme/presets.ts')
-const { chooseTheme, publishDecision, withServerShell } = await import('../../src/lib/theme/active.ts')
+const { chooseTheme, publishDecision, withServerShell, themeKeysIn } = await import('../../src/lib/theme/active.ts')
 
 const published = normalizeTheme({ ...PRESETS.aurora })
 const draft = normalizeTheme({ ...PRESETS.midnight, shell: 'marketplace' })
@@ -120,4 +120,14 @@ test('a posted theme keeps the server\'s shell and Marketplace home order and ta
   const back = withServerShell(server, market)
   assert.equal(back.shell, 'marketplace')
   assert.equal(back.preset, 'aurora')
+})
+
+test('the generic settings writer names the theme key so it can refuse it', () => {
+  // The published theme changes only through the theme route, where publishDecision guards the layout.
+  assert.deepEqual(themeKeysIn({ THEME_JSON: '{"published":{"shell":"marketplace"},"draft":null}' }), ['THEME_JSON'])
+  assert.deepEqual(themeKeysIn({ STORE_NAME: 'x', THEME_JSON: '' }), ['THEME_JSON'])
+  // The legacy accent is what the Settings page's Store tab sends on every save; it cannot change the layout.
+  assert.deepEqual(themeKeysIn({ STORE_THEME: 'emerald', STORE_NAME: 'x' }), [])
+  assert.deepEqual(themeKeysIn({}), [])
+  assert.deepEqual(themeKeysIn(null), [])
 })

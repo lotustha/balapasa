@@ -1,4 +1,15 @@
-import type { Shell, ThemeConfig, ThemeSetting } from './presets'
+import { THEME_SETTING_KEY, type Shell, type ThemeConfig, type ThemeSetting } from './presets'
+
+/**
+ * The keys of a body posted to the generic settings writer (/api/admin/settings) that it must
+ * refuse: the stored theme changes only through /api/admin/theme, where publishDecision guards a
+ * change of layout. The legacy STORE_THEME accent is not one of them: the Settings page sends it
+ * with every Store tab save, and it can never change the layout.
+ */
+export function themeKeysIn(body: unknown): string[] {
+  if (!body || typeof body !== 'object') return []
+  return [THEME_SETTING_KEY].filter(k => k in body)
+}
 
 /**
  * The theme a request is drawn with. The draft, and the preview band, only for an admin whose

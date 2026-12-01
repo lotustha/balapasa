@@ -767,6 +767,20 @@ try {
     const deleted = await adminPatch(who, A.id, { shopId: A1.id, deleteCatalog: true, confirm: A1.name })
     check(`${name} cannot delete a shop's catalog`, refused(deleted) && (await productsOf(A1.id)) === 2, `${deleted.status}`)
   }
+  // The storefront layout is published only through the theme route, which asks first: the
+  // generic settings writer refuses the theme key for staff of every rank and writes nothing.
+  const themeBefore = await setting('THEME_JSON')
+  const marketTheme = JSON.stringify({ published: { preset: 'aurora', shell: 'marketplace' }, draft: null })
+  for (const [name, who] of [['a platform manager', pManager], ['the admin', admin]]) {
+    const posted = await call(who, 'POST', '/api/admin/settings', { THEME_JSON: marketTheme })
+    const themeAfter = await setting('THEME_JSON')
+    check(`${name} cannot publish a theme through the settings writer`, posted.status === 400 && themeAfter === themeBefore, `${posted.status} ${posted.text.slice(0, 80)}`)
+    // A failed refusal must not leave this database's storefront on another layout.
+    if (themeAfter !== themeBefore) {
+      if (themeBefore === null) await db.query('DELETE FROM app_settings WHERE key = $1', ['THEME_JSON'])
+      else await putSetting('THEME_JSON', themeBefore)
+    }
+  }
   const notRemoved = await adminPatch(admin, A.id, { shopId: A1.id, deleteCatalog: true, confirm: A1.name })
   check('the admin cannot delete the catalog of a shop that was not removed', notRemoved.status === 400 && (await productsOf(A1.id)) === 2 && (await sums()) === sumsBefore, `${notRemoved.status}`)
 

@@ -10,6 +10,7 @@ import { invalidateReturnWindowCache } from '@/lib/return-eligibility'
 import { invalidateFcmConfigCache } from '@/lib/push'
 import { LIVE_KEY, isLiveValue } from '@/lib/catalog/shop-state'
 import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
+import { themeKeysIn } from '@/lib/theme/active'
 
 const SECRET_KEYS = new Set([
   'ANTHROPIC_API_KEY', 'GEMINI_API_KEY',
@@ -75,6 +76,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json() as Record<string, string>
+
+    // The storefront theme, layout included, is published only through the theme route, which
+    // asks before a layout change and rebuilds every page. Refused here for every role.
+    const themeKeys = themeKeysIn(body)
+    if (themeKeys.length > 0) {
+      return Response.json({ error: `${themeKeys.join(', ')} is saved through /api/admin/theme` }, { status: 400 })
+    }
 
     // Closing the store or pausing orders is an owner decision.
     if (ADMIN_ONLY_KEYS.some(k => k in body) && guard.user.role !== 'ADMIN') {

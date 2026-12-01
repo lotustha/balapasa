@@ -3,7 +3,9 @@
 import Image from 'next/image'
 import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { Star, Loader2, ChevronRight, BadgeCheck, ThumbsUp, Pencil, Trash2, X } from 'lucide-react'
+import { Star, Loader2, ChevronRight, BadgeCheck, ThumbsUp, Pencil, Trash2, X, Check } from 'lucide-react'
+import { useTheme } from '@/components/theme/ThemeProvider'
+import { pressedAttrs, radioAttrs } from '@/lib/theme/controls'
 import type { ClientReview } from './types'
 
 type ReviewSort = 'recent' | 'helpful' | 'highest' | 'lowest'
@@ -39,6 +41,8 @@ function ReviewPhotos({ images }: { images: string[] }) {
 
 export default function ProductReviews({ productId, rating, reviews }: Props) {
   const router = useRouter()
+  // The Marketplace form adds state attributes; the Classic markup stays as it is (it is pinned).
+  const mk = useTheme().shell === 'marketplace'
 
   // ── Reviews filter + sort ────────────────────────────────────────────────
   const [helpful, setHelpful] = useState<Set<string>>(new Set())
@@ -132,7 +136,7 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
             <Star size={20} className="text-gold-bright fill-gold-bright" /> Customer Reviews
           </h2>
           <button onClick={() => setShowReviewForm(s=>!s)} aria-expanded={showReviewForm}
-            className="flex items-center gap-1.5 px-4 py-2 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action text-white text-xs font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors">
+            className="flex items-center gap-1.5 px-4 py-2 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:min-w-11 mk:hover:bg-mk-action text-white text-xs font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors">
             + Write Review
           </button>
         </div>
@@ -142,7 +146,8 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
             <p className="text-xs text-slate-500 mk:text-mk-muted">Only verified customers can submit reviews.</p>
             <div className="flex items-center gap-2" role="radiogroup" aria-label="Your rating">
               {[1,2,3,4,5].map(i => (
-                <button key={i} onClick={() => setMyRating(i)} aria-label={`${i} star${i>1?'s':''}`} className="cursor-pointer">
+                <button key={i} onClick={() => setMyRating(i)} aria-label={`${i} star${i>1?'s':''}`} {...radioAttrs(mk, i === myRating)}
+                  className="cursor-pointer mk:min-h-11 mk:min-w-11 mk:inline-flex mk:items-center mk:justify-center mk:rounded-lg">
                   <Star size={22} className={i<=myRating?'fill-gold-bright text-gold-bright':'text-slate-200 hover:text-amber-300'} />
                 </button>
               ))}
@@ -154,9 +159,9 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
               <p className={`text-xs font-semibold ${reviewMsg.ok ? 'text-green-600' : 'text-red-500'}`}>{reviewMsg.text}</p>
             )}
             <div className="flex justify-end gap-2">
-              <button onClick={()=>{ setShowReviewForm(false); setEditingReviewId(null) }} className="px-4 py-2 text-sm text-slate-500 mk:text-mk-muted cursor-pointer">Cancel</button>
+              <button onClick={()=>{ setShowReviewForm(false); setEditingReviewId(null) }} className="px-4 py-2 text-sm text-slate-500 mk:text-mk-muted mk:min-h-11 mk:min-w-11 cursor-pointer">Cancel</button>
               <button onClick={submitReview} disabled={reviewSaving || myRating === 0}
-                className="flex items-center gap-1.5 px-5 py-2 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark disabled:opacity-50 text-white text-sm font-bold rounded-xl cursor-pointer transition-colors">
+                className="flex items-center gap-1.5 px-5 py-2 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:min-w-11 mk:hover:bg-mk-action hover:bg-primary-dark disabled:opacity-50 text-white text-sm font-bold rounded-xl cursor-pointer transition-colors">
                 {reviewSaving ? <><Loader2 size={13} className="animate-spin" /> {editingReviewId ? 'Saving…' : 'Submitting…'}</> : (editingReviewId ? 'Update Review' : 'Submit Review')}
               </button>
             </div>
@@ -176,7 +181,7 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
               </div>
             </div>
             <button onClick={() => setShowReviewForm(true)}
-              className="flex items-center gap-2 px-5 py-2.5 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white text-sm font-bold rounded-xl cursor-pointer transition-colors shadow-md shadow-primary/20 shrink-0">
+              className="flex items-center gap-2 px-5 py-2.5 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:min-w-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white text-sm font-bold rounded-xl cursor-pointer transition-colors shadow-md shadow-primary/20 shrink-0">
               <Star size={13} className="fill-white" /> Write a Review
             </button>
           </div>
@@ -194,8 +199,8 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
               </div>
               <div className="mt-4 space-y-1.5">
                 {ratingBreakdown.map(({stars,pct,count})=>(
-                  <button key={stars} onClick={() => setReviewFilter(stars as ReviewFilter)}
-                    className={`flex items-center gap-2 w-full cursor-pointer p-1 rounded-lg transition-colors ${reviewFilter === stars ? 'bg-primary-bg' : 'hover:bg-white/40'}`} title={`${count} reviews`}>
+                  <button key={stars} onClick={() => setReviewFilter(stars as ReviewFilter)} {...pressedAttrs(mk, reviewFilter === stars)}
+                    className={`flex items-center gap-2 w-full cursor-pointer p-1 rounded-lg transition-colors mk:min-h-11 mk:min-w-11 mk:px-2 ${reviewFilter === stars ? 'bg-primary-bg mk:bg-mk-tint mk:ring-2 mk:ring-inset mk:ring-mk-line-strong' : 'hover:bg-white/40 mk:hover:bg-mk-sunk'}`} title={`${count} reviews`}>
                     <span className="text-xs text-slate-600 mk:text-mk-muted w-3">{stars}</span>
                     <Star size={11} className="text-gold-bright fill-gold-bright shrink-0" aria-hidden="true" />
                     <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ background:'rgba(0,0,0,0.06)' }}>
@@ -206,9 +211,9 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
                 ))}
               </div>
               {reviewFilter !== 0 && (
-                <button onClick={() => setReviewFilter(0)} className="mt-3 text-xs font-semibold text-primary mk:text-mk-accent hover:text-primary-dark cursor-pointer">Clear filter</button>
+                <button onClick={() => setReviewFilter(0)} className="mt-3 text-xs font-semibold text-primary mk:text-mk-accent mk:min-h-11 mk:min-w-11 hover:text-primary-dark cursor-pointer">Clear filter</button>
               )}
-              <button onClick={() => setShowReviewForm(true)} className="mt-4 w-full py-2.5 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action text-white text-sm font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors shadow-sm">
+              <button onClick={() => setShowReviewForm(true)} className="mt-4 w-full py-2.5 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:min-w-11 mk:hover:bg-mk-action text-white text-sm font-bold rounded-xl cursor-pointer hover:bg-primary-dark transition-colors shadow-sm">
                 Write a Review
               </button>
             </div>
@@ -217,15 +222,17 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-slate-500 mk:text-mk-muted uppercase tracking-wider mr-1">Filter:</span>
                 {([0,5,4,3,2,1] as ReviewFilter[]).map(n => (
-                  <button key={n} onClick={() => setReviewFilter(n)}
-                    className={`text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer transition-colors ${reviewFilter === n ? 'bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action text-white' : 'bg-surface/60 text-slate-600 mk:text-mk-muted hover:bg-surface/90 border border-white/70'}`}>
+                  <button key={n} onClick={() => setReviewFilter(n)} {...pressedAttrs(mk, reviewFilter === n)}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer transition-colors mk:min-h-11 mk:min-w-18 mk:inline-flex mk:items-center mk:justify-center mk:gap-1 mk:border mk:text-sm ${reviewFilter === n ? 'bg-primary mk:bg-mk-action mk:text-mk-on-action mk:border-mk-action mk:hover:bg-mk-action text-white' : 'bg-surface/60 text-slate-600 mk:text-mk-ink mk:bg-mk-surface mk:border-mk-line-strong hover:bg-surface/90 mk:hover:bg-mk-sunk border border-white/70'}`}>
+                    {/* The chosen chip's second cue, not colour: a tick, inside the chip's minimum width so nothing moves. */}
+                    {mk && reviewFilter === n && <Check size={14} strokeWidth={3} aria-hidden="true" />}
                     {n === 0 ? 'All' : `${n}★`}
                   </button>
                 ))}
                 <div className="ml-auto flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-500 mk:text-mk-muted uppercase tracking-wider">Sort:</span>
-                  <select value={reviewSort} onChange={e => setReviewSort(e.target.value as ReviewSort)}
-                    className="text-xs font-semibold bg-surface/60 border border-white/70 rounded-lg px-2 py-1.5 cursor-pointer text-slate-700 mk:text-mk-ink outline-none">
+                  <select value={reviewSort} onChange={e => setReviewSort(e.target.value as ReviewSort)} aria-label={mk ? 'Sort reviews' : undefined}
+                    className="text-xs font-semibold bg-surface/60 border border-white/70 rounded-lg px-2 py-1.5 cursor-pointer text-slate-700 mk:text-mk-ink mk:text-base mk:min-h-11 mk:min-w-11 mk:px-3 mk:bg-mk-surface mk:border-mk-line-strong outline-none">
                     <option value="recent">Most Recent</option>
                     <option value="helpful">Most Helpful</option>
                     <option value="highest">Highest Rating</option>
@@ -265,18 +272,18 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
                   )}
                   <ReviewPhotos images={r.images} />
                   <div className="mt-3 flex items-center gap-4 flex-wrap">
-                    <button onClick={() => { const s=new Set(helpful); s.has(r.id)?s.delete(r.id):s.add(r.id); setHelpful(s) }}
-                      className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${helpful.has(r.id)?'text-primary mk:text-mk-accent':'text-slate-400 mk:text-mk-muted hover:text-slate-600'}`}>
+                    <button onClick={() => { const s=new Set(helpful); s.has(r.id)?s.delete(r.id):s.add(r.id); setHelpful(s) }} {...pressedAttrs(mk, helpful.has(r.id))}
+                      className={`inline-flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors mk:min-h-11 mk:min-w-11 ${helpful.has(r.id)?'text-primary mk:text-mk-accent':'text-slate-400 mk:text-mk-muted hover:text-slate-600'}`}>
                       <ThumbsUp size={12} /> {helpful.has(r.id)?'Helpful':'Mark helpful'}
                     </button>
                     {myReviewIds.has(r.id) && (
                       <>
                         <button onClick={() => startEditReview(r)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 mk:text-mk-muted hover:text-primary cursor-pointer transition-colors">
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 mk:text-mk-muted mk:min-h-11 mk:min-w-11 hover:text-primary cursor-pointer transition-colors">
                           <Pencil size={11} /> Edit
                         </button>
                         <button onClick={() => deleteReview(r.id)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 mk:text-mk-muted hover:text-red-500 cursor-pointer transition-colors">
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 mk:text-mk-muted mk:min-h-11 mk:min-w-11 hover:text-red-500 cursor-pointer transition-colors">
                           <Trash2 size={11} /> Delete
                         </button>
                       </>
@@ -291,7 +298,7 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
 
               {filteredReviews.length > 4 && (
                 <button onClick={() => reviewsExpanded ? setShowReviewModal(true) : setReviewsExpanded(true)}
-                  className="self-center text-sm font-bold text-primary mk:text-mk-accent hover:text-primary-dark cursor-pointer inline-flex items-center gap-1.5">
+                  className="self-center text-sm font-bold text-primary mk:text-mk-accent mk:min-h-11 mk:min-w-11 hover:text-primary-dark cursor-pointer inline-flex items-center gap-1.5">
                   {reviewsExpanded ? `View all ${filteredReviews.length} in modal` : `Show ${filteredReviews.length - 4} more`} <ChevronRight size={14} />
                 </button>
               )}
@@ -311,7 +318,7 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
             <div className="flex items-center justify-between px-6 py-4 border-b" style={{ borderColor:'rgba(0,0,0,0.06)' }}>
               <h3 id="review-modal-title" className="font-heading font-bold text-slate-900 mk:text-mk-ink text-lg">All Reviews ({filteredReviews.length})</h3>
               <button onClick={() => setShowReviewModal(false)} aria-label="Close"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 mk:text-mk-muted hover:text-slate-700 hover:bg-slate-100 transition-all cursor-pointer">
+                className="w-9 h-9 mk:w-11 mk:h-11 rounded-xl flex items-center justify-center text-slate-400 mk:text-mk-muted hover:text-slate-700 hover:bg-slate-100 transition-all cursor-pointer">
                 <X size={18} />
               </button>
             </div>
@@ -342,7 +349,7 @@ export default function ProductReviews({ productId, rating, reviews }: Props) {
             </div>
             <div className="px-6 py-4 border-t" style={{ borderColor:'rgba(0,0,0,0.06)' }}>
               <button onClick={() => { setShowReviewModal(false); setShowReviewForm(true) }}
-                className="w-full py-3 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white font-bold rounded-2xl cursor-pointer transition-colors shadow-lg shadow-primary/20">
+                className="w-full py-3 bg-primary mk:bg-mk-action mk:text-mk-on-action mk:min-h-11 mk:min-w-11 mk:hover:bg-mk-action hover:bg-primary-dark text-white font-bold rounded-2xl cursor-pointer transition-colors shadow-lg shadow-primary/20">
                 + Write a Review
               </button>
             </div>
