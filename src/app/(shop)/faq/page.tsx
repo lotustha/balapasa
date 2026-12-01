@@ -3,6 +3,7 @@ import { ChevronDown, HelpCircle } from 'lucide-react'
 import { getSiteSettings } from '@/lib/site-settings'
 import { jsonLdText } from '@/lib/json-ld'
 import PageShell from '@/components/legal/PageShell'
+import { getActiveTheme } from '@/lib/theme/server'
 
 export async function generateMetadata(): Promise<Metadata> {
   const { siteName, storeUrl, content } = await getSiteSettings()
@@ -18,8 +19,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function FaqPage() {
-  const { content } = await getSiteSettings()
+  const [{ content }, active] = await Promise.all([getSiteSettings(), getActiveTheme()])
+  const market = active.theme.shell === 'marketplace'
 
+  // The FAQPage block is written above the choice of arrangement: the same in both layouts.
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type':    'FAQPage',
@@ -41,6 +44,20 @@ export default async function FaqPage() {
         title="Frequently asked questions"
         intro="Quick answers to the things customers most often ask."
       >
+        {market ? (
+          // The Marketplace layout: an accordion of plain rows, each question a 48px row.
+          <div className="mk-faq">
+            {content.faq.map((item, i) => (
+              <details key={i}>
+                <summary>
+                  <span>{item.question}</span>
+                  <ChevronDown size={18} aria-hidden="true" />
+                </summary>
+                <p>{item.answer}</p>
+              </details>
+            ))}
+          </div>
+        ) : (
         <ul className="space-y-3">
           {content.faq.map((item, i) => (
             <li key={i}>
@@ -64,6 +81,7 @@ export default async function FaqPage() {
             </li>
           ))}
         </ul>
+        )}
       </PageShell>
     </>
   )

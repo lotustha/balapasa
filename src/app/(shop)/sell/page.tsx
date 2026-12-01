@@ -4,6 +4,9 @@ import ApplyForm from '@/components/vendor/ApplyForm'
 import { getCurrentUser } from '@/lib/auth'
 import { getSiteSettings } from '@/lib/site-settings'
 import { accessForProfile } from '@/lib/vendor/context'
+import { getActiveTheme } from '@/lib/theme/server'
+import { Btn, Crumbs } from '@/components/market/ui'
+import { Clock } from 'lucide-react'
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getSiteSettings()
@@ -20,8 +23,57 @@ const STEPS: { title: string; body: string; soon?: string }[] = [
 ]
 
 export default async function SellPage() {
-  const [settings, user] = await Promise.all([getSiteSettings(), getCurrentUser()])
+  const [settings, user, active] = await Promise.all([getSiteSettings(), getCurrentUser(), getActiveTheme()])
   const access = user ? await accessForProfile(user.sub).catch(() => null) : null
+
+  if (active.theme.shell === 'marketplace') {
+    // The Marketplace layout: the same copy and steps, and the form in a card beside them from
+    // 1024px. The form's submit is the page's one filled button; on a phone it is an ordinary
+    // button at the end of the form, not an action bar.
+    return (
+      <div className="mk-wrap mk-txt mk-sellp">
+        <Crumbs items={[{ label: 'Home', href: '/' }, { label: 'Sell with us' }]} />
+        <div className="mk-sellp-grid">
+          <div className="min-w-0">
+            <h1 className="mk-txt-h mk-sellp-h">Sell on {settings.siteName} straight from your Daraz shop</h1>
+            <p className="mk-txt-intro">
+              No second catalog to build and no new stock list to keep. Daraz stays where you manage your products. We add a second place to sell them.
+            </p>
+            {!access && (
+              <Btn href="#apply" variant="secondary" className="mk-sellp-jump">Apply to sell</Btn>
+            )}
+            <ol className="mk-sellp-steps">
+              {STEPS.map((step, i) => (
+                <li key={step.title}>
+                  <span aria-hidden="true" className="mk-sellp-n">{i + 1}</span>
+                  <div className="min-w-0">
+                    <h2 className="mk-txt-h2">{step.title}</h2>
+                    <p>{step.body}</p>
+                    {step.soon && <p className="mk-sellp-soon"><Clock size={16} aria-hidden="true" />{step.soon}</p>}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <section id="apply" className="mk-sellp-card" aria-labelledby="mk-sellp-apply">
+            {access ? (
+              <>
+                <h2 id="mk-sellp-apply" className="mk-sellp-card-h">You already have a seller account</h2>
+                <p className="mk-sellp-card-p">{access.vendorName} is on file.</p>
+                <Btn href="/vendor" variant="primary" block>Open your seller panel</Btn>
+              </>
+            ) : (
+              <>
+                <h2 id="mk-sellp-apply" className="mk-sellp-card-h">Apply to sell</h2>
+                <p className="mk-sellp-card-p">Takes two minutes. We reply by email.</p>
+                <ApplyForm user={user ? { name: user.name ?? null, email: user.email } : null} />
+              </>
+            )}
+          </section>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="bg-slate-50">

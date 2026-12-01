@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { getActiveTheme } from '@/lib/theme/server'
+import { Crumbs } from '@/components/market/ui'
 
 interface PageShellProps {
   eyebrow?: string         // small tag above title (e.g. "Legal", "Help")
@@ -12,7 +14,21 @@ interface PageShellProps {
  * Mirrors the glass + blob aesthetic used across the storefront, so all
  * content pages feel like part of the same site without duplicating layout.
  */
-export default function PageShell({ eyebrow, title, intro, children }: PageShellProps) {
+export default async function PageShell({ eyebrow, title, intro, children }: PageShellProps) {
+  // The Marketplace layout: a breadcrumb, the title and the text, no more than 68 characters wide,
+  // in the layout's colours. The eyebrow tag is Classic's decoration and is not drawn there.
+  if ((await getActiveTheme()).theme.shell === 'marketplace') {
+    return (
+      <div className="mk-wrap mk-txt">
+        <Crumbs items={[{ label: 'Home', href: '/' }, { label: title }]} />
+        <header className="mk-txt-head">
+          <h1 className="mk-txt-h">{title}</h1>
+          {intro && <p className="mk-txt-intro">{intro}</p>}
+        </header>
+        <div className="mk-txt-body">{children}</div>
+      </div>
+    )
+  }
   return (
     <section
       className="relative min-h-screen pt-16 pb-24 overflow-hidden"

@@ -2785,3 +2785,116 @@
 [data-shell="marketplace"] .mk-auth-ic { display: grid; place-items: center; width: 56px; height: 56px; margin: 18px 0 0; border-radius: var(--mk-r-md); background: var(--mk-tint); color: var(--mk-accent-text); }
 [data-shell="marketplace"] .mk-auth-gift { margin-top: 18px; padding: 14px; border: 1.5px dashed var(--mk-line-strong); border-radius: var(--mk-r-md); text-align: center; }
 [data-shell="marketplace"] .mk-auth-code { margin: 4px 0; font: 800 22px / 1.2 var(--th-font-heading); letter-spacing: 0.06em; overflow-wrap: anywhere; }
+
+/* ── Text pages, Contact, Sell with us, the social links page (Task 20) ─────────────────────
+   PageShell in this layout: a breadcrumb, the title, then the text, never wider than 68
+   characters. Long words and addresses break rather than push the page sideways; a table or a
+   code block inside the text scrolls inside itself. */
+[data-shell="marketplace"] .mk-txt { padding-block: 4px 32px; color: var(--th-ink); font-family: var(--th-font-body); }
+[data-shell="marketplace"] .mk-txt-head { max-width: 68ch; margin: 4px 0 16px; }
+[data-shell="marketplace"] .mk-txt-h { margin: 0; color: var(--th-ink); font: 800 26px / 1.2 var(--th-font-heading); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+[data-shell="marketplace"] .mk-txt-intro { margin: 6px 0 0; color: var(--mk-muted); font-size: 16px; line-height: 1.55; }
+[data-shell="marketplace"] .mk-txt-h2 { margin: 20px 0 8px; color: var(--th-ink); font: 700 17px / 1.3 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-txt-muted { margin: 12px 0; color: var(--mk-muted); font-size: 15px; line-height: 1.5; }
+[data-shell="marketplace"] .mk-txt-body { min-width: 0; max-width: 100%; }
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-txt { padding-block: 8px 48px; }
+  [data-shell="marketplace"] .mk-txt-h { font-size: 32px; }
+}
+
+/* MarkdownBody (data-mk-prose): the policy and About text. */
+[data-shell="marketplace"] [data-mk-prose] {
+  max-width: 68ch;
+  color: var(--th-ink);
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+[data-shell="marketplace"] [data-mk-prose] :is(p, li) { color: var(--th-ink); }
+[data-shell="marketplace"] [data-mk-prose] :is(h1, h2, h3, h4) { color: var(--th-ink); font-family: var(--th-font-heading); overflow-wrap: anywhere; }
+[data-shell="marketplace"] [data-mk-prose] :is(strong, b) { color: var(--th-ink); }
+[data-shell="marketplace"] [data-mk-prose] li::marker { color: var(--mk-muted); }
+[data-shell="marketplace"] [data-mk-prose] a { color: var(--mk-accent-text); text-decoration: underline; text-underline-offset: 2px; }
+[data-shell="marketplace"] [data-mk-prose] hr { border-color: var(--mk-line); }
+[data-shell="marketplace"] [data-mk-prose] blockquote { color: var(--mk-muted); border-left-color: var(--mk-line-strong); }
+[data-shell="marketplace"] [data-mk-prose] :is(table, pre) { display: block; max-width: 100%; overflow-x: auto; }
+[data-shell="marketplace"] [data-mk-prose] :is(th, td) { border-color: var(--mk-line); color: var(--th-ink); }
+[data-shell="marketplace"] [data-mk-prose] code { color: var(--th-ink); overflow-wrap: anywhere; }
+
+/* The FAQ: an accordion of plain rows, each question a 48px row. */
+[data-shell="marketplace"] .mk-faq { max-width: 68ch; border-bottom: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-faq details { border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding-block: 10px;
+  color: var(--th-ink);
+  font: 600 16px / 1.35 var(--th-font-body);
+  list-style: none;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-faq summary::-webkit-details-marker { display: none; }
+[data-shell="marketplace"] .mk-faq summary span { min-width: 0; overflow-wrap: anywhere; }
+[data-shell="marketplace"] .mk-faq summary svg { flex: none; color: var(--mk-muted); transition: transform 150ms; }
+[data-shell="marketplace"] .mk-faq details[open] summary svg { transform: rotate(180deg); }
+[data-shell="marketplace"] .mk-faq summary:focus-visible { outline: 2px solid var(--th-ink); outline-offset: 2px; }
+[data-shell="marketplace"] .mk-faq p { margin: 0; padding-bottom: 14px; color: var(--th-ink); font-size: 15px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* LinkRows: contact details and links, an icon, the channel's name and its value. */
+[data-shell="marketplace"] .mk-rows { max-width: 560px; margin: 0; padding: 0; list-style: none; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); overflow: hidden; }
+[data-shell="marketplace"] .mk-rows li:not(:first-child) { border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-rows-row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; color: var(--th-ink); text-decoration: none; }
+[data-shell="marketplace"] .mk-rows-link { cursor: pointer; transition: background-color 150ms; }
+[data-shell="marketplace"] .mk-rows-link:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-rows-link:focus-visible { outline: 2px solid var(--th-ink); outline-offset: -2px; }
+[data-shell="marketplace"] .mk-rows-ic { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--mk-r-md); background: var(--mk-tint); color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-rows-ic svg { width: 20px; height: 20px; }
+[data-shell="marketplace"] .mk-rows-t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+[data-shell="marketplace"] .mk-rows-k { color: var(--th-ink); font-size: 15px; font-weight: 600; line-height: 1.3; }
+[data-shell="marketplace"] .mk-rows-v { color: var(--mk-muted); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+[data-shell="marketplace"] .mk-rows-go { flex: none; color: var(--mk-muted); }
+
+/* Contact: the rows, then the quick message beside them from 768px, then the map. */
+[data-shell="marketplace"] .mk-contact { display: grid; gap: 20px; }
+[data-shell="marketplace"] .mk-contact-quick { align-self: start; padding: 16px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-contact-quick .mk-txt-h2 { margin-top: 0; }
+[data-shell="marketplace"] .mk-contact-quick p { margin: 0; max-width: 68ch; color: var(--th-ink); font-size: 15px; line-height: 1.55; }
+[data-shell="marketplace"] .mk-contact-acts { display: grid; gap: 8px; margin-top: 14px; }
+[data-shell="marketplace"] .mk-contact-map { margin-top: 24px; aspect-ratio: 16 / 9; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); overflow: hidden; }
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-contact { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); gap: 28px; }
+}
+
+/* The social links page: the store's mark and name, then rows. */
+[data-shell="marketplace"] .mk-fol-head { display: flex; align-items: center; gap: 14px; margin: 4px 0 18px; }
+[data-shell="marketplace"] .mk-fol-logo { flex: none; width: 56px; height: 56px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-md); background: var(--th-surface); object-fit: contain; }
+[data-shell="marketplace"] .mk-fol-letter { display: grid; place-items: center; color: var(--th-ink); font: 800 24px / 1 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-fol-help { margin-top: 8px; }
+[data-shell="marketplace"] .mk-fol-thanks { margin-top: 20px; }
+
+/* Sell with us: the copy and the steps, the form in a card beside them from 1024px. */
+[data-shell="marketplace"] .mk-sellp-grid { display: grid; gap: 24px; margin-top: 4px; }
+[data-shell="marketplace"] .mk-sellp-h { max-width: 24ch; }
+[data-shell="marketplace"] .mk-sellp .mk-txt-intro { max-width: 60ch; }
+[data-shell="marketplace"] .mk-sellp-jump { margin-top: 14px; }
+[data-shell="marketplace"] .mk-sellp-steps { display: grid; gap: 18px; margin: 24px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-sellp-steps li { display: flex; gap: 14px; }
+[data-shell="marketplace"] .mk-sellp-steps .mk-txt-h2 { margin: 4px 0 2px; }
+[data-shell="marketplace"] .mk-sellp-steps p { margin: 0; max-width: 60ch; color: var(--th-ink); font-size: 15px; line-height: 1.6; }
+[data-shell="marketplace"] .mk-sellp-n { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--mk-r-pill); background: var(--th-ink); color: var(--th-surface); font: 800 15px / 1 var(--th-font-heading); font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-sellp-steps .mk-sellp-soon { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--mk-warn-fg); font-size: 14px; font-weight: 600; }
+[data-shell="marketplace"] .mk-sellp-soon svg { flex: none; }
+[data-shell="marketplace"] .mk-sellp-card { min-width: 0; padding: 18px 16px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); scroll-margin-top: calc(var(--mk-head) + 12px); }
+[data-shell="marketplace"] .mk-sellp-card-h { margin: 0; color: var(--th-ink); font: 800 20px / 1.25 var(--th-font-heading); }
+[data-shell="marketplace"] .mk-sellp-card-p { margin: 4px 0 16px; color: var(--mk-muted); font-size: 15px; line-height: 1.5; }
+[data-shell="marketplace"] .mk-apply { display: flex; flex-direction: column; gap: 14px; }
+[data-shell="marketplace"] .mk-apply .mk-input[readonly] { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-apply-foot { margin: 0; color: var(--th-ink); font-size: 15px; text-align: center; }
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-sellp-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 56px; }
+  [data-shell="marketplace"] .mk-sellp-jump { display: none; }
+  [data-shell="marketplace"] .mk-sellp-card { position: sticky; top: calc(var(--mk-head) + 16px); align-self: start; padding: 24px 28px; }
+}

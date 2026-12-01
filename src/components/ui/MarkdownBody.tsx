@@ -6,7 +6,10 @@ interface MarkdownBodyProps {
 
 export default function MarkdownBody({ source }: MarkdownBodyProps) {
   return (
+    // data-mk-prose: the Marketplace layout draws this text from market.css (68 characters wide,
+    // its colours, long words broken, tables scrolling inside themselves). Classic ignores it.
     <div
+      data-mk-prose=""
       className="
         prose prose-slate max-w-none
         prose-headings:font-heading prose-headings:font-extrabold prose-headings:text-slate-900

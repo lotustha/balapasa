@@ -1,4 +1,8 @@
+import { Mail, Phone } from 'lucide-react'
 import { prisma } from '@/lib/prisma'
+import { getActiveTheme } from '@/lib/theme/server'
+import LinkRows from '@/components/market/LinkRows'
+import { Crumbs } from '@/components/market/ui'
 
 async function getSocialSettings() {
   try {
@@ -107,7 +111,7 @@ const PLATFORMS = [
 ]
 
 export default async function FollowPage() {
-  const cfg = await getSocialSettings()
+  const [cfg, active] = await Promise.all([getSocialSettings(), getActiveTheme()])
 
   const storeName = cfg.STORE_NAME || 'Balapasa'
   const logoUrl = cfg.STORE_LOGO_URL || ''
@@ -130,6 +134,50 @@ export default async function FollowPage() {
 
   const yt = youtubeUrl(cfg.CONTACT_YOUTUBE || '')
   if (yt) links.push({ platform: PLATFORMS[4], url: yt })
+
+  if (active.theme.shell === 'marketplace') {
+    // The Marketplace layout: the store's mark and name, then the same rows as the Contact page.
+    // No gradient and no platform colours; the layout's own colours throughout.
+    return (
+      <div className="mk-wrap mk-txt">
+        <Crumbs items={[{ label: 'Home', href: '/' }, { label: 'Follow us' }]} />
+        <header className="mk-fol-head">
+          {logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoUrl} alt="" className="mk-fol-logo" />
+          ) : (
+            <span className="mk-fol-logo mk-fol-letter" aria-hidden="true">{storeName[0]}</span>
+          )}
+          <div className="min-w-0">
+            <h1 className="mk-txt-h">{storeName}</h1>
+            <p className="mk-txt-intro">Stay connected with us</p>
+          </div>
+        </header>
+        <div className="mk-txt-body">
+          {links.length === 0 ? (
+            <p className="mk-txt-muted">No social links configured yet.</p>
+          ) : (
+            <LinkRows label="Social links" rows={links.map(({ platform, url }) => ({
+              key: platform.key, icon: platform.icon, name: platform.label,
+              value: `Follow us on ${platform.label}`, href: url, external: true,
+            }))} />
+          )}
+          <section aria-labelledby="mk-fol-help" className="mk-fol-help">
+            <h2 id="mk-fol-help" className="mk-txt-h2">Need help with your order?</h2>
+            {phone || email ? (
+              <LinkRows rows={[
+                ...(phone ? [{ key: 'phone', icon: <Phone size={20} />, name: 'Phone', value: phone, href: `tel:${phone}` }] : []),
+                ...(email ? [{ key: 'email', icon: <Mail size={20} />, name: 'Email', value: email, href: `mailto:${email}` }] : []),
+              ]} />
+            ) : (
+              <p className="mk-txt-muted">Reach out to us on any platform above</p>
+            )}
+          </section>
+          <p className="mk-txt-muted mk-fol-thanks">Thank you for shopping with us</p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-green-50 flex flex-col items-center justify-center px-4 py-12">
