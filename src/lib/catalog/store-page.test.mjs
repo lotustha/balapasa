@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
   STORE_PAGE_SIZE, STORE_SORTS, storeSort, storePageNumber, storePageCount, storePageHref,
@@ -154,14 +154,17 @@ test('the store sections read through the visible filter and the shop, never the
 
 test('only the seller preview page passes a shell to ShopView', () => {
   const allowed = 'src/app/(shopframe)/vendor/shops/[shopId]/appearance/preview/page.tsx'
-  for (const file of ['src/app/(shop)/shop/[slug]/page.tsx', 'src/app/(preview)/preview/shop/[slug]/page.tsx']) {
-    const text = code(file)
-    assert.match(text, /<ShopView\b/, file)
-    assert.doesNotMatch(text, /<ShopView\b[^>]*\b(shell|look)=/, `${file} passes a shell or a look`)
+  const callers = readdirSync(root + 'src', { recursive: true })
+    .map(f => 'src/' + String(f).replace(/\\/g, '/'))
+    .filter(f => /\.(tsx?|jsx?)$/.test(f) && /<ShopView\b/.test(code(f)))
+  // Today's two callers, and the seller's preview once Task 16 makes it.
+  for (const f of ['src/app/(shop)/shop/[slug]/page.tsx', 'src/app/(preview)/preview/shop/[slug]/page.tsx']) assert.ok(callers.includes(f), f)
+  for (const file of callers) {
+    if (file === allowed) continue
+    assert.doesNotMatch(code(file), /<ShopView\b[^>]*\b(shell|look|viewOnly)=/, `${file} passes a shell, a look or viewOnly`)
   }
   // ShopView chooses from the active theme when no shell is passed.
   assert.match(code('src/components/shop/ShopView.tsx'), /shell \?\? \(await getActiveTheme\(\)\)\.theme\.shell/)
-  assert.ok(allowed.includes('(shopframe)'))
 })
 
 test('a store page is filtered by words, a category, a chosen sort or a page past the first', async () => {
