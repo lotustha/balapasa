@@ -1,6 +1,10 @@
 import Link from 'next/link'
 import { Home, Search, Sparkles, Smartphone, ShoppingBag } from 'lucide-react'
 import { STORE_NAME } from '@/lib/config'
+import { getActiveTheme } from '@/lib/theme/server'
+import { getShopCategories } from '@/lib/catalog/chrome-categories'
+import StorefrontFrame from '@/components/layout/StorefrontFrame'
+import NotFoundView from '@/components/market/NotFoundView'
 
 export const metadata = {
   title: 'Page not found',
@@ -13,7 +17,27 @@ const POPULAR = [
   { label: 'Shop All',      icon: ShoppingBag, href: '/products'                      },
 ]
 
-export default function NotFound() {
+/**
+ * Every unknown address and every notFound(). Next draws this outside the shop layout, so in the
+ * Marketplace layout it wears the storefront itself (StorefrontFrame: header, navigation, theme)
+ * around the Marketplace 404. In Classic it is today's page, below, unchanged.
+ */
+export default async function NotFound() {
+  const active = await getActiveTheme()
+  if (active.theme.shell !== 'marketplace') return <ClassicNotFound />
+  // The layout's own category read (React-cached, so StorefrontFrame's call is the same one).
+  const chrome = await getShopCategories()
+  return (
+    <StorefrontFrame>
+      <NotFoundView
+        categories={chrome.categories.slice(0, 4).map(({ slug, name }) => ({ slug, name }))}
+        marketplace={chrome.marketplace}
+      />
+    </StorefrontFrame>
+  )
+}
+
+function ClassicNotFound() {
   return (
     <main className="relative min-h-screen overflow-hidden flex items-center justify-center px-6 py-16"
       style={{ background: 'linear-gradient(180deg, #F0FDF4 0%, #F4F6FF 100%)' }}>

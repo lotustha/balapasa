@@ -210,9 +210,10 @@ export function EmptyState({ icon: Icon, title, children, actions, headingLevel 
   /** One sentence. */
   children?: ReactNode
   actions?: ReactNode
-  headingLevel?: 2 | 3
+  /** 1 only where the state is the whole page (the error page). */
+  headingLevel?: 1 | 2 | 3
 }) {
-  const H = headingLevel === 3 ? 'h3' : 'h2'
+  const H = headingLevel === 3 ? 'h3' : headingLevel === 1 ? 'h1' : 'h2'
   return (
     <div className="mk-empty">
       <span className="mk-empty-ic" aria-hidden="true"><Icon size={34} strokeWidth={1.5} /></span>

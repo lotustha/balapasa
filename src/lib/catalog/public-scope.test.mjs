@@ -34,7 +34,10 @@ const SHARED_READ = {
 }
 
 test('the shop layout reads its categories through the shared read', () => {
-  assert.match(src('src/app/(shop)/layout.tsx'), /import \{ getShopCategories \} from '@\/lib\/catalog\/chrome-categories'/)
+  // The layout's body is StorefrontFrame (shared with the Marketplace 404); the layout only uses it.
+  assert.match(src('src/components/layout/StorefrontFrame.tsx'), /import \{ getShopCategories \} from '@\/lib\/catalog\/chrome-categories'/)
+  assert.match(src('src/app/(shop)/layout.tsx'), /import StorefrontFrame from '@\/components\/layout\/StorefrontFrame'/)
+  assert.match(src('src/app/(shop)/layout.tsx'), /<StorefrontFrame>\{children\}<\/StorefrontFrame>/)
 })
 
 test('the reads moved into home-market.ts are called with the scope', () => {
