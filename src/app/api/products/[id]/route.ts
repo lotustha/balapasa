@@ -75,7 +75,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       : null
     const row: DetailRow = { ...product, ...staffOnly }
     const takingOrders = blockFor(scope, product.shopId) === null
-    return Response.json(toPublicDetail(row, { takingOrders, staff, canReview, bundleComponents, route: 'id' }))
+    return Response.json(toPublicDetail(row, { takingOrders, staff, canReview, bundleComponents, route: 'id', marketplace: scope.marketplace }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })
   }

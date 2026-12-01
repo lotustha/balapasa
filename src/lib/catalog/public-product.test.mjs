@@ -4,8 +4,9 @@ import {
   PUBLIC_SHOP_SELECT, PUBLIC_PRODUCT_SELECT, PUBLIC_DETAIL_SELECT, PUBLIC_CARD_SELECT,
   PUBLIC_VARIANT_SELECT, PUBLIC_REVIEWS_SELECT, STAFF_ONLY_SELECT, STAFF_PRODUCT_SELECT,
   LEGACY_KEYS, LEGACY_DETAIL_KEYS, LEGACY_SLUG_KEYS, PRIVATE_KEYS,
-  toPublicProduct, toPublicDetail, toCard,
+  toPublicProduct, toPublicDetail, toCard, publicShop,
 } from './public-product.ts'
+import { readFileSync } from 'node:fs'
 
 const now = new Date('2026-11-30T06:00:00Z')
 const hours = n => new Date(now.getTime() + n * 3_600_000)
@@ -51,8 +52,31 @@ const detailRow = (over = {}) => listRow({
   ...over,
 })
 
-const list = (row, over = {}) => toPublicProduct(row, { now, takingOrders: true, maskEndedSale: true, ...over })
-const detail = (row, over = {}) => toPublicDetail(row, { takingOrders: true, staff: false, canReview: false, bundleComponents: [], route: 'id', ...over })
+const list = (row, over = {}) => toPublicProduct(row, { now, takingOrders: true, maskEndedSale: true, marketplace: true, ...over })
+const detail = (row, over = {}) => toPublicDetail(row, { takingOrders: true, staff: false, canReview: false, bundleComponents: [], route: 'id', marketplace: true, ...over })
+
+// ── With the switch off, a shop in a public answer is what it was before the look ──
+
+test('with the switch off a public shop carries no accent, as before the look; with it on it does', () => {
+  const tinted = { ...shop, accent: 'teal' }
+  assert.deepEqual(publicShop(tinted, false), { id: 'shop-1', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null })
+  assert.deepEqual(publicShop(tinted, true), tinted)
+  assert.equal(publicShop(null, false), null)
+  assert.equal(publicShop(undefined, true), null)
+  assert.ok(!('accent' in list(listRow({ shop: tinted }), { marketplace: false }).shop))
+  assert.equal(list(listRow({ shop: tinted }), { marketplace: true }).shop.accent, 'teal')
+  assert.ok(!('accent' in detail(detailRow({ shop: tinted }), { marketplace: false }).shop))
+  assert.ok(!('accent' in detail(detailRow({ shop: tinted }), { marketplace: false, route: 'slug' }).shop))
+  assert.ok(!('accent' in detail(detailRow({ shop: tinted }), { marketplace: false, staff: true }).shop))
+})
+
+test('the routes that hand out a raw shop pass it through publicShop', () => {
+  for (const file of ['../../app/api/products/route.ts', '../../app/api/promotions/route.ts']) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8')
+    assert.ok(/publicShop\((p|row)\.shop, scope\.marketplace\)/.test(source), file)
+    assert.ok(!/shop: p\.shop[,\s}]/.test(source), `${file} still hands out p.shop as read`)
+  }
+})
 
 // ── The list shape ───────────────────────────────────────────────────────────
 

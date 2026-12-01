@@ -50,7 +50,7 @@ export default function ShopAppearance({ shopId }: { shopId: string }) {
   const { data, error, reload, setData } = useLoad<Appearance>(`/api/vendor/shops/${shopId}/appearance`)
   // The sentence after a save. Kept here because the form starts again from the saved values.
   const [note, setNote] = useState<string | null>(null)
-  // A packer may read the shop but not change it: for them this page is not there.
+  // The route answers owners and managers only (a packer gets "Not found"); canEdit is kept as a second guard.
   const mine = data?.canEdit ? data : null
 
   return (

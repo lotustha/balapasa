@@ -22,7 +22,7 @@ export async function GET(_: NextRequest, ctx: RouteContext<'/api/products/slug/
     const canReview = me ? await hasDeliveredPurchase(me.sub, product.id) : false
     // This route has no staff mode: the private keys stay in the answer and are empty.
     const takingOrders = blockFor(scope, product.shopId) === null
-    return Response.json(toPublicDetail(product, { takingOrders, staff: false, canReview, route: 'slug' }))
+    return Response.json(toPublicDetail(product, { takingOrders, staff: false, canReview, route: 'slug', marketplace: scope.marketplace }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })
   }

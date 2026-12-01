@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { PUBLIC_SHOP_SELECT } from '@/lib/catalog/public-product'
+import { PUBLIC_SHOP_SELECT, publicShop } from '@/lib/catalog/public-product'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { blockFor } from '@/lib/catalog/shop-state'
 import { inOrderOf } from '@/lib/catalog/listing'
@@ -98,7 +98,7 @@ export async function GET(req: NextRequest) {
       category:          p.category,
       stock:             p.stock,
       trackInventory:    p.trackInventory,
-      shop:              p.shop,
+      shop:              publicShop(p.shop, scope.marketplace),
       takingOrders:      blockFor(scope, p.shopId) === null,
     })),
     coupons: coupons.map(c => ({

@@ -192,6 +192,17 @@ export interface CardProduct {
 
 const publicTags = (tags: string[]) => tags.filter(t => !t.startsWith('_'))
 
+/**
+ * A product's shop as a public answer carries it. With the marketplace off it is what it was
+ * before the shop's look existed ({ id, name, slug, logo }), so no public answer changes while
+ * the switch is off; with it on, the shop's colour too.
+ */
+export function publicShop(shop: PublicShop | null | undefined, marketplace: boolean): PublicShop | Omit<PublicShop, 'accent'> | null {
+  if (!shop) return null
+  if (marketplace) return shop
+  return { id: shop.id, name: shop.name, slug: shop.slug, logo: shop.logo }
+}
+
 // Columns that are nobody's business outside the admin. The selects do not read them; these
 // lists make the shape safe even for a row that was read some other way.
 const INTERNAL_LEGACY_KEYS = ['aiDescAt', 'aiFaqAt', 'reviewsCheckedAt']
@@ -222,7 +233,7 @@ function publicVariant(v: Record<string, unknown>): Record<string, unknown> {
  */
 export function toPublicProduct(
   row: ProductRow,
-  opts: { now: Date; slim?: boolean; takingOrders: boolean; maskEndedSale: boolean },
+  opts: { now: Date; slim?: boolean; takingOrders: boolean; maskEndedSale: boolean; marketplace: boolean },
 ): Record<string, unknown> {
   const out = withLegacyKeys(row, LEGACY_KEYS)
   out.tags = publicTags(row.tags)
@@ -237,7 +248,7 @@ export function toPublicProduct(
   if (opts.slim) out.description = ''
   out.isFeatured = row.isFeatured || row.featuredByAdmin
   delete out.featuredByAdmin
-  out.shop = row.shop ?? null
+  out.shop = publicShop(row.shop, opts.marketplace)
   out.takingOrders = opts.takingOrders
   return out
 }
@@ -250,7 +261,7 @@ export function toPublicProduct(
  */
 export function toPublicDetail(
   row: DetailRow,
-  opts: { takingOrders: boolean; staff: boolean; canReview: boolean; bundleComponents?: unknown[]; route: 'id' | 'slug' },
+  opts: { takingOrders: boolean; staff: boolean; canReview: boolean; bundleComponents?: unknown[]; route: 'id' | 'slug'; marketplace: boolean },
 ): Record<string, unknown> {
   const keys = opts.route === 'id' ? LEGACY_DETAIL_KEYS : LEGACY_SLUG_KEYS
   let out: Record<string, unknown>
@@ -274,7 +285,7 @@ export function toPublicDetail(
     delete out.bundleComponents
   }
   out.canReview = opts.canReview
-  out.shop = row.shop ?? null
+  out.shop = publicShop(row.shop, opts.marketplace)
   out.takingOrders = opts.takingOrders
   return out
 }

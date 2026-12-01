@@ -10,7 +10,7 @@ import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
 import {
-  PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, type ProductRow,
+  PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, publicShop, type ProductRow,
 } from '@/lib/catalog/public-product'
 
 export async function GET(req: NextRequest) {
@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
           salePrice: ended ? null : p.salePrice,
           salePriceExpiresAt: ended ? null : p.salePriceExpiresAt,
           images: p.images, rating: p.rating, reviewCount: p.reviewCount, brand: p.brand,
-          shop: p.shop, takingOrders: blockFor(scope, p.shopId) === null,
+          shop: publicShop(p.shop, scope.marketplace), takingOrders: blockFor(scope, p.shopId) === null,
         }
       })
       return Response.json({ products: normalized })
@@ -196,7 +196,7 @@ export async function GET(req: NextRequest) {
     const out = admin
       ? rawProducts
       : rawProducts.map(row => toPublicProduct(row, {
-          now, slim, maskEndedSale: true,
+          now, slim, maskEndedSale: true, marketplace: scope.marketplace,
           takingOrders: blockFor(scope, (row as { shopId?: string | null }).shopId ?? null) === null,
         }))
     return Response.json({ products: out, total, page, totalPages: Math.ceil(total / limit) })

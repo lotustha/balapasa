@@ -187,9 +187,13 @@ export interface ShopAppearance {
   pageTemplate: ShopTemplate; accent: string | null; accentHex: string; canEdit: boolean
 }
 
-/** What the Shop appearance screen shows. Anyone who can see the shop may read it; `canEdit` says whether they may change it. */
+/**
+ * What the Shop appearance screen shows: owners and managers of the shop only ('shop.edit'), as
+ * for the save, the upload and the preview. A packer gets "not found", as a shop of another vendor
+ * does. `canEdit` stays in the answer for the screen and is true for everyone who gets one.
+ */
 export async function getAppearance(access: VendorAccess, shopId: string): Promise<ShopAppearance | null> {
-  if (!access.can('orders.view', shopId)) return null
+  if (!access.can('shop.edit', shopId)) return null
   const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: appearanceSelect })
   if (!shop) return null
   return {

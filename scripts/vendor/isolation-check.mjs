@@ -42,14 +42,20 @@
  * check sends "ask", and no label or invoice is ever requested for a shop the check did not seed.
  */
 import { createHash, randomBytes } from 'node:crypto'
+import { readFile, readdir, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { config } from 'dotenv'
+import sharp from 'sharp'
 import pg from 'pg'
 import { SignJWT } from 'jose'
 import { createId } from '@paralleldrive/cuid2'
 import { useUtc } from '../daraz/utc.mjs'
 import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
 import { assertLocalOnly, databaseUrl } from './local-only.mjs'
-import { PARK_KEYS, PARKED_PREFIX, asksAgain, inStockBelow, quietRefusal, shapeFault, shopPrivateIn, tierNameIn } from './isolation-rules.mjs'
+import {
+  PARK_KEYS, PARKED_PREFIX, UPLOAD_SENTENCES, addedFiles, asksAgain, filesOf, inStockBelow, lookFieldIn, pairFault, quietRefusal,
+  shapeFault, shopPrivateIn, storedFault, tierNameIn,
+} from './isolation-rules.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -148,6 +154,7 @@ const mail = name => `${TAG}-${name}@example.invalid`
 const GUEST = `ISO Guest ${TAG}` // the name on every test order
 const SUPPLIER = `ISO Supplier ${TAG}`
 const ISO_SKU = '99300' // the check's own range of invented Daraz ids: 99300xxxxx
+const UPLOADS = join(process.cwd(), 'uploads', 'images') // where the upload route writes a shop's pictures
 
 async function cleanup() {
   const vendors = (await q(`SELECT id FROM vendors WHERE name LIKE 'ISO %' AND email LIKE '${TAG}-%'`)).map(v => v.id)
@@ -172,6 +179,11 @@ async function cleanup() {
   await db.query('DELETE FROM price_history WHERE shop_id = ANY($1::text[]) OR product_id = ANY($2::text[])', [shops, products])
   await db.query('DELETE FROM products WHERE id = ANY($1::text[])', [products])
   await db.query('DELETE FROM suppliers WHERE name = $1', [SUPPLIER])
+  // The shops' uploaded pictures (logo and cover) and their media records.
+  const pictures = (await readdir(UPLOADS).catch(() => [])).filter(f => shops.some(id => f.startsWith(`shop-${id}-`)))
+  const kept = (await Promise.all(pictures.map(f => unlink(join(UPLOADS, f)).then(() => null, err => `${f} (${err.code})`)))).filter(Boolean)
+  if (kept.length) console.error(`could not delete the check's uploaded pictures: ${kept.join(', ')}`)
+  await db.query('DELETE FROM media_assets WHERE url LIKE ANY($1::text[])', [shops.map(id => `/uploads/images/shop-${id}-%`)])
   await db.query('DELETE FROM shop_follows WHERE shop_id = ANY($1::text[]) OR user_id = ANY($2::text[])', [shops, people])
   await db.query('DELETE FROM marketplace_orders WHERE shop_id = ANY($1::text[])', [shops])
   await db.query('DELETE FROM sync_runs WHERE shop_id = ANY($1::text[])', [shops])
@@ -1186,6 +1198,188 @@ try {
   check('no public answer or page names a tier', everyone.length > 100 && tierNames.length === 0,
     tierNames.length ? [...new Set(tierNames.map(([path, name]) => `${name} in ${path.slice(0, 50)}`))].slice(0, 6).join(', ') : `only ${everyone.length} answers were read`)
   await live(false)
+
+  // ══ Shop appearance (the marketplace look) ═════════════════════════════════
+  // A shop's logo, cover, template and colour: who may read, upload and save them, what may be
+  // saved, what an upload accepts and stores, and what the public sees. The upload limits come last.
+  const look = id => `/api/vendor/shops/${id}/appearance`
+  const imageAt = (id, kind) => `/api/vendor/shops/${id}/image?kind=${kind}`
+  const previewAt = id => `/vendor/shops/${id}/appearance/preview`
+  /** A multipart upload as the Shop appearance screen sends it: one field `file`. */
+  const upload = (who, id, kind, bytes, name = 'picture.png', type = 'image/png') => {
+    const form = new FormData()
+    form.append('file', new Blob([bytes], { type }), name)
+    return send(who, 'POST', imageAt(id, kind), {}, form)
+  }
+  const png = (width, height, { exif = false } = {}) => {
+    let img = sharp({ create: { width, height, channels: 3, background: { r: 30, g: 110, b: 90 } } }).png()
+    if (exif) img = img.withMetadata({ exif: { IFD0: { Copyright: `ISO ${TAG}`, ImageDescription: 'invented test picture' } } })
+    return img.toBuffer()
+  }
+  const lookRow = async id => JSON.stringify(await one('SELECT logo, banner, page_template, accent FROM shops WHERE id = $1', [id]))
+  const folder = async () => readdir(UPLOADS).catch(() => [])
+  // Read into memory first: sharp given a path keeps the file open on Windows, and the cleanup could not delete it.
+  const storedMetadata = async name => sharp(await readFile(join(UPLOADS, name))).metadata()
+  const accepted = [] // every address an upload answered with: [shopId, url]
+  let a1Uploads = 0 // requests that reached A1's hourly counter (signed-in owners and managers of A1 with a valid kind)
+  const a1Upload = async (...rest) => { a1Uploads++; const r = await upload(aOwner, A1.id, ...rest); if (r.status === 200 && r.json?.url) accepted.push([A1.id, r.json.url]); return r }
+
+  // Every picture is made before the first upload, and every route of this block is asked once
+  // with an answer that touches no counter (a bad kind is refused before A1's hourly counter).
+  // "next dev" compiles a route on its first request, or again after a minute unused, and a
+  // compile starts the server's modules afresh, the hourly counter included: without this the
+  // counter could start again halfway through and the 21st upload would look like the 19th.
+  const logoPng = await png(800, 600, { exif: true }), coverPng = await png(2000, 600)
+  const smallPng = await png(100, 100), hugePng = await png(6000, 5000), big = await png(5000, 4000)
+  const noise = await sharp(randomBytes(1000 * 900 * 3), { raw: { width: 1000, height: 900, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer()
+  const moreLogos = await Promise.all([0, 1, 2, 3, 4].map(n => png(600 + n, 600)))
+  const moreCovers = await Promise.all([0, 1, 2, 3, 4].map(n => png(1300 + n, 400)))
+  const house1 = await one('SELECT id, slug FROM products WHERE shop_id = $1 AND is_active ORDER BY created_at LIMIT 1', [house.id])
+  const warmed = [
+    await upload(aOwner, A1.id, 'warm', logoPng), await call(aOwner, 'GET', look(A1.id)), await call(aOwner, 'PATCH', look(A1.id), {}),
+    await browse(aOwner, previewAt(A1.id)), await call(aOwner, 'POST', '/api/vendor/shops', { name: ' ' }), await call(aOwner, 'PATCH', `/api/vendor/shops/${A1.id}`, {}),
+    await pub('/'), await pub('/products'), await pub('/deals'), await pub('/shops'), await pub(`/shop/${A1.slug}`), await pub('/api/products?limit=5'),
+    await pub('/api/promotions'), await pub('/api/deals'), await pub(`/products/${house1?.slug}`), await pub(`/api/products/${house1?.id}`),
+    await pub(`/api/products/slug/${house1?.slug}`),
+  ]
+  check('every route of the appearance block answers before the first upload', warmed.every(r => r.status < 500) && warmed[0].status === 400, warmed.map(r => r.status).join(' '))
+
+  // ── 30a. Who may read, upload and save ────────────────────────────────────
+  const firstLogo = await a1Upload('logo', logoPng)
+  check('A\'s owner uploads a logo to A1', firstLogo.status === 200 && /^\/uploads\/images\/shop-[a-z0-9]+-logo-[a-z0-9]+\.webp$/.test(firstLogo.json?.url ?? '') && firstLogo.json.url.includes(`shop-${A1.id}-logo-`), `${firstLogo.status} ${firstLogo.text.slice(0, 80)}`)
+  const storedName = firstLogo.json?.url?.slice(firstLogo.json.url.lastIndexOf('/') + 1)
+  const storedMeta = storedName ? await storedMetadata(storedName).catch(e => ({ format: `unreadable (${e.message})` })) : { format: 'missing' }
+  const logoFault = storedFault(storedMeta, { width: 512, height: 512 })
+  check('the stored logo is the server\'s WebP at 512 by 512 with no metadata', logoFault === null, logoFault ?? '')
+  const firstCover = await a1Upload('banner', coverPng)
+  const coverName = firstCover.json?.url?.slice(firstCover.json.url.lastIndexOf('/') + 1)
+  const coverFault = coverName ? storedFault(await storedMetadata(coverName), { width: 1600, height: 400 }) : `${firstCover.status} ${firstCover.text.slice(0, 80)}`
+  check('the stored cover is the server\'s WebP at 1600 by 400 with no metadata', firstCover.status === 200 && coverFault === null, coverFault ?? '')
+  const ownerRead = await call(aOwner, 'GET', look(A1.id))
+  check('A\'s owner reads A1\'s appearance', ownerRead.status === 200 && ownerRead.json?.canEdit === true && ownerRead.json.logo === null, `${ownerRead.status}`)
+  const ownerSave = await call(aOwner, 'PATCH', look(A1.id), { logo: firstLogo.json?.url, banner: firstCover.json?.url, pageTemplate: 'catalogue', accent: 'teal' })
+  check('A\'s owner saves A1\'s logo, cover, template and colour',
+    ownerSave.status === 200 && (await lookRow(A1.id)) === JSON.stringify({ logo: firstLogo.json?.url, banner: firstCover.json?.url, page_template: 'catalogue', accent: 'teal' }), `${ownerSave.status} ${ownerSave.text.slice(0, 80)}`)
+  const managerRead = await call(aManager, 'GET', look(A1.id))
+  const managerSave = await call(aManager, 'PATCH', look(A1.id), { accent: 'plum' })
+  check('A\'s manager reads and saves A1\'s appearance', managerRead.status === 200 && managerRead.json?.canEdit === true && managerSave.status === 200 && JSON.parse(await lookRow(A1.id)).accent === 'plum', `${managerRead.status} then ${managerSave.status}`)
+  const a1Saved = await lookRow(A1.id)
+  for (const [name, r] of [
+    ['GET', await call(aPacker2, 'GET', look(A1.id))],
+    ['PATCH', await call(aPacker2, 'PATCH', look(A1.id), { accent: 'slate' })],
+    ['upload', await upload(aPacker2, A1.id, 'logo', logoPng)],
+  ]) check(`A's packer is refused the appearance ${name}`, r.status === 404, `${r.status} ${r.text.slice(0, 60)}`)
+  for (const [name, r] of [
+    ['GET', await call(bOwner, 'GET', look(A1.id))],
+    ['PATCH', await call(bOwner, 'PATCH', look(A1.id), { accent: 'slate' })],
+    ['upload', await upload(bOwner, A1.id, 'logo', logoPng)],
+    ['preview', await browse(bOwner, previewAt(A1.id))],
+  ]) check(`B's owner gets not found on A1's appearance ${name}`, r.status === 404 && !r.text.includes(firstLogo.json?.url ?? '(none)'), `${r.status}`)
+  check('A\'s packer cannot open A1\'s store preview', (await browse(aPacker2, previewAt(A1.id))).status === 404)
+  for (const [name, r] of [
+    ['GET', await call(null, 'GET', look(A1.id))],
+    ['PATCH', await call(null, 'PATCH', look(A1.id), { accent: 'slate' })],
+    ['upload', await upload(null, A1.id, 'logo', logoPng)],
+  ]) check(`signed out, the appearance ${name} is 401`, r.status === 401, `${r.status}`)
+  const previewOut = await browse(null, previewAt(A1.id))
+  check('signed out, the store preview goes to sign in', [302, 303, 307, 308].includes(previewOut.status) && header(previewOut, 'location').includes('/login'), `${previewOut.status} ${header(previewOut, 'location').slice(0, 60)}`)
+  const previewOwner = await browse(aOwner, previewAt(A1.id))
+  check('A\'s owner opens A1\'s store preview', previewOwner.status === 200 && previewOwner.text.includes(A1.name), `${previewOwner.status}`)
+  check('nobody refused changed A1\'s appearance', (await lookRow(A1.id)) === a1Saved)
+
+  // ── 30b. What may be saved ────────────────────────────────────────────────
+  const bLogo = await upload(bOwner, B1.id, 'logo', logoPng)
+  if (bLogo.status === 200) accepted.push([B1.id, bLogo.json.url])
+  const bSave = await call(bOwner, 'PATCH', look(B1.id), { logo: bLogo.json?.url })
+  check('B\'s owner uploads and saves B1\'s logo', bLogo.status === 200 && bSave.status === 200, `${bLogo.status} then ${bSave.status}`)
+  for (const [name, patch] of [
+    ['B1\'s upload address', { logo: bLogo.json?.url }],
+    ['B1\'s upload address as the cover', { banner: bLogo.json?.url }],
+    ['an https address', { logo: 'https://any-host.example/x.png' }],
+    ['a template outside the list', { pageTemplate: 'gallery' }],
+    ['a colour outside the list', { accent: '#ff0000' }],
+  ]) {
+    const r = await call(aOwner, 'PATCH', look(A1.id), patch)
+    check(`saving A1 with ${name} is 400 and changes nothing`, r.status === 400 && typeof r.json?.error === 'string' && (await lookRow(A1.id)) === a1Saved, `${r.status} ${r.text.slice(0, 60)}`)
+  }
+  await call(aOwner, 'PATCH', `/api/vendor/shops/${A1.id}`, { logo: 'https://any-host.example/x.png' })
+  check('the shop details route does not write a logo', (await lookRow(A1.id)) === a1Saved)
+  const madeWithLogo = await call(aOwner, 'POST', '/api/vendor/shops', { name: 'ISO Logo Try', logo: 'https://any-host.example/x.png' })
+  const madeRow = madeWithLogo.json?.id ? await one('SELECT logo FROM shops WHERE id = $1', [madeWithLogo.json.id]) : null
+  check('a shop made with a logo in the request has none', madeWithLogo.status === 201 && madeRow !== null && madeRow.logo === null, `${madeWithLogo.status} ${madeWithLogo.text.slice(0, 60)}`)
+  if (madeWithLogo.json?.id) {
+    const gone = await call(aOwner, 'DELETE', `/api/vendor/shops/${madeWithLogo.json.id}`)
+    check('the check removes the shop it made', gone.status === 200 && !(await one('SELECT 1 AS x FROM shops WHERE id = $1', [madeWithLogo.json.id])), `${gone.status}`)
+  }
+
+  // ── 30c. What an upload refuses ───────────────────────────────────────────
+  const refusedFiles = [
+    ['an SVG', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512"/></svg>'), 'logo.svg', 'image/svg+xml', UPLOAD_SENTENCES.type],
+    ['a GIF', Buffer.concat([Buffer.from('GIF89a'), Buffer.from([0, 2, 0, 2, 0x80, 0, 0]), Buffer.alloc(64)]), 'logo.gif', 'image/gif', UPLOAD_SENTENCES.type],
+    ['a text file named .png', Buffer.from('This is not a picture.\n'.repeat(40)), 'logo.png', 'image/png', UPLOAD_SENTENCES.type],
+    [`a ${(noise.length / 1048576).toFixed(1)} MB logo`, noise, 'big.png', 'image/png', UPLOAD_SENTENCES.tooBigLogo],
+    ['a 100 by 100 logo', smallPng, 'small.png', 'image/png', UPLOAD_SENTENCES.tooSmallLogo],
+    ['a 30-million-pixel PNG', hugePng, 'huge.png', 'image/png', UPLOAD_SENTENCES.tooLarge],
+  ]
+  check('the large logo is over 2 MB', noise.length > 2 * 1048576, `${noise.length} bytes`)
+  for (const [name, bytes, file, type, sentence] of refusedFiles) {
+    const before = await folder()
+    const r = await a1Upload('logo', bytes, file, type)
+    const added = addedFiles(before, await folder())
+    check(`an upload of ${name} is refused with its sentence and writes nothing`, r.status === 400 && r.json?.error === sentence && added.length === 0, `${r.status} ${r.json?.error ?? r.text.slice(0, 60)} ${added.join(' ')}`)
+  }
+
+  // ── 30d. Public: the switch off carries no look; on, the shop's own logo ───
+  // The house shop's own product too: its shop is in the JSON answers whether the switch is on or not.
+  const facePaths = ['/', '/products', '/deals', '/api/products?limit=50', `/api/products?slugs=${house1?.slug}`, '/api/promotions', '/api/deals',
+    `/products/${house1?.slug}`, `/api/products/${house1?.id}`, `/api/products/slug/${house1?.slug}`, `/products/${a11.slug}`, `/api/products/${a11.id}`, `/shop/${A1.slug}`]
+  const offFaces = []
+  for (const path of facePaths) offFaces.push([path, await pub(path)])
+  const offLook = offFaces.map(([path, r]) => [path, lookFieldIn(r.text)]).filter(([, key]) => key)
+  check('switch off: no public answer carries accent, banner or pageTemplate', house1 !== null && offLook.length === 0, offLook.map(([p, k]) => `${k} in ${p}`).join(', '))
+  await live(true)
+  const onList = await pub('/api/products?limit=50'), storeA1 = await pub(`/shop/${A1.slug}`)
+  // The same rule, with the switch on, finds the colour it must not find with the switch off: it is not passing for want of matching.
+  check('switch on: the shop\'s colour is in the public answers, as it should be', lookFieldIn(onList.text) === 'accent', `${lookFieldIn(onList.text)}`)
+  const has = (r, url) => !!url && (r.text.includes(url) || r.text.includes(encodeURIComponent(url)))
+  check('switch on: A1\'s store page shows A1\'s logo and never B1\'s', storeA1.status === 200 && has(storeA1, firstLogo.json?.url) && !has(storeA1, bLogo.json?.url), `${storeA1.status}`)
+  for (const path of ['/shops', '/', `/products/${a11.slug}`, `/api/products/${a11.id}`, `/shop/${B1.slug}`]) await pub(path)
+  await live(false)
+
+  // ── 30e. Limits: two files a kind, one picture at a time, 20 an hour ───────
+  // Last, because A1's hourly counter lives in the server's memory until the hour is up.
+  for (const bytes of moreLogos) await a1Upload('logo', bytes)
+  const logos = filesOf(await folder(), A1.id, 'logo')
+  check('after five logo uploads with no save, A1 holds no more than two logo files', logos.length <= 2 && logos.includes(storedName), `${logos.length}: ${logos.join(' ')}`)
+  for (const bytes of moreCovers) await a1Upload('banner', bytes)
+  const covers = filesOf(await folder(), A1.id, 'banner')
+  check('after five cover uploads with no save, A1 holds no more than two cover files', covers.length <= 2 && covers.includes(coverName), `${covers.length}: ${covers.join(' ')}`)
+  // Two uploads at the same moment, to A2 (A1's counter is kept for the limit below): large covers, so the work overlaps.
+  const pair = await Promise.all([upload(aOwner, A2.id, 'banner', big), upload(aOwner, A2.id, 'banner', big)])
+  for (const r of pair) if (r.status === 200 && r.json?.url) accepted.push([A2.id, r.json.url])
+  const fault = pairFault(...pair.map(r => ({ status: r.status, error: r.json?.error ?? null })))
+  check('two uploads at the same moment: one accepted, the other busy or accepted after it', fault === null, fault ?? '')
+  notes.push(`two uploads at the same moment answered ${pair.map(r => r.status).join(' and ')}`)
+  // Fill A1's hour with refused files (they count too), then go on until the first 429, at most 20
+  // more: a 429 that comes later than the 21st shows how many requests the counter forgot.
+  while (a1Uploads < 20) await a1Upload('logo', Buffer.from('not a picture'), 'filler.png')
+  let over = await a1Upload('logo', logoPng)
+  while (over.status !== 429 && a1Uploads < 40) over = await a1Upload('logo', Buffer.from('not a picture'), 'filler.png')
+  check('the 21st upload to A1 within the hour is refused with 429 and its sentence',
+    a1Uploads === 21 && over.status === 429 && over.json?.error === UPLOAD_SENTENCES.tooMany && Number(over.headers.get('retry-after')) > 0,
+    over.status === 429 ? `the first 429 was upload ${a1Uploads}: the server forgot ${a1Uploads - 21} (did a route compile during the block?)` : `${over.status} ${over.text.slice(0, 80)}`)
+  const otherShop = await upload(aOwner, A2.id, 'logo', logoPng)
+  if (otherShop.status === 200) accepted.push([A2.id, otherShop.json.url])
+  check('an upload to A2, another shop of the same vendor, is still accepted', otherShop.status === 200, `${otherShop.status} ${otherShop.text.slice(0, 60)}`)
+  notes.push('the upload counters (20 an hour per shop) live in the dev server\'s memory: restart the dev server to clear the hour\'s counter. Each run seeds new shops, so a second run is not blocked by the first.')
+  notes.push('"a vendor\'s save does not change the cached home page" needs a production build: it is checked in Task 34, not here')
+
+  // Nothing public ever carried an address that was uploaded and never saved.
+  const savedUrls = [firstLogo.json?.url, firstCover.json?.url, bLogo.json?.url]
+  const unsaved = accepted.map(([, u]) => u).filter(u => !savedUrls.includes(u))
+  const publicBodies = bodies.filter(b => !b.url.startsWith('/api/vendor') && !b.url.startsWith('/vendor') && !b.url.startsWith('/api/admin'))
+  const unsavedShown = publicBodies.filter(b => unsaved.some(u => b.text.includes(u) || b.text.includes(encodeURIComponent(u))))
+  check('no public body carries the address of an upload that was never saved', unsaved.length > 5 && unsavedShown.length === 0, unsavedShown.map(b => b.path.slice(0, 60)).join(', ') || `${unsaved.length} unsaved`)
 
   // ── 31. Nothing private left the server ───────────────────────────────────
   // The sellers' products carry a cost price, a barcode and a supplier; B carries an admin note and a pickup address.

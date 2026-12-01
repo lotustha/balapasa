@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PARK_KEYS, PARKED_PREFIX, TIER_WORDS, asksAgain, inStockBelow, quietRefusal, shapeFault, shopPrivateIn, tierNameIn } from './isolation-rules.mjs'
+import { readFileSync } from 'node:fs'
+import {
+  PARK_KEYS, PARKED_PREFIX, TIER_WORDS, UPLOAD_SENTENCES, addedFiles, asksAgain, filesOf, inStockBelow, lookFieldIn, pairFault,
+  quietRefusal, shapeFault, shopPrivateIn, storedFault, tierNameIn,
+} from './isolation-rules.mjs'
 
 const good = { id: 'p1', price: 450, stock: 3, reviewCount: 0, images: ['/a.png'], tags: [] }
 
@@ -125,4 +129,67 @@ test('a read that the server answered with 500 is asked once more, and only once
 test('a write is never sent twice, and no other answer is asked again', () => {
   for (const method of ['POST', 'PATCH', 'DELETE', 'PUT']) assert.equal(asksAgain({ method, status: 500, tries: 1 }), false, method)
   for (const status of [200, 401, 403, 404, 409, 502, 503]) assert.equal(asksAgain({ method: 'GET', status, tries: 1 }), false, String(status))
+})
+
+// ── Shop appearance (marketplace look, Task 25) ─────────────────────────────
+
+test('the upload sentences the check expects are the ones the route says', () => {
+  const source = readFileSync(new URL('../../src/lib/catalog/shop-image.ts', import.meta.url), 'utf8')
+  for (const name of ['type', 'tooLarge', 'busy', 'tooMany']) assert.ok(source.includes(`'${UPLOAD_SENTENCES[name]}'`), name)
+  // These two are built in the source from the rules (2097152 bytes, 256 by 256).
+  assert.ok(source.includes('`This file is larger than ${max / 1048576} MB.`') && source.includes('maxBytes: 2097152'))
+  assert.ok(source.includes('`This picture is too small. A logo needs at least ${r.minWidth} by ${r.minHeight} pixels.`') && source.includes('minWidth: 256,  minHeight: 256'))
+  assert.equal(UPLOAD_SENTENCES.tooBigLogo, 'This file is larger than 2 MB.')
+  assert.equal(UPLOAD_SENTENCES.tooSmallLogo, 'This picture is too small. A logo needs at least 256 by 256 pixels.')
+})
+
+test('a look field of a shop in a public body is named, plain or escaped', () => {
+  assert.equal(lookFieldIn('{"shop":{"id":"s","name":"A","slug":"a","logo":null,"accent":null},"supplier":null}'), 'accent')
+  assert.equal(lookFieldIn('{"shop":{"id":"s","slug":"a","logo":"/uploads/images/shop-s-logo-1.webp","accent":"teal"}}'), 'accent')
+  assert.equal(lookFieldIn('self.__next_f.push([1,"{\\"logo\\":null,\\"accent\\":\\"plum\\"}"])'), 'accent')
+  assert.equal(lookFieldIn('{"banner":null}'), 'banner')
+  assert.equal(lookFieldIn('{"banner":"/uploads/images/shop-s-banner-1.webp"}'), 'banner')
+  assert.equal(lookFieldIn('self.__next_f.push([1,"{\\"pageTemplate\\":\\"front\\"}"])'), 'pageTemplate')
+})
+
+test('the store\'s own theme and announcement strip are not a shop\'s look', () => {
+  // As every page carries them (the theme's palette and wordmark, the strip's settings).
+  assert.equal(lookFieldIn('lette\\":{\\"dominant\\":\\"#F4F6FF\\",\\"secondary\\":\\"#FFFFFF\\",\\"accent\\":\\"#16A34A\\"},\\"font'), null)
+  assert.equal(lookFieldIn('gh3fxap3x2.png\\",\\"brandSplit\\":{\\"primary\\":\\"Bala\\",\\"accent\\":\\"pasa\\"}},\\"$1f\\"'), null)
+  assert.equal(lookFieldIn('[\\"$\\",\\"$L186\\",null,{\\"banner\\":{\\"enabled\\":true,\\"text\\":\\"x\\"}}]'), null)
+  assert.equal(lookFieldIn('{"name":"A","logo":"/x.png","accentHex":"#fff","banners":[],"storeBanner":"x"}'), null)
+  assert.equal(lookFieldIn('<p>The accent of the banner is a page template.</p>'), null)
+})
+
+test('the files of one shop and kind are picked out of the uploads folder', () => {
+  const files = ['shop-abc-logo-1a.webp', 'shop-abc-logo-2b.webp', 'shop-abc-banner-1a.webp', 'shop-abcd-logo-9z.webp', 'logo.png']
+  assert.deepEqual(filesOf(files, 'abc', 'logo'), ['shop-abc-logo-1a.webp', 'shop-abc-logo-2b.webp'])
+  assert.deepEqual(filesOf(files, 'abc', 'banner'), ['shop-abc-banner-1a.webp'])
+  assert.deepEqual(filesOf(files, 'zzz', 'logo'), [])
+})
+
+test('what a refused upload left in the folder is named', () => {
+  assert.deepEqual(addedFiles(['a', 'b'], ['a', 'b']), [])
+  assert.deepEqual(addedFiles(['a'], ['b', 'a', 'c']), ['b', 'c'])
+  assert.deepEqual(addedFiles(['a', 'b'], ['a']), [])
+})
+
+test('a stored picture must be WebP of the stated size with no metadata', () => {
+  const fine = { format: 'webp', width: 512, height: 512 }
+  assert.equal(storedFault(fine, { width: 512, height: 512 }), null)
+  assert.match(storedFault({ ...fine, format: 'png' }, { width: 512, height: 512 }), /png/)
+  assert.match(storedFault({ ...fine, width: 600 }, { width: 512, height: 512 }), /600 by 512/)
+  for (const key of ['exif', 'icc', 'xmp', 'iptc']) {
+    assert.match(storedFault({ ...fine, [key]: Buffer.from('x') }, { width: 512, height: 512 }), new RegExp(key), key)
+  }
+})
+
+test('two uploads at the same moment: one accepted, the other busy or accepted after it', () => {
+  const ok = { status: 200, error: null }, busy = { status: 429, error: UPLOAD_SENTENCES.busy }
+  assert.equal(pairFault(ok, busy), null)
+  assert.equal(pairFault(busy, ok), null)
+  assert.equal(pairFault(ok, ok), null)
+  assert.match(pairFault(busy, busy), /neither/)
+  assert.match(pairFault(ok, { status: 429, error: UPLOAD_SENTENCES.tooMany }), /429/)
+  assert.match(pairFault(ok, { status: 500, error: null }), /500/)
 })

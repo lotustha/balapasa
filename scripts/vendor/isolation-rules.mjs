@@ -86,6 +86,69 @@ export function asksAgain({ method, status, tries }) {
   return method === 'GET' && status === 500 && tries === 1
 }
 
+// ── Shop appearance ─────────────────────────────────────────────────────────
+
+/**
+ * What the upload route answers, word for word (src/lib/catalog/shop-image.ts; a test reads that
+ * file so the two cannot drift apart).
+ */
+export const UPLOAD_SENTENCES = {
+  type: 'Use a JPG, PNG or WebP picture.',
+  tooLarge: 'This picture is too large. Make it smaller than 6000 by 4000 pixels.',
+  busy: 'Another picture is being processed. Try again in a moment.',
+  tooMany: 'Too many uploads for this shop. Try again in an hour.',
+  tooBigLogo: 'This file is larger than 2 MB.',
+  tooSmallLogo: 'This picture is too small. A logo needs at least 256 by 256 pixels.',
+}
+
+/**
+ * The look field of a shop (accent, banner, pageTemplate) that a public body carries as a key, or
+ * null. A page carries its data with the quotes escaped, which is still a key. Every page also
+ * carries the store's own theme and announcement strip, whose `accent` (a colour, the second
+ * half of the wordmark) and `banner` (an object) are not a shop's, so a shop's fields are told by
+ * their shape: `pageTemplate` anywhere; `banner` with a text or null value; `accent` right after
+ * a shop's `logo` (the order of the public shop select) or with a null value.
+ */
+export function lookFieldIn(text) {
+  const q = '\\\\?"' // a quote, escaped or not
+  const value = `(?:null|${q}[^"\\\\]*${q})` // null or a plain text value
+  if (new RegExp(`${q}pageTemplate${q}\\s*:`).test(text)) return 'pageTemplate'
+  if (new RegExp(`${q}banner${q}\\s*:\\s*${value}`).test(text)) return 'banner'
+  if (new RegExp(`${q}logo${q}\\s*:\\s*${value}\\s*,\\s*${q}accent${q}\\s*:`).test(text)) return 'accent'
+  if (new RegExp(`${q}accent${q}\\s*:\\s*null`).test(text)) return 'accent'
+  return null
+}
+
+/** The bare file names of one shop's pictures of one kind ('shop-<id>-<kind>-...'). */
+export function filesOf(files, shopId, kind) {
+  return files.filter(f => f.startsWith(`shop-${shopId}-${kind}-`))
+}
+
+/** The file names in `after` that were not in `before`. */
+export function addedFiles(before, after) {
+  const had = new Set(before)
+  return after.filter(f => !had.has(f))
+}
+
+/** What is wrong with a stored picture's metadata (as sharp reads it), or null. */
+export function storedFault(meta, { width, height }) {
+  if (meta.format !== 'webp') return `stored as ${meta.format}, not webp`
+  if (meta.width !== width || meta.height !== height) return `stored at ${meta.width} by ${meta.height}, not ${width} by ${height}`
+  for (const key of ['exif', 'icc', 'xmp', 'iptc']) if (meta[key]) return `stored with ${key} metadata`
+  return null
+}
+
+/**
+ * Two uploads sent at the same moment, as { status, error }: at least one is accepted, and the
+ * other is accepted too (after it) or turned away as busy. Anything else is named.
+ */
+export function pairFault(a, b) {
+  const fine = r => r.status === 200 || (r.status === 429 && r.error === UPLOAD_SENTENCES.busy)
+  for (const r of [a, b]) if (!fine(r)) return `an answer was ${r.status}${r.error ? ` "${r.error}"` : ''}`
+  if (a.status !== 200 && b.status !== 200) return 'neither upload was accepted'
+  return null
+}
+
 const isText = value => typeof value === 'string'
 const isWhole = value => typeof value === 'number' && Number.isInteger(value)
 

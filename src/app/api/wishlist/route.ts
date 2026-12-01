@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   // The sale price is sent as stored: this list never checked the sale window.
   const now = new Date()
   return NextResponse.json({
-    wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: blockFor(scope, p.shopId) === null, maskEndedSale: false })),
+    wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: blockFor(scope, p.shopId) === null, maskEndedSale: false, marketplace: scope.marketplace })),
     // Added only while the marketplace is on: the web wishlist then names each product's shop.
     ...(scope.marketplace ? { marketplace: true } : {}),
   })

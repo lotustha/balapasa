@@ -214,7 +214,7 @@ export async function trendingRows(scope: ShopScope): Promise<{ now: Date; rows:
 export async function trending(scope: ShopScope): Promise<Record<string, unknown>[]> {
   const { now, rows } = await trendingRows(scope)
   // The sale price is sent as stored: this list never checked the sale window.
-  return rows.map(row => toPublicProduct(row, { now, takingOrders: blockFor(scope, row.shopId) === null, maskEndedSale: false }))
+  return rows.map(row => toPublicProduct(row, { now, takingOrders: blockFor(scope, row.shopId) === null, maskEndedSale: false, marketplace: scope.marketplace }))
 }
 
 // ── Best-selling categories (GET /api/categories?sort=sales) ─────────────────
