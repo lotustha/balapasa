@@ -128,6 +128,8 @@ model Product {
   contentHash          String?     @map("content_hash") // what the catalog job last wrote, to skip unchanged rows
   featuredByAdmin      Boolean     @default(false) @map("featured_by_admin")
   rankScore            Float       @default(0) @map("rank_score") // written by the rank refresh job
+  // Set while an active product block matches this row: a cache of product_blocks for the storefront.
+  blockedAt            DateTime?   @map("blocked_at")
   createdAt            DateTime    @default(now()) @map("created_at")
   updatedAt            DateTime    @updatedAt @map("updated_at")
 
@@ -139,6 +141,7 @@ model Product {
   inventoryLogs InventoryLog[]
   options       ProductOption[]
   variants      ProductVariant[]
+  blocks        ProductBlock[]
 
   // An index, not a unique: the SKU is already unique, and `prisma db push` stops for
   // confirmation when a unique constraint is added to a table that has rows.
@@ -1126,12 +1129,14 @@ model Vendor {
   decisionNote String?      @map("decision_note") @db.Text // shown to the applicant
   submittedAt  DateTime?    @map("submitted_at") // set once the applicant's email is verified
   approvedAt   DateTime?    @map("approved_at")
+  bannedAt     DateTime?    @map("banned_at") // set while an active seller ban names this vendor
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at")
 
   shops   Shop[]
   members VendorMember[]
   invites VendorInvite[]
+  bans    VendorBan[]
 
   @@index([status])
   @@map("vendors")
@@ -1165,6 +1170,7 @@ model Shop {
   banner              String?   // a file of this site, written by the upload route only
   pageTemplate        String?   @map("page_template") // front | catalogue | collections | deals; null = front
   accent              String?   // one of the nine preset names; null = from the slug
+  bannedAt            DateTime? @map("banned_at") // set while an active shop ban names this shop
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 
@@ -1175,6 +1181,7 @@ model Shop {
   products   Product[]
   follows    ShopFollow[]
   dayOrders  ShopDayOrder[]
+  bans       ShopBan[]
 
   @@index([vendorId])
   @@index([listed, status])
@@ -1279,4 +1286,106 @@ model VendorInvite {
 
   @@index([vendorId])
   @@map("vendor_invites")
+}
+
+// -- The blacklist. These rows are the source of truth and the audit log: nothing is deleted,
+// a lift fills lifted_*. products.blocked_at, shops.banned_at and vendors.banned_at cache them.
+// `note` is the admin's private note and is never shown or sent to a vendor.
+
+model ProductBlock {
+  id                String    @id @default(cuid())
+  productId         String?   @map("product_id") // null once the product row is deleted
+  sku               String? // null for a product without a sku: it then matches by product_id only
+  darazItemIds      String[]  @map("daraz_item_ids") // the product's and its variants' at block time
+  sellerSkus        String[]  @default([]) @map("seller_skus") // filled by the catalog run, case-folded
+  contentHash       String?   @map("content_hash") // the product's at block time
+  shopId            String?   @map("shop_id") // a snapshot for the list page, no relation
+  shopName          String    @default("") @map("shop_name")
+  productName       String    @map("product_name")
+  reason            String
+  note              String    @db.Text
+  vendorNote        String?   @map("vendor_note")
+  activeKey         String?   @unique @map("active_key") // sku (or id:<productId>) while active, null once lifted
+  createdBy         String    @map("created_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  liftedAt          DateTime? @map("lifted_at")
+  liftedBy          String?   @map("lifted_by")
+  liftNote          String?   @map("lift_note")
+  reviewRequestedAt DateTime? @map("review_requested_at")
+  reviewMessage     String?   @map("review_message")
+  reviewAnsweredAt  DateTime? @map("review_answered_at")
+  reviewAnsweredBy  String?   @map("review_answered_by")
+  reviewAnswer      String?   @map("review_answer")
+
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([sku])
+  @@index([shopId, liftedAt])
+  @@map("product_blocks")
+}
+
+model ShopBan {
+  id                String    @id @default(cuid())
+  shopId            String?   @map("shop_id") // null once the shop row is deleted
+  vendorId          String    @map("vendor_id")
+  shopName          String    @default("") @map("shop_name")
+  vendorBanId       String?   @map("vendor_ban_id") // set when the ban came from a seller ban
+  reason            String
+  note              String    @db.Text
+  vendorNote        String?   @map("vendor_note")
+  activeKey         String?   @unique @map("active_key") // shop_id while active, null once lifted
+  createdBy         String    @map("created_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  liftedAt          DateTime? @map("lifted_at")
+  liftedBy          String?   @map("lifted_by")
+  liftNote          String?   @map("lift_note")
+  reviewRequestedAt DateTime? @map("review_requested_at")
+  reviewMessage     String?   @map("review_message")
+  reviewAnsweredAt  DateTime? @map("review_answered_at")
+  reviewAnsweredBy  String?   @map("review_answered_by")
+  reviewAnswer      String?   @map("review_answer")
+
+  shop Shop? @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId])
+  @@map("shop_bans")
+}
+
+model VendorBan {
+  id                String    @id @default(cuid())
+  vendorId          String?   @map("vendor_id") // null once the vendor row is deleted
+  vendorName        String    @default("") @map("vendor_name")
+  reason            String
+  note              String    @db.Text
+  vendorNote        String?   @map("vendor_note")
+  activeKey         String?   @unique @map("active_key") // vendor_id while active, null once lifted
+  createdBy         String    @map("created_by")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  liftedAt          DateTime? @map("lifted_at")
+  liftedBy          String?   @map("lifted_by")
+  liftNote          String?   @map("lift_note")
+  reviewRequestedAt DateTime? @map("review_requested_at")
+  reviewMessage     String?   @map("review_message")
+  reviewAnsweredAt  DateTime? @map("review_answered_at")
+  reviewAnsweredBy  String?   @map("review_answered_by")
+  reviewAnswer      String?   @map("review_answer")
+
+  vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@map("vendor_bans")
+}
+
+// One active row per identity: a second ban that covers it keeps the existing row.
+model BlockedIdentity {
+  id          String    @id @default(cuid())
+  kind        String // PHONE | EMAIL | PAN | DARAZ_SELLER
+  value       String // normalised (normalizeIdentity)
+  shopBanId   String?   @map("shop_ban_id") // what put it there: one of these two
+  vendorBanId String?   @map("vendor_ban_id")
+  activeKey   String?   @unique @map("active_key") // <KIND>:<value> while active
+  createdAt   DateTime  @default(now()) @map("created_at")
+  liftedAt    DateTime? @map("lifted_at")
+
+  @@index([kind, value])
+  @@map("blocked_identities")
 }
