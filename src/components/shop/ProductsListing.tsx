@@ -18,8 +18,7 @@ import { getActiveTheme } from '@/lib/theme/server'
 import { searchPublicShops } from '@/lib/catalog/shops'
 import { activeFilters, filterCount, priceValue, resultsHref, sortOptions, sortValue, type ResultsParams } from '@/lib/market/filters'
 import { Btn, Crumbs, EmptyState, Pager } from '@/components/market/ui'
-import ResultsTools, { ReadMore } from '@/components/market/ResultsTools'
-import ResultsFilters from '@/components/market/ResultsFilters'
+import ResultsTools, { ReadMore, ResultsFilters } from '@/components/market/ResultsLeaves'
 import ShopStrip from '@/components/market/ShopStrip'
 
 // The body of the /products page: everything the page did, for the scope it is given.
