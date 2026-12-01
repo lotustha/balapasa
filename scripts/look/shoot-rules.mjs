@@ -21,9 +21,9 @@ export const LIVE_MASKS = [
   // The deals page: the timer on each card.
   { name: 'countdown', selector: 'div.absolute.top-2.left-2.tabular-nums', source: 'src/app/(shop)/deals/DealsGrid.tsx' },
   // The product page: "Ends in 3h 10m 05s".
-  { name: 'countdown', selector: 'span.tabular-nums.font-extrabold', source: 'src/app/(shop)/products/[slug]/ProductDetailClient.tsx' },
+  { name: 'countdown', selector: 'span.tabular-nums.font-extrabold', source: 'src/components/product/SaleStrip.tsx' },
   // The product page: "5 viewing", a number that changes as people come and go.
-  { name: 'viewers', selector: 'span:has(> span.animate-pulse.bg-green-400)', source: 'src/app/(shop)/products/[slug]/ProductDetailClient.tsx' },
+  { name: 'viewers', selector: 'span:has(> span.animate-pulse.bg-green-400)', source: 'src/components/product/PriceBlock.tsx' },
   // The hero's trending stack (wide screens), turning every few seconds. lg:flex is matched as an
   // attribute: the browse tool drops backslashes from the code it runs, so lg\:flex would not survive.
   { name: 'trending', selector: 'div.hidden.flex-col.items-center.gap-5[class~="lg:flex"]', source: 'src/components/home/TrendingStack.tsx' },

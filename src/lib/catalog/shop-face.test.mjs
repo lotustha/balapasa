@@ -178,6 +178,7 @@ test('save for later signs in with returnTo and never touches the heart\'s redir
   assert.match(notice, /rememberAction\(/)
   assert.match(notice, /takeAction\(/)
   assert.match(notice, /\/login\?returnTo=\$\{encodeURIComponent\(path\)\}/)
-  const page = src('src/app/(shop)/products/[slug]/ProductDetailClient.tsx')
+  // The product page's logic lives in useProductDetail since the page was split into blocks.
+  const page = src('src/components/product/useProductDetail.ts')
   assert.match(page, /\/login\?next=\$\{encodeURIComponent\(`\/products\/\$\{p\.slug\}`\)\}/)
 })

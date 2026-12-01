@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { pinPages, pinProducts, seedProductOf, comparePins, SEED_SHOP, PIN_HEADERS } from './pin.mjs'
+import { pinPages, pinProducts, seedProductOf, comparePins, alsoSlugs, SEED_SHOP, PIN_HEADERS } from './pin.mjs'
 import { normalizeHtml } from './pin-rules.mjs'
 
 const picks = {
@@ -25,6 +25,21 @@ test('with the switch on the pin also opens the shops, the seed shop and one of 
   const pages = pinPages(picks, { switchOn: true, seedProduct: 'seed-gadget-desk-lamp-9920000001' })
   assert.deepEqual(pages.slice(16).map(p => p.path), ['/shops', `/shop/${SEED_SHOP}`, '/products/seed-gadget-desk-lamp-9920000001'])
   assert.equal(pinPages(picks, { switchOn: false, seedProduct: 'seed-x' }).length, 16)
+})
+
+test('--also adds one product page per slug after the others, each with its own file name', () => {
+  const pages = pinPages(picks, { also: alsoSlugs('seed-look-sub, Seed_Look Video,seed-look-sub,,') })
+  assert.deepEqual(pages.slice(16).map(p => p.path), ['/products/seed-look-sub', '/products/Seed_Look%20Video'])
+  assert.deepEqual(pages.slice(16).map(p => p.name), ['also-seed-look-sub', 'also-seed-look-video'])
+  for (const p of pages) assert.match(p.name, /^[a-z0-9-]+$/)
+  const on = pinPages(picks, { switchOn: true, seedProduct: 'seed-x', also: ['box-9'] })
+  assert.deepEqual(on.slice(16).map(p => p.path), ['/shops', `/shop/${SEED_SHOP}`, '/products/seed-x', '/products/box-9'])
+  assert.equal(pinPages(picks, { also: [] }).length, 16)
+  assert.deepEqual(alsoSlugs(null), [])
+})
+
+test('two --also slugs that would share a file name are refused', () => {
+  assert.throws(() => pinPages(picks, { also: ['a-b', 'A_B'] }), /same file name/)
 })
 
 test('the two product pages are two different products', () => {

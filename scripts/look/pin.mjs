@@ -5,7 +5,7 @@
  * change: one run before the task's code, one after, then --compare.
  *
  *   npx next dev --webpack                                    (in another terminal)
- *   node scripts/look/pin.mjs --base http://localhost:3000 --out <dir> [--like <snapshot.json>] [--switch-on]
+ *   node scripts/look/pin.mjs --base http://localhost:3000 --out <dir> [--like <snapshot.json>] [--switch-on] [--also <slug,slug>]
  *   node scripts/look/pin.mjs --compare <dirA> <dirB>
  *
  * Pages: /, /products, /products?sort=price-asc, a category, a search, /deals, two product pages,
@@ -13,6 +13,8 @@
  * With --switch-on (the marketplace switch is on and the seed shops exist) also /shops, the seed
  * shop's page and one of its product pages. The category, the word and the two products are the
  * picks of a storefront snapshot (--like); without one they are taken from the server's own lists.
+ * --also <slug,slug> adds one product page per slug (file also-<slug>.html), for a task that must
+ * pin more product pages than the two picks (the product page's rarer branches).
  *
  * It only reads: GET requests, nothing else. It refuses to run anywhere but a developer machine
  * with a local database (local-only.mjs) and a local server. --compare reads two folders.
@@ -29,7 +31,7 @@ export const SEED_SHOP = 'seed-gadget-house'
 const INDEX = 'index.json'
 
 /** The pages of one run: → [{ name, path }]. `name` is the file's stem. Pure. */
-export function pinPages(picks, { switchOn = false, seedProduct = null } = {}) {
+export function pinPages(picks, { switchOn = false, seedProduct = null, also = [] } = {}) {
   const q = encodeURIComponent
   const [first, second] = pinProducts(picks)
   const pages = [
@@ -54,7 +56,17 @@ export function pinPages(picks, { switchOn = false, seedProduct = null } = {}) {
     pages.push(['shops', '/shops'], ['shop-seed', `/shop/${SEED_SHOP}`])
     if (seedProduct) pages.push(['product-seed', `/products/${q(seedProduct)}`])
   }
+  for (const slug of also) {
+    const name = `also-${slug.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`
+    if (pages.some(([taken]) => taken === name)) throw new Error(`--also: ${slug} would get the same file name as another page (${name})`)
+    pages.push([name, `/products/${q(slug)}`])
+  }
   return pages.map(([name, pagePath]) => ({ name, path: pagePath }))
+}
+
+/** The value of --also ("slug,slug"): the slugs, trimmed, empty ones and repeats left out. Pure. */
+export function alsoSlugs(value) {
+  return [...new Set(String(value ?? '').split(',').map(s => s.trim()).filter(Boolean))]
 }
 
 /** Two different product slugs from a snapshot's picks: a plain one and the one with variants. Pure. */
@@ -128,7 +140,7 @@ async function choose(base) {
   return { category, word, products: list.slice(0, 2).map(p => ({ id: p.id, slug: p.slug })) }
 }
 
-async function record({ base, out, like, switchOn }) {
+async function record({ base, out, like, switchOn, also }) {
   const picks = like ? JSON.parse(fs.readFileSync(like, 'utf8')).picks : await choose(base)
   fs.mkdirSync(out, { recursive: true })
   for (const old of fs.readdirSync(out)) if (old.endsWith('.html') || old === INDEX) fs.rmSync(path.join(out, old))
@@ -145,7 +157,7 @@ async function record({ base, out, like, switchOn }) {
   }
 
   const pages = []
-  for (const page of pinPages(picks, { switchOn, seedProduct })) {
+  for (const page of pinPages(picks, { switchOn, seedProduct, also })) {
     let entry
     try {
       const res = await get(base, page.path)
@@ -158,7 +170,7 @@ async function record({ base, out, like, switchOn }) {
     pages.push(entry)
     console.log(`${String(entry.status).padStart(3)}  ${page.path}  (${entry.characters} characters kept)${entry.error ? `  no answer: ${entry.error}` : ''}`)
   }
-  fs.writeFileSync(path.join(out, INDEX), JSON.stringify({ takenAt: new Date().toISOString(), base, switchOn, picks, pages }, null, 1))
+  fs.writeFileSync(path.join(out, INDEX), JSON.stringify({ takenAt: new Date().toISOString(), base, switchOn, also, picks, pages }, null, 1))
   const unanswered = pages.filter(p => p.status === 0)
   console.log(`\n${pages.length} pages pinned in ${out}${unanswered.length ? `; ${unanswered.length} did not answer` : ''}`)
   if (unanswered.length) process.exit(1)
@@ -186,7 +198,7 @@ function compare(dirA, dirB) {
 async function main() {
   const argv = process.argv.slice(2)
   const arg = name => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : null)
-  const usage = 'usage: --base http://localhost:3000 --out <dir> [--like <snapshot.json>] [--switch-on] | --compare <dirA> <dirB>'
+  const usage = 'usage: --base http://localhost:3000 --out <dir> [--like <snapshot.json>] [--switch-on] [--also <slug,slug>] | --compare <dirA> <dirB>'
   if (argv.includes('--compare')) {
     const at = argv.indexOf('--compare')
     if (!argv[at + 1] || !argv[at + 2]) { console.error(usage); process.exit(2) }
@@ -200,7 +212,7 @@ async function main() {
   config({ path: '.env.local', quiet: true })
   assertLocalOnly('the HTML pin')
   if (!isLocalBase(base)) { console.error('refusing: --base must be a local server'); process.exit(2) }
-  await record({ base, out, like: arg('--like'), switchOn: argv.includes('--switch-on') })
+  await record({ base, out, like: arg('--like'), switchOn: argv.includes('--switch-on'), also: alsoSlugs(arg('--also')) })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()

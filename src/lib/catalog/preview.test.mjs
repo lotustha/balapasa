@@ -107,7 +107,8 @@ test('the middleware guards the preview for admins only, and robots keep out', (
 })
 
 test('a product page in the preview counts no view and no live viewer', () => {
-  const text = src('src/app/(shop)/products/[slug]/ProductDetailClient.tsx')
+  // The page's logic lives in useProductDetail since the product page was split into blocks.
+  const text = src('src/components/product/useProductDetail.ts')
   // The three effects that tell the server or this browser "a shopper looked at this".
   const guarded = [...text.matchAll(/if \(preview\) return/g)].length
   assert.equal(guarded >= 3, true, `guards found: ${guarded}`)
