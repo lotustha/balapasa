@@ -129,7 +129,9 @@ const noop = () => {}
 function scrollToSection(id: string, focus?: string) {
   const el = document.getElementById(id)
   if (!el) return
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // With reduced motion asked for, nothing moves but digits: jump instead of gliding.
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollIntoView({ behavior: still ? 'instant' : 'smooth', block: 'start' })
   const target = focus ? document.getElementById(focus) : null
   ;(target ?? el).focus({ preventScroll: true })
 }

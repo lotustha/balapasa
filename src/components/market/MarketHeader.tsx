@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -12,6 +12,7 @@ import CategoryBar, { type ChromeCategory } from '@/components/market/CategoryBa
 import { splitBrandName } from '@/lib/site-settings-shared'
 import { cartLabel as nameCart } from '@/lib/market/chrome'
 import { probeProfile, type ProbedProfile } from '@/components/market/profile-probe'
+import { focusMainAfter } from '@/lib/market/route-focus'
 
 // The Marketplace header, drawn by Navbar when the shell is Marketplace. Sticky and in the
 // page's flow (market.css, .mk-hd). Under 1024px: the brand and the account entry (and, from
@@ -54,6 +55,21 @@ export default function MarketHeader({ siteName, logoUrl, brandSplit, categories
       setReturnTo(window.location.pathname + window.location.search)
     })
     return () => { live = false }
+  }, [pathname])
+
+  // After a client navigation to another page, focus goes to main (route-focus.ts), so a
+  // keyboard or screen reader user starts on the new page and not on the link they left.
+  const lastPath = useRef<string | null>(null)
+  useEffect(() => {
+    const previous = lastPath.current
+    lastPath.current = pathname
+    const active = document.activeElement
+    const inDialog = !!(active && active.closest('dialog[open]'))
+    if (!focusMainAfter(previous, pathname, inDialog)) return
+    // A task later, so a sheet closed by the same click (its close event gives focus back to
+    // its opener first) does not take focus back from main.
+    const t = window.setTimeout(() => document.getElementById('main')?.focus({ preventScroll: true }), 0)
+    return () => window.clearTimeout(t)
   }, [pathname])
 
   const { primary, accent } = brandSplit ?? splitBrandName(siteName)

@@ -93,7 +93,8 @@
 
 /* Shelf: 150px cards that scroll sideways inside the shelf, with snap, under 1024px (the page
    itself never scrolls sideways); a fixed row of 5 from 1024px and of 6 when wide. The shelf
-   bleeds to the screen edge by the page gutter (--mk-gutter, 16px on a phone, 24px from 640px). */
+   bleeds to the screen edge by the page gutter (--mk-gutter, 16px on a phone, 24px from 768px,
+   the same as .mk-wrap's side padding). */
 [data-shell="marketplace"] .mk-shelf {
   --mk-gutter: 16px;
   display: grid;
@@ -111,7 +112,10 @@
 [data-shell="marketplace"] .mk-shelf::-webkit-scrollbar { display: none; }
 [data-shell="marketplace"] .mk-shelf > * { scroll-snap-align: start; min-width: 0; }
 @media (min-width: 640px) {
-  [data-shell="marketplace"] .mk-shelf { --mk-gutter: 24px; gap: 12px; }
+  [data-shell="marketplace"] .mk-shelf { gap: 12px; }
+}
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-shelf { --mk-gutter: 24px; }
 }
 @media (min-width: 1024px) {
   [data-shell="marketplace"] .mk-shelf {
@@ -404,7 +408,9 @@
   padding: 6px var(--mk-gutter);
 }
 [data-shell="marketplace"] .mk-chips::-webkit-scrollbar { display: none; }
-@media (min-width: 640px) {
+/* The gutter follows the page's own side padding (.mk-wrap: 24px from 768px), so between 640 and
+   768px a row does not reach 8px past the screen and get cut. */
+@media (min-width: 768px) {
   [data-shell="marketplace"] .mk-chips { --mk-gutter: 24px; }
 }
 @media (min-width: 1024px) {
@@ -668,6 +674,9 @@
   left: 8px;
   top: 8px;
   z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 12px 16px;
   border-radius: var(--mk-r-sm);
   background: var(--th-ink);
@@ -678,6 +687,7 @@
 [data-shell="marketplace"] .mk-skip:not(:focus) {
   width: 1px;
   height: 1px;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
@@ -2554,8 +2564,15 @@
 [data-shell="marketplace"] #mk-co-address .text-\[9px\],
 [data-shell="marketplace"] #mk-co-address .text-\[10px\],
 [data-shell="marketplace"] #mk-co-address .text-\[11px\] { font-size: 12px; }
-[data-shell="marketplace"] #mk-co-address button:disabled { opacity: 1; }
+/* A waiting picker's ground is the sunk token, which the muted token is held against (4.5:1);
+   the shared picker's own slate-50 ground is remapped by some presets (Bazaar) to a darker grey. */
+[data-shell="marketplace"] #mk-co-address button:disabled { opacity: 1; background-color: var(--mk-sunk); }
 [data-shell="marketplace"] #mk-co-address button:disabled * { opacity: 1; color: var(--mk-muted); }
+/* The shared searchable select (SearchableSelect) keeps its closed panel in the page at opacity 0,
+   so Tab used to stop on its invisible search box and options. Here a closed panel is hidden,
+   which takes it out of the tab order; its search box is 16px and 44px tall like every input. */
+[data-shell="marketplace"] .relative:has(> button[aria-haspopup="listbox"][aria-expanded="false"]) > .absolute { visibility: hidden; }
+[data-shell="marketplace"] .relative:has(> button[aria-haspopup="listbox"]) > .absolute input { min-height: 44px; font-size: 16px; }
 
 /* ── The account frame and its pages (Task 18) ─────────────────────────────────────────────────
    AccountFrame: the shopper's initials and name, the navigation (a row that scrolls inside itself
