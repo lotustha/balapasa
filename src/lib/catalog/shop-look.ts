@@ -96,6 +96,58 @@ export function cleanAppearance(shopId: string, input: unknown): { ok: true; dat
   return { ok: true, data }
 }
 
+// ── The seller's form and preview (vendor panel, Shop appearance) ────────────
+
+/** The four values of the Shop appearance form. `accent` null is "the colour the slug gives". */
+export interface LookForm { pageTemplate: ShopTemplate; accent: string | null; logo: string | null; banner: string | null }
+
+/** The seller's preview of their store page with the form's unsaved values. Empty means none. */
+export function previewHref(shopId: string, f: LookForm): string {
+  const q = new URLSearchParams({ template: f.pageTemplate, accent: f.accent ?? '', logo: f.logo ?? '', banner: f.banner ?? '' })
+  return `/vendor/shops/${encodeURIComponent(shopId)}/appearance/preview?${q.toString()}`
+}
+
+/**
+ * The look the preview draws, from its address. Each value passes the same rule as a save; a
+ * missing or refused value is the saved one, so a hand-edited address can never show another
+ * shop's file or an outside picture (a saved outside logo is shown because it is the saved one).
+ */
+export function previewLook(shopId: string, query: Record<string, string | undefined>, saved: LookForm):
+  { template: ShopTemplate; accent: string | null; logo: string | null; banner: string | null } {
+  const one = (key: string, value: unknown) => {
+    const r = cleanAppearance(shopId, { [key]: value })
+    return r.ok ? r.data : null
+  }
+  const pic = (kind: ShopImageKind) => {
+    const raw = query[kind]
+    if (raw === undefined) return saved[kind]
+    if (raw === '') return null
+    const d = one(kind, raw)
+    return d ? (d[kind] ?? null) : saved[kind]
+  }
+  const t = query.template === undefined ? undefined : one('pageTemplate', query.template)?.pageTemplate
+  const accentRaw = query.accent
+  const accent = accentRaw === undefined ? saved.accent
+    : accentRaw === '' ? null
+      : (one('accent', accentRaw)?.accent ?? saved.accent)
+  return { template: t ?? saved.pageTemplate, accent, logo: pic('logo'), banner: pic('banner') }
+}
+
+/** Whether the form differs from what is saved. */
+export function lookChanged(saved: LookForm, form: LookForm): boolean {
+  return Object.keys(lookPatch(saved, form)).length > 0
+}
+
+/** The body of a save: only the values that changed. A colour is sent only once one is chosen. */
+export function lookPatch(saved: LookForm, form: LookForm): Partial<LookForm> {
+  const out: Partial<LookForm> = {}
+  if (form.logo !== saved.logo) out.logo = form.logo
+  if (form.banner !== saved.banner) out.banner = form.banner
+  if (form.pageTemplate !== saved.pageTemplate) out.pageTemplate = form.pageTemplate
+  if (form.accent !== saved.accent && typeof form.accent === 'string') out.accent = form.accent
+  return out
+}
+
 // ── The mark ─────────────────────────────────────────────────────────────────
 
 /** The five sizes of a shop's mark, in px: card line, cart groups, rows, tiles, store header. */

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Ban, Check, Copy, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
 import { previewStoreHref } from '@/lib/catalog/preview'
 import {
   ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
@@ -18,6 +18,48 @@ interface Shop {
   dailyOrderLimit: number | null; featured: boolean
   catalogSyncedAt: string | null; catalogStatus: string | null; catalogNote: string | null
   products: number; websiteOrdersToday: number
+  // The shop's appearance, set by the seller in Shop appearance.
+  logo: string | null; banner: string | null; pageTemplate: string | null; accent: string | null
+}
+type LookReset = 'remove-logo' | 'remove-banner' | 'reset-look'
+const LOOK_ASK: Record<LookReset, { title: (name: string) => string; text: string; confirm: string; done: (name: string) => string }> = {
+  'remove-logo': {
+    title: name => `Remove the logo of ${name}`, confirm: 'Remove logo',
+    text: 'Shoppers see the shop\'s two letters on its colour instead. The seller can upload a new logo.',
+    done: name => `Removed the logo of ${name}.`,
+  },
+  'remove-banner': {
+    title: name => `Remove the cover photo of ${name}`, confirm: 'Remove cover',
+    text: 'The store page shows a band in the shop\'s colour instead. The seller can upload a new cover photo.',
+    done: name => `Removed the cover photo of ${name}.`,
+  },
+  'reset-look': {
+    title: name => `Reset the template and colour of ${name}`, confirm: 'Reset',
+    text: 'The store page goes back to the Shop front template and the colour the shop\'s name gives it. The logo and cover photo stay.',
+    done: name => `${name} is back to Shop front and its own colour.`,
+  },
+}
+
+/** What the platform can take back from a shop's appearance. */
+function AppearanceControls({ shop, onAsk }: { shop: Shop; onAsk: (shop: Shop, action: LookReset) => void }) {
+  if (shop.status === 'ARCHIVED') return null
+  const custom = shop.pageTemplate !== null || shop.accent !== null
+  return (
+    <div className="mt-4 pt-4 border-t border-slate-100">
+      <p className="text-sm font-bold text-slate-800">Appearance</p>
+      <p className="mt-1 text-sm text-slate-600">
+        {shop.logo ? 'Has a logo.' : 'No logo.'} {shop.banner ? 'Has a cover photo.' : 'No cover photo.'}{' '}
+        {custom ? 'Has its own template or colour.' : 'Shop front, in the colour its name gives it.'}
+      </p>
+      {(shop.logo || shop.banner || custom) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {shop.logo && <Button variant="quiet" icon={ImageOff} onClick={() => onAsk(shop, 'remove-logo')}>Remove logo</Button>}
+          {shop.banner && <Button variant="quiet" icon={ImageOff} onClick={() => onAsk(shop, 'remove-banner')}>Remove cover</Button>}
+          {custom && <Button variant="quiet" icon={RotateCcw} onClick={() => onAsk(shop, 'reset-look')}>Reset template and colour</Button>}
+        </div>
+      )}
+    </div>
+  )
 }
 interface Member { id: string; isOwner: boolean; name: string | null; email: string; emailVerified: boolean; roles: { shopId: string | null; role: string }[] }
 interface Vendor {
@@ -198,6 +240,7 @@ export default function VendorDetail({ id }: { id: string }) {
   const [notes, setNotes] = useState<string | null>(null) // null = untouched, showing the saved text
   const [confirming, setConfirming] = useState<Confirming | null>(null)
   const [typed, setTyped] = useState('')
+  const [lookAsk, setLookAsk] = useState<{ shop: Shop; action: LookReset } | null>(null)
 
   async function patch(key: string, body: unknown, message: string) {
     setBusy(key); setFailed(null); setDone(null)
@@ -373,6 +416,7 @@ export default function VendorDetail({ id }: { id: string }) {
                       )}
                       <StoreControls shop={s} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
                         save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
+                      <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
                     </li>
                   )
                 })}
@@ -439,6 +483,25 @@ export default function VendorDetail({ id }: { id: string }) {
               <Button variant="quiet" onClick={() => setAsking(null)}>Cancel</Button>
               <Button variant={asking === 'reject' || asking === 'suspend' ? 'danger' : 'primary'} busy={busy === asking} onClick={decide}>
                 {ASK[asking].confirm}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog title={lookAsk ? LOOK_ASK[lookAsk.action].title(lookAsk.shop.name) : ''} open={lookAsk !== null} onClose={() => setLookAsk(null)}>
+        {lookAsk && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-700">{LOOK_ASK[lookAsk.action].text}</p>
+            {failed && <ErrorNote>{failed}</ErrorNote>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="quiet" onClick={() => setLookAsk(null)}>Cancel</Button>
+              <Button variant="danger" busy={busy === `look-${lookAsk.shop.id}`}
+                onClick={async () => {
+                  const { shop, action } = lookAsk
+                  if (await patch(`look-${shop.id}`, { shopId: shop.id, appearance: action }, LOOK_ASK[action].done(shop.name))) setLookAsk(null)
+                }}>
+                {LOOK_ASK[lookAsk.action].confirm}
               </Button>
             </div>
           </div>

@@ -218,3 +218,60 @@ test('a missing or unusable logo is the two letters at every size', async () => 
     for (const size of [32, 44, 56, 80]) assert.equal(markFace(logo, size), 'letters', `${logo} ${size}`)
   }
 })
+
+// ── The seller's preview (Task 16) ──────────────────────────────────────────
+
+const SAVED = { pageTemplate: 'front', accent: null, logo: LOGO, banner: null }
+
+test('the preview address carries the form\'s four values, empty for none', async () => {
+  const { previewHref } = await import('./shop-look.ts')
+  const href = previewHref(ID, { pageTemplate: 'deals', accent: 'plum', logo: null, banner: BANNER })
+  const url = new URL(href, 'http://x.invalid')
+  assert.equal(url.pathname, `/vendor/shops/${ID}/appearance/preview`)
+  assert.equal(url.searchParams.get('template'), 'deals')
+  assert.equal(url.searchParams.get('accent'), 'plum')
+  assert.equal(url.searchParams.get('logo'), '')
+  assert.equal(url.searchParams.get('banner'), BANNER)
+})
+
+test('the preview reads back what the form sent', async () => {
+  const { previewHref, previewLook } = await import('./shop-look.ts')
+  const form = { pageTemplate: 'collections', accent: 'teal', logo: null, banner: BANNER }
+  const query = Object.fromEntries(new URL(previewHref(ID, form), 'http://x.invalid').searchParams)
+  assert.deepEqual(previewLook(ID, query, SAVED), { template: 'collections', accent: 'teal', logo: null, banner: BANNER })
+})
+
+test('a value missing from the preview address is the saved one', async () => {
+  const { previewLook } = await import('./shop-look.ts')
+  assert.deepEqual(previewLook(ID, {}, SAVED), { template: 'front', accent: null, logo: LOGO, banner: null })
+})
+
+test('a bad value in the preview address falls back to the saved one, the others still apply', async () => {
+  const { previewLook } = await import('./shop-look.ts')
+  const look = previewLook(ID, {
+    template: 'hero', accent: '#ff0000', logo: 'https://host.example.invalid/x.png', banner: `/uploads/images/shop-${OTHER}-banner-abc.webp`,
+  }, { ...SAVED, accent: 'clay' })
+  assert.deepEqual(look, { template: 'front', accent: 'clay', logo: LOGO, banner: null })
+  assert.equal(previewLook(ID, { template: 'catalogue', accent: 'red' }, SAVED).template, 'catalogue')
+})
+
+test('a saved outside logo survives the preview round trip unchanged', async () => {
+  const { previewHref, previewLook } = await import('./shop-look.ts')
+  const saved = { ...SAVED, logo: 'https://host.example.invalid/old.png' }
+  const query = Object.fromEntries(new URL(previewHref(ID, saved), 'http://x.invalid').searchParams)
+  assert.equal(previewLook(ID, query, saved).logo, 'https://host.example.invalid/old.png')
+})
+
+test('the form is changed only when one of the four differs from what is saved', async () => {
+  const { lookChanged } = await import('./shop-look.ts')
+  assert.equal(lookChanged(SAVED, { ...SAVED }), false)
+  assert.equal(lookChanged(SAVED, { ...SAVED, accent: 'forest' }), true)
+  assert.equal(lookChanged(SAVED, { ...SAVED, logo: null }), true)
+  assert.equal(lookChanged(SAVED, { ...SAVED, pageTemplate: 'deals' }), true)
+})
+
+test('only what changed is sent on save', async () => {
+  const { lookPatch } = await import('./shop-look.ts')
+  assert.deepEqual(lookPatch(SAVED, { ...SAVED }), {})
+  assert.deepEqual(lookPatch(SAVED, { ...SAVED, logo: null, accent: 'berry' }), { logo: null, accent: 'berry' })
+})

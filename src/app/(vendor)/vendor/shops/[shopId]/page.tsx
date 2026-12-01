@@ -3,7 +3,7 @@
 import { use, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, ClipboardList, Pause, Play, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, ClipboardList, Palette, Pause, Play, Trash2 } from 'lucide-react'
 import ShopForm from '@/components/vendor/ShopForm'
 import DarazConnection from '@/components/vendor/DarazConnection'
 import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, useLoad, type ConnectionView } from '@/components/vendor/ui'
@@ -83,6 +83,18 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
               )}
             </div>
           </section>
+
+          {shop.abilities.edit && (
+            <Link href={`/vendor/shops/${shop.id}/appearance`}
+              className={`${card} group flex items-center gap-4 p-5 cursor-pointer hover:border-slate-300 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`}>
+              <Palette size={22} className="shrink-0 text-slate-500" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-heading font-bold text-slate-900">Shop appearance</span>
+                <span className="mt-1 block text-sm text-slate-600">Logo, cover photo, store page template and colour.</span>
+              </span>
+              <ChevronRight size={18} className="shrink-0 text-slate-400 group-hover:text-slate-700" aria-hidden="true" />
+            </Link>
+          )}
 
           {shop.abilities.manage && (
             <section className={`${card} divide-y divide-slate-100`} aria-label="Pause or remove">
