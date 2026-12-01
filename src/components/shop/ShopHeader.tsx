@@ -31,7 +31,7 @@ export default function ShopHeader({ shop, followers, preview = false }: {
       className={`${boxed ? 'p-4 sm:p-6' : 'pb-5 border-b border-slate-200'} ${surface.className}`} style={surface.style}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-5">
         <div className="flex min-w-0 flex-1 items-center gap-3.5 sm:gap-5">
-          <ShopMark name={shop.name} logo={shop.logo} size="lg" />
+          <ShopMark name={shop.name} logo={shop.logo} size="lg" slug={shop.slug} accent={shop.accent} />
           <div className="min-w-0 flex-1">
             <h1 className="font-heading text-xl font-extrabold leading-tight text-slate-900 break-words sm:text-3xl">{shop.name}</h1>
             <p className="mt-1.5 text-sm">

@@ -25,7 +25,7 @@ const MarketCard = dynamic(() => import('@/components/market/MarketCard'))
  * A product card. In the Marketplace layout it is MarketCard, which alone reads `rank`, `noShop`
  * and `sponsored`; otherwise it is exactly today's card, in the theme's four variants.
  */
-export default function ProductCard({ rank, noShop, sponsored, ...props }: {
+export default function ProductCard({ rank, noShop, sponsored, viewOnly, ...props }: {
   product: Product
   priority?: boolean
   linkBase?: string
@@ -35,9 +35,11 @@ export default function ProductCard({ rank, noShop, sponsored, ...props }: {
   noShop?: boolean
   /** Marketplace only: a card piece 4 marks as paid for. */
   sponsored?: boolean
+  /** Marketplace only: the seller's preview, where the card draws no add or wishlist action. */
+  viewOnly?: boolean
 }) {
   const shell = useTheme().shell
-  if (shell === 'marketplace') return <MarketCard {...props} rank={rank} noShop={noShop} sponsored={sponsored} />
+  if (shell === 'marketplace') return <MarketCard {...props} rank={rank} noShop={noShop} sponsored={sponsored} viewOnly={viewOnly} />
   return <ClassicCard {...props} />
 }
 

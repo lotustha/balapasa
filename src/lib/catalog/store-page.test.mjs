@@ -135,6 +135,66 @@ test('nothing private and no tier is named in the store pages', () => {
   }
 })
 
+test('the Marketplace store page parts name nothing private and no tier either', () => {
+  for (const file of [
+    'src/components/shop/StoreFront.tsx', 'src/components/shop/templates/Front.tsx', 'src/components/shop/templates/Catalogue.tsx',
+    'src/components/shop/templates/Collections.tsx', 'src/components/shop/templates/DealsFirst.tsx', 'src/lib/catalog/store-sections.ts',
+  ]) {
+    assert.doesNotMatch(code(file), /\btier\b|TIER_LABELS|pickupAddress|pricePercent|dailyOrderLimit|\bphone\b/i, file)
+  }
+})
+
+test('the store sections read through the visible filter and the shop, never the open-shops one', () => {
+  const text = code('src/lib/catalog/store-sections.ts')
+  assert.match(text, /visibleWhere\(scope\)/)
+  assert.match(text, /within: 'visible'/)
+  assert.doesNotMatch(text, /\blistWhere\(|\blistSql\(|listShopIds|noShop\.listable/)
+  for (const fn of ['shopOnSale', 'shopNewest', 'shopCollections']) assert.match(text, new RegExp(`export async function ${fn}\\(\\s*scope`), fn)
+})
+
+test('only the seller preview page passes a shell to ShopView', () => {
+  const allowed = 'src/app/(shopframe)/vendor/shops/[shopId]/appearance/preview/page.tsx'
+  for (const file of ['src/app/(shop)/shop/[slug]/page.tsx', 'src/app/(preview)/preview/shop/[slug]/page.tsx']) {
+    const text = code(file)
+    assert.match(text, /<ShopView\b/, file)
+    assert.doesNotMatch(text, /<ShopView\b[^>]*\b(shell|look)=/, `${file} passes a shell or a look`)
+  }
+  // ShopView chooses from the active theme when no shell is passed.
+  assert.match(code('src/components/shop/ShopView.tsx'), /shell \?\? \(await getActiveTheme\(\)\)\.theme\.shell/)
+  assert.ok(allowed.includes('(shopframe)'))
+})
+
+test('a store page is filtered by words, a category, a chosen sort or a page past the first', async () => {
+  const { storeFiltered } = await import('./store-page.ts')
+  assert.equal(storeFiltered({}), false)
+  assert.equal(storeFiltered({ page: '1' }), false)
+  assert.equal(storeFiltered({ sort: 'best' }), false)
+  assert.equal(storeFiltered({ sort: 'nonsense' }), false)
+  assert.equal(storeFiltered({ q: 'lamp' }), true)
+  assert.equal(storeFiltered({ category: 'audio' }), true)
+  assert.equal(storeFiltered({ sort: 'price-asc' }), true)
+  assert.equal(storeFiltered({ page: '2' }), true)
+})
+
+test('a shop\'s collections are its categories with three or more products, most first, at most four', async () => {
+  const { storeCollections } = await import('./store-page.ts')
+  const cats = [
+    { name: 'Audio', slug: 'audio', count: 3 }, { name: 'Bags', slug: 'bags', count: 2 },
+    { name: 'Cables', slug: 'cables', count: 9 }, { name: 'Desk', slug: 'desk', count: 5 },
+    { name: 'Eyes', slug: 'eyes', count: 5 }, { name: 'Fans', slug: 'fans', count: 4 },
+  ]
+  assert.deepEqual(storeCollections(cats).map(c => c.slug), ['cables', 'desk', 'eyes', 'fans'])
+  assert.deepEqual(storeCollections([{ name: 'A', slug: 'a', count: 2 }]), [])
+})
+
+test('the shops list counts its shops in a sentence, and a name with no shop says so', async () => {
+  const { shopsCountLine, noShopCalled } = await import('./store-page.ts')
+  assert.equal(shopsCountLine(6, 'Bala Pasa'), '6 shops sell on Bala Pasa')
+  assert.equal(shopsCountLine(1, 'Bala Pasa'), '1 shop sells on Bala Pasa')
+  assert.equal(shopsCountLine(1200, 'X'), '1,200 shops sell on X')
+  assert.equal(noShopCalled('zzzz'), 'No shop is called “zzzz”')
+})
+
 test('the sitemap adds the shops through the marketplace rule', () => {
   const text = code('src/app/sitemap.ts')
   assert.match(text, /shopSitemapPaths\(scope\.marketplace,/)

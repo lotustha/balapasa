@@ -1,11 +1,15 @@
 'use client'
 
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import type { CSSProperties } from 'react'
 import { Star } from 'lucide-react'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { countText, ratingText, storeHref } from '@/lib/catalog/shop-face'
 import Mark from '@/components/shop/ShopMark'
+
+// The Marketplace shops list's full tile is its own chunk (server rendering on).
+const ShopTileFull = dynamic(() => import('@/components/shop/ShopTileFull'))
 
 // A shop as a tile: its mark, its name, its rating and how much it sells. The directory is a
 // grid of these, and the home page's featured row uses the same tile. The tile takes the
@@ -63,7 +67,24 @@ export function ShopRating({ avg, count, className = '' }: { avg: number; count:
   )
 }
 
-export default function ShopTile({ shop, linkBase }: { shop: TileShop; linkBase?: string }) {
+export default function ShopTile({ shop, linkBase, full }: {
+  shop: TileShop
+  linkBase?: string
+  /** The Marketplace shops list's full tile; without it the tile is exactly the Classic one. */
+  full?: FullTile
+}) {
+  if (full) return <ShopTileFull shop={shop} full={full} linkBase={linkBase} />
+  return <ClassicShopTile shop={shop} linkBase={linkBase} />
+}
+
+/** What the full tile adds: the counted followers, the admin's pick, and whether it takes orders today. */
+export interface FullTile {
+  followers: number
+  featured: boolean
+  closed: boolean
+}
+
+function ClassicShopTile({ shop, linkBase }: { shop: TileShop; linkBase?: string }) {
   const surface = useShopSurface()
   const boxed = surface.variant !== 'minimal'
   const hover = surface.variant === 'bold'

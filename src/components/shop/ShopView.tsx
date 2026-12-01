@@ -17,9 +17,14 @@ import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followerCount, getPublicShop, type PublicShopPage } from '@/lib/catalog/shops'
 import { NOT_TAKING_TITLE, notTakingLine, countText } from '@/lib/catalog/shop-face'
 import {
-  STORE_PAGE_SIZE, storeEmptyText, storePageCount, storePageHref, storePageNumber, storeSort,
+  STORE_PAGE_SIZE, storeCollections, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
   type StoreParams, type StoreSort,
 } from '@/lib/catalog/store-page'
+import { shopTemplate, storeBlocks } from '@/lib/catalog/shop-look'
+import { shopCollections, shopNewest, shopOnSale } from '@/lib/catalog/store-sections'
+import { getActiveTheme } from '@/lib/theme/server'
+import type { Shell } from '@/lib/theme/presets'
+import StoreFront from '@/components/shop/StoreFront'
 
 // The body of a shop's store page, for the scope it is given: the page hands it the request's
 // scope, the admin preview (Task 21) another, with `linkBase` so that its links stay inside
@@ -46,10 +51,13 @@ const ORDER_BY: Record<Exclude<StoreSort, 'best'>, Prisma.ProductOrderByWithRela
 
 async function getProducts(
   scope: ShopScope, shopId: string, v: { q: string; category: string; sort: StoreSort; page: number },
+  /** The Marketplace page's request time: its cards then carry a live sale's end (a timer line). */
+  now?: Date,
 ): Promise<{ products: CardProduct[]; total: number }> {
   // Every card here is this shop's, so the shop is not named again on each one.
   const card = (row: CardRow): CardProduct => {
-    const made = toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds })
+    const base = { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds }
+    const made = toCard(row, now ? { ...base, saleWindow: true, now } : base)
     delete made.shop
     return made
   }
@@ -93,15 +101,29 @@ async function getCategories(scope: ShopScope, shopId: string): Promise<ChipCate
   return rows.map(r => ({ name: r.name, slug: r.slug, count: r._count.products }))
 }
 
-export async function ShopView({ scope, slug, searchParams, linkBase = '', preview = false }: {
+/** A seller's unsaved choice, drawn in place of the saved appearance (the seller's preview only). */
+export interface StoreLook { template: string | null; accent: string | null; logo: string | null; banner: string | null }
+
+export async function ShopView({ scope, slug, searchParams, linkBase = '', preview = false, look, shell, viewOnly }: {
   scope: ShopScope
   slug: string
   searchParams: Record<string, string | undefined>
   linkBase?: string
   preview?: boolean
+  /** Only the seller's preview passes this, with `shell`. */
+  look?: StoreLook
+  /** Only the seller's preview passes this ('marketplace'); everyone else gets the active theme's. */
+  shell?: Shell
+  /** The seller's preview: nothing on the page can be added, saved or followed. */
+  viewOnly?: boolean
 }) {
   const shop = await readShop(slug, scope)
   if (!shop) notFound()
+
+  const layout = shell ?? (await getActiveTheme()).theme.shell
+  if (layout === 'marketplace') {
+    return <MarketStore scope={scope} shop={shop} searchParams={searchParams} linkBase={linkBase} preview={preview} look={look} viewOnly={viewOnly} />
+  }
 
   const params: StoreParams = {
     q: (searchParams.q ?? '').trim().slice(0, 80) || undefined,
@@ -209,5 +231,97 @@ export async function ShopView({ scope, slug, searchParams, linkBase = '', previ
         <Pagination page={page} totalPages={totalPages} pageUrl={p => href({ page: p > 1 ? String(p) : '' })} />
       </div>
     </div>
+  )
+}
+
+/** A cover is drawn only from a file of this site (the upload route's re-encoded picture). */
+function localFile(src: string | null | undefined): string | null {
+  return typeof src === 'string' && src.startsWith('/') && !src.startsWith('//') ? src : null
+}
+
+/**
+ * The Marketplace store page: the same reads as the Classic one, plus the shop's appearance
+ * and, for an unfiltered first page of Deals first or Collections, that template's section reads.
+ * storeBlocks decides the blocks; StoreFront draws exactly those.
+ */
+async function MarketStore({ scope, shop, searchParams, linkBase, preview, look, viewOnly }: {
+  scope: ShopScope
+  shop: PublicShopPage
+  searchParams: Record<string, string | undefined>
+  linkBase: string
+  preview: boolean
+  look?: StoreLook
+  viewOnly?: boolean
+}) {
+  const params: StoreParams = {
+    q: (searchParams.q ?? '').trim().slice(0, 80) || undefined,
+    category: searchParams.category || undefined,
+    sort: searchParams.sort || undefined,
+    page: searchParams.page || undefined,
+  }
+  const sort = storeSort(params.sort)
+  const page = storePageNumber(params.page)
+  const narrowed = !!(params.q || params.category)
+  const filtered = storeFiltered(params)
+  // This page is rendered per request: the request's time decides which sales are live.
+  const now = new Date()
+
+  const template = shopTemplate(look ? look.template : shop.pageTemplate)
+  const accent = look ? look.accent : shop.accent
+  const logo = look ? look.logo : shop.logo
+  const banner = localFile(look ? look.banner : shop.banner)
+
+  const [{ products, total }, categories, followers] = await Promise.all([
+    getProducts(scope, shop.id, { q: params.q ?? '', category: params.category ?? '', sort, page }, now),
+    getCategories(scope, shop.id),
+    followerCount(shop.id),
+  ])
+  // The shop's products with nothing filtered: the grid's own total unless words or a category narrowed it.
+  const shopTotal = narrowed ? await prisma.product.count({ where: shopProducts(scope, shop.id) }) : total
+  const taking = shopTaking(scope, shop.id)
+  const closedReason = taking && !taking.takingOrders ? (taking.reason ?? 'not-open') : null
+
+  const sections = !filtered && shopTotal > 0
+  const [sale, newest, collections] = await Promise.all([
+    sections && template === 'deals' ? shopOnSale(scope, shop.id, 8, now) : null,
+    sections && template === 'deals' ? shopNewest(scope, shop.id, 6, now) : null,
+    sections && template === 'collections' && storeCollections(categories).length >= 2
+      ? shopCollections(scope, shop.id, categories, now) : null,
+  ])
+
+  const blocks = storeBlocks({
+    template, hasBanner: !!banner, closed: !!closedReason, filtered,
+    products: shopTotal, onSale: sale?.products.length ?? 0, collections: collections?.length ?? 0,
+  })
+
+  // A shop that is not taking orders lists its products with no add button on any card.
+  const held = (list: CardProduct[]) => closedReason ? list.map(p => ({ ...p, canOrder: false as const })) : list
+
+  return (
+    <StoreFront
+      shop={{
+        name: shop.name, slug: shop.slug, logo, accent, banner,
+        productCount: shop.productCount, ratingAvg: shop.ratingAvg, ratingCount: shop.ratingCount,
+        joined: shop.publicSince ? shop.publicSince.toISOString() : null,
+      }}
+      template={template}
+      blocks={blocks}
+      followers={followers}
+      closedReason={closedReason}
+      shopHasProducts={shopTotal > 0}
+      params={params}
+      linkBase={linkBase}
+      preview={preview}
+      viewOnly={viewOnly === true}
+      products={held(products)}
+      total={total}
+      page={page}
+      totalPages={storePageCount(total)}
+      categories={categories}
+      allCount={categories.reduce((sum, c) => sum + c.count, 0)}
+      sale={sale ? { products: held(sale.products), endsAt: sale.endsAt } : null}
+      newest={newest ? held(newest) : null}
+      collections={collections ? collections.map(c => ({ ...c, products: held(c.products) })) : null}
+    />
   )
 }

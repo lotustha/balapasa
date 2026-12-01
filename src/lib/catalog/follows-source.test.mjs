@@ -82,13 +82,16 @@ test('no caller of the ranked list passes an empty followed list literally', () 
   const callers = files('src').filter(f => /rankedIds\(/.test(src(f)) && f !== 'src/lib/catalog/listing.ts')
   // A shop's own store page ranks within one shop: every match is of that shop, so a lift for
   // followed shops would move nothing. It must say so by asking for that one shop.
+  // The Collections template's sections (store-sections.ts) rank within one shop the same way.
   const STORE = 'src/components/shop/ShopView.tsx'
-  assert.deepEqual(callers.sort(), ['src/app/api/products/route.ts', 'src/components/shop/ProductsListing.tsx', STORE])
+  const SECTIONS = 'src/lib/catalog/store-sections.ts'
+  assert.deepEqual(callers.sort(), ['src/app/api/products/route.ts', 'src/components/shop/ProductsListing.tsx', STORE, SECTIONS])
   assert.match(src(STORE), /rankedIds\(\s*\{ shopId, /)
+  assert.match(src(SECTIONS), /rankedIds\(\s*\{ shopId, /)
   for (const file of callers) {
     const text = src(file)
     assert.doesNotMatch(text, /followedShopIds: \[\]/, file)
-    if (file === STORE) continue
+    if (file === STORE || file === SECTIONS) continue
     assert.doesNotMatch(text, /followedShopIds: string\[\] = \[\]/, file)
     assert.match(text, /followedShopIds\((viewerId|viewer\.sub)\)/, file)
   }

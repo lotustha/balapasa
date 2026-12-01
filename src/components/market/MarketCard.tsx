@@ -34,6 +34,8 @@ export interface MarketCardProps {
   noShop?: boolean
   /** A card piece 4 marks as paid for. */
   sponsored?: boolean
+  /** The seller's preview of their store page: no add and no wishlist action, links unchanged. */
+  viewOnly?: boolean
 }
 
 function storage(): Storage | null {
@@ -43,12 +45,12 @@ function storage(): Storage | null {
 const noop = () => () => {}
 
 /** The card's state and actions, shared by the card and its row form (ProductRow). */
-export function useCardActions(p: CardProduct, linkBase: string | undefined) {
+export function useCardActions(p: CardProduct, linkBase: string | undefined, viewOnly = false) {
   const { addItem } = useCart()
   const toast = useToast()
   // Set only by the card's timer reaching zero, from an effect: never from a clock in a render.
   const [ended, setEnded] = useState(false)
-  const preview = Boolean(linkBase)
+  const preview = Boolean(linkBase) || viewOnly
   // false on the server and on the first render in the browser; the read below fills it.
   const saved = useSyncExternalStore(preview ? noop : subscribe, () => !preview && isSaved(p.id), () => false)
 
@@ -181,8 +183,8 @@ export function AddButton({ name, onPress, className }: { name: string; onPress:
   )
 }
 
-export default function MarketCard({ product: p, priority = false, linkBase, rank, noShop = false, sponsored = false }: MarketCardProps) {
-  const card = useCardActions(p, linkBase)
+export default function MarketCard({ product: p, priority = false, linkBase, rank, noShop = false, sponsored = false, viewOnly = false }: MarketCardProps) {
+  const card = useCardActions(p, linkBase, viewOnly)
   const badge = rank !== undefined ? cardBadge(p, rank) ?? card.badge : card.badge
   const soldOut = card.badge?.kind === 'out'
   const showShop = !noShop && p.shop

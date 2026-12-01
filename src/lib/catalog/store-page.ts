@@ -76,6 +76,33 @@ export function storeEmptyText(v: { shopHasProducts: boolean; filtered: boolean 
     : { title: 'This page is empty', hint: 'Go back to the first page of the shop.', clear: true }
 }
 
+/**
+ * Whether a store page shows the plain filtered grid (the Marketplace templates' rule): the
+ * address carries words, a category, a sort other than the default, or a page past the first.
+ * Sections are only for the unfiltered first page.
+ */
+export function storeFiltered(params: StoreParams): boolean {
+  return !!(params.q || params.category) || storeSort(params.sort) !== 'best' || storePageNumber(params.page) > 1
+}
+
+/** A Collections store page's sections: categories with three or more products, most first, at most four. */
+export function storeCollections<T extends { name: string; count: number }>(categories: readonly T[]): T[] {
+  return categories
+    .filter(c => c.count >= 3)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+    .slice(0, 4)
+}
+
+/** The Marketplace shops list's count sentence. */
+export function shopsCountLine(count: number, siteName: string): string {
+  return `${count.toLocaleString('en-US')} ${count === 1 ? 'shop sells' : 'shops sell'} on ${siteName}`
+}
+
+/** The Marketplace shops list's no-match title. */
+export function noShopCalled(words: string): string {
+  return `No shop is called “${words}”`
+}
+
 /** The longest shop search kept. */
 export const SHOP_QUERY_MAX = 60
 

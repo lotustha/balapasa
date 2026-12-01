@@ -11,8 +11,8 @@ import { AddButton, CardPicture, CardPrice, CardRating, WishButton, useCardActio
 // (useCardActions). The share off or "New" sits on the picture; "Sold out" is a word in the foot,
 // where the add button would be.
 
-export default function ProductRow({ product: p, priority = false, linkBase, noShop = false, sponsored = false }: Omit<MarketCardProps, 'rank'>) {
-  const card = useCardActions(p, linkBase)
+export default function ProductRow({ product: p, priority = false, linkBase, noShop = false, sponsored = false, viewOnly = false }: Omit<MarketCardProps, 'rank'>) {
+  const card = useCardActions(p, linkBase, viewOnly)
   const soldOut = card.badge?.kind === 'out'
   const showShop = !noShop && p.shop
 

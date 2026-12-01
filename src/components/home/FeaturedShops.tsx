@@ -42,7 +42,7 @@ export default async function FeaturedShops() {
           {shops.map(shop => (
             <li key={shop.id} className="w-36 shrink-0 sm:w-40 lg:w-auto lg:min-w-32 lg:max-w-52 lg:flex-1 lg:shrink">
               <ShopTile shop={{
-                name: shop.name, slug: shop.slug, logo: shop.logo,
+                name: shop.name, slug: shop.slug, logo: shop.logo, accent: shop.accent,
                 productCount: shop.productCount, ratingAvg: shop.ratingAvg, ratingCount: shop.ratingCount,
               }} />
             </li>

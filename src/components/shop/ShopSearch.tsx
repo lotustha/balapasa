@@ -9,13 +9,15 @@ import { STORE_SORTS, storePageHref, storeSort, type StoreParams } from '@/lib/c
 // address; the page itself does the search. It is a plain form, so it also works before the
 // script has loaded.
 
-export default function ShopSearch({ slug, shopName, params, linkBase }: {
+export default function ShopSearch({ slug, shopName, params, linkBase, market = false }: {
   slug: string
   shopName: string
   /** What the page's address says now. */
   params: StoreParams
   /** Keeps the links inside the admin preview. */
   linkBase?: string
+  /** The Marketplace store page's form. */
+  market?: boolean
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -34,6 +36,38 @@ export default function ShopSearch({ slug, shopName, params, linkBase }: {
 
   const go = (overrides: Partial<Record<keyof StoreParams, string>>) =>
     startTransition(() => router.push(storePageHref(linkBase, slug, params, overrides), { scroll: false }))
+
+  if (market) {
+    // The Marketplace form (market.css): the field and its button on one row, the sort beside
+    // them from 640px. The same address rules as the Classic form below.
+    return (
+      <form role="search" action={storePageHref(linkBase, slug, {})} method="get"
+        onSubmit={e => { e.preventDefault(); go({ q: text.trim() }) }} className="mk-sf-form">
+        <div className="mk-sf-find">
+          <label htmlFor="shop-search" className="mk-sr">Search in {shopName}</label>
+          <input id="shop-search" name="q" type="search" className="mk-input" value={text}
+            onChange={e => setText(e.target.value)} placeholder="Search in this shop" maxLength={80}
+            autoComplete="off" enterKeyHint="search" />
+          <button type="submit" className="mk-btn mk-btn-sec mk-sf-go" aria-label={`Search in ${shopName}`} aria-busy={pending}>
+            {pending
+              ? <Loader2 size={18} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              : <Search size={18} aria-hidden="true" />}
+          </button>
+        </div>
+        {params.category && <input type="hidden" name="category" value={params.category} />}
+        <div className="mk-sf-sort">
+          <label htmlFor="shop-sort" className="mk-sr">Sort the products</label>
+          <span className="mk-select">
+            <select id="shop-sort" name="sort" className="mk-input" value={picked}
+              onChange={e => { setPicked(storeSort(e.target.value)); go({ sort: e.target.value === 'best' ? '' : e.target.value }) }}>
+              {STORE_SORTS.map(s => <option key={s.value} value={s.value}>Sort: {s.label}</option>)}
+            </select>
+            <ChevronDown size={18} aria-hidden="true" />
+          </span>
+        </div>
+      </form>
+    )
+  }
 
   return (
     <form
