@@ -26,7 +26,7 @@ export default async function OgImage({ params }: { params: Promise<Params> }) {
     where:  { slug },
     select: {
       name: true, price: true, salePrice: true, images: true, brand: true,
-      shopId: true, isActive: true,
+      shopId: true, isActive: true, blockedAt: true,
       category: { select: { name: true } },
     },
   }).catch(() => null)

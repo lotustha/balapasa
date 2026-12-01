@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   try {
     // Reviews of a product whose shop the public cannot see are answered like a missing
     // product's. An id that matches no product gets an empty list, as it always did.
-    const product = await prisma.product.findUnique({ where: { id: productId }, select: { shopId: true, isActive: true } })
+    const product = await prisma.product.findUnique({ where: { id: productId }, select: { shopId: true, isActive: true, blockedAt: true } })
     if (product && !(await callerCanOpen(product))) {
       return Response.json({ error: 'Product not found' }, { status: 404 })
     }

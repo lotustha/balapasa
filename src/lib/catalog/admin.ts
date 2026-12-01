@@ -81,6 +81,7 @@ interface StampRow {
   public_since: Date | null
   vendor_status: ShopFacts['vendorStatus']
   is_platform: boolean
+  banned: boolean
 }
 
 /**
@@ -94,7 +95,8 @@ export async function stampPublicSince(now: Date = new Date()): Promise<number> 
     prisma.$queryRaw<StampRow[]>`
       SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
              s.catalog_synced_at, s.catalog_backfilled_at, s.public_since,
-             v.status::text AS vendor_status, v.is_platform
+             v.status::text AS vendor_status, v.is_platform,
+             (s.banned_at IS NOT NULL OR v.banned_at IS NOT NULL) AS banned
         FROM shops s
         JOIN vendors v ON v.id = s.vendor_id
        WHERE s.status <> 'ARCHIVED'
@@ -120,6 +122,7 @@ export async function stampPublicSince(now: Date = new Date()): Promise<number> 
         dailyOrderLimit: r.daily_order_limit,
         ordersToday: 0,
         catalogSyncedAt: r.catalog_synced_at,
+        banned: r.banned,
       },
     })),
     live,

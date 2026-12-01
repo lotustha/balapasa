@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
 
     const found = await prisma.product.findMany({
       where:  { id: { in: ids } },
-      select: { id: true, freeDelivery: true, isTaxable: true, isActive: true, stock: true, trackInventory: true, name: true, kind: true, shopId: true },
+      select: { id: true, freeDelivery: true, isTaxable: true, isActive: true, stock: true, trackInventory: true, name: true, kind: true, shopId: true, blockedAt: true },
     })
     // A product the caller could not open is left out here, so below it is reported exactly
     // like an id that does not exist: not active, and no name.

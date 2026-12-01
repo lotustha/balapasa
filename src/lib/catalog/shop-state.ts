@@ -31,6 +31,8 @@ export interface ShopFacts {
   ordersToday: number
   /** The last good copy. */
   catalogSyncedAt: Date | null
+  /** The shop or its seller is banned by the admin (shops.banned_at or vendors.banned_at). Missing is not banned. */
+  banned?: boolean
 }
 
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60_000
@@ -59,6 +61,7 @@ export function isStale(shop: ShopFacts, now: Date): boolean {
  * visible, and every other shop is hidden until then.
  */
 export function shopState(shop: ShopFacts, live: boolean, now: Date): { state: ShopState; reason: ClosedReason | null } {
+  if (shop.banned) return { state: 'hidden', reason: null }
   if (shop.status === 'ARCHIVED' || shop.vendorStatus !== 'ACTIVE' || !shop.listed || (!shop.isPlatform && !live)) {
     return { state: 'hidden', reason: null }
   }
@@ -340,9 +343,9 @@ export function buildScope(
 
   // The admin preview may open one shop that is not public yet. It is added to the visible
   // list only: it enters no browsing list and nothing of it can be ordered. A removed shop
-  // is never one of them.
+  // is never one of them, nor is a banned shop (the admin opens it from the vendor's page).
   for (const id of opts.alsoVisible ?? []) {
-    if (facts[id] && facts[id].status !== 'ARCHIVED' && !pageShopIds.includes(id)) pageShopIds.push(id)
+    if (facts[id] && facts[id].status !== 'ARCHIVED' && !facts[id].banned && !pageShopIds.includes(id)) pageShopIds.push(id)
   }
 
   return {
@@ -393,11 +396,13 @@ export function shopTaking(
 }
 
 /**
- * Whether one product's page or lookup may answer. Its shop must be visible; a product of
- * a shop that is not the platform's must also be active. A platform product opens whether
- * active or not, as it does today.
+ * Whether one product's page or lookup may answer. A product blocked by the admin never
+ * opens, a house product included. Otherwise its shop must be visible; a product of a shop
+ * that is not the platform's must also be active. A platform product opens whether active
+ * or not, as it does today. `blockedAt` missing at run time is read as not blocked.
  */
-export function canOpen(scope: ShopScope, product: { shopId: string | null; isActive: boolean }): boolean {
+export function canOpen(scope: ShopScope, product: { shopId: string | null; isActive: boolean; blockedAt: Date | null }): boolean {
+  if (product.blockedAt) return false
   if (product.shopId === null) return scope.noShop.visible
   if (!scope.pageShopIds.includes(product.shopId)) return false
   if (!scope.platformShopIds.includes(product.shopId)) return product.isActive

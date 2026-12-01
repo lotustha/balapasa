@@ -30,6 +30,8 @@ export const readProduct = cache(async (slug: string) => {
         ...PUBLIC_DETAIL_SELECT,
         options:  { ...PUBLIC_DETAIL_SELECT.options,  orderBy: { position: 'asc' } },
         variants: { ...PUBLIC_DETAIL_SELECT.variants, where: { isActive: true } },
+        // For canOpen only; getProduct takes it off before the row goes anywhere.
+        blockedAt: true,
       },
     })
   } catch { return null }
@@ -46,8 +48,10 @@ async function getProduct(slug: string, scope: ShopScope) {
   const product = await readProduct(slug)
   if (!product) return { product: null, hidden: false, platform: true, ordering: 'open' as const }
   if (!canOpen(scope, product)) return { product: null, hidden: true, platform: true, ordering: 'open' as const }
-  const platform = product.shopId === null || scope.platformShopIds.includes(product.shopId)
-  return { product, hidden: false, platform, ordering: orderingFor(blockFor(scope, product.shopId)) }
+  // blockedAt never reaches the page's props: the row is passed on without it.
+  const { blockedAt: _blocked, ...shown } = product
+  const platform = shown.shopId === null || scope.platformShopIds.includes(shown.shopId)
+  return { product: shown, hidden: false, platform, ordering: orderingFor(blockFor(scope, shown.shopId)) }
 }
 
 /**

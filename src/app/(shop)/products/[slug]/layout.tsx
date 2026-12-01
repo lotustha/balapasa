@@ -17,7 +17,7 @@ export default async function ProductLayout(
 ) {
   const { slug } = await params
   const product = await prisma.product
-    .findUnique({ where: { slug }, select: { shopId: true, isActive: true } })
+    .findUnique({ where: { slug }, select: { shopId: true, isActive: true, blockedAt: true } })
     .catch(() => null)
   if (product && !canOpen(await getShopScope(), product)) notFound()
   return children

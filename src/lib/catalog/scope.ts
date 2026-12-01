@@ -26,6 +26,7 @@ interface ShopRow {
   catalog_backfilled_at: Date | null
   vendor_status: ShopFacts['vendorStatus']
   is_platform: boolean
+  banned: boolean
 }
 
 /**
@@ -48,7 +49,8 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
     prisma.$queryRaw<ShopRow[]>`
       SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
              s.catalog_synced_at, s.catalog_backfilled_at,
-             v.status::text AS vendor_status, v.is_platform
+             v.status::text AS vendor_status, v.is_platform,
+             (s.banned_at IS NOT NULL OR v.banned_at IS NOT NULL) AS banned
         FROM shops s
         JOIN vendors v ON v.id = s.vendor_id
        WHERE s.status <> 'ARCHIVED' OR s.slug = 'trendwave' OR v.is_platform
@@ -81,6 +83,7 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
       dailyOrderLimit: r.daily_order_limit,
       ordersToday: today.get(r.id) ?? 0,
       catalogSyncedAt: r.catalog_synced_at,
+      banned: r.banned,
     },
   }))
 
@@ -98,6 +101,10 @@ export const getShopScope: () => Promise<ShopScope> = cache(() => loadShopScope(
 // ── Filters ──────────────────────────────────────────────────────────────────
 // Each is an addition: callers put it beside the `where` they already have with AND.
 // `shopId: null` is in the OR exactly when a product with no shop gets that answer.
+// Each also leaves out a product the admin has blocked (NOT_BLOCKED), a house product included.
+
+/** Not blocked by the admin. Already inside every storefront filter below; staff filters leave it out. */
+export const NOT_BLOCKED: Prisma.ProductWhereInput = { blockedAt: null }
 
 function shopIn(ids: string[], noShop: boolean): Prisma.ProductWhereInput[] {
   const or: Prisma.ProductWhereInput[] = [{ shopId: { in: ids } }]
@@ -107,7 +114,7 @@ function shopIn(ids: string[], noShop: boolean): Prisma.ProductWhereInput[] {
 
 /** A browsing list: active, and its shop open. */
 export function listWhere(scope: ShopScope): Prisma.ProductWhereInput {
-  return { isActive: true, OR: shopIn(scope.listShopIds, scope.noShop.listable) }
+  return { ...NOT_BLOCKED, isActive: true, OR: shopIn(scope.listShopIds, scope.noShop.listable) }
 }
 
 /**
@@ -116,22 +123,22 @@ export function listWhere(scope: ShopScope): Prisma.ProductWhereInput {
  * The Prisma twin of listSql.
  */
 export function listShopWhere(scope: ShopScope): Prisma.ProductWhereInput {
-  return { OR: shopIn(scope.listShopIds, scope.noShop.listable) }
+  return { ...NOT_BLOCKED, OR: shopIn(scope.listShopIds, scope.noShop.listable) }
 }
 
 /** Things already held (wishlist, lookups by several ids, a shop's own page): active, shop open or closed. */
 export function visibleWhere(scope: ShopScope): Prisma.ProductWhereInput {
-  return { isActive: true, OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
+  return { ...NOT_BLOCKED, isActive: true, OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
 }
 
 /** One product by id or slug: its shop is visible. Says nothing about active; see canOpen. */
 export function pageWhere(scope: ShopScope): Prisma.ProductWhereInput {
-  return { OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
+  return { ...NOT_BLOCKED, OR: shopIn(scope.pageShopIds, scope.noShop.visible) }
 }
 
 /** What may be ordered (the feed): active, and its shop a platform shop that is open. */
 export function orderableWhere(scope: ShopScope): Prisma.ProductWhereInput {
-  return { isActive: true, OR: shopIn(scope.orderShopIds, scope.noShop.orderable) }
+  return { ...NOT_BLOCKED, isActive: true, OR: shopIn(scope.orderShopIds, scope.noShop.orderable) }
 }
 
 /**
@@ -155,17 +162,24 @@ function shopSql(ids: string[], noShop: boolean, alias?: string): Prisma.Sql {
     : Prisma.sql`(${column} IN (${Prisma.join(ids)}))`
 }
 
-/**
- * The raw twin of listWhere's shop part, in brackets, for `AND ${listSql(scope, 'p')}`.
- * It does not test is_active: the statement keeps its own.
- */
-export function listSql(scope: ShopScope, alias?: string): Prisma.Sql {
-  return shopSql(scope.listShopIds, scope.noShop.listable, alias)
+/** The raw twin of NOT_BLOCKED, in brackets. Only products has the column. */
+export function notBlockedSql(alias?: string): Prisma.Sql {
+  if (alias !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw new Error(`Bad table alias: ${alias}`)
+  return Prisma.sql`(${Prisma.raw(alias ? `${alias}.blocked_at` : 'blocked_at')} IS NULL)`
 }
 
-/** The raw twin of visibleWhere's shop part. */
+/**
+ * The raw twin of listWhere's shop part and NOT_BLOCKED, in brackets, for
+ * `AND ${listSql(scope, 'p')}` on a products table. It does not test is_active: the
+ * statement keeps its own.
+ */
+export function listSql(scope: ShopScope, alias?: string): Prisma.Sql {
+  return Prisma.sql`(${shopSql(scope.listShopIds, scope.noShop.listable, alias)} AND ${notBlockedSql(alias)})`
+}
+
+/** The raw twin of visibleWhere's shop part and NOT_BLOCKED, on a products table. */
 export function visibleSql(scope: ShopScope, alias?: string): Prisma.Sql {
-  return shopSql(scope.pageShopIds, scope.noShop.visible, alias)
+  return Prisma.sql`(${shopSql(scope.pageShopIds, scope.noShop.visible, alias)} AND ${notBlockedSql(alias)})`
 }
 
 /** The raw twin of platformProductWhere: no shop, or a platform shop. */
@@ -198,7 +212,7 @@ export async function shopNameFor(scope: ShopScope, shopId: string | null): Prom
  * holds the scope passes it: React's cache() does not memoise there, so each getShopScope()
  * would be a fresh load.
  */
-export async function callerCanOpen(product: { shopId: string | null; isActive: boolean }, scope?: ShopScope): Promise<boolean> {
+export async function callerCanOpen(product: { shopId: string | null; isActive: boolean; blockedAt: Date | null }, scope?: ShopScope): Promise<boolean> {
   if (canOpen(scope ?? await getShopScope(), product)) return true
   return hasRole((await getCurrentUser().catch(() => null))?.role, 'STAFF')
 }

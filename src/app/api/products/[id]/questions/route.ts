@@ -8,7 +8,7 @@ type Params = { params: Promise<{ id: string }> }
 // True when the product exists and this caller may not be answered about it (its shop is
 // not public). An id that matches no product is left to behave as it always did.
 async function refused(productId: string): Promise<boolean> {
-  const product = await prisma.product.findUnique({ where: { id: productId }, select: { shopId: true, isActive: true } })
+  const product = await prisma.product.findUnique({ where: { id: productId }, select: { shopId: true, isActive: true, blockedAt: true } })
   return !!product && !(await callerCanOpen(product))
 }
 

@@ -16,17 +16,19 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
   try {
     const product = await prisma.product.findUnique({
       where: { id },
-      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT },
+      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true },
     })
     if (!product) return Response.json({ error: 'Not found' }, { status: 404 })
     // One load for the whole answer: a route handler has no per-request cache.
     const scope = await getShopScope()
     // A product of a shop the public cannot see is answered like a missing one. Staff get it.
     if (!(await callerCanOpen(product, scope))) return Response.json({ error: 'Product not found' }, { status: 404 })
+    // blockedAt is for the gate only: everything below answers from `shown`, which has no such key.
+    const { blockedAt: _blocked, ...shown } = product
     // canReview: logged-in (bearer/cookie) customer who has had an order for this
     // product delivered. Lets the mobile app gate the rating UI from one call.
     const me = await getCurrentUser().catch(() => null)
-    const canReview = me ? await hasDeliveredPurchase(me.sub, product.id) : false
+    const canReview = me ? await hasDeliveredPurchase(me.sub, shown.id) : false
 
     // Bundle components — BundleItem has no Prisma relation to Product (scalar
     // FK only), so resolve names/images/prices with a manual join. Lets the
@@ -35,9 +37,9 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
       componentProductId: string; quantity: number
       name: string; image: string | null; price: number
     }[] = []
-    if (product.kind === 'BUNDLE') {
+    if (shown.kind === 'BUNDLE') {
       const items = await prisma.bundleItem.findMany({
-        where: { bundleProductId: product.id },
+        where: { bundleProductId: shown.id },
         orderBy: { sortOrder: 'asc' },
       })
       if (items.length) {
@@ -73,8 +75,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
     const staffOnly = staff
       ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true } })
       : null
-    const row: DetailRow = { ...product, ...staffOnly }
-    const takingOrders = blockFor(scope, product.shopId) === null
+    const row: DetailRow = { ...shown, ...staffOnly }
+    const takingOrders = blockFor(scope, shown.shopId) === null
     return Response.json(toPublicDetail(row, { takingOrders, staff, canReview, bundleComponents, route: 'id', marketplace: scope.marketplace }))
   } catch {
     return Response.json({ error: 'Failed to fetch product' }, { status: 500 })

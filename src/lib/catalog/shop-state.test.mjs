@@ -520,3 +520,62 @@ test('the answer about taking orders agrees with the order gate', () => {
     }
   }
 })
+
+// ── The blacklist ────────────────────────────────────────────────────────────
+
+test('a banned shop is hidden before every other rule', () => {
+  for (const live of [false, true]) {
+    assert.deepEqual(state(vendorShop({ banned: true }), live), { state: 'hidden', reason: null })
+    // The route refuses to ban a platform shop; the rule itself does not care.
+    assert.deepEqual(state(platformShop({ banned: true }), live), { state: 'hidden', reason: null })
+    assert.equal(orderBlock(platformShop({ banned: true }), live, now), 'hidden')
+  }
+  // Banned beats a closed reason: at its limit, paused and stale, it is still hidden, not closed.
+  assert.deepEqual(state(vendorShop({ banned: true, dailyOrderLimit: 1, ordersToday: 5, status: 'PAUSED', catalogSyncedAt: null }), true), { state: 'hidden', reason: null })
+  // banned: false and no key at all are the same as today.
+  assert.deepEqual(state(vendorShop({ banned: false }), true), state(vendorShop(), true))
+  assert.deepEqual(state(platformShop({ banned: false }), false), { state: 'open', reason: null })
+})
+
+test('a banned shop is in no scope list and the preview cannot open it', () => {
+  const shops = [house(), seller('v1', { banned: true }), seller('v2', { banned: true, listed: false }), seller('v3')]
+  for (const live of [false, true]) {
+    const scope = buildScope(shops, { live, now, forceLive: true, alsoVisible: ['v1', 'v2', 'v3'] })
+    assert.deepEqual(scope.pageShopIds.sort(), ['house', 'v3'])
+    assert.deepEqual(scope.listShopIds.sort(), ['house', 'v3'])
+    assert.equal(blockFor(scope, 'v1'), 'hidden')
+    assert.equal(shopTaking(scope, 'v1'), null)
+    assert.equal(canOpen(scope, { shopId: 'v1', isActive: true, blockedAt: null }), false)
+    assert.equal(canOpen(scope, { shopId: 'v2', isActive: true, blockedAt: null }), false)
+  }
+  // A banned second platform shop drops out too, and stays the platform's for staff tools.
+  const scope = buildScope([house(), second({ banned: true })], { live: true, now })
+  assert.deepEqual(scope.pageShopIds, ['house'])
+  assert.deepEqual(scope.platformShopIds, ['house', 'bala'])
+})
+
+test('a blocked product does not open, a house product included', () => {
+  const blockedAt = new Date()
+  const scope = buildScope([house(), seller('v1')], { live: true, now })
+  assert.equal(canOpen(scope, { shopId: 'house', isActive: true, blockedAt }), false)
+  assert.equal(canOpen(scope, { shopId: null, isActive: true, blockedAt }), false)
+  assert.equal(canOpen(scope, { shopId: 'v1', isActive: true, blockedAt }), false)
+  const legacy = buildScope([], { live: true, now })
+  assert.equal(canOpen(legacy, { shopId: null, isActive: true, blockedAt }), false)
+})
+
+test('a product with no blockedAt key opens exactly as before', () => {
+  const scope = buildScope([house(), seller('v1'), seller('v2', { listed: false })], { live: true, now })
+  const hidden = buildScope([house({ listed: false })], { live: true, now })
+  const legacy = buildScope([], { live: true, now })
+  const rows = [
+    [scope, 'v1', true, true], [scope, 'v1', false, false], [scope, 'v2', true, false],
+    [scope, 'house', false, true], [scope, null, false, true],
+    [hidden, null, true, false], [hidden, 'house', true, false],
+    [legacy, null, false, true], [legacy, 'v1', true, false],
+  ]
+  for (const [s, shopId, isActive, expected] of rows) {
+    assert.equal(canOpen(s, { shopId, isActive, blockedAt: null }), expected, `${shopId} ${isActive}`)
+    assert.equal(canOpen(s, { shopId, isActive }), expected, `${shopId} ${isActive} without the key`)
+  }
+})
