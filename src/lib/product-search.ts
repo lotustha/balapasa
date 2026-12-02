@@ -63,6 +63,7 @@ export async function searchMatches(
         FROM products
         WHERE is_active
           AND ${shopSql}
+          AND blocked_at IS NULL
       ) ranked
       WHERE tier > 0
       ORDER BY tier DESC, closeness DESC, view_count DESC, created_at DESC
@@ -76,6 +77,7 @@ export async function searchMatches(
       where: {
         isActive: true,
         ...shopWhere,
+        blockedAt: null,
         OR: [
           { name:        { contains: q, mode: 'insensitive' } },
           { brand:       { contains: q, mode: 'insensitive' } },

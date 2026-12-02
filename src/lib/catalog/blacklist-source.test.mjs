@@ -146,3 +146,396 @@ test('no public select carries blockedAt', () => {
     assert.match(src(file), /const \{ blockedAt: _blocked, \.\.\.shown \} = /, `${file} does not strip blockedAt`)
   }
 })
+
+// ── The readers outside the scope ────────────────────────────────────────────
+// Per query, not per file: a new unfiltered findMany beside a filtered one must fail.
+
+/**
+ * A small lexer: the source with comments blanked (same length, so indexes hold), and the span
+ * of every string and template literal. `top` is false for a literal inside a template's ${}.
+ * Regex literals are skipped when they follow an operator, so a quote inside one is not a string.
+ */
+function lex(text) {
+  text = text.replace(/\r\n/g, '\n')
+  const n = text.length
+  const code = text.split('')
+  const literals = []
+  let exprDepth = 0
+  const blank = (a, b) => { for (let k = a; k < b; k++) if (code[k] !== '\n') code[k] = ' ' }
+  const scanString = (i, q) => {
+    let j = i + 1
+    while (j < n && text[j] !== q && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1
+    return Math.min(j + 1, n)
+  }
+  const scanRegex = i => {
+    let j = i + 1, inClass = false
+    while (j < n && text[j] !== '\n') {
+      const c = text[j]
+      if (c === '\\') { j += 2; continue }
+      if (c === '[') inClass = true
+      else if (c === ']') inClass = false
+      else if (c === '/' && !inClass) return j + 1
+      j++
+    }
+    return j
+  }
+  const scanTemplate = i => {
+    let j = i + 1
+    while (j < n) {
+      const c = text[j]
+      if (c === '\\') { j += 2; continue }
+      if (c === '`') return j + 1
+      if (c === '$' && text[j + 1] === '{') { j = scanCode(j + 2, true); continue }
+      j++
+    }
+    return n
+  }
+  function scanCode(i, inExpr) {
+    if (inExpr) exprDepth++
+    let depth = 0, last = '', j = i
+    while (j < n) {
+      const c = text[j]
+      if (c === '/' && text[j + 1] === '/') { const e = text.indexOf('\n', j); const end = e < 0 ? n : e; blank(j, end); j = end; continue }
+      if (c === '/' && text[j + 1] === '*') { const e = text.indexOf('*/', j + 2); const end = e < 0 ? n : e + 2; blank(j, end); j = end; continue }
+      if (c === '"' || c === "'" || c === '`') {
+        const top = exprDepth === 0
+        const end = c === '`' ? scanTemplate(j) : scanString(j, c)
+        literals.push({ start: j, end, top })
+        last = 'a'; j = end; continue
+      }
+      if (c === '/' && (last === '' || '(,=:[!&|?{};+-*%<>~^'.includes(last))) { j = scanRegex(j); last = 'a'; continue }
+      if (inExpr) {
+        if (c === '{') depth++
+        else if (c === '}') { if (depth === 0) { exprDepth--; return j + 1 } depth-- }
+      }
+      if (!/\s/.test(c)) last = c
+      j++
+    }
+    if (inExpr) exprDepth--
+    return n
+  }
+  scanCode(0, false)
+  return { text, code: code.join(''), literals }
+}
+
+/** The index just after the bracket that closes the one at `open`, skipping literals. */
+function closeOf(lexed, open) {
+  const ends = new Map(lexed.literals.map(l => [l.start, l.end]))
+  const pairs = { '(': ')', '{': '}', '[': ']' }
+  const want = [pairs[lexed.code[open]]]
+  let j = open + 1
+  while (j < lexed.code.length && want.length) {
+    if (ends.has(j)) { j = ends.get(j); continue }
+    const c = lexed.code[j]
+    if (pairs[c]) want.push(pairs[c])
+    else if (c === want[want.length - 1]) want.pop()
+    j++
+  }
+  return j
+}
+
+const inLiteral = (lexed, at) => lexed.literals.some(l => at > l.start && at < l.end)
+
+const FILTER = /\b(listWhere|listShopWhere|visibleWhere|pageWhere|orderableWhere|listSql|visibleSql|NOT_BLOCKED|notBlockedSql)\b|blocked_at IS NULL|blockedAt: null/
+
+/** Every call of a Prisma model method in the file: its model, method, span and text. */
+function modelCalls(lexed) {
+  const out = []
+  for (const m of lexed.code.matchAll(/\b(prisma|tx|db)\.(\w+)\.(\w+)\(/g)) {
+    if (inLiteral(lexed, m.index)) continue
+    const open = m.index + m[0].length - 1
+    const end = closeOf(lexed, open)
+    out.push({ model: m[2], method: m[3], start: m.index, end, text: lexed.text.slice(m.index, end) })
+  }
+  return out
+}
+
+/** A gate lookup: it selects blockedAt and its result goes to canOpen or callerCanOpen. */
+function isGateLookup(lexed, call) {
+  if (!/blockedAt: true/.test(call.text)) return false
+  const before = lexed.code.slice(Math.max(0, call.start - 120), call.start)
+  let name = /(?:const|let)\s+(\w+)(?::[^=]+)?\s*=\s*(?:await\s+)?$/.exec(before)?.[1]
+  let after = lexed.code.slice(call.end)
+  if (!name && /\breturn\s+(?:await\s+)?$/.test(before)) {
+    // `return prisma.product.findUnique(...)` inside a reader: follow the reader's result.
+    const reader = [...lexed.code.slice(0, call.start).matchAll(/\b(?:const|function)\s+(\w+)\s*(?:=\s*cache\(\s*async\b|\()/g)].pop()?.[1]
+    const use = reader && new RegExp(`(?:const|let)\\s+(\\w+)\\s*=\\s*await\\s+${reader}\\(`).exec(after)
+    if (use) { name = use[1]; after = after.slice(use.index) }
+  }
+  if (!name) return false
+  // Passed straight in (`canOpen(scope, product)`) or through a filter (`found.filter(r => canOpen(scope, r))`).
+  return new RegExp(`\\b(canOpen|callerCanOpen)\\([^;\\n]*\\b${name}\\b|\\b${name}\\.\\w+\\(\\s*\\w+\\s*=>\\s*!?(canOpen|callerCanOpen)\\(`).test(after)
+}
+
+/**
+ * The text of every definition of `name` in the file: `const|let name ... = <statement>` up to
+ * the end of its statement, or `function name(...) { <body> }`.
+ */
+function definitionsOf(lexed, name) {
+  const out = []
+  const code = lexed.code
+  const forms = [
+    `\\b(?:const|let|var)\\s+${name}\\b[^=\\n;]*=(?!=)`,                 // const where = ...
+    `(?<![.\\w])${name}(?:\\.\\w+|\\[[^\\]\\n]*\\])+\\s*=(?!=)`,         // where.AND = ...
+    `(?<![.\\w])${name}\\.(?:push|unshift)\\(`,                           // and.push(...)
+    `\\bObject\\.assign\\(${name}\\b`,                                    // Object.assign(where, ...)
+    `\\bfunction\\s+${name}\\s*\\(`,                                      // function shopProducts(...)
+  ]
+  for (const m of code.matchAll(new RegExp(forms.join('|'), 'g'))) {
+    if (inLiteral(lexed, m.index)) continue
+    if (/\($/.test(m[0]) && !m[0].startsWith('function')) {
+      out.push(lexed.text.slice(m.index, closeOf(lexed, m.index + m[0].length - 1)))
+      continue
+    }
+    if (m[0].startsWith('Object.assign')) {
+      out.push(lexed.text.slice(m.index, closeOf(lexed, m.index + 'Object.assign'.length)))
+      continue
+    }
+    if (m[0].startsWith('function')) {
+      const params = closeOf(lexed, m.index + m[0].length - 1)
+      const open = code.indexOf('{', params)
+      out.push(lexed.text.slice(m.index, closeOf(lexed, open)))
+      continue
+    }
+    // A statement ends at a newline outside brackets whose next line does not continue it.
+    const ends = new Map(lexed.literals.map(l => [l.start, l.end]))
+    let j = m.index + m[0].length
+    while (j < code.length) {
+      if (ends.has(j)) { j = ends.get(j); continue }
+      const c = code[j]
+      if ('({['.includes(c)) { j = closeOf(lexed, j); continue }
+      if (c === ';') break
+      if (c === '\n') {
+        const prev = code.slice(m.index, j).trimEnd().slice(-1)
+        const next = code.slice(j).trimStart()[0]
+        if (!'=,(?:|&+'.includes(prev) && !'.?:|&+)}]'.includes(next)) break
+      }
+      j++
+    }
+    out.push(lexed.text.slice(m.index, j))
+  }
+  return out
+}
+
+/**
+ * A query is filtered when its own text carries a filter, or a name it uses is defined in the
+ * same file by text that does (`const where = { ...listWhere(scope), ... }`, a helper function
+ * returning listShopWhere), followed two levels deep.
+ */
+function carriesFilter(lexed, text, depth = 2) {
+  if (FILTER.test(text)) return true
+  if (depth === 0) return false
+  for (const name of new Set([...text.matchAll(/\b[A-Za-z_]\w*\b/g)].map(m => m[0]))) {
+    if (/^(prisma|tx|db|product|select|orderBy|take|skip|include|true|false|null|await|const|let)$/.test(name)) continue
+    for (const def of definitionsOf(lexed, name)) {
+      if (carriesFilter(lexed, def, depth - 1)) return true
+    }
+  }
+  return false
+}
+
+/** The unfiltered product queries of one file, each as its first line. */
+function unfilteredProductQueries(file) {
+  const lexed = lex(readFileSync(root + file, 'utf8'))
+  const found = []
+  for (const call of modelCalls(lexed)) {
+    if (call.model !== 'product' || !/^(find\w*|count|aggregate|groupBy)$/.test(call.method)) continue
+    // The line the call starts on counts too: `listScope.then(list => prisma.product.findMany(...))`.
+    const line = lexed.code.slice(lexed.code.lastIndexOf('\n', call.start) + 1, call.start)
+    if (carriesFilter(lexed, line + call.text) || isGateLookup(lexed, call)) continue
+    found.push(call.text.split('\n')[0])
+  }
+  for (const l of lexed.literals) {
+    if (!l.top) continue
+    const sql = lexed.text.slice(l.start, l.end)
+    if (!/\b(FROM|JOIN)\s+products\b/.test(sql) || carriesFilter(lexed, sql)) continue
+    found.push(sql.split('\n').find(s => /\b(FROM|JOIN)\s+products\b/.test(s)).trim())
+  }
+  return found
+}
+
+/** The unfiltered reads of product data through another model's relation in one file. */
+function unfilteredRelationReads(file) {
+  const lexed = lex(readFileSync(root + file, 'utf8'))
+  const calls = modelCalls(lexed)
+  const seen = new Set()
+  const found = []
+  for (const m of lexed.code.matchAll(/\bproducts?: \{\s*(some|every|none|select|include|where)\b|include: \{[^}]*\bproducts?\b/g)) {
+    if (inLiteral(lexed, m.index)) continue
+    // The smallest model call around the match is the query; a product call is the first test's.
+    const around = calls.filter(c => c.start < m.index && c.end > m.index).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]
+    if (around?.model === 'product') continue
+    const key = around ? around.start : m.index
+    if (seen.has(key)) continue
+    seen.add(key)
+    const text = around ? around.text : lexed.text.slice(m.index, closeOf(lexed, lexed.code.indexOf('{', m.index)))
+    if (carriesFilter(lexed, text)) continue
+    found.push(text.split('\n')[0])
+  }
+  return found
+}
+
+const ALLOWED_PREFIXES = {
+  'src/app/api/admin/': 'staff tools see blocked products',
+  'src/app/(admin)/': 'staff tools see blocked products',
+  'scripts/vendor/': 'admin command-line tools',
+}
+const prefixed = file => Object.keys(ALLOWED_PREFIXES).some(p => file.startsWith(p))
+const READERS = () => [...walk('src'), ...walk('scripts')].filter(f => !prefixed(f))
+
+function checkCounts(report, allowed, what) {
+  const problems = []
+  for (const [file, queries] of Object.entries(report)) {
+    const entry = allowed[file]
+    if (!entry) problems.push(`${file}: ${queries.length} unfiltered ${what} and no entry\n    ${queries.join('\n    ')}`)
+    else if (entry.unfiltered !== queries.length) problems.push(`${file}: ${queries.length} unfiltered ${what}, the entry says ${entry.unfiltered}\n    ${queries.join('\n    ')}`)
+  }
+  for (const [file, entry] of Object.entries(allowed)) {
+    assert.ok(statSync(root + file, { throwIfNoEntry: false }), `${file} is in the allow map but no longer exists`)
+    assert.ok(entry.reason && entry.reason.length > 10, `${file} has no reason`)
+    if (!report[file]) problems.push(`${file}: the entry says ${entry.unfiltered} unfiltered ${what}, the walk found none`)
+  }
+  assert.deepEqual(problems, [], problems.join('\n'))
+}
+
+// Each file here reads products without the blacklist on purpose. The count is exact.
+const ALLOWED = {
+  // Orders already placed, or lines the order gate (priceOrderLines) has already passed.
+  'src/lib/coupons.ts': { unfiltered: 1, reason: 'reads only the category of each cart line for a coupon; priceOrderLines refuses a blocked line' },
+  'src/lib/order-code.ts': { unfiltered: 1, reason: 'reads a product of an order already placed' },
+  'src/lib/order-package.ts': { unfiltered: 1, reason: 'parcel sizes of an order already placed' },
+  'src/lib/restore-stock.ts': { unfiltered: 1, reason: 'gives stock back for an order already placed, blocked or not' },
+  'src/lib/print/order-documents.ts': { unfiltered: 1, reason: 'prints an order already placed' },
+  'src/lib/catalog/shop-day.ts': { unfiltered: 1, reason: 'counts the shops of an order already placed' },
+  'src/lib/order-pricing.ts': { unfiltered: 1, reason: 'the order gate itself: it selects blockedAt and refuses the line' },
+  'src/app/api/orders/route.ts': { unfiltered: 5, reason: 'free delivery, caps, bundle kinds, the stock message and the supplier note, all after priceOrderLines; the stock UPDATE carries blocked_at IS NULL' },
+  // Staff and admin readers.
+  'src/lib/bot-commands.ts': { unfiltered: 2, reason: 'the staff bot: reads by id after searchProductIds (which hides blocked products) and the most-viewed report' },
+  'src/lib/daraz-admin.ts': { unfiltered: 1, reason: 'admin held prices on the house Daraz shop' },
+  'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel lists its own products, blocked ones included, with the block shown' },
+  'src/lib/catalog/admin.ts': { unfiltered: 4, reason: 'admin catalog deletes of a whole shop' },
+  'src/lib/catalog/blacklist-store.ts': { unfiltered: 4, reason: 'admin blacklist writes read products to build and clear blocks' },
+  'src/app/api/products/[id]/route.ts': { unfiltered: 5, reason: 'the staff-only select and the staff PATCH and DELETE lookups; the bundle part list is filtered by listShopWhere' },
+  'src/app/(preview)/preview/products/[slug]/page.tsx': { unfiltered: 1, reason: 'the admin preview, behind mayPreview; it reads only the shop id, and canOpen then refuses a blocked product' },
+  // The Daraz and catalog jobs.
+  'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
+  'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
+  'scripts/daraz/catalog-lib.mjs': { unfiltered: 5, reason: 'until Task 5, which adds the predicate and keeps an entry for its own sync reads' },
+  'scripts/catalog/rank-refresh-lib.mjs': { unfiltered: 2, reason: 'until Task 5, which adds the predicate and removes this entry' },
+  'scripts/daraz/reviews-sync.mjs': { unfiltered: 1, reason: 'until Task 5, which adds the predicate and removes this entry' },
+  'scripts/daraz/category-art.mjs': { unfiltered: 1, reason: 'until Task 5, which adds the predicate and removes this entry' },
+  // One-off import, seed or check tools run by staff, never serving customers.
+  'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },
+  'scripts/seed-products.mjs': { unfiltered: 1, reason: 'seed script for an empty development database' },
+  'scripts/import-sastogadgets.mjs': { unfiltered: 1, reason: 'one-off import tool run by staff' },
+  'scripts/look/seed-look.mjs': { unfiltered: 10, reason: "the look plan's invented seed rows and their removal" },
+  'scripts/look/quiet.mjs': { unfiltered: 1, reason: 'parks and restores stock around a test order' },
+  'scripts/daraz/import-website.mjs': { unfiltered: 1, reason: 'one-off replace-everything import run by staff; it inserts through store.mjs' },
+  'scripts/daraz/localize-images.mjs': { unfiltered: 2, reason: 'staff maintenance tool that copies image files; changes no visibility' },
+  'scripts/daraz/regroup-categories.mjs': { unfiltered: 2, reason: 'one-off category regrouping run by staff' },
+}
+
+test('every product query in src and scripts is filtered or counted', () => {
+  const report = {}
+  for (const file of READERS()) {
+    const found = unfilteredProductQueries(file)
+    if (found.length) report[file] = found
+  }
+  checkCounts(report, ALLOWED, 'product queries')
+})
+
+// Reads of product data reached from another model. The count is exact.
+const ALLOWED_RELATIONS = {
+  'src/lib/catalog/blacklist-store.ts': { unfiltered: 2, reason: 'admin blacklist reads: review requests and the list page read the blocked product on purpose' },
+}
+
+test('every read of products through a relation is filtered or counted', () => {
+  const report = {}
+  for (const file of READERS()) {
+    const found = unfilteredRelationReads(file)
+    if (found.length) report[file] = found
+  }
+  checkCounts(report, ALLOWED_RELATIONS, 'relation reads')
+})
+
+// Files that insert products without applyBlocks, each with its reason.
+const INSERT_ALLOWED = {
+  'scripts/daraz/store.mjs': 'the Daraz copy: until Task 5, which adds applyBlocks to insertProduct and removes this entry',
+  'scripts/import-daraz-products.mjs': 'one-off import tool run by staff before the catalog sync existed; never serves customers',
+  'scripts/import-sastogadgets.mjs': 'one-off import tool run by staff; never serves customers',
+  'scripts/seed-products.mjs': 'seed script for an empty development database',
+  'scripts/look/seed-look.mjs': 'the look plan\'s invented SEED products, removed by its own --remove',
+  'scripts/vendor/isolation-check.mjs': 'an admin command-line check that creates and removes its own seed rows',
+  'scripts/vendor/seed-catalog.mjs': 'invented seed rows for the vendor catalog checks, removed by its own --remove',
+}
+
+test('every product insert applies the blocks', () => {
+  const inserting = [...walk('src'), ...walk('scripts')].filter(f => /\bproduct\.(create|createMany|upsert)\(|INSERT INTO products\b/.test(src(f)))
+  assert.ok(inserting.length >= 3, 'the walk found the known inserts')
+  for (const file of inserting) {
+    if (INSERT_ALLOWED[file]) continue
+    assert.match(src(file), /\b(applyBlocks|reconcileBlocked)\(/, `${file} inserts products and does not apply the blocks`)
+  }
+  for (const file of Object.keys(INSERT_ALLOWED)) {
+    assert.ok(statSync(root + file, { throwIfNoEntry: false }), `${file} is in INSERT_ALLOWED but no longer exists`)
+  }
+  // The two staff inserts run the insert and applyBlocks in one transaction.
+  const post = src('src/app/api/products/route.ts')
+  assert.match(post.slice(post.indexOf('export async function POST')), /\$transaction\(async tx => \{\s*const created = await tx\.product\.create\([\s\S]*?await applyBlocks\(tx, \[created\.id\]\)/)
+  const csv = src('src/app/api/admin/products/import/route.ts')
+  assert.equal([...csv.matchAll(/await prisma\.product\.create\(/g)].length, 0, 'the CSV import creates outside a transaction')
+  assert.equal([...csv.matchAll(/await applyBlocks\(tx, \[created\.id\]\)/g)].length, 2)
+})
+
+test('the order gate refuses a blocked line', () => {
+  const text = src('src/lib/order-pricing.ts')
+  assert.match(text, /isActive: true, images: true, shopId: true, blockedAt: true,/)
+  assert.match(text, /if \(!p \|\| !p\.isActive \|\| p\.blockedAt\) return fail\(409, ITEM_UNAVAILABLE\)/)
+})
+
+test('stock is never taken from a blocked product', () => {
+  const text = src('src/app/api/orders/route.ts')
+  const fn = text.slice(text.indexOf('const deductStock = async'), text.indexOf('for (const item of itemList)'))
+  // One statement serves both branches: a product line and each part of a bundle.
+  const updates = [...fn.matchAll(/UPDATE products[\s\S]*?RETURNING/g)]
+  assert.equal(updates.length, 1)
+  assert.match(updates[0][0], /AND blocked_at IS NULL/)
+  assert.match(fn, /select: \{ name: true, stock: true, trackInventory: true, isActive: true, shopId: true, blockedAt: true \}/)
+  assert.match(fn, /if \(!present\.isActive \|\| present\.blockedAt\)/)
+  const loop = text.slice(text.indexOf('for (const item of itemList)'))
+  assert.match(loop, /await deductStock\(comp\.componentProductId, comp\.quantity \* item\.quantity, item\.name, true\)/)
+  assert.match(loop, /await deductStock\(item\.id, item\.quantity, item\.name, false\)/)
+})
+
+test('search excludes blocked products in both branches', () => {
+  const text = src('src/lib/product-search.ts')
+  assert.match(text, /WHERE is_active\n\s+AND \$\{shopSql\}\n\s+AND blocked_at IS NULL\n/)
+  assert.match(text, /isActive: true,\n\s+\.\.\.shopWhere,\n\s+blockedAt: null,\n/)
+})
+
+test('the till and add-item refuse a blocked product with a product check, not a mode check', () => {
+  for (const file of ['src/app/api/admin/pos/route.ts', 'src/app/api/admin/orders/[id]/items/route.ts']) {
+    const text = src(file)
+    assert.match(text, /import \{[^}]*\bTILL_BLOCKED\b[^}]*\} from '@\/lib\/catalog\/blacklist'/, file)
+    assert.match(text, /Response\.json\(\{ error: TILL_BLOCKED \}, \{ status: 409 \}\)/, file)
+    assert.match(text, /blockedAt: true/, file)
+    assert.doesNotMatch(text, /shop-modes|maintenance|holiday/i, file)
+  }
+})
+
+test('the abandoned-cart reminder keeps only visible products', () => {
+  const text = src('src/lib/abandoned-cart.ts')
+  assert.match(text, /visibleWhere\(scope\)/)
+  assert.match(text, /where: \{ id: \{ in: ids \}, AND: visibleWhere\(scope\) \}, select: \{ id: true \}/)
+  assert.match(body(text.replace('function parseCartItems', 'export function parseCartItems'), 'parseCartItems'), /\bid:/)
+})
+
+test('the lexer and the walk see what they must', () => {
+  // A quote in a comment or a regex does not start a string; a query in a comment is not a query.
+  const sample = "// don't\nconst r = /['`]/\nconst a = prisma.product.findMany({ where: { isActive: true } })\n/* prisma.product.count() */\nconst s = `SELECT id FROM products p WHERE ${listSql(scope, 'p')}`\n"
+  const lexed = lex(sample)
+  const calls = modelCalls(lexed)
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].text, /^prisma\.product\.findMany\(\{ where: \{ isActive: true \} \}\)$/)
+  assert.equal(lexed.literals.filter(l => l.top && /FROM products/.test(sample.slice(l.start, l.end))).length, 1)
+})

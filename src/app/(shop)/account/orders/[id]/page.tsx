@@ -80,7 +80,8 @@ export default async function OrderDetailPage({ params }: PageProps) {
   const { theme } = await getActiveTheme()
   if (theme.shell === 'marketplace') {
     const products = await prisma.product.findMany({
-      where: { id: { in: order.items.map(i => i.productId) } },
+      // A blacklisted product's page does not open, so its line is shown without a link.
+      where: { id: { in: order.items.map(i => i.productId) }, blockedAt: null },
       select: { id: true, slug: true },
     }).catch(() => [])
     const slugOf = new Map(products.map(p => [p.id, p.slug]))

@@ -56,7 +56,7 @@ function Block({ id, title, note, children }: { id: string; title: string; note?
 async function sampleProducts(): Promise<CardProduct[]> {
   try {
     const rows = await prisma.product.findMany({
-      where: { isActive: true, images: { isEmpty: false } },
+      where: { isActive: true, images: { isEmpty: false }, blockedAt: null },
       orderBy: { createdAt: 'asc' },
       take: 6,
       select: PUBLIC_CARD_SELECT,

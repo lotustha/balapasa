@@ -58,7 +58,7 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date(), give
     where:  { id: { in: [...new Set(incoming.map(l => l.id))] } },
     select: {
       id: true, name: true, price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
-      isActive: true, images: true, shopId: true,
+      isActive: true, images: true, shopId: true, blockedAt: true,
       variants: { where: { isActive: true }, select: { id: true, title: true, price: true, image: true } },
     },
   })
@@ -69,7 +69,8 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date(), give
   const lines: PricedLine[] = []
   for (const l of incoming) {
     const p = byId.get(l.id)
-    if (!p || !p.isActive) return fail(409, ITEM_UNAVAILABLE)
+    // A product the admin has blacklisted gets the same answer as a missing one.
+    if (!p || !p.isActive || p.blockedAt) return fail(409, ITEM_UNAVAILABLE)
     // A hidden shop's product and a seller's product get the same answer as a missing one;
     // a shop closed for the day is named, so the customer knows which items to take out.
     const block = blockFor(scope, p.shopId)

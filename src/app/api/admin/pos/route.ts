@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isPlatformProduct, SELLER_PRODUCT_NOT_SOLD_HERE } from '@/lib/catalog/shop-state'
+import { TILL_BLOCKED } from '@/lib/catalog/blacklist'
 
 interface POSItem { id: string; name: string; price: number; quantity: number; image?: string }
 
@@ -23,10 +24,14 @@ export async function POST(req: NextRequest) {
     const scope = await getShopScope()
     const owners = await prisma.product.findMany({
       where: { id: { in: items.map(i => i.id).filter((id): id is string => typeof id === 'string') } },
-      select: { shopId: true },
+      select: { shopId: true, blockedAt: true },
     })
     if (owners.some(o => !isPlatformProduct(scope, o.shopId))) {
       return Response.json({ error: SELLER_PRODUCT_NOT_SOLD_HERE }, { status: 400 })
+    }
+    // A product the admin has blacklisted is not sold at the till either (a product check, not a shop check).
+    if (owners.some(o => o.blockedAt)) {
+      return Response.json({ error: TILL_BLOCKED }, { status: 409 })
     }
 
     const order = await prisma.order.create({

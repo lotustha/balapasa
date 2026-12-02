@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import * as XLSX from 'xlsx'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isPlatformProduct } from '@/lib/catalog/shop-state'
+import { applyBlocks } from '@/lib/catalog/blacklist-store'
 
 function slugify(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -96,12 +97,19 @@ export async function POST(req: NextRequest) {
           await prisma.product.update({ where: { sku }, data: { ...data, slug: existing.slug } })
           results.updated++
         } else {
-          await prisma.product.create({ data: { ...data, sku, slug: slugify(name) + '-' + Date.now(), shopId: scope.houseShopId } })
+          // The insert and the blacklist in one transaction: a blocked sku imported again comes back blocked.
+          await prisma.$transaction(async tx => {
+            const created = await tx.product.create({ data: { ...data, sku, slug: slugify(name) + '-' + Date.now(), shopId: scope.houseShopId } })
+            await applyBlocks(tx, [created.id])
+          })
           results.created++
         }
       } else {
         // Create without SKU
-        await prisma.product.create({ data: { ...data, shopId: scope.houseShopId } })
+        await prisma.$transaction(async tx => {
+          const created = await tx.product.create({ data: { ...data, shopId: scope.houseShopId } })
+          await applyBlocks(tx, [created.id])
+        })
         results.created++
       }
     } catch (e: unknown) {

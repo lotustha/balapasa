@@ -6,6 +6,7 @@ import type { Prisma } from '@prisma/client'
 import { searchProductIds } from '@/lib/product-search'
 import { FEATURED_WHERE, getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
 import { blockFor } from '@/lib/catalog/shop-state'
+import { applyBlocks } from '@/lib/catalog/blacklist-store'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
@@ -236,45 +237,50 @@ export async function POST(req: NextRequest) {
     // A product made by hand belongs to the house shop (none before that shop exists).
     const scope = await getShopScope()
 
-    const product = await prisma.product.create({
-      data: {
-        shopId: scope.houseShopId,
-        name, slug, description,
-        price:             Number(price),
-        salePrice:         salePrice  ? Number(salePrice)  : null,
-        costPrice:         costPrice  ? Number(costPrice)  : null,
-        stock:             Number(stock ?? 10),
-        lowStockThreshold: Number(lowStockThreshold ?? 10),
-        images:            Array.isArray(images) ? images : [],
-        categoryId,
-        supplierId:        supplierId || null,
-        tags:              Array.isArray(tags) ? tags : [],
-        isActive:          isActive  ?? true,
-        isFeatured:        isFeatured ?? false,
-        isNew:             isNew      ?? false,
-        isTaxable:         isTaxable  ?? false,
-        // A bundle's stock is derived from components — never track its own.
-        trackInventory:    isBundle ? false : (trackInventory ?? true),
-        kind:              kind   || 'PHYSICAL',
-        planId:            planId || null,
-        freeDelivery:      freeDelivery === true || freeDelivery === 'true',
-        brand:             brand    || null,
-        sku:               sku      || null,
-        barcode:           barcode  || null,
-        weight:            weight   ? Number(weight) : null,
-        length:            length   ? Number(length) : null,
-        width:             width    ? Number(width)  : null,
-        height:            height   ? Number(height) : null,
-        videoUrl:             videoUrl || null,
-        salePriceStartsAt:    salePriceStartsAt  ? new Date(salePriceStartsAt)  : null,
-        salePriceExpiresAt:   salePriceExpiresAt ? new Date(salePriceExpiresAt) : null,
-        maxPerCustomerOnSale: maxPerCustomerOnSale ? Number(maxPerCustomerOnSale) : null,
-        isDealOfTheDay:       isDealOfTheDay === true || isDealOfTheDay === 'true',
-        // Snapshot stock when creating a product that already has a sale price.
-        saleInitialStock:     salePrice ? Number(stock ?? 10) : null,
-        boughtTogetherIds:    Array.isArray(boughtTogetherIds) ? boughtTogetherIds : [],
-        aiFaqJson:            Array.isArray(faqs) && faqs.length ? faqs : undefined,
-      },
+    // The insert and the blacklist in one transaction: a blocked item created again comes back blocked.
+    const product = await prisma.$transaction(async tx => {
+      const created = await tx.product.create({
+        data: {
+          shopId: scope.houseShopId,
+          name, slug, description,
+          price:             Number(price),
+          salePrice:         salePrice  ? Number(salePrice)  : null,
+          costPrice:         costPrice  ? Number(costPrice)  : null,
+          stock:             Number(stock ?? 10),
+          lowStockThreshold: Number(lowStockThreshold ?? 10),
+          images:            Array.isArray(images) ? images : [],
+          categoryId,
+          supplierId:        supplierId || null,
+          tags:              Array.isArray(tags) ? tags : [],
+          isActive:          isActive  ?? true,
+          isFeatured:        isFeatured ?? false,
+          isNew:             isNew      ?? false,
+          isTaxable:         isTaxable  ?? false,
+          // A bundle's stock is derived from components — never track its own.
+          trackInventory:    isBundle ? false : (trackInventory ?? true),
+          kind:              kind   || 'PHYSICAL',
+          planId:            planId || null,
+          freeDelivery:      freeDelivery === true || freeDelivery === 'true',
+          brand:             brand    || null,
+          sku:               sku      || null,
+          barcode:           barcode  || null,
+          weight:            weight   ? Number(weight) : null,
+          length:            length   ? Number(length) : null,
+          width:             width    ? Number(width)  : null,
+          height:            height   ? Number(height) : null,
+          videoUrl:             videoUrl || null,
+          salePriceStartsAt:    salePriceStartsAt  ? new Date(salePriceStartsAt)  : null,
+          salePriceExpiresAt:   salePriceExpiresAt ? new Date(salePriceExpiresAt) : null,
+          maxPerCustomerOnSale: maxPerCustomerOnSale ? Number(maxPerCustomerOnSale) : null,
+          isDealOfTheDay:       isDealOfTheDay === true || isDealOfTheDay === 'true',
+          // Snapshot stock when creating a product that already has a sale price.
+          saleInitialStock:     salePrice ? Number(stock ?? 10) : null,
+          boughtTogetherIds:    Array.isArray(boughtTogetherIds) ? boughtTogetherIds : [],
+          aiFaqJson:            Array.isArray(faqs) && faqs.length ? faqs : undefined,
+        },
+      })
+      await applyBlocks(tx, [created.id])
+      return created
     })
 
     // Only one product can be DOTD at a time. If this one was flagged, clear
