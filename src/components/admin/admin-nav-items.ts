@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Package, ShoppingBag, Users,
   Tag, Settings, Palette, BarChart3, Truck, Ticket, Zap, MessageCircle, DollarSign, Monitor,
   ShieldCheck, Gift, Boxes, Factory, Repeat, FileText, Download, Mail, Library, Sparkles, RotateCcw,
-  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan,
+  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan, ClipboardList, Percent,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { hasRole, pageMinRole, type AdminRole } from '@/lib/admin-access'
@@ -83,6 +83,10 @@ export const NAV_GROUPS: NavGroup[] = [
       item('/admin/team',     ShieldCheck, 'Team',     'staff users roles permissions'),
       item('/admin/vendors',  Store,       'Vendors',  'sellers shops applications approve suspend marketplace daraz'),
       item('/admin/blacklist', ShieldBan,  'Blacklist', 'ban block banned blocked sellers shops products review identities'),
+      item('/admin/vendors/orders',  ClipboardList, 'Vendor orders', 'seller website orders decision stuck courier rejections returns'),
+      item('/admin/vendors/top-ups', Wallet,        'Top-ups',       'seller credit top-up withdrawal pay back approve slip'),
+      item('/admin/vendors/rates',   Percent,       'Commission rates', 'seller commission category rate'),
+      item('/admin/vendors/reports', BarChart3,     'Selling reports', 'seller commission income credit owed reconciliation ledger'),
       item('/admin/appearance', Palette,   'Appearance', 'theme colours layout design look fonts homepage'),
       item('/admin/settings', Settings,    'Settings', 'store maintenance payments delivery notices configuration'),
     ],

@@ -77,6 +77,7 @@ export const ANY = {
   'scripts/vendor/isolation-check.mjs': 'local check: writes and removes its own orders',
   'scripts/vendor/checkout-characterization.mjs': 'local check: reads the house orders it places',
   'scripts/vendor/credit-race.mjs': 'local proof: writes and removes its own race orders',
+  'src/lib/vendor-orders/admin.ts': "the admin's vendor-order tools: every query is narrowed to orders that have a vendor_orders row",
   'scripts/vendor/credit-sql.mjs': 'the ledger reconciles vendor orders against their holds',
   'src/lib/vendor/site-orders.ts': "a vendor's own website orders: vendor_orders of the shops the caller may fulfil, and their timeline",
   'src/lib/vendor/site-print.ts': "printing a vendor's own website orders: vendor_orders of the shops the caller may fulfil; the customer's seller invoice only once delivered",

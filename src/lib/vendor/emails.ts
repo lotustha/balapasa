@@ -200,3 +200,38 @@ export async function sendWithdrawalWaiting(m: { vendorName: string; amountPaisa
     cta: { label: 'Open withdrawals', path: '/admin/vendors/top-ups' },
   })
 }
+
+// ── The vendor's answers from the admin (Task 14). To the owners only; amounts, never the slip. ──
+
+/** A top-up was approved (with the amount credited) or rejected (with the admin's note). */
+export async function sendTopUpDecided(to: string, m: { approved: boolean; amountPaisa: number; note: string | null }): Promise<void> {
+  await send({
+    event: m.approved ? 'vendor-topup-approved' : 'vendor-topup-rejected', to,
+    subject: m.approved ? `Top-up approved: ${rupees(m.amountPaisa)}` : 'Top-up not approved',
+    lines: m.approved
+      ? [`${rupees(m.amountPaisa)} was added to your selling credit.`, ...(m.note ? [`Note from Bala Pasa: ${m.note}`] : [])]
+      : [`Your top-up of ${rupees(m.amountPaisa)} was not approved.`, ...(m.note ? [`Reason: ${m.note}`] : []), 'If you paid, reply with the payment details and we will look again.'],
+    cta: { label: 'Open credit', path: '/vendor/credit' },
+  })
+}
+
+/** Unused credit was paid back (with the payment reference) or the request was rejected. */
+export async function sendWithdrawalDecided(to: string, m: { paid: boolean; amountPaisa: number; reference: string | null; note: string | null }): Promise<void> {
+  await send({
+    event: m.paid ? 'vendor-withdrawal-paid' : 'vendor-withdrawal-rejected', to,
+    subject: m.paid ? `Credit paid back: ${rupees(m.amountPaisa)}` : 'Credit back request not paid',
+    lines: m.paid
+      ? [`We sent you ${rupees(m.amountPaisa)} of unused credit.`, ...(m.reference ? [`Payment reference: ${m.reference}`] : []), ...(m.note ? [`Note from Bala Pasa: ${m.note}`] : [])]
+      : [`Your request for ${rupees(m.amountPaisa)} back was not paid.`, ...(m.note ? [`Reason: ${m.note}`] : []), 'You can ask again from your credit page.'],
+    cta: { label: 'Open credit', path: '/vendor/credit' },
+  })
+}
+
+/** A rate or the credit floor changes. `text` is the one sentence, e.g. "Your commission rate changes from 5% to 6% on 8 December." */
+export async function sendRateChange(to: string, m: { text: string }): Promise<void> {
+  await send({
+    event: 'vendor-rate-change', to, subject: 'A change to your selling terms',
+    lines: [m.text, 'Orders placed before the change keep the commission they were placed with.'],
+    cta: { label: 'Open credit', path: '/vendor/credit' },
+  })
+}

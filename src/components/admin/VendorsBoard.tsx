@@ -2,18 +2,26 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ChevronRight, Store } from 'lucide-react'
+import { BarChart3, ChevronRight, ClipboardList, Percent, Store, Wallet } from 'lucide-react'
 import {
   ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, PageHeader, Switch, useLoad, VendorStatusPill, type ConnectionView,
 } from '@/components/vendor/ui'
-import { LIVE_KEY } from '@/lib/catalog/shop-state'
+import { CHECKOUT_KEY, LIVE_KEY } from '@/lib/catalog/shop-state'
+import SellingSettings from '@/components/admin/SellingSettings'
+
+const AREAS = [
+  { href: '/admin/vendors/orders', icon: ClipboardList, label: 'Vendor orders' },
+  { href: '/admin/vendors/top-ups', icon: Wallet, label: 'Top-ups and withdrawals' },
+  { href: '/admin/vendors/rates', icon: Percent, label: 'Category rates' },
+  { href: '/admin/vendors/reports', icon: BarChart3, label: 'Selling reports' },
+] as const
 
 interface ShopRow { id: string; name: string; status: string; connection: ConnectionView | null }
 interface VendorRow {
   id: string; name: string; contactName: string; phone: string; email: string; status: string; isPlatform: boolean
   submittedAt: string | null; createdAt: string; shops: ShopRow[]; _count: { members: number }
 }
-interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean }
+interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean; checkoutLive: boolean }
 
 const FILTERS: [string, string][] = [['', 'All'], ['PENDING', 'Waiting for review'], ['ACTIVE', 'Active'], ['SUSPENDED', 'Suspended'], ['REJECTED', 'Rejected']]
 
@@ -21,6 +29,7 @@ export default function VendorsBoard() {
   const [status, setStatus] = useState('')
   const { data, error, reload, setData } = useLoad<Listing>(`/api/admin/vendors${status ? `?status=${status}` : ''}`)
   const [asking, setAsking] = useState(false)
+  const [askingCheckout, setAskingCheckout] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -34,6 +43,21 @@ export default function VendorsBoard() {
       setData(d => (d ? { ...d, listingsLive: next } : d))
       setDone(next ? 'Vendor listings are on. Listed shops of other sellers are on the store.' : 'Vendor listings are off. Only your own shops are on the store.')
       setAsking(false)
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // The second switch: selling shops take orders. It does nothing while listings are off.
+  async function setCheckout(next: boolean) {
+    setSaving(true); setFailed(null); setDone(null)
+    try {
+      await api('/api/admin/settings', { method: 'POST', body: { [CHECKOUT_KEY]: next ? 'true' : 'false' } })
+      setData(d => (d ? { ...d, checkoutLive: next } : d))
+      setDone(next ? 'Vendor checkout is on. Customers can order from sellers who have started selling.' : 'Vendor checkout is off. No new seller orders can be placed; open ones carry on.')
+      setAskingCheckout(false)
     } catch (e) {
       setFailed((e as Error).message)
     } finally {
@@ -57,12 +81,27 @@ export default function VendorsBoard() {
         <section className={`${card} px-5 py-4`} aria-labelledby="listings-h">
           <h2 id="listings-h" className="sr-only">Vendor listings</h2>
           <Switch label="Vendor listings" hint="When this is on, listed shops of other sellers appear on the store."
-            checked={data.listingsLive} busy={saving && !asking}
+            checked={data.listingsLive} busy={saving && !asking && !askingCheckout}
             onChange={next => { setFailed(null); if (next) setAsking(true); else void setLive(false) }} />
-          {failed && !asking && <div className="mt-3"><ErrorNote>{failed}</ErrorNote></div>}
+          <div className="mt-2 pt-2 border-t border-slate-100">
+            <Switch label="Vendor checkout"
+              hint={data.listingsLive ? 'When this is on, customers can order from sellers who have started selling.' : 'Turn vendor listings on first.'}
+              checked={data.checkoutLive} disabled={!data.listingsLive && !data.checkoutLive} busy={saving && !asking && !askingCheckout}
+              onChange={next => { setFailed(null); if (next) setAskingCheckout(true); else void setCheckout(false) }} />
+          </div>
+          {failed && !asking && !askingCheckout && <div className="mt-3"><ErrorNote>{failed}</ErrorNote></div>}
           {done && <div className="mt-3"><OkNote>{done}</OkNote></div>}
         </section>
       )}
+
+      <nav aria-label="Selling" className="grid gap-2 grid-cols-2 lg:grid-cols-4">
+        {AREAS.map(a => (
+          <Link key={a.href} href={a.href}
+            className={`${card} flex items-center gap-2.5 min-h-12 px-4 py-3 text-sm font-bold text-slate-800 cursor-pointer hover:border-primary/40 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary`}>
+            <a.icon size={17} className="shrink-0 text-primary" aria-hidden="true" />{a.label}
+          </Link>
+        ))}
+      </nav>
 
       <div role="group" aria-label="Filter by status" className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 md:mx-0 md:px-0">
         {FILTERS.map(([value, label]) => {
@@ -125,6 +164,19 @@ export default function VendorsBoard() {
           ))}
         </ul>
       ))}
+
+      <SellingSettings />
+
+      <Dialog title="Turn vendor checkout on" open={askingCheckout} onClose={() => setAskingCheckout(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-700">Customers will be able to order from sellers who have started selling. Orders are cash on delivery, paid to the seller&apos;s courier.</p>
+          {failed && <ErrorNote>{failed}</ErrorNote>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="quiet" onClick={() => setAskingCheckout(false)}>Cancel</Button>
+            <Button busy={saving} onClick={() => setCheckout(true)}>Turn checkout on</Button>
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog title="Turn vendor listings on" open={asking} onClose={() => setAsking(false)}>
         <div className="space-y-4">

@@ -6,6 +6,7 @@ import { validateBlockInput } from '@/lib/catalog/blacklist'
 import { banNotice, banSeller, matchingVendors } from '@/lib/catalog/blacklist-store'
 import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 import { sendBlacklistEmail } from '@/lib/vendor/emails'
+import { suspendVendorOrders } from '@/lib/vendor-orders/admin'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,7 +44,8 @@ export async function GET(req: Request) {
 // and its phone, email, PAN, Daraz seller ids and the ticked owners' email and phone are refused
 // for new applications. The vendor's status is not touched, so a SUSPENDED vendor can be banned
 // directly and stays SUSPENDED. The seller's name must be typed back (400); the website's own
-// seller cannot be banned (409). One email, for the seller ban; none per shop.
+// seller cannot be banned (409). One email, for the seller ban; none per shop. The vendor's website orders that are not with a courier yet are
+// cancelled as admin cancellations, as a suspension does.
 export async function POST(req: Request) {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) return guard.error
@@ -55,8 +57,9 @@ export async function POST(req: Request) {
   if ('error' in out) return Response.json({ error: out.error }, { status: out.status })
   await stampPublicSinceQuietly()
   revalidatePath('/', 'layout')
+  const orders = await suspendVendorOrders(vendorId, guard.user.sub)
 
   const notice = await banNotice('seller', out.banId, false)
   if (notice) await sendBlacklistEmail(notice.to, { kind: 'seller', names: notice.names, reason: notice.reason, vendorNote: notice.vendorNote, lifted: false })
-  return Response.json({ banId: out.banId, shops: out.shopBanIds.length })
+  return Response.json({ banId: out.banId, shops: out.shopBanIds.length, orders })
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BPS_MAX, parseBps, rateFor, lineCommission, orderCommission } from './commission.ts'
+import { BPS_MAX, parseBps, rateFor, lineCommission, orderCommission, dueChanges, ratesAfter } from './commission.ts'
 
 const rates = (over = {}) => ({ defaultBps: 500, vendorBps: null, categoryBps: { 'cat-800': 800 }, ...over })
 const order = [
@@ -71,4 +71,28 @@ test('60 percent is refused', () => {
   assert.ok('error' in parseBps('50.1'))
   assert.deepEqual(parseBps(50), { bps: BPS_MAX })
   assert.deepEqual(parseBps(60), { error: 'Enter a rate between 0 and 50 percent' })
+})
+
+test('an increase with a future date does not apply to an order placed today', () => {
+  const now = new Date('2026-12-02T06:00:00Z')
+  const stored = rates()
+  const changes = [
+    { scope: 'DEFAULT', scopeId: null, newBps: 600, effectiveAt: new Date('2026-12-08T18:15:00Z'), appliedAt: null },
+    { scope: 'CATEGORY', scopeId: 'cat-800', newBps: 900, effectiveAt: new Date('2026-12-08T18:15:00Z'), appliedAt: null },
+    { scope: 'VENDOR', scopeId: 'v1', newBps: 100, effectiveAt: new Date('2026-12-01T00:00:00Z'), appliedAt: new Date('2026-12-01T00:00:00Z') },
+  ]
+  // Nothing pending is due today, so the rates in force (and the frozen commission) are the stored ones.
+  assert.deepEqual(dueChanges(changes, now), [])
+  assert.deepEqual(ratesAfter(stored, dueChanges(changes, now), 'v1'), stored)
+  assert.equal(orderCommission(order, ratesAfter(stored, dueChanges(changes, now), 'v1')).commissionPaisa, 11495)
+  // On its day it is due, and an order placed then freezes the new rates.
+  const later = new Date('2026-12-08T18:15:00Z')
+  assert.equal(dueChanges(changes, later).length, 2)
+  const after = ratesAfter(stored, dueChanges(changes, later), 'v1')
+  assert.deepEqual(after, { defaultBps: 600, vendorBps: null, categoryBps: { 'cat-800': 900 } })
+  assert.equal(orderCommission(order, after).commissionPaisa, 8994 + 4500)
+  // Taking a category rate away, and a vendor's own override.
+  assert.deepEqual(ratesAfter(stored, [{ scope: 'CATEGORY', scopeId: 'cat-800', newBps: null }], 'v1').categoryBps, {})
+  assert.equal(ratesAfter(stored, [{ scope: 'VENDOR', scopeId: 'v1', newBps: 300 }], 'v1').vendorBps, 300)
+  assert.equal(ratesAfter(stored, [{ scope: 'VENDOR', scopeId: 'v2', newBps: 300 }], 'v1').vendorBps, null)
 })

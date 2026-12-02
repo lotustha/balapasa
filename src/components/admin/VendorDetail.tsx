@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
+import VendorCredit from '@/components/admin/VendorCredit'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
@@ -25,6 +26,39 @@ interface Shop {
   logo: string | null; banner: string | null; pageTemplate: string | null; accent: string | null
   /** The active shop ban, with the private note (admins only). */
   ban: BanView | null
+  // Selling on the website (piece 4).
+  sellingSince: string | null; tierPinned: boolean; score: number | null; darazStockWriteback: boolean
+  /** Why a selling shop is not taking orders now, with both switches treated as on; null when it is. */
+  closedWhy: 'limit' | 'paused' | 'stale' | 'credit' | 'backlog' | 'hidden' | null
+}
+const CLOSED_WHY: Record<string, string> = {
+  limit: 'It has reached its daily limit.', paused: 'It is paused.', stale: 'Its catalog copy is out of date.',
+  credit: "The seller's credit is at the floor.", backlog: 'Its orders waiting to be accepted have reached its daily limit.',
+  hidden: 'It is not on the store (not listed, removed, banned, or the seller is not active).',
+}
+
+/** A seller shop's selling state, the pin on its tier and limit, and the stock write-back switch. */
+function SellingControls({ shop, busy, patch }: { shop: Shop; busy: string | null; patch: (key: string, body: unknown, message: string) => Promise<boolean> }) {
+  if (shop.status === 'ARCHIVED') return null
+  return (
+    <div className="mt-4 pt-4 border-t border-slate-100">
+      <h3 className="text-sm font-bold text-slate-900">Selling on the website</h3>
+      <p className="mt-1 text-sm text-slate-600">
+        {shop.sellingSince
+          ? `Selling since ${when(shop.sellingSince)}. ${shop.closedWhy ? `Not taking orders: ${CLOSED_WHY[shop.closedWhy] ?? shop.closedWhy}` : 'Taking orders while vendor checkout is on.'}`
+          : 'The owner has not started selling on the website.'}
+        {shop.score !== null ? ` Score ${shop.score.toFixed(1)}.` : ''}
+      </p>
+      <div className="mt-2 grid gap-x-10 gap-y-1 sm:grid-cols-2">
+        <Switch label="Keep this tier and limit" checked={shop.tierPinned} busy={busy === `pin-${shop.id}`}
+          hint="The daily score job leaves a pinned shop's tier and limit alone. Setting either by hand pins it."
+          onChange={next => patch(`pin-${shop.id}`, { shopId: shop.id, pin: next }, next ? `${shop.name} keeps its tier and limit.` : `${shop.name} follows its score again.`)} />
+        <Switch label="Write stock back to Daraz" checked={shop.darazStockWriteback} busy={busy === `writeback-${shop.id}`}
+          hint="Lowers its Daraz stock when it sells here. Does nothing until the job is enabled on the server."
+          onChange={next => patch(`writeback-${shop.id}`, { shopId: shop.id, writeback: next }, next ? `Stock write-back is on for ${shop.name}.` : `Stock write-back is off for ${shop.name}.`)} />
+      </div>
+    </div>
+  )
 }
 /** An active shop or seller ban as this admin page shows it. */
 interface BanView { banId: string; reason: string; note: string; vendorNote: string | null; createdAt: string; createdBy: string | null; vendorBanId: string | null }
@@ -74,13 +108,15 @@ interface Vendor {
   notes: string | null; decisionNote: string | null; submittedAt: string | null; approvedAt: string | null; createdAt: string
   shops: Shop[]; members: Member[]; failedRuns: { id: string; shopId: string | null; summary: string; startedAt: string }[]
   ban: BanView | null
+  commissionBps: number | null; defaultBps: number; today: string
+  pendingRate: { bps: number | null; effectiveAt: string } | null
 }
 type Action = 'approve' | 'reject' | 'suspend' | 'reinstate'
 
 const ASK: Record<Action, { title: string; confirm: string; note: string | null; done: string }> = {
   approve: { title: 'Approve this seller', confirm: 'Approve', note: 'Message to the seller (optional)', done: 'Approved. The seller has been emailed.' },
   reject: { title: 'Reject this application', confirm: 'Reject', note: 'Reason, shown to the seller', done: 'Rejected. The seller has been emailed.' },
-  suspend: { title: 'Suspend this vendor', confirm: 'Suspend', note: null, done: 'Suspended. Their panel is locked and their shops have stopped syncing.' },
+  suspend: { title: 'Suspend this vendor', confirm: 'Suspend', note: null, done: 'Suspended. Their panel is locked, their shops have stopped syncing and their website orders not yet with a courier were cancelled.' },
   reinstate: { title: 'Reinstate this vendor', confirm: 'Reinstate', note: null, done: 'Reinstated.' },
 }
 
@@ -211,7 +247,7 @@ function StoreControls({ shop, isPlatform, busy, save, onDelete }:
           onChange={next => save(shop, 'featured', { featured: next }, next ? `${shop.name} is a featured shop.` : `${shop.name} is no longer a featured shop.`)} />
         <p className="py-1.5 text-sm text-slate-600 self-center">
           <span className="block font-bold text-slate-800">Website orders today</span>
-          {isPlatform
+          {isPlatform || shop.sellingSince
             ? (shop.dailyOrderLimit === null ? shop.websiteOrdersToday : `${shop.websiteOrdersToday} of ${shop.dailyOrderLimit}`)
             : 'none yet: selling on the website has not opened'}
         </p>
@@ -276,8 +312,10 @@ export default function VendorDetail({ id }: { id: string }) {
   async function patch(key: string, body: unknown, message: string) {
     setBusy(key); setFailed(null); setDone(null)
     try {
-      setData(await api<Vendor>(`/api/admin/vendors/${id}`, { method: 'PATCH', body }))
-      setDone(message)
+      const next = await api<Vendor & { suspended?: { cancelled: number; left: number } }>(`/api/admin/vendors/${id}`, { method: 'PATCH', body })
+      setData(next)
+      const s = next.suspended
+      setDone(s ? `Suspended. Their panel is locked and their shops have stopped syncing. ${plural(s.cancelled, 'website order')} cancelled${s.left ? `; ${s.left} could not be and stay${s.left === 1 ? 's' : ''} on Vendor orders` : ''}.` : message)
       return true
     } catch (e) {
       setFailed((e as Error).message)
@@ -412,6 +450,12 @@ export default function VendorDetail({ id }: { id: string }) {
             )}
           </section>
 
+          {!vendor.isPlatform && (
+            <VendorCredit vendorId={vendor.id}
+              rate={{ commissionBps: vendor.commissionBps, defaultBps: vendor.defaultBps, pendingRate: vendor.pendingRate, today: vendor.today }}
+              onRate={(body, message) => patch('rate', body, message)} />
+          )}
+
           <section className={card} aria-labelledby="shops-h">
             <h2 id="shops-h" className="px-5 pt-5 font-heading font-bold text-slate-900">Shops</h2>
             {vendor.shops.length === 0 ? (
@@ -462,6 +506,7 @@ export default function VendorDetail({ id }: { id: string }) {
                           <StoreControls shop={s} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
                             save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
                           <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
+                          {!vendor.isPlatform && <SellingControls shop={s} busy={busy} patch={patch} />}
                         </>
                       )}
                       {!vendor.isPlatform && (
@@ -526,7 +571,7 @@ export default function VendorDetail({ id }: { id: string }) {
         {asking && (
           <div className="space-y-4">
             {asking === 'suspend' && (
-              <p className="text-sm text-slate-700">Their team is locked out of the panel and their shops stop syncing. Nothing is deleted, and you can reinstate them later.</p>
+              <p className="text-sm text-slate-700">Their team is locked out of the panel and their shops stop syncing. Their website orders that are not yet with a courier are cancelled, and the customers are told. Orders with a courier finish. Nothing is deleted, and you can reinstate them later.</p>
             )}
             {ASK[asking].note && (
               <div>

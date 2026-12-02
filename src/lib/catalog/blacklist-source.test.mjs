@@ -476,6 +476,7 @@ const ALLOWED = {
   'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden' },
   'src/lib/vendor/site-orders.ts': { unfiltered: 1, reason: 'the SKUs of the lines of a website order already placed, blocked or not' },
   'src/lib/vendor/site-print.ts': { unfiltered: 1, reason: 'the SKUs printed on the pick list of website orders already placed, blocked or not' },
+  'src/lib/vendor-orders/admin.ts': { unfiltered: 1, reason: 'the vendors to tell of a category rate change: the rate applies to the orders of their blocked products too' },
   'src/lib/vendor/credit.ts': { unfiltered: 1, reason: "whether a vendor sells in a category whose rate changed: the rate applies to its blocked products' orders too" },
   'src/lib/catalog/admin.ts': { unfiltered: 4, reason: 'admin catalog deletes of a whole shop' },
   'src/lib/catalog/blacklist-store.ts': { unfiltered: 4, reason: 'admin blacklist writes read products to build and clear blocks' },

@@ -247,6 +247,14 @@ export function parseShopCatalogPatch(
   return { patch }
 }
 
+/**
+ * A tier or a daily limit set by hand pins the shop: the daily score job (piece 4) then leaves
+ * both alone until the admin unpins it. Listing, copying and featuring do not pin.
+ */
+export function withTierPin(patch: ShopCatalogPatch): ShopCatalogPatch & { tierPinned?: true } {
+  return 'tier' in patch || 'dailyOrderLimit' in patch ? { ...patch, tierPinned: true } : patch
+}
+
 /** Whether what was typed is the shop's name: case and outer spaces do not matter, and nothing never matches. */
 export function typedNameMatches(typed: unknown, name: string): boolean {
   const t = typeof typed === 'string' ? typed.trim().toLowerCase() : ''

@@ -800,3 +800,26 @@ test('a platform shop with no credit facts is never short', () => {
 test('the second switch has its exact name', () => {
   assert.equal(CHECKOUT_KEY, 'VENDOR_CHECKOUT_LIVE')
 })
+
+// ── Piece 4: a hand change pins the shop (Task 14) ──────────────────────────
+
+const { withTierPin } = shopStateModule
+
+test('a hand change of tier or limit pins the shop', () => {
+  for (const sent of [{ tier: 'TRUSTED' }, { dailyOrderLimit: 5 }, { dailyOrderLimit: null }, { tier: 'NEW', dailyOrderLimit: 25, featured: true }]) {
+    const r = parseShopCatalogPatch(sent, SELLER)
+    assert.equal(withTierPin(r.patch).tierPinned, true, JSON.stringify(sent))
+    // What was sent is kept as it was.
+    assert.deepEqual({ ...withTierPin(r.patch), tierPinned: undefined }, { ...r.patch, tierPinned: undefined })
+  }
+  const platform = parseShopCatalogPatch({ dailyOrderLimit: 40, confirm: 'TrendWave' }, PLATFORM)
+  assert.equal(withTierPin(platform.patch).tierPinned, true)
+})
+
+test('a patch of featured alone does not pin', () => {
+  for (const sent of [{ featured: true }, { listed: false }, { catalogSync: true }]) {
+    const r = parseShopCatalogPatch(sent, SELLER)
+    assert.deepEqual(withTierPin(r.patch), r.patch, JSON.stringify(sent))
+    assert.equal('tierPinned' in withTierPin(r.patch), false)
+  }
+})

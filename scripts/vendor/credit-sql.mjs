@@ -71,10 +71,12 @@ export async function moveCredit(db, { vendorId, shopId = null, kind, amountPais
   if (!updated.length) return { ok: false, reason: refusal(kind, before, amount, floorPaisa) ?? 'insufficient' }
   const after = accountRow(updated[0])
 
+  // created_at is UTC wall-clock, as Prisma writes and reads every naive timestamp, whatever the
+  // database server's time zone (the column default, now(), would follow the server's).
   const { rows: [entry] } = await db.query(
     `INSERT INTO vendor_credit_entries
-       (id, vendor_id, shop_id, kind, amount_paisa, held_delta_paisa, balance_after_paisa, held_after_paisa, ref_type, ref_id, actor_id, note)
-     VALUES ($1, $2, $3, $4, $5::int, $6::int, $7::int, $8::int, $9, $10, $11, $12)
+       (id, vendor_id, shop_id, kind, amount_paisa, held_delta_paisa, balance_after_paisa, held_after_paisa, ref_type, ref_id, actor_id, note, created_at)
+     VALUES ($1, $2, $3, $4, $5::int, $6::int, $7::int, $8::int, $9, $10, $11, $12, now() AT TIME ZONE 'UTC')
      RETURNING id`,
     [randomUUID(), vendorId, shopId, kind, change.balance, change.held, after.balancePaisa, after.heldPaisa, refType, refId, actorId, note])
   return { ok: true, entryId: entry.id, ...after, crossed: crossing(before, after, floorPaisa) }

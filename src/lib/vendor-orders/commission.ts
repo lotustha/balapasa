@@ -65,3 +65,30 @@ export function orderCommission(
   }
   return { basePaisa, commissionPaisa, detail }
 }
+
+/** A recorded change of a rate: DEFAULT, VENDOR (scopeId the vendor) or CATEGORY (scopeId the category). */
+export interface RateChange { scope: string; scopeId: string | null; newBps: number | null; effectiveAt?: Date; appliedAt?: Date | null }
+
+/**
+ * The recorded changes whose day has come and that are not written yet: what the tick writes.
+ * A change dated ahead is not among them, so an order placed before its day freezes the old rate.
+ */
+export function dueChanges<T extends RateChange>(changes: T[], now: Date): T[] {
+  return changes
+    .filter(c => c.appliedAt == null && c.effectiveAt != null && c.effectiveAt.getTime() <= now.getTime())
+    .sort((a, b) => a.effectiveAt!.getTime() - b.effectiveAt!.getTime())
+}
+
+/** The rates once these changes are written, for one vendor. null takes an override or a category rate away. */
+export function ratesAfter(rates: Rates, changes: RateChange[], vendorId: string): Rates {
+  const out: Rates = { defaultBps: rates.defaultBps, vendorBps: rates.vendorBps, categoryBps: { ...rates.categoryBps } }
+  for (const c of changes) {
+    if (c.scope === 'DEFAULT' && c.newBps != null) out.defaultBps = c.newBps
+    else if (c.scope === 'VENDOR' && c.scopeId === vendorId) out.vendorBps = c.newBps
+    else if (c.scope === 'CATEGORY' && c.scopeId) {
+      if (c.newBps == null) delete out.categoryBps[c.scopeId]
+      else out.categoryBps[c.scopeId] = c.newBps
+    }
+  }
+  return out
+}

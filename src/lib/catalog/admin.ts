@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { prismaDb } from '@/lib/pg-adapter'
 import { refreshRanks } from '../../../scripts/catalog/rank-refresh-lib.mjs'
 import {
-  LIVE_KEY, catalogDeleteRefusal, parseShopCatalogPatch, publicSinceStamps,
+  LIVE_KEY, catalogDeleteRefusal, parseShopCatalogPatch, publicSinceStamps, withTierPin,
   type ShopFacts,
 } from '@/lib/catalog/shop-state'
 
@@ -30,7 +30,8 @@ export async function updateShopCatalog(vendorId: string, shopId: string, raw: u
   const parsed = parseShopCatalogPatch(raw, { isPlatform: shop.vendor.isPlatform, name: shop.name, listed: shop.listed })
   if (!('patch' in parsed)) return parsed
 
-  const changed = await prisma.shop.updateMany({ where, data: parsed.patch })
+  // A tier or limit set by hand pins the shop, so the daily score job leaves both alone.
+  const changed = await prisma.shop.updateMany({ where, data: withTierPin(parsed.patch) })
   if (!changed.count) return null
   // The tier and the featured switch are inputs of every product's score, and listing a shop
   // changes what the others are compared with: the scores follow in this request, not at the next cron run.

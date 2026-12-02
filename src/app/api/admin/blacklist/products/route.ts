@@ -4,6 +4,7 @@ import { body } from '@/lib/vendor/http'
 import { validateBlockInput } from '@/lib/catalog/blacklist'
 import { blockProducts, productNotices } from '@/lib/catalog/blacklist-store'
 import { sendBlacklistEmail } from '@/lib/vendor/emails'
+import { cancelOrdersHolding } from '@/lib/vendor-orders/admin'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,7 +12,8 @@ export const dynamic = 'force-dynamic'
 // Blocks up to 200 products, house or seller. Each product's key (its sku, or its id) gets one
 // active block; one already blocked is skipped and named. The storefront drops them at once:
 // products.blocked_at is set in the same transaction. One email per seller; house products email
-// no one. cancelOpenOrders is accepted and ignored until vendor orders (piece 4) can be cancelled.
+// no one. With cancelOpenOrders, each open seller order (not yet with a courier) holding one of
+// them is cancelled as an admin cancellation; house orders are left to the staff.
 export async function POST(req: Request) {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) return guard.error
@@ -20,10 +22,11 @@ export async function POST(req: Request) {
 
   const { blocked, skipped } = await blockProducts(checked.value, guard.user.sub)
   revalidatePath('/', 'layout')
+  const orders = checked.value.cancelOpenOrders ? await cancelOrdersHolding(blocked.map(b => b.productId), guard.user.sub) : null
 
   const notices = await productNotices(blocked.map(b => b.id))
   for (const n of notices) {
     await sendBlacklistEmail(n.to, { kind: 'product', names: n.names, reason: n.reason, vendorNote: n.vendorNote, lifted: false })
   }
-  return Response.json({ blocked: blocked.length, skipped })
+  return Response.json({ blocked: blocked.length, skipped, ...(orders ? { orders } : {}) })
 }
