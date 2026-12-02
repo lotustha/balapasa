@@ -215,7 +215,44 @@ function lex(text) {
     return n
   }
   scanCode(0, false)
-  return { text, code: code.join(''), literals }
+  return { text, code: code.join(''), bare: bareOf(text, code, literals), literals }
+}
+
+const SQLISH = /\b(SELECT|FROM|WHERE|JOIN|UPDATE|IS (?:NOT )?NULL)\b/
+
+/**
+ * `code` with the words of every string blanked too, so neither a comment nor a message can carry a
+ * filter. A literal that reads as SQL is kept: its text is the query, and the SQL readers check it.
+ * A template keeps its ${...} parts, which are code.
+ */
+function bareOf(text, codeChars, literals) {
+  const out = codeChars.slice()
+  const ends = new Map(literals.map(l => [l.start, l.end]))
+  const blank = k => { if (out[k] !== '\n') out[k] = ' ' }
+  // The index just after the } that closes a ${ whose body starts at i.
+  const exprEnd = i => {
+    let depth = 0, j = i
+    while (j < text.length) {
+      if (ends.has(j)) { j = ends.get(j); continue }
+      const c = codeChars[j]
+      if (c === '{') depth++
+      else if (c === '}') { if (depth === 0) return j + 1; depth-- }
+      j++
+    }
+    return j
+  }
+  for (const l of literals) {
+    if (SQLISH.test(text.slice(l.start, l.end))) continue
+    if (text[l.start] !== '`') { for (let k = l.start + 1; k < l.end - 1; k++) blank(k); continue }
+    let j = l.start + 1
+    while (j < l.end - 1) {
+      if (text[j] === '\\') { blank(j); blank(j + 1); j += 2; continue }
+      if (text[j] === '$' && text[j + 1] === '{') { j = exprEnd(j + 2); continue }
+      blank(j)
+      j++
+    }
+  }
+  return out.join('')
 }
 
 /** The index just after the bracket that closes the one at `open`, skipping literals. */
@@ -245,14 +282,14 @@ function modelCalls(lexed) {
     if (inLiteral(lexed, m.index)) continue
     const open = m.index + m[0].length - 1
     const end = closeOf(lexed, open)
-    out.push({ model: m[2], method: m[3], start: m.index, end, text: lexed.text.slice(m.index, end) })
+    out.push({ model: m[2], method: m[3], start: m.index, end, text: lexed.text.slice(m.index, end), bare: lexed.bare.slice(m.index, end) })
   }
   return out
 }
 
 /** A gate lookup: it selects blockedAt and its result goes to canOpen or callerCanOpen. */
 function isGateLookup(lexed, call) {
-  if (!/blockedAt: true/.test(call.text)) return false
+  if (!/blockedAt: true/.test(call.bare)) return false
   const before = lexed.code.slice(Math.max(0, call.start - 120), call.start)
   let name = /(?:const|let)\s+(\w+)(?::[^=]+)?\s*=\s*(?:await\s+)?$/.exec(before)?.[1]
   let after = lexed.code.slice(call.end)
@@ -284,17 +321,17 @@ function definitionsOf(lexed, name) {
   for (const m of code.matchAll(new RegExp(forms.join('|'), 'g'))) {
     if (inLiteral(lexed, m.index)) continue
     if (/\($/.test(m[0]) && !m[0].startsWith('function')) {
-      out.push(lexed.text.slice(m.index, closeOf(lexed, m.index + m[0].length - 1)))
+      out.push(lexed.bare.slice(m.index, closeOf(lexed, m.index + m[0].length - 1)))
       continue
     }
     if (m[0].startsWith('Object.assign')) {
-      out.push(lexed.text.slice(m.index, closeOf(lexed, m.index + 'Object.assign'.length)))
+      out.push(lexed.bare.slice(m.index, closeOf(lexed, m.index + 'Object.assign'.length)))
       continue
     }
     if (m[0].startsWith('function')) {
       const params = closeOf(lexed, m.index + m[0].length - 1)
       const open = code.indexOf('{', params)
-      out.push(lexed.text.slice(m.index, closeOf(lexed, open)))
+      out.push(lexed.bare.slice(m.index, closeOf(lexed, open)))
       continue
     }
     // A statement ends at a newline outside brackets whose next line does not continue it.
@@ -312,7 +349,7 @@ function definitionsOf(lexed, name) {
       }
       j++
     }
-    out.push(lexed.text.slice(m.index, j))
+    out.push(lexed.bare.slice(m.index, j))
   }
   return out
 }
@@ -325,8 +362,8 @@ function definitionsOf(lexed, name) {
 function carriesFilter(lexed, text, depth = 2) {
   if (FILTER.test(text)) return true
   if (depth === 0) return false
-  for (const name of new Set([...text.matchAll(/\b[A-Za-z_]\w*\b/g)].map(m => m[0]))) {
-    if (/^(prisma|tx|db|product|select|orderBy|take|skip|include|true|false|null|await|const|let)$/.test(name)) continue
+  for (const name of valueNames(text)) {
+    if (/^(prisma|tx|db|product|select|orderBy|take|skip|include|true|false|null|await|const|let|in|AND|OR|NOT)$/.test(name)) continue
     for (const def of definitionsOf(lexed, name)) {
       if (carriesFilter(lexed, def, depth - 1)) return true
     }
@@ -334,15 +371,35 @@ function carriesFilter(lexed, text, depth = 2) {
   return false
 }
 
+/**
+ * The names a piece of code uses as values: a shorthand property, `AND: x`, `...x`, a call's argument.
+ * Never an object key (`where:` in `{ where: { id } }`) nor a property after a dot (`scope.id`), so a
+ * key that shares a filtered variable's name lends the query nothing.
+ */
+function valueNames(text) {
+  const names = new Set()
+  for (const m of text.matchAll(/\b[A-Za-z_$][\w$]*\b/g)) {
+    const before = text.slice(0, m.index)
+    if (/(^|[^.])\.\s*$/.test(before)) continue                                                    // scope.id, not ...spread
+    if (/^\s*:/.test(text.slice(m.index + m[0].length)) && /(^|[{,(])\s*$/.test(before)) continue   // { key: ...
+    names.add(m[0])
+  }
+  return names
+}
+
 /** The unfiltered product queries of one file, each as its first line. */
 function unfilteredProductQueries(file) {
-  const lexed = lex(readFileSync(root + file, 'utf8'))
+  return unfilteredProductQueriesIn(readFileSync(root + file, 'utf8'))
+}
+
+function unfilteredProductQueriesIn(source) {
+  const lexed = lex(source)
   const found = []
   for (const call of modelCalls(lexed)) {
     if (call.model !== 'product' || !/^(find\w*|count|aggregate|groupBy)$/.test(call.method)) continue
     // The line the call starts on counts too: `listScope.then(list => prisma.product.findMany(...))`.
-    const line = lexed.code.slice(lexed.code.lastIndexOf('\n', call.start) + 1, call.start)
-    if (carriesFilter(lexed, line + call.text) || isGateLookup(lexed, call)) continue
+    const line = lexed.bare.slice(lexed.code.lastIndexOf('\n', call.start) + 1, call.start)
+    if (carriesFilter(lexed, line + call.bare) || isGateLookup(lexed, call)) continue
     found.push(call.text.split('\n')[0])
   }
   for (const l of lexed.literals) {
@@ -350,7 +407,7 @@ function unfilteredProductQueries(file) {
     const sql = lexed.text.slice(l.start, l.end)
     // Only the ${...} parts of a statement are code. Its SQL words (products, rows, p) are not looked up as
     // names, or a table called products would borrow the filter of some unrelated `const products`.
-    const code = [...sql.matchAll(/\$\{([^}]*)\}/g)].map(m => m[1]).join('\n')
+    const code = [...lexed.bare.slice(l.start, l.end).matchAll(/\$\{([^}]*)\}/g)].map(m => m[1]).join('\n')
     if (!/\b(FROM|JOIN)\s+products\b/.test(sql) || FILTER.test(sql) || carriesFilter(lexed, code)) continue
     found.push(sql.split('\n').find(s => /\b(FROM|JOIN)\s+products\b/.test(s)).trim())
   }
@@ -371,9 +428,9 @@ function unfilteredRelationReads(file) {
     const key = around ? around.start : m.index
     if (seen.has(key)) continue
     seen.add(key)
-    const text = around ? around.text : lexed.text.slice(m.index, closeOf(lexed, lexed.code.indexOf('{', m.index)))
-    if (carriesFilter(lexed, text)) continue
-    found.push(text.split('\n')[0])
+    const span = around ? [around.start, around.end] : [m.index, closeOf(lexed, lexed.code.indexOf('{', m.index))]
+    if (carriesFilter(lexed, lexed.bare.slice(...span))) continue
+    found.push(lexed.text.slice(...span).split('\n')[0])
   }
   return found
 }
@@ -418,6 +475,7 @@ const ALLOWED = {
   'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden' },
   'src/lib/catalog/admin.ts': { unfiltered: 4, reason: 'admin catalog deletes of a whole shop' },
   'src/lib/catalog/blacklist-store.ts': { unfiltered: 4, reason: 'admin blacklist writes read products to build and clear blocks' },
+  'src/app/api/products/route.ts': { unfiltered: 1, reason: "the staff POST's bundle-part check, platform products only, like the PATCH's; the order gate and the stock UPDATE refuse a blocked part" },
   'src/app/api/products/[id]/route.ts': { unfiltered: 5, reason: 'the staff-only select and the staff PATCH and DELETE lookups; the bundle part list is filtered by listShopWhere' },
   'src/app/(preview)/preview/products/[slug]/page.tsx': { unfiltered: 1, reason: 'the admin preview, behind mayPreview; it reads only the shop id, and canOpen then refuses a blocked product' },
   // The Daraz and catalog jobs.
@@ -526,7 +584,8 @@ test('the abandoned-cart reminder keeps only visible products', () => {
   const text = src('src/lib/abandoned-cart.ts')
   assert.match(text, /visibleWhere\(scope\)/)
   assert.match(text, /where: \{ id: \{ in: ids \}, AND: visibleWhere\(scope\) \}, select: \{ id: true \}/)
-  assert.match(body(text.replace('function parseCartItems', 'export function parseCartItems'), 'parseCartItems'), /\bid:/)
+  // Which lines survive is behaviour, tested on the checkout's real JSON in abandoned-cart.test.mjs.
+  assert.match(text, /remindableLines\(/)
 })
 
 test('the lexer and the walk see what they must', () => {
@@ -537,6 +596,29 @@ test('the lexer and the walk see what they must', () => {
   assert.equal(calls.length, 1)
   assert.match(calls[0].text, /^prisma\.product\.findMany\(\{ where: \{ isActive: true \} \}\)$/)
   assert.equal(lexed.literals.filter(l => l.top && /FROM products/.test(sample.slice(l.start, l.end))).length, 1)
+})
+
+test('a key that shares a filtered name does not filter the query', () => {
+  // `where:` is a key here: the file's filtered `const where` lends the second query nothing.
+  const sample = [
+    'const where = { ...listWhere(scope) }',
+    'export const ok = prisma.product.findMany({ where, take: 5 })',
+    'export const leak = prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true } })',
+    'export const andKey = prisma.product.findMany({ where: { id: { in: ids }, AND: where } })',
+  ].join('\n')
+  assert.deepEqual(unfilteredProductQueriesIn(sample), ['prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true } })'])
+})
+
+test('a comment or a string inside a query does not filter it', () => {
+  const sample = [
+    'export const a = prisma.product.findMany({ // no listWhere here: ids from the cart',
+    '  select: { id: true, name: true } })',
+    "export const b = prisma.product.findMany({ where: { name: 'visibleWhere' } })",
+    'export const c = prisma.product.findMany({ /* blockedAt: null */ where: { isActive: true } })',
+    // A SQL statement is read as SQL: its own filter counts.
+    'export const d = db.query(`SELECT id FROM products WHERE blocked_at IS NULL`)',
+  ].join('\n')
+  assert.deepEqual(unfilteredProductQueriesIn(sample).length, 3)
 })
 
 // ── The Daraz jobs (Task 5) ──────────────────────────────────────────────────
@@ -570,9 +652,9 @@ test('the catalog run reconciles and never adds blocked skus to skip', () => {
   // itemOfSku is built once, above the skip line, and the write branch uses that one.
   assert.equal([...run.matchAll(/const itemOfSku = /g)].length, 1)
   assert.ok(run.indexOf('const itemOfSku = ') < run.indexOf('const skip = new Set('))
-  // Outside a dry run: the fills, then the reconcile, after the write transaction and before the stock.
+  // Outside a dry run: the fills and the mirror item ids, then the reconcile, after the write transaction and before the stock.
   const after = run.slice(run.lastIndexOf("await db.query('COMMIT')"))
-  assert.match(after, /if \(!dryRun\) \{\n\s+await fillSellerSkus\(db, match\.fills\)\n\s+await reconcileBlocked\(db, \{ sql: scope\.sql\('p\.', 1\), params: scope\.params \}\)\n\s+const stockChanges = await syncStock\(/)
+  assert.match(after, /if \(!dryRun\) \{\n\s+await fillSellerSkus\(db, match\.fills\)\n\s+await addMirrorItemIds\(db, match\.mirrors\)\n\s+await reconcileBlocked\(db, \{ sql: scope\.sql\('p\.', 1\), params: scope\.params \}\)\n\s+const stockChanges = await syncStock\(/)
   // planShop is given the skip set unchanged; the blocked are dropped from create only.
   assert.match(run, /planShop\(raw, existing, shop, controls, \{ applyHeld, now, skip \}\)/)
   assert.match(run, /withoutBlocked\(plan\.create, match\)/)

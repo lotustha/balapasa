@@ -1427,11 +1427,19 @@ try {
     notes.push('the review requests were not sent: a setting that could send a message is still live (see "test orders can be placed")')
   } else {
     // ORDER_NOTIFICATION_EMAIL is set aside since section 18, so the five accepted requests email no one.
-    const asked = []
-    for (const id of aBlocks.slice(0, 5)) asked.push((await askReview(aOwner, [id])).status)
-    const sixth = await askReview(aOwner, [aBlocks[5]])
-    check('five review requests in a day are accepted, and the sixth answers 429 with its sentence',
-      asked.every(s => s === 200) && sixth.status === 429 && sixth.json?.error === 'You can ask for 5 reviews a day. Try again tomorrow.', `${asked.join(',')} then ${sixth.status} ${sixth.json?.error ?? ''}`)
+    // Sent at once, as a hostile seller would: the limits hold in the write, not only in a read before it.
+    const burst = await Promise.all(Array.from({ length: 6 }, () => askReview(aOwner, [aBlocks[0]])))
+    const burstOk = burst.filter(r => r.status === 200).length
+    check('six requests at once for one block: one is accepted, the others answer 409',
+      burstOk === 1 && burst.every(r => r.status === 200 || r.status === 409), burst.map(r => r.status).join(','))
+    const rest = await Promise.all(aBlocks.slice(1, 6).map(id => askReview(aOwner, [id])))
+    const restOk = rest.filter(r => r.status === 200).length
+    const refused = rest.filter(r => r.status !== 200)
+    check('five more at once on other blocks: four are accepted, and the sixth of the day answers 429 with its sentence',
+      restOk === 4 && refused.length === 1 && refused[0].status === 429 && refused[0].json?.error === 'You can ask for 5 reviews a day. Try again tomorrow.',
+      `${rest.map(r => r.status).join(',')} ${refused[0]?.json?.error ?? ''}`)
+    const stamped = await one('SELECT count(*)::int AS n FROM product_blocks WHERE id = ANY($1::text[]) AND review_requested_at IS NOT NULL', [aBlocks])
+    check('exactly five of the blocks carry a review request', stamped.n === 5, `${stamped.n}`)
   }
   const noteShown = bodies.slice(blacklistFrom).filter(b => b.who !== admin.id && b.text.includes(BLOCK_NOTE))
   check('no answer to anyone but the admin holds the block\'s private note', noteShown.length === 0, noteShown.map(b => b.path.slice(0, 70)).join(', '))

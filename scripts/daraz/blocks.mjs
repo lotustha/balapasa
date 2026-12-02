@@ -27,14 +27,26 @@ export const APPLY_BLOCKS_SQL = `${RECONCILE_BLOCKED_SQL[0]} AND p.id = ANY($1::
 /** The active blocks, each with the vendor of the shop it was placed in (null for a product with no shop). */
 export async function loadActiveBlocks(db) {
   const rows = (await db.query(
-    `SELECT b.id, b.sku, b.daraz_item_ids, b.seller_skus, s.vendor_id
+    `SELECT b.id, b.sku, b.daraz_item_ids, b.seller_skus, b.product_name, b.content_hash, s.vendor_id
        FROM product_blocks b LEFT JOIN shops s ON s.id = b.shop_id
       WHERE b.lifted_at IS NULL
       ORDER BY b.created_at, b.id`)).rows
   return rows.map(r => ({
     id: r.id, sku: r.sku ?? null, darazItemIds: (r.daraz_item_ids ?? []).map(String),
     sellerSkus: (r.seller_skus ?? []).map(String), vendorId: r.vendor_id ?? null,
+    productName: r.product_name ?? null, contentHash: r.content_hash ?? null,
   }))
+}
+
+/** mirrors: [{ blockId, itemIds }]. Adds a TW- mirror copy's item ids to its block, once each, so the reconcile
+ *  hides a copy whose row is already on the site. A local write, never a Daraz call. */
+export async function addMirrorItemIds(db, mirrors) {
+  for (const m of mirrors) {
+    if (!m.itemIds.length) continue
+    await db.query(
+      'UPDATE product_blocks SET daraz_item_ids = ARRAY(SELECT DISTINCT unnest(daraz_item_ids || $2::text[])) WHERE id = $1 AND lifted_at IS NULL',
+      [m.blockId, m.itemIds])
+  }
 }
 
 /** Both reconcile statements, in order. within: { sql, params }, a predicate over products p that limits

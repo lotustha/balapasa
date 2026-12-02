@@ -549,6 +549,44 @@ test('a mirror copy synced back is caught', () => {
   assert.deepEqual([...matchOf([relisted(9900000001, 9900000888, 9900088801, 'TW-5556')], VENDOR, [block({ sku: 'DZ-555' })]).blocked], [])
 })
 
+test('a mirror copy already on the site is written onto its block, so the reconcile hides it', async () => {
+  const items = [relisted(9900000001, 9900000888, 9900088801, 'TW-555')]
+  const blocks = [block({ sku: 'DZ-555', darazItemIds: ['555'] })]
+  const { blocked, mirrors } = matchOf(items, VENDOR, blocks)
+  assert.deepEqual([...blocked], ['DZ-9900000888'])
+  // The copy's row is on the site: nothing is created, so skipping creation alone would leave it listed.
+  const site = [{ ...existing.find(e => e.sku === 'DZ-9900000001'), id: 'site-mirror', sku: 'DZ-9900000888' }]
+  assert.deepEqual(planShop(items, site, VENDOR, CONTROL_DEFAULTS, { now: NOW }).plan.create, [])
+  // Its item id goes onto the block, which the reconcile matches on (p.daraz_item_id = ANY(b.daraz_item_ids)).
+  assert.deepEqual(mirrors, [{ blockId: 'block-1', itemIds: ['9900000888'] }])
+  assert.match(blocksCopy.RECONCILE_BLOCKED_SQL[0], /p\.daraz_item_id = ANY\(b\.daraz_item_ids\)/)
+  const calls = []
+  await blocksCopy.addMirrorItemIds({ query: async (sql, params) => { calls.push([sql, params]) } }, mirrors)
+  assert.deepEqual(calls.map(c => c[1]), [['block-1', ['9900000888']]])
+  assert.match(calls[0][0], /^UPDATE product_blocks SET daraz_item_ids = ARRAY\(SELECT DISTINCT unnest\(daraz_item_ids \|\| \$2::text\[\]\)\)/)
+  assert.match(calls[0][0], /WHERE id = \$1 AND lifted_at IS NULL$/)
+  // A direct match needs no mirror write.
+  assert.deepEqual(matchOf(itemsOf([9900000001]), VENDOR, [block({ sku: 'DZ-9900000001' })]).mirrors, [])
+})
+
+test('a relist before the block has seller skus is caught by its name or its content', () => {
+  // Listed again under a new item id before any catalog run saw the old one: the block's seller skus are empty.
+  const items = [relisted(9900000001, 9900000777, 9900077701, 'Seller-Sku-1')]
+  const m = mapShop(items, VENDOR, NOW)[0]
+  const base = { sku: 'DZ-9900000001', darazItemIds: ['9900000001'] }
+  const byName = matchOf(items, VENDOR, [block({ ...base, productName: `  ${m.name.toUpperCase()} ` })])
+  assert.deepEqual([[...byName.blocked], [...byName.lookalike]], [[], ['DZ-9900000777']])
+  const byContent = matchOf(items, VENDOR, [block({ ...base, productName: 'Another name', contentHash: contentHash(m) })])
+  assert.deepEqual([...byContent.lookalike], ['DZ-9900000777'])
+  assert.deepEqual(withoutBlocked(byContent.mapped, byContent).lines, [`  NOT COPIED  ${m.name.slice(0, 70)}: looks like a blocked item`])
+  // Another vendor's listing of the same name is its own.
+  assert.deepEqual([...matchOf(items, VENDOR, [block({ ...base, productName: m.name })], 'vendor-2').lookalike], [])
+  // Once the block knows its seller skus, they decide, as before.
+  assert.deepEqual([...matchOf(items, VENDOR, [block({ ...base, productName: m.name, sellerSkus: ['other'] })]).lookalike], [])
+  // A different product of the same vendor is created.
+  assert.deepEqual([...matchOf(items, VENDOR, [block({ ...base, productName: 'Another name', contentHash: 'other' })]).lookalike], [])
+})
+
 test('a block without seller skus is filled from the raw answer', () => {
   const single = matchOf(itemsOf([9900000001]), VENDOR, [block({ sku: 'DZ-9900000001' })])
   assert.deepEqual(single.fills, [{ blockId: 'block-1', sellerSkus: ['seller-sku-1'] }])

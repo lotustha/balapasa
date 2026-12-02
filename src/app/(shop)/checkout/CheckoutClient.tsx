@@ -217,7 +217,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
         body: JSON.stringify({
           phone,
           name:  recipientName || undefined,
-          items: items.map(i => ({ name: i.name, price: i.salePrice ?? i.price, quantity: i.quantity, image: i.image })),
+          items: items.map(i => ({ id: i.id, variantId: i.variantId ?? null, name: i.name, price: i.salePrice ?? i.price, quantity: i.quantity, image: i.image })),
         }),
       }).catch(() => {})
     }, 3000)

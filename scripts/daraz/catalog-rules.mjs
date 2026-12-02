@@ -240,8 +240,12 @@ export function sellerSkusOfRaw(raw) {
  * its sku's digits, a variant's is itemOfSku.get(v.sku).
  *   blocked    its sku or a variant's is a block's sku, or one of its item ids is in a block's darazItemIds,
  *              or a SellerSku 'TW-<SkuId>' names 'DZ-<SkuId>' that is a block's sku (a mirror copy synced back)
- *   lookalike  not blocked, and a SellerSku is in the sellerSkus of a block of the same vendor (a relist)
+ *   lookalike  not blocked, and a SellerSku is in the sellerSkus of a block of the same vendor (a relist);
+ *              or, while such a block has no sellerSkus yet (no run has seen the blocked item since the
+ *              block), the product's name or content hash is the blocked product's
  *   fills      for each block matched by sku or item id that has no sellerSkus yet: the item's SellerSku values
+ *   mirrors    for each block a TW- mirror copy matched (and nothing direct): the copy's item ids, which the run
+ *              adds to the block's darazItemIds so the reconcile also hides a copy whose row is already here
  * Only creation is skipped for these: a row already on the site is synced as any other and stays hidden.
  */
 export function blockedSkus(mapped, blocks, itemOfSku, sellerSkusOf, vendorId) {
@@ -251,28 +255,39 @@ export function blockedSkus(mapped, blocks, itemOfSku, sellerSkusOf, vendorId) {
     for (const id of b.darazItemIds ?? []) byItem.set(String(id), b)
   }
   const blocked = new Set(), lookalike = new Set()
-  const fills = new Map()
+  const fills = new Map(), mirrors = new Map()
+  const same = vendorId ? blocks.filter(b => b.vendorId === vendorId) : []
+  const unseen = same.filter(b => !(b.sellerSkus ?? []).length)
   for (const m of mapped) {
     const variants = m.variants ?? []
     const skus = [m.sku, ...variants.map(v => v.sku)]
     const items = [m.sku.replace(/\D/g, ''), ...variants.map(v => itemOfSku.get(v.sku)).filter(Boolean).map(String)]
     const direct = new Set([...skus.map(s => bySku.get(s)), ...items.map(i => byItem.get(i))].filter(Boolean))
     const sellerSkus = sellerSkusOf(m)
-    const copied = sellerSkus.some(s => /^tw-\d+$/.test(s) && bySku.has(`DZ-${s.slice(3)}`))
-    if (direct.size || copied) {
+    const copies = sellerSkus.filter(s => /^tw-\d+$/.test(s)).map(s => bySku.get(`DZ-${s.slice(3)}`)).filter(Boolean)
+    if (direct.size || copies.length) {
       blocked.add(m.sku)
       for (const b of direct) {
         if ((b.sellerSkus ?? []).length || !sellerSkus.length) continue
         fills.set(b.id, [...new Set([...(fills.get(b.id) ?? []), ...sellerSkus])])
       }
+      if (!direct.size) for (const b of copies) mirrors.set(b.id, [...new Set([...(mirrors.get(b.id) ?? []), ...items])])
       continue
     }
     if (!vendorId) continue
-    const same = blocks.filter(b => b.vendorId === vendorId)
-    if (sellerSkus.some(s => same.some(b => (b.sellerSkus ?? []).map(fold).includes(s)))) lookalike.add(m.sku)
+    if (sellerSkus.some(s => same.some(b => (b.sellerSkus ?? []).map(fold).includes(s)))) { lookalike.add(m.sku); continue }
+    const name = foldName(m.name)
+    const hash = unseen.length ? contentHash(m) : null
+    if (unseen.some(b => (b.productName && foldName(b.productName) === name) || (b.contentHash && b.contentHash === hash))) lookalike.add(m.sku)
   }
-  return { blocked, lookalike, fills: [...fills].map(([blockId, sellerSkus]) => ({ blockId, sellerSkus })) }
+  return {
+    blocked, lookalike,
+    fills: [...fills].map(([blockId, sellerSkus]) => ({ blockId, sellerSkus })),
+    mirrors: [...mirrors].map(([blockId, itemIds]) => ({ blockId, itemIds })),
+  }
 }
+
+const foldName = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
 /** The plan's create list without what blockedSkus matched, and one report line for each product left out. */
 export function withoutBlocked(create, { blocked, lookalike }) {

@@ -17,7 +17,7 @@ import { chooseFlags } from './flags.mjs'
 import {
   blockedSkus, catalogGuard, contentHash, darazIds, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls, splitConflicts, withoutBlocked,
 } from './catalog-rules.mjs'
-import { fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
+import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
 import { cleanHtml } from './clean-html.mjs'
 import { ensureSupplier, insertOptions, insertProduct, insertVariant, slugify } from './store.mjs'
 
@@ -391,6 +391,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
 
   if (!dryRun) {
     await fillSellerSkus(db, match.fills)
+    await addMirrorItemIds(db, match.mirrors)
     // Like every statement here, the reconcile names the shop: this run keeps its own rows in step.
     await reconcileBlocked(db, { sql: scope.sql('p.', 1), params: scope.params })
     const stockChanges = await syncStock(db, scope, mapped, switches.websiteStock)

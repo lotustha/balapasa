@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { LIVE_KEY, typedNameMatches } from '@/lib/catalog/shop-state'
 import {
-  APPLY_BLOCKS_SQL, BLACKLIST_PAGE_SIZE, LIFT_SELLER_BAN_FIRST, RECONCILE_BLOCKED_SQL, REVIEW_BATCH_MAX, REVIEW_MAX, REVIEW_VENDOR_DAILY_MAX,
+  APPLY_BLOCKS_SQL, BLACKLIST_PAGE_SIZE, LIFT_SELLER_BAN_FIRST, RECONCILE_BLOCKED_SQL, REVIEW_BATCH_MAX, REVIEW_COOLDOWN_DAYS, REVIEW_MAX, REVIEW_VENDOR_DAILY_MAX,
   banRefusal, identitiesOf, identityHit, liftPlan, reviewOpen, reviewRefusal, sellerBanRefusal, stillHiddenBecause,
   type BlacklistKind, type BlockInput, type IdentityKind,
 } from '@/lib/catalog/blacklist'
@@ -451,14 +451,14 @@ type Entry = {
 const REVIEW_COLUMNS = { id: true, liftedAt: true, reviewRequestedAt: true, reviewAnsweredAt: true } as const
 
 /** The entries of one kind, with the vendor each belongs to (a product block: through its shop now, or its shop at block time). */
-async function entriesOf(kind: BlacklistKind, ids: string[]): Promise<Entry[]> {
+async function entriesOf(kind: BlacklistKind, ids: string[], db: Tx = prisma): Promise<Entry[]> {
   if (kind === 'product') {
-    const rows = await prisma.productBlock.findMany({
+    const rows = await db.productBlock.findMany({
       where: { id: { in: ids } },
       select: { ...REVIEW_COLUMNS, productName: true, shopId: true, product: { select: { shop: { select: { vendorId: true } } } } },
     })
     const shopIds = [...new Set(rows.map(r => r.shopId).filter((x): x is string => !!x))]
-    const shops = shopIds.length ? await prisma.shop.findMany({ where: { id: { in: shopIds } }, select: { id: true, vendorId: true } }) : []
+    const shops = shopIds.length ? await db.shop.findMany({ where: { id: { in: shopIds } }, select: { id: true, vendorId: true } }) : []
     const vendorOfShop = new Map(shops.map(s => [s.id, s.vendorId]))
     return rows.map(r => ({
       id: r.id, name: r.productName,
@@ -467,10 +467,10 @@ async function entriesOf(kind: BlacklistKind, ids: string[]): Promise<Entry[]> {
     }))
   }
   if (kind === 'shop') {
-    const rows = await prisma.shopBan.findMany({ where: { id: { in: ids } }, select: { ...REVIEW_COLUMNS, shopName: true, vendorId: true } })
+    const rows = await db.shopBan.findMany({ where: { id: { in: ids } }, select: { ...REVIEW_COLUMNS, shopName: true, vendorId: true } })
     return rows.map(r => ({ ...r, name: r.shopName }))
   }
-  const rows = await prisma.vendorBan.findMany({ where: { id: { in: ids } }, select: { ...REVIEW_COLUMNS, vendorName: true, vendorId: true } })
+  const rows = await db.vendorBan.findMany({ where: { id: { in: ids } }, select: { ...REVIEW_COLUMNS, vendorName: true, vendorId: true } })
   return rows.map(r => ({ ...r, name: r.vendorName }))
 }
 
@@ -534,8 +534,8 @@ function nepalDayStart(now: Date): Date {
 }
 
 /** The vendor's review requests since `since`: one request writes one time to every entry, so distinct times count once. */
-async function requestsSince(vendorId: string, since: Date): Promise<number> {
-  const rows = await prisma.$queryRaw<{ n: bigint }[]>`
+async function requestsSince(vendorId: string, since: Date, db: Tx = prisma): Promise<number> {
+  const rows = await db.$queryRaw<{ n: bigint }[]>`
     SELECT count(*) AS n FROM (
       SELECT b.review_requested_at AS t FROM product_blocks b
         LEFT JOIN products p ON p.id = b.product_id
@@ -564,30 +564,38 @@ export async function requestReview(kind: BlacklistKind, ids: string[], vendorId
   if (!text) return { status: 400, error: 'Write a message for the review.' }
   if (text.length > REVIEW_MAX) return { status: 400, error: `The message can be at most ${REVIEW_MAX} characters.` }
 
-  const entries = await entriesOf(kind, unique)
-  if (entries.length !== unique.length || entries.some(e => e.vendorId !== vendorId)) return { status: 404, error: 'Not found.' }
+  // One transaction that first locks the vendor's row: requests from one vendor run one after another,
+  // so the seven days and the five a day are read and written together, never raced past.
+  return prisma.$transaction(async tx => {
+    const vendor = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM vendors WHERE id = ${vendorId} FOR UPDATE`
+    if (vendor.length === 0) return { status: 404, error: 'Not found.' }
+    const entries = await entriesOf(kind, unique, tx)
+    if (entries.length !== unique.length || entries.some(e => e.vendorId !== vendorId)) return { status: 404, error: 'Not found.' }
 
-  const today = await requestsSince(vendorId, nepalDayStart(now))
-  const asked: Entry[] = []
-  const tooSoon: string[] = []
-  let first: string | null = null
-  for (const e of entries) {
-    const refusal = reviewRefusal(e, today, now)
-    if (!refusal) { asked.push(e); continue }
-    first ??= refusal
-    if (!e.liftedAt && today < REVIEW_VENDOR_DAILY_MAX) tooSoon.push(e.id)
-  }
-  if (asked.length === 0) return { status: today >= REVIEW_VENDOR_DAILY_MAX ? 429 : 409, error: first as string }
+    const today = await requestsSince(vendorId, nepalDayStart(now), tx)
+    const asked: Entry[] = []
+    const tooSoon: string[] = []
+    let first: string | null = null
+    for (const e of entries) {
+      const refusal = reviewRefusal(e, today, now)
+      if (!refusal) { asked.push(e); continue }
+      first ??= refusal
+      if (!e.liftedAt && today < REVIEW_VENDOR_DAILY_MAX) tooSoon.push(e.id)
+    }
+    if (asked.length === 0) return { status: today >= REVIEW_VENDOR_DAILY_MAX ? 429 : 409, error: first as string }
 
-  const written = await prisma.$transaction(tx => tx.$queryRawUnsafe<{ id: string }[]>(
-    `UPDATE ${TABLE[kind]} SET review_requested_at = $1, review_message = $2
-      WHERE id = ANY($3::text[]) AND lifted_at IS NULL RETURNING id`,
-    now, text, asked.map(e => e.id),
-  ))
-  const done = new Set(written.map(w => w.id))
-  const kept = asked.filter(e => done.has(e.id))
-  if (kept.length === 0) return { status: 409, error: 'This is no longer blocked.' }
-  return { ok: true, asked: kept.map(e => e.id), tooSoon, names: kept.map(e => e.name) }
+    // The seven days again in the WHERE, so a row asked a moment ago is never asked twice.
+    const written = await tx.$queryRawUnsafe<{ id: string }[]>(
+      `UPDATE ${TABLE[kind]} SET review_requested_at = $1, review_message = $2
+        WHERE id = ANY($3::text[]) AND lifted_at IS NULL AND (review_requested_at IS NULL OR review_requested_at <= $4)
+        RETURNING id`,
+      now, text, asked.map(e => e.id), new Date(now.getTime() - REVIEW_COOLDOWN_DAYS * 24 * 60 * 60 * 1000),
+    )
+    const done = new Set(written.map(w => w.id))
+    const kept = asked.filter(e => done.has(e.id))
+    if (kept.length === 0) return { status: 409, error: 'This is no longer blocked.' }
+    return { ok: true as const, asked: kept.map(e => e.id), tooSoon, names: kept.map(e => e.name) }
+  }, { maxWait: 10_000, timeout: 15_000 })
 }
 
 // ── Reads for the admin ──────────────────────────────────────────────────────
