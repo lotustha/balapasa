@@ -1,0 +1,44 @@
+{
+  "message": {
+    "status": "success",
+    "data": {
+      "branches": [
+        {
+          "name": "FAKE-BR-0001",
+          "branch_name": "FAKE VALLEY HUB",
+          "branch_code": "FAKE01",
+          "area": [
+            "Kathmandu",
+            "Lalitpur",
+            "Bhaktapur",
+            "Balaju",
+            "Baneshwor"
+          ],
+          "status": "Active",
+          "branch_type": "Hub"
+        },
+        {
+          "name": "FAKE-BR-0002",
+          "branch_name": "FAKE LAKESIDE",
+          "branch_code": "FAKE02",
+          "area": [
+            "Pokhara",
+            "Kaski"
+          ],
+          "status": "Active",
+          "branch_type": "Branch"
+        },
+        {
+          "name": "FAKE-BR-0003",
+          "branch_name": "FAKE CLOSED",
+          "branch_code": "FAKE03",
+          "area": [
+            "Nowhere"
+          ],
+          "status": "Inactive",
+          "branch_type": "Branch"
+        }
+      ]
+    }
+  }
+}

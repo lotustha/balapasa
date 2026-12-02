@@ -1,6 +1,9 @@
 import 'server-only'
 import { Resend } from 'resend'
 import { prisma } from '@/lib/prisma'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { captureDir, captureName, undeliverable } from '@/lib/emails/guard'
 
 const DEFAULT_FROM = 'Balapasa <noreply@balapasa.com>'
 const CACHE_TTL_MS = 30_000
@@ -59,13 +62,36 @@ interface SendArgs {
   html:     string
   text?:    string
   from?:    string
+  event?:   string
 }
 
-export async function sendEmail({ to, subject, html, text, from }: SendArgs): Promise<{ id: string | null; error: string | null }> {
+let captureCount = 0
+
+export async function sendEmail({ to, subject, html, text, from, event }: SendArgs): Promise<{ id: string | null; error: string | null }> {
   // Never send to an empty/missing address (e.g. a guest order with no email).
   // Normalise to a list, drop blanks, and silently skip if nothing's left — a
   // no-op, not an error, so callers don't treat "no recipient" as a failure.
-  const recipients = (Array.isArray(to) ? to : [to]).map(t => (t ?? '').trim()).filter(Boolean)
+  let recipients = (Array.isArray(to) ? to : [to]).map(t => (t ?? '').trim()).filter(Boolean)
+  if (recipients.length === 0) {
+    console.log('[email] skipped — no recipient address')
+    return { id: null, error: null }
+  }
+
+  // A developer machine with EMAIL_CAPTURE_DIR set: every message goes to a file there, with its
+  // recipients as given (.invalid ones included), and nothing is sent. Never in production.
+  const dir = captureDir(process.env)
+  if (dir) {
+    try {
+      const file = join(dir, captureName(new Date(), ++captureCount))
+      await writeFile(file, JSON.stringify({ event: event ?? null, to: recipients, subject, html }, null, 2))
+      return { id: 'captured', error: null }
+    } catch (e) {
+      return { id: null, error: `Email capture failed: ${e instanceof Error ? e.message : String(e)}` }
+    }
+  }
+
+  // Not capturing: an address that can never be delivered (.invalid, .test) is dropped.
+  recipients = recipients.filter(r => !undeliverable(r))
   if (recipients.length === 0) {
     console.log('[email] skipped — no recipient address')
     return { id: null, error: null }
@@ -115,7 +141,7 @@ export async function sendEmailLogged(
   args: SendArgs & { context?: Record<string, unknown> },
 ): Promise<{ id: string | null; error: string | null }> {
   const { context, ...sendArgs } = args
-  const res = await sendEmail(sendArgs)
+  const res = await sendEmail({ ...sendArgs, event: eventId })
   if (res.error) {
     const ctxBits = context
       ? ' ' + Object.entries(context).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ')

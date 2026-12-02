@@ -1,0 +1,52 @@
+{
+  "parcel": {
+    "hashed_id": "fakehash0001",
+    "order_id": "FAKE001",
+    "parcel_status": "PENDING",
+    "charge": 210,
+    "distance": 5400,
+    "duration": 900,
+    "is_paid": 0,
+    "created_at": 1767225600,
+    "accepted_at": null,
+    "picked_at": null,
+    "started_at": null,
+    "completed_at": null,
+    "pickup": {
+      "address": "Fake pickup street",
+      "address_notes": "",
+      "delivery_notes": "",
+      "house": "",
+      "latitude": 27.7172,
+      "longitude": 85.324,
+      "name": "Fake Store",
+      "parcel_type": 104,
+      "phone_number": "9800000000",
+      "items": [],
+      "total_value": 0,
+      "pickup_ready_dt": null,
+      "pickup_deadline_dt": null
+    },
+    "receiver": [
+      {
+        "address": "Fake receiver street",
+        "address_notes": "",
+        "delivery_notes": "",
+        "house": "",
+        "item_price": 0,
+        "latitude": 27.7,
+        "longitude": 85.3,
+        "name": "Fake Receiver",
+        "parcel_type": 104,
+        "phone_number": "9800000000",
+        "road": "",
+        "items": [],
+        "total_item_value": 0,
+        "dropoff_ready_dt": null,
+        "dropoff_deadline_dt": null
+      }
+    ],
+    "rider": null,
+    "support_number": "0000000000"
+  }
+}

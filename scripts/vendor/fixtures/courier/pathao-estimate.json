@@ -1,0 +1,36 @@
+{
+  "status": true,
+  "data": {
+    "sid": "FAKE-SID-0001",
+    "is_cod_active": true,
+    "server_time": 1767225600,
+    "estimation_ttl": 300,
+    "total_value": 0,
+    "service_options": [
+      {
+        "id": 1,
+        "name": "Instant Delivery",
+        "distance": 5400,
+        "polyline": "",
+        "charge": 210,
+        "discount": 0,
+        "charge_after_discount": 210,
+        "dropoff_eta": 5400,
+        "pickup_eta": 1800,
+        "dropoff_deadline": 0
+      },
+      {
+        "id": 2,
+        "name": "Same Day Delivery",
+        "distance": 5400,
+        "polyline": "",
+        "charge": 160,
+        "discount": 0,
+        "charge_after_discount": 160,
+        "dropoff_eta": 14400,
+        "pickup_eta": 3600,
+        "dropoff_deadline": 0
+      }
+    ]
+  }
+}

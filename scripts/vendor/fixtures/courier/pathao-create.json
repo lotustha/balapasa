@@ -1,0 +1,25 @@
+{
+  "data": {
+    "hashed_id": "fakehash0001",
+    "order_id": "FAKE001",
+    "charge": 210,
+    "payable_charge": 210,
+    "distance": 5400,
+    "created_at": 1767225600,
+    "server_time": 1767225600,
+    "total_value": 0,
+    "pickup": {
+      "pickup_eta": 0,
+      "pickup_ready": 0,
+      "pickup_deadline": 0
+    },
+    "receiver": [
+      {
+        "dropoff_eta": 0,
+        "dropoff_ready": 0,
+        "dropoff_deadline": 0
+      }
+    ],
+    "tracking_url": "http://127.0.0.1:4599/receiver-tracking/fakehash0001"
+  }
+}

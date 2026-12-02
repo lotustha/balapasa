@@ -1,0 +1,91 @@
+/**
+ * A stand-in for Pick & Drop and Pathao on this machine, so that nothing a test or a local run does
+ * reaches a real courier. It answers from invented fixtures (scripts/vendor/fixtures/courier/) in
+ * each courier's documented shape, with ids that start FAKE, and keeps every request it receives.
+ *
+ *   node scripts/vendor/fake-courier.mjs [--port 4599]
+ *
+ *   GET    /_requests   every request so far: [{ method, path, body }] (headers, and with them the
+ *                      platform's courier keys, are never kept)
+ *   DELETE /_requests   forget them
+ *
+ * It listens on 127.0.0.1 only. For now it answers what the house path calls: Pick & Drop's branch
+ * list, rate, create, cancel and order details; Pathao's token, estimate, create, cancel and parcel.
+ * Anything else answers 404 (Pick & Drop's business address too, so a logistics settings save that
+ * looks it up writes nothing back). Run it only on a developer machine (local-only.mjs).
+ */
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROUTES = [
+  ['GET', /^\/api\/method\/logi360\.api\.get_branches$/, 'pnd-branches'],
+  ['POST', /^\/api\/method\/logi360\.api\.get_delivery_rate$/, 'pnd-rate'],
+  ['GET', /^\/api\/method\/logi360\.api\.get_delivery_rate$/, 'pnd-rate'],
+  ['POST', /^\/api\/method\/logi360\.api\.create_order$/, 'pnd-create'],
+  ['PUT', /^\/api\/method\/logi360\.api\.cancel_order$/, 'pnd-cancel'],
+  ['GET', /^\/api\/method\/logi360\.api\.get_order_details$/, 'pnd-order-details'],
+  ['POST', /^\/api\/v1\/auth\/generate-access-token$/, 'pathao-token'],
+  ['POST', /^\/api\/v1\/ondemand\/parcels\/estimation$/, 'pathao-estimate'],
+  ['POST', /^\/api\/v1\/ondemand\/parcels$/, 'pathao-create'],
+  ['POST', /^\/api\/v1\/ondemand\/parcels\/[^/]+\/cancel$/, 'pathao-cancel'],
+  ['GET', /^\/api\/v1\/ondemand\/parcels\/[^/]+$/, 'pathao-parcel'],
+]
+
+/** The fixture that answers a request, or null when the fake does not know it. Pure. */
+export function fixtureFor(method, path) {
+  const pathname = String(path).split('?')[0]
+  const hit = ROUTES.find(([m, re]) => m === method && re.test(pathname))
+  return hit ? hit[2] : null
+}
+
+const FIXTURES = new URL('./fixtures/courier/', import.meta.url)
+const fixture = name => readFileSync(new URL(`${name}.json`, FIXTURES), 'utf8')
+
+const parse = text => {
+  if (text === '') return null
+  try { return JSON.parse(text) } catch { return text }
+}
+
+/** Starts the fake on 127.0.0.1. Resolves to { port, address, close }. */
+export function startFakeCourier({ port = 4599 } = {}) {
+  const requests = []
+  const server = createServer((req, res) => {
+    const chunks = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const send = (status, body) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(body)
+      }
+      const path = req.url ?? '/'
+      if (path === '/_requests' && req.method === 'GET') return send(200, JSON.stringify(requests))
+      if (path === '/_requests' && req.method === 'DELETE') { requests.length = 0; return send(200, '{"ok":true}') }
+      requests.push({ method: req.method, path, body: parse(Buffer.concat(chunks).toString('utf8')) })
+      const name = fixtureFor(req.method, path)
+      if (!name) return send(404, JSON.stringify({ error: 'not in the fake courier' }))
+      send(200, fixture(name))
+    })
+  })
+  return new Promise((ok, fail) => {
+    server.once('error', fail)
+    server.listen(port, '127.0.0.1', () => {
+      const a = server.address()
+      ok({ port: a.port, address: a.address, close: () => new Promise(done => server.close(() => done())) })
+    })
+  })
+}
+
+const sameFile = (a, b) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
+if (process.argv[1] && sameFile(fileURLToPath(import.meta.url), process.argv[1])) {
+  const { config } = await import('dotenv')
+  const { assertLocalOnly } = await import('./local-only.mjs')
+  config({ path: '.env.local', quiet: true })
+  assertLocalOnly('the fake courier')
+  const i = process.argv.indexOf('--port')
+  const port = i > 0 ? Number(process.argv[i + 1]) : 4599
+  const fake = await startFakeCourier({ port }).catch(err => { console.error(`the fake courier could not start: ${err.message}`); process.exit(1) })
+  console.log(`fake courier on http://127.0.0.1:${fake.port}`)
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(signal, () => fake.close().then(() => process.exit(0)))
+}

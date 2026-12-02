@@ -56,9 +56,10 @@ import { useUtc } from '../daraz/utc.mjs'
 import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
 import { assertLocalOnly, databaseUrl } from './local-only.mjs'
 import {
-  PARK_KEYS, PARKED_PREFIX, UPLOAD_SENTENCES, addedFiles, asksAgain, filesOf, inStockBelow, lookFieldIn, pairFault, quietRefusal,
+  UPLOAD_SENTENCES, addedFiles, asksAgain, filesOf, inStockBelow, lookFieldIn, pairFault,
   shapeFault, shopPrivateIn, storedFault, tierNameIn,
 } from './isolation-rules.mjs'
+import { park, quietRefusal, restore } from './quiet.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -214,9 +215,7 @@ async function saveState() {
 }
 /** Puts back the switch, the house shop and the set-aside settings, then forgets the note. Safe to call twice. */
 async function restoreState() {
-  await db.query(
-    `UPDATE app_settings SET key = substr(key, ${PARKED_PREFIX.length + 1})
-      WHERE key LIKE '${PARKED_PREFIX}%' AND substr(key, ${PARKED_PREFIX.length + 1}) NOT IN (SELECT key FROM app_settings)`)
+  await restore(db)
   const note = await setting(SAVED_KEY)
   if (note === null) return
   const { live, house } = JSON.parse(note)
@@ -232,7 +231,7 @@ async function restoreState() {
 }
 /** Sets aside the settings that would let a test order send a message. Null when orders may be placed, or why not. */
 async function quietOrders() {
-  await db.query(`UPDATE app_settings SET key = '${PARKED_PREFIX}' || key WHERE key = ANY($1::text[])`, [PARK_KEYS])
+  await park(db)
   return quietRefusal({ env: process.env, settingKeys: (await q('SELECT key FROM app_settings')).map(r => r.key) })
 }
 

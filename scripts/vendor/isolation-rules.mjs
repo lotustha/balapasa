@@ -20,11 +20,13 @@ const isSet = value => typeof value === 'string' && value.trim() !== '' && !valu
  * Why the check must not place test orders here, or null when it may. `settingKeys` are the keys
  * of app_settings as they are now, after the setting aside; `env` is what the app's own
  * environment file holds. Nothing in the environment can be set aside from outside the app, and
- * the push settings are remembered by the app for half a minute, so both refuse.
+ * the push settings are remembered by the app for half a minute, so both refuse. `keys` is the
+ * list the caller set aside (default: all of PARK_KEYS); the checkout characterization sets aside
+ * the WhatsApp token only, because it records the two mail settings, pointed at a test address.
  */
-export function quietRefusal({ env, settingKeys }) {
+export function quietRefusal({ env, settingKeys, keys: parked = PARK_KEYS }) {
   const keys = new Set(settingKeys)
-  for (const key of PARK_KEYS) {
+  for (const key of parked) {
     if (keys.has(key)) return `${key} is still in app_settings: it was not set aside`
   }
   if (isSet(env.WHATSAPP_ACCESS_TOKEN)) return 'WHATSAPP_ACCESS_TOKEN is set in the environment: an order would message its phone number'

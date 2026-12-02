@@ -1,0 +1,13 @@
+{
+  "message": {
+    "status": "success",
+    "message": "Order created",
+    "data": {
+      "orderID": "FAKE-PND-0001",
+      "vendor_tracking_number": "FAKE-REF",
+      "tracking_url": "http://127.0.0.1:4599/tracking/FAKE-PND-0001",
+      "delivery_charge": 135,
+      "status": "Open"
+    }
+  }
+}

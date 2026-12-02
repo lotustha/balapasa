@@ -1,0 +1,10 @@
+{
+  "message": {
+    "status": "success",
+    "data": {
+      "delivery_amount": 135
+    },
+    "surge_price": 0,
+    "total_delivery_sum": 135
+  }
+}
