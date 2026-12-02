@@ -869,7 +869,16 @@ export async function GET() {
       include: { items: true },
       orderBy: { createdAt: 'desc' },
     })
-    return Response.json({ orders })
+    // A package of a checkout with seller orders (packageNo set) gains its seller's name, for the
+    // list's "Package 2 of 3 · Sold by ..." line. Every other order is answered exactly as before.
+    const sellerIds = [...new Set(orders.filter(o => o.packageNo != null && o.shopId).map(o => o.shopId as string))]
+    if (!orders.some(o => o.packageNo != null)) return Response.json({ orders })
+    const names = new Map((sellerIds.length
+      ? await prisma.shop.findMany({ where: { id: { in: sellerIds } }, select: { id: true, name: true } })
+      : []).map(s => [s.id, s.name]))
+    return Response.json({
+      orders: orders.map(o => (o.packageNo == null ? o : { ...o, shopName: o.shopId ? names.get(o.shopId) ?? null : null })),
+    })
   } catch {
     return Response.json({ error: 'Failed to fetch orders' }, { status: 500 })
   }

@@ -9,7 +9,10 @@ import { computeAutoDiscounts, type DiscountRule } from "@/lib/discounts";
 import { cartNotice } from "@/lib/catalog/shop-state";
 import dynamic from "next/dynamic";
 import { useTheme } from "@/components/theme/ThemeProvider";
-import { cartArrangement, MARKET_PACKAGES_BUILT, NO_SELLER_CHECKOUT_YET } from "@/lib/market/cart";
+import { cartArrangement, MARKET_PACKAGES_BUILT } from "@/lib/market/cart";
+import { useRouter } from "next/navigation";
+import { groupCart, hasSellerItems, HOUSE_NAME, PACKAGES_FOOTNOTE, type LineValidity } from "@/lib/vendor-orders/checkout-view";
+import SellerGroup from "@/components/shop/SellerGroup";
 import {
   ShoppingBag,
   Trash2,
@@ -80,20 +83,16 @@ const SUGGESTED = [
 ];
 
 export default function CartPage() {
-  const { items, subtotal, removeItem, updateQty, clearCart } = useCart();
-  // Which body to draw: cartArrangement alone decides (src/lib/market/cart.ts).
-  const arrangement = cartArrangement({
-    shell: useTheme().shell,
-    hasSellerItems: NO_SELLER_CHECKOUT_YET,
-    packagesBuilt: MARKET_PACKAGES_BUILT,
-  });
+  const { items, subtotal, removeItem, updateQty, clearCart, startCheckoutWith, clearCheckoutSelection } = useCart();
+  const router = useRouter();
+  const shell = useTheme().shell;
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const [freeThreshold, setFreeThreshold] = useState(5000);
   // Per-item flags pulled from the server so the cart matches checkout: VAT
   // is shown only when at least one taxable item is in the cart, and stale
   // items (deleted, deactivated, or out of stock) get a warning banner.
   const [taxableFlags, setTaxableFlags] = useState<Record<string, boolean>>({})
-  const [validity, setValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string }>>({})
+  const [validity, setValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string } & Pick<LineValidity, 'shop'>>>({})
   // Admin-configured automatic promotions (the same rules checkout applies) so
   // the cart total reflects them instead of showing a raw subtotal.
   const [autoRules, setAutoRules] = useState<DiscountRule[]>([])
@@ -113,12 +112,22 @@ export default function CartPage() {
     fetch('/api/products/cart-flags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
+      // The website's marker: each product's seller comes back, so the cart can group by seller.
+      body: JSON.stringify({ ids, split: 1 }),
     })
       .then(r => r.json())
       .then(d => { setTaxableFlags(d.taxable ?? {}); setValidity(d.validity ?? {}) })
       .catch(() => {})
   }, [items])
+
+  // Back on the cart, a checkout of some lines only is over: the next checkout is the whole cart.
+  useEffect(() => { clearCheckoutSelection() }, [clearCheckoutSelection])
+
+  // Grouped by seller only when a selling shop's item is in the cart; otherwise today's cart.
+  const groups = groupCart(items, validity)
+  const sellerCart = hasSellerItems(groups)
+  // Which body to draw: cartArrangement alone decides (src/lib/market/cart.ts).
+  const arrangement = cartArrangement({ shell, hasSellerItems: sellerCart, packagesBuilt: MARKET_PACKAGES_BUILT });
 
   // VAT calculated only on the taxable portion of the cart. Each price is
   // already tax-inclusive at display, so VAT = gross − gross/(1+rate).
@@ -145,17 +154,151 @@ export default function CartPage() {
   // Auto-promotions — identical computation to checkout (shared lib). The
   // order discount comes off the cart total here; the delivery subsidy only
   // applies once delivery is charged at checkout, so it's shown as a note.
-  const { deliverySubsidy, orderDiscount: autoDiscount } = computeAutoDiscounts(autoRules, subtotal);
-  const grandTotal = Math.max(0, subtotal - autoDiscount);
+  // With sellers in the cart, the promotions and the free delivery are Bala Pasa's package's own
+  // (the server measures them on its lines alone), and only what can be ordered now is totalled.
+  const houseGroup = groups.find(g => g.key === "house");
+  const lineSum = (list: typeof items) => list.reduce((s, i) => s + (i.salePrice ?? i.price) * i.quantity, 0);
+  const houseSubtotal = sellerCart ? lineSum(houseGroup?.items ?? []) : subtotal;
+  const orderableItems = sellerCart ? groups.filter(g => !g.notice).flatMap(g => g.items) : items;
+  const orderableSubtotal = sellerCart ? lineSum(orderableItems) : subtotal;
+  const { deliverySubsidy, orderDiscount: autoDiscount } = computeAutoDiscounts(autoRules, houseSubtotal);
+  const grandTotal = Math.max(0, orderableSubtotal - autoDiscount);
 
-  const deliveryFee = subtotal >= freeThreshold ? 0 : BASE_DELIVERY;
-  const toFreeDelivery = Math.max(0, freeThreshold - subtotal);
-  const deliveryPct = Math.min(100, (subtotal / freeThreshold) * 100);
-  const totalSavings = items.reduce(
+  const deliveryFee = houseSubtotal >= freeThreshold ? 0 : BASE_DELIVERY;
+  const toFreeDelivery = Math.max(0, freeThreshold - houseSubtotal);
+  const deliveryPct = Math.min(100, (houseSubtotal / freeThreshold) * 100);
+  // In the grouped cart a shop's own notice stands in its group; the banner keeps the rest.
+  const bannerItems = sellerCart
+    ? staleItems.filter(s => !groups.some(g => g.notice && g.items.some(i => cartLineKey(i) === s.key)))
+    : staleItems;
+  const totalSavings = orderableItems.reduce(
     (s, i) => (i.salePrice ? s + (i.price - i.salePrice) * i.quantity : s),
     0,
   );
   const totalItems = items.reduce((s, i) => s + i.quantity, 0);
+  const summaryItems = orderableItems.reduce((s, i) => s + i.quantity, 0);
+
+  // One cart line, the same in today's cart and in the cart grouped by seller.
+  const renderLine = (item: (typeof items)[number], idx: number) => {
+    const ep = item.salePrice ?? item.price;
+    const saving = item.salePrice
+      ? (item.price - item.salePrice) * item.quantity
+      : 0;
+    const isSaved = saved.has(item.id);
+    return (
+      <div
+        key={cartLineKey(item)}
+        className="glass-panel p-5 flex gap-4 animate-fade-in-up"
+        style={{ animationDelay: `${idx * 0.06}s` }}
+      >
+        {/* Product image */}
+        <Link
+          prefetch={false} href={`/products/${item.slug}`}
+          className="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 cursor-pointer hover:scale-105 transition-transform"
+        >
+          <Image
+            src={item.image}
+            alt={item.name}
+            fill
+            className="object-cover"
+            sizes="96px"
+          />
+        </Link>
+
+        {/* Info */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <Link
+              prefetch={false} href={`/products/${item.slug}`}
+              className="font-heading font-bold text-slate-900 text-sm leading-snug hover:text-primary transition-colors cursor-pointer line-clamp-2 flex-1"
+            >
+              {item.name}
+            </Link>
+            {/* Save + Remove */}
+            <div className="flex gap-1.5 shrink-0">
+              <button
+                onClick={() => {
+                  const s = new Set(saved);
+                  s.has(item.id) ? s.delete(item.id) : s.add(item.id);
+                  setSaved(s);
+                }}
+                title="Save for later"
+                className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-all ${isSaved ? "text-pink-500" : "text-slate-300 hover:text-pink-400"}`}
+                style={{ background:"rgba(var(--th-surface-rgb),0.55)" }}
+              >
+                <Heart
+                  size={13}
+                  className={isSaved ? "fill-pink-500" : ""}
+                />
+              </button>
+              <button
+                onClick={() => removeItem(cartLineKey(item))}
+                title="Remove"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-500 cursor-pointer transition-colors"
+                style={{ background:"rgba(var(--th-surface-rgb),0.55)" }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          </div>
+
+          {/* Price */}
+          <div className="flex items-center gap-2 mt-1.5">
+            <span className="font-bold text-primary">
+              {formatPrice(ep)}
+            </span>
+            {item.salePrice && (
+              <>
+                <span className="text-xs text-slate-400 line-through">
+                  {formatPrice(item.price)}
+                </span>
+                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-green-100 text-green-700 rounded-lg">
+                  -{discountPercent(item.price, item.salePrice)}%
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Qty + line total */}
+          <div className="flex items-center justify-between mt-3">
+            <div
+              className="flex items-center gap-2 rounded-2xl p-1"
+              style={{ background:"rgba(var(--th-surface-rgb),0.50)" }}
+            >
+              <button
+                onClick={() => updateQty(cartLineKey(item), item.quantity - 1)}
+                className="w-7 h-7 rounded-xl flex items-center justify-center hover:bg-surface/80 transition-colors cursor-pointer text-slate-600"
+                style={{ background:"rgba(var(--th-surface-rgb),0.65)" }}
+              >
+                <Minus size={12} />
+              </button>
+              <span className="w-7 text-center font-bold text-sm text-slate-900">
+                {item.quantity}
+              </span>
+              <button
+                onClick={() => updateQty(cartLineKey(item), item.quantity + 1)}
+                className="w-7 h-7 rounded-xl flex items-center justify-center hover:bg-surface/80 transition-colors cursor-pointer text-slate-600"
+                style={{ background:"rgba(var(--th-surface-rgb),0.65)" }}
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+
+            <div className="text-right">
+              <p className="font-extrabold text-slate-900 text-sm">
+                {formatPrice(ep * item.quantity)}
+              </p>
+              {saving > 0 && (
+                <p className="text-[10px] text-green-600 font-semibold">
+                  Save {formatPrice(saving)}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   if (arrangement === "market-flat") {
     return (
@@ -284,7 +427,7 @@ export default function CartPage() {
           </button>
         </div>
         {/* Free delivery progress bar */}
-        {toFreeDelivery > 0 && (
+        {toFreeDelivery > 0 && (!sellerCart || houseGroup) && (
           <div className="glass-panel p-4 mb-6 animate-fade-in-up">
             <div className="flex items-center justify-between text-sm mb-2">
               <div className="flex items-center gap-2">
@@ -315,7 +458,7 @@ export default function CartPage() {
             </div>
           </div>
         )}
-        {deliveryFee === 0 && (
+        {deliveryFee === 0 && (!sellerCart || houseGroup) && (
           <div className="glass-panel p-3 mb-6 animate-fade-in-up flex items-center gap-3">
             <div className="w-8 h-8 rounded-xl bg-primary-bg flex items-center justify-center shrink-0">
               <Truck size={15} className="text-primary" />
@@ -329,7 +472,7 @@ export default function CartPage() {
           </div>
         )}
 
-        {staleItems.length > 0 && (
+        {bannerItems.length > 0 && (
           <div className="mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-200 animate-fade-in">
             <div className="flex items-start gap-3">
               <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
@@ -338,7 +481,7 @@ export default function CartPage() {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-bold text-amber-900">Some items need your attention</p>
                 <ul className="mt-2 space-y-1 text-xs text-amber-800">
-                  {staleItems.map(s => (
+                  {bannerItems.map(s => (
                     <li key={s.id} className="flex items-start gap-2">
                       <span className="font-bold">•</span>
                       <span><strong className="font-semibold">{s.name}</strong> — {s.reason}</span>
@@ -363,126 +506,26 @@ export default function CartPage() {
         <div className="grid lg:grid-cols-3 gap-7">
           {/* ── Cart items ─────────────────────────────────────────────── */}
           <div className="lg:col-span-2 space-y-4">
-            {items.map((item, idx) => {
-              const ep = item.salePrice ?? item.price;
-              const saving = item.salePrice
-                ? (item.price - item.salePrice) * item.quantity
-                : 0;
-              const isSaved = saved.has(item.id);
-              return (
-                <div
-                  key={cartLineKey(item)}
-                  className="glass-panel p-5 flex gap-4 animate-fade-in-up"
-                  style={{ animationDelay: `${idx * 0.06}s` }}
-                >
-                  {/* Product image */}
-                  <Link
-                    prefetch={false} href={`/products/${item.slug}`}
-                    className="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 cursor-pointer hover:scale-105 transition-transform"
+            {sellerCart ? (
+              <>
+                {groups.map(g => (
+                  <SellerGroup
+                    key={g.key}
+                    shopName={g.shopName}
+                    slug={g.slug}
+                    houseName={HOUSE_NAME}
+                    subtotal={lineSum(g.items)}
+                    units={g.items.reduce((s, i) => s + i.quantity, 0)}
+                    notice={g.notice}
+                    onCheckoutThese={g.key === "house" ? () => { startCheckoutWith(g.items.map(cartLineKey)); router.push("/checkout"); } : undefined}
+                    onRemoveAll={g.notice ? () => g.items.forEach(i => removeItem(cartLineKey(i))) : undefined}
                   >
-                    <Image
-                      src={item.image}
-                      alt={item.name}
-                      fill
-                      className="object-cover"
-                      sizes="96px"
-                    />
-                  </Link>
-
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <Link
-                        prefetch={false} href={`/products/${item.slug}`}
-                        className="font-heading font-bold text-slate-900 text-sm leading-snug hover:text-primary transition-colors cursor-pointer line-clamp-2 flex-1"
-                      >
-                        {item.name}
-                      </Link>
-                      {/* Save + Remove */}
-                      <div className="flex gap-1.5 shrink-0">
-                        <button
-                          onClick={() => {
-                            const s = new Set(saved);
-                            s.has(item.id) ? s.delete(item.id) : s.add(item.id);
-                            setSaved(s);
-                          }}
-                          title="Save for later"
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-all ${isSaved ? "text-pink-500" : "text-slate-300 hover:text-pink-400"}`}
-                          style={{ background:"rgba(var(--th-surface-rgb),0.55)" }}
-                        >
-                          <Heart
-                            size={13}
-                            className={isSaved ? "fill-pink-500" : ""}
-                          />
-                        </button>
-                        <button
-                          onClick={() => removeItem(cartLineKey(item))}
-                          title="Remove"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-500 cursor-pointer transition-colors"
-                          style={{ background:"rgba(var(--th-surface-rgb),0.55)" }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Price */}
-                    <div className="flex items-center gap-2 mt-1.5">
-                      <span className="font-bold text-primary">
-                        {formatPrice(ep)}
-                      </span>
-                      {item.salePrice && (
-                        <>
-                          <span className="text-xs text-slate-400 line-through">
-                            {formatPrice(item.price)}
-                          </span>
-                          <span className="px-1.5 py-0.5 text-[10px] font-bold bg-green-100 text-green-700 rounded-lg">
-                            -{discountPercent(item.price, item.salePrice)}%
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Qty + line total */}
-                    <div className="flex items-center justify-between mt-3">
-                      <div
-                        className="flex items-center gap-2 rounded-2xl p-1"
-                        style={{ background:"rgba(var(--th-surface-rgb),0.50)" }}
-                      >
-                        <button
-                          onClick={() => updateQty(cartLineKey(item), item.quantity - 1)}
-                          className="w-7 h-7 rounded-xl flex items-center justify-center hover:bg-surface/80 transition-colors cursor-pointer text-slate-600"
-                          style={{ background:"rgba(var(--th-surface-rgb),0.65)" }}
-                        >
-                          <Minus size={12} />
-                        </button>
-                        <span className="w-7 text-center font-bold text-sm text-slate-900">
-                          {item.quantity}
-                        </span>
-                        <button
-                          onClick={() => updateQty(cartLineKey(item), item.quantity + 1)}
-                          className="w-7 h-7 rounded-xl flex items-center justify-center hover:bg-surface/80 transition-colors cursor-pointer text-slate-600"
-                          style={{ background:"rgba(var(--th-surface-rgb),0.65)" }}
-                        >
-                          <Plus size={12} />
-                        </button>
-                      </div>
-
-                      <div className="text-right">
-                        <p className="font-extrabold text-slate-900 text-sm">
-                          {formatPrice(ep * item.quantity)}
-                        </p>
-                        {saving > 0 && (
-                          <p className="text-[10px] text-green-600 font-semibold">
-                            Save {formatPrice(saving)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                    {g.items.map(renderLine)}
+                  </SellerGroup>
+                ))}
+                <p className="px-1 text-xs text-slate-500 leading-relaxed">{PACKAGES_FOOTNOTE}</p>
+              </>
+            ) : items.map(renderLine)}
 
           </div>
 
@@ -496,11 +539,11 @@ export default function CartPage() {
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between text-slate-600">
                   <span>
-                    Subtotal ({totalItems} {totalItems === 1 ? "item" : "items"}
+                    Subtotal ({summaryItems} {summaryItems === 1 ? "item" : "items"}
                     )
                   </span>
                   <span className="font-semibold text-slate-900">
-                    {formatPrice(subtotal)}
+                    {formatPrice(orderableSubtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-600">

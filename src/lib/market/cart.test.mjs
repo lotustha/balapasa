@@ -98,7 +98,10 @@ test('the cart page and the checkout both choose with cartArrangement and with n
   for (const rel of ['src/app/(shop)/cart/page.tsx', 'src/app/(shop)/checkout/CheckoutClient.tsx']) {
     const src = read(rel)
     assert.equal(count(src, /cartArrangement\(/g), 1, `${rel} calls cartArrangement once`)
-    assert.match(src, /hasSellerItems: NO_SELLER_CHECKOUT_YET/, `${rel} passes the named constant`)
+    // Piece 4 is on the branch (its Task 15; the look's Task 26A, Step 4): the rule takes its
+    // hasSellerItems(groups), worked out from the server's answer, not the named constant.
+    assert.match(src, /hasSellerItems: sellerCart/, `${rel} passes piece 4's answer`)
+    assert.match(src, /const sellerCart = hasSellerItems\(groups\)/, `${rel} asks piece 4's hasSellerItems`)
     assert.match(src, /packagesBuilt: MARKET_PACKAGES_BUILT/, `${rel} passes MARKET_PACKAGES_BUILT`)
     // No other look at the shell: the only mention is the one handed to cartArrangement.
     assert.equal(count(src, /'marketplace'|"marketplace"/g), 0, `${rel} compares no shell itself`)

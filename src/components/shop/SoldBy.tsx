@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef } from 'react'
-import { ChevronRight, Star } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, RotateCcw, Star, Truck } from 'lucide-react'
 import FollowButton, { type FollowState } from '@/components/shop/FollowButton'
 import ShopMark from '@/components/shop/ShopMark'
 import Awning from '@/components/shop/Awning'
@@ -33,12 +33,21 @@ export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onF
   const onLiveRef = useRef(onLive)
   useEffect(() => { onLiveRef.current = onLive }, [onLive])
 
+  // Who answers for the items and where the shop delivers: only for a shop that sells on the
+  // website while checkout is live, as the state route says (piece 4).
+  const [sells, setSells] = useState<ShopLive['sells']>(undefined)
+
   // One read per page view. A failure leaves the page as it was built.
   useEffect(() => {
     let active = true
     fetch(`/api/shops/${encodeURIComponent(shop.slug)}/state`, { cache: 'no-store' })
       .then(res => (res.ok ? res.json() : null))
-      .then(data => { if (active) onLiveRef.current(readShopLive(data)) })
+      .then(data => {
+        if (!active) return
+        const live = readShopLive(data)
+        setSells(live?.sells)
+        onLiveRef.current(live)
+      })
       .catch(() => { if (active) onLiveRef.current(null) })
     return () => { active = false }
   }, [shop.slug])
@@ -70,6 +79,7 @@ export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onF
             {follow && <li>{countText(follow.followers, 'follower')}</li>}
             <li>{countText(shop.productCount, 'product')}</li>
           </ul>
+          {sells && <SellsLines sells={sells} market />}
           <div className={showFollow ? 'mk-sold-act' : 'mk-sold-act mk-sold-one'}>
             {showFollow && (follow ? (
               <FollowButton slug={shop.slug} shopName={shop.name} initial={follow} onChange={onFollowChange} block />
@@ -110,11 +120,30 @@ export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onF
             <li>{countText(shop.productCount, 'product')}</li>
             {joined && <li>{joined}</li>}
           </ul>
+          {sells && <SellsLines sells={sells} />}
           <Link href={store} className="mt-2.5 inline-flex min-h-11 items-center gap-0.5 text-sm font-semibold text-primary transition-colors duration-200 hover:text-primary-dark sm:min-h-0">
             Visit store <ChevronRight size={15} aria-hidden="true" />
           </Link>
         </div>
       </div>
     </section>
+  )
+}
+
+/** The returns sentence and where the shop delivers, plain text in the site's voice. */
+function SellsLines({ sells, market = false }: { sells: NonNullable<ShopLive['sells']>; market?: boolean }) {
+  return (
+    <ul className={market ? 'mt-3 space-y-1.5 text-[13px] leading-snug text-[color:var(--mk-muted)]' : 'mt-2.5 space-y-1.5 text-xs leading-relaxed text-slate-600'}>
+      {sells.deliversLine && (
+        <li className="flex items-start gap-1.5">
+          <Truck size={market ? 15 : 13} className="shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{sells.deliversLine}</span>
+        </li>
+      )}
+      <li className="flex items-start gap-1.5">
+        <RotateCcw size={market ? 15 : 13} className="shrink-0 mt-0.5" aria-hidden="true" />
+        <span>{sells.returnsLine}</span>
+      </li>
+    </ul>
   )
 }

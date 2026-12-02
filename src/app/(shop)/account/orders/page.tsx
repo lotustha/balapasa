@@ -11,6 +11,7 @@ import {
 import { formatPrice } from '@/lib/utils'
 import dynamic from 'next/dynamic'
 import { useTheme } from '@/components/theme/ThemeProvider'
+import { packageLineText } from '@/lib/vendor-orders/checkout-view'
 
 // The Marketplace orders list: only that layout downloads it.
 const AccountOrders = dynamic(() => import('@/components/market/AccountOrders'))
@@ -22,6 +23,8 @@ interface Order {
   total: number; subtotal: number; deliveryCharge: number
   name: string; address: string; city: string
   shippingOption?: string | null; createdAt: string; items: OrderItem[]
+  // A package of a checkout with seller orders.
+  shopId?: string | null; packageNo?: number | null; packageCount?: number | null; shopName?: string | null
 }
 
 const STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -216,6 +219,9 @@ function OrdersContent() {
                         <Clock size={10} /> {timeAgo(order.createdAt)}
                         {order.shippingOption && <> · {order.shippingOption}</>}
                       </p>
+                      {packageLineText(order) && (
+                        <p className="text-[11px] font-semibold text-slate-600 mt-0.5 break-words">{packageLineText(order)}</p>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${status.cls}`}>

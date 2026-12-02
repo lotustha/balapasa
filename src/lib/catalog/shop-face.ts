@@ -33,6 +33,8 @@ export interface ShopLive {
   followers: number
   /** null: signed out. */
   following: boolean | null
+  /** Piece 4: only for a selling shop while checkout is live. Who answers for the items, and where it delivers. */
+  sells?: { returnsLine: string; deliversLine: string }
 }
 
 const KNOWN_REASONS = ['limit', 'paused', 'stale', 'busy', 'not-open'] as const
@@ -49,7 +51,16 @@ export function readShopLive(raw: unknown): ShopLive | null {
     reason: v.takingOrders ? null : (known ?? 'not-open'),
     followers: Number(v.followers) || 0,
     following: typeof v.following === 'boolean' ? v.following : null,
+    ...readSells(v.sells),
   }
+}
+
+function readSells(raw: unknown): { sells?: { returnsLine: string; deliversLine: string } } {
+  if (!raw || typeof raw !== 'object') return {}
+  const s = raw as Record<string, unknown>
+  return typeof s.returnsLine === 'string' && typeof s.deliversLine === 'string'
+    ? { sells: { returnsLine: s.returnsLine, deliversLine: s.deliversLine } }
+    : {}
 }
 
 /**

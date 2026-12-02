@@ -12,6 +12,7 @@ import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
 import { getActiveTheme } from '@/lib/theme/server'
 import AccountOrderDetail from '@/components/market/AccountOrderDetail'
+import PackageLine from '@/components/shop/PackageLine'
 
 export const metadata = {
   title: 'Order details',
@@ -75,6 +76,10 @@ export default async function OrderDetailPage({ params }: PageProps) {
   const canEdit  = PRE_SHIPPED.has(order.status)
   const returnInfo = order.status === 'DELIVERED' ? await isOrderReturnable(order.id) : null
   const canReturn  = returnInfo?.ok === true
+  // A seller's order: its package line (seller, stage, courier, Cancel), and tracking by its code,
+  // which is the only way a seller's order is looked up.
+  const seller   = order.shopId != null
+  const trackHref = seller && order.orderCode ? `/track-order?code=${encodeURIComponent(order.orderCode)}` : `/track-order?id=${order.id}`
 
   // The Marketplace layout draws the same order with its own parts; only it reads the item links.
   const { theme } = await getActiveTheme()
@@ -91,6 +96,8 @@ export default async function OrderDetailPage({ params }: PageProps) {
         timeline={timeline}
         canEdit={canEdit}
         canReturn={canReturn}
+        trackHref={trackHref}
+        packageSlot={seller ? <PackageLine orderId={order.id} market /> : undefined}
       />
     )
   }
@@ -147,7 +154,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
           {/* Actions */}
           <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
             <Link
-              href={`/track-order?id=${order.id}`}
+              href={trackHref}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-dark transition-colors"
             >
               <Truck size={13} /> Track order <ChevronRight size={12} />
@@ -179,12 +186,14 @@ export default async function OrderDetailPage({ params }: PageProps) {
           </div>
 
           {/* Cancellation hint — cannot do it from server component, link sends back to list which has the handler */}
-          {canEdit && (
+          {canEdit && !seller && (
             <p className="text-[11px] text-slate-400 mt-3">
               Need to cancel? Head back to <Link href="/account/orders" className="text-primary hover:underline">My Orders</Link>.
             </p>
           )}
         </div>
+
+        {seller && <PackageLine orderId={order.id} />}
 
         {/* Items */}
         <div className="glass-card p-5 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>

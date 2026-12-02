@@ -31,7 +31,22 @@ import LoginPromptLink from '@/components/checkout/LoginPromptLink'
 import { matchBranchForAddress, rankBranches, type PndBranchLite } from '@/lib/pndBranchMatch'
 import { cartNotice } from '@/lib/catalog/shop-state'
 import { useTheme } from '@/components/theme/ThemeProvider'
-import { cartArrangement, MARKET_PACKAGES_BUILT, NO_SELLER_CHECKOUT_YET, lineKey } from '@/lib/market/cart'
+import { cartArrangement, MARKET_PACKAGES_BUILT, lineKey } from '@/lib/market/cart'
+import {
+  groupCart, hasSellerItems, houseSelection, summaryPackages, payLine, placeLabel, newCheckoutKey,
+  HOUSE_NAME, AMOUNTS_UPDATED, CONFIRM_AGAIN, type QuotePackage, type LineValidity,
+} from '@/lib/vendor-orders/checkout-view'
+import PackageSummary, { CodOnlyLine } from '@/components/shop/PackageSummary'
+
+// POST /api/checkout/quote: the packages of a checkout with a seller's item.
+interface Quote {
+  packages: QuotePackage[]
+  blocked: { id: string; shopName: string | null; message: string }[]
+  cashOnly: boolean
+}
+const randomText = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : Math.random().toString(36).slice(2) + Date.now().toString(36))
 
 // The Marketplace checkout: only that layout downloads it.
 const MarketCheckout = dynamic(() => import('@/components/market/MarketCheckout'))
@@ -148,13 +163,15 @@ function savedToNepalAddress(addr: SavedAddress): NepalAddress {
 
 export default function CheckoutClient({ user, initialAddresses }: CheckoutClientProps) {
   const router = useRouter()
-  const { items: cartItems, subtotal: cartSubtotal, clearCart, buyNowItem, clearBuyNow, syncPrices } = useCart()
-  // Which body to draw: cartArrangement alone decides (src/lib/market/cart.ts).
-  const arrangement = cartArrangement({
-    shell: useTheme().shell,
-    hasSellerItems: NO_SELLER_CHECKOUT_YET,
-    packagesBuilt: MARKET_PACKAGES_BUILT,
-  })
+  const {
+    items: wholeCart, subtotal: cartSubtotal, clearCart, buyNowItem, clearBuyNow, syncPrices,
+    checkoutSelection, clearCheckoutSelection, removeLines, removeItem,
+  } = useCart()
+  // "Check out these items only": the cart's selected lines. With no selection, the whole cart.
+  const cartItems = checkoutSelection
+    ? wholeCart.filter(i => checkoutSelection.includes(cartLineKey(i)))
+    : wholeCart
+  const shell = useTheme().shell
 
   const isBuyNow      = buyNowItem !== null
   const hasCartItems  = cartItems.length > 0
@@ -313,8 +330,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       const res  = await fetch('/api/coupons/validate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          code, subtotal,
-          items: items.map(i => ({ productId: i.id, price: i.salePrice ?? i.price, quantity: i.quantity })),
+          code, subtotal: houseSubtotal,
+          items: houseItems.map(i => ({ productId: i.id, price: i.salePrice ?? i.price, quantity: i.quantity })),
         }),
       })
       const data = await res.json()
@@ -360,7 +377,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   // Per-item validation: detect products that were deleted, deactivated, or
   // ran out of stock between when the customer added them and now. Surfaced
   // as a banner so they fix the cart before the order POST returns 409.
-  const [cartValidity, setCartValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string }>>({})
+  const [cartValidity, setCartValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string } & Pick<LineValidity, 'shop'>>>({})
   // Initialise with COD only so we never momentarily show eSewa/Khalti tiles
   // that then disappear when /api/store-config resolves with them disabled.
   // The fetch below adds wallets if the admin has them enabled.
@@ -392,7 +409,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     fetch('/api/products/cart-flags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
+      // The website's marker: each product's seller comes back, and a selling shop's item is orderable.
+      body: JSON.stringify({ ids, split: 1 }),
     }).then(r => r.json()).then(d => {
       setFreeDeliveryFlags(d.flags ?? {})
       setTaxableFlags(d.taxable ?? {})
@@ -400,12 +418,63 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     }).catch(() => {})
   }, [items])
 
+  // ── Sellers: the packages of this checkout ────────────────────────────────────
+  // With no seller's item none of this runs: no quote is asked for, houseItems is `items` and
+  // houseSubtotal is `subtotal`, so every figure below is today's.
+  const groups = groupCart(items, cartValidity)
+  const sellerCart = hasSellerItems(groups)
+  const arrangement = cartArrangement({ shell, hasSellerItems: sellerCart, packagesBuilt: MARKET_PACKAGES_BUILT })
+  const [quote, setQuote] = useState<Quote | null>(null)
+  const [quoteFor, setQuoteFor] = useState('')
+  const quoteSig = sellerCart
+    ? `${items.map(i => `${cartLineKey(i)}:${i.quantity}`).join('|')}#${address.district}#${address.municipality}`
+    : ''
+  const [quoteNonce, setQuoteNonce] = useState(0)
+  useEffect(() => {
+    if (!quoteSig) return
+    let active = true
+    fetch('/api/checkout/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        split: 1,
+        items: items.map(i => ({ id: i.id, variantId: i.variantId ?? null, quantity: i.quantity, price: i.salePrice ?? i.price })),
+        district: address.district || undefined,
+        city: address.municipality || undefined,
+      }),
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (active) { setQuote(d && Array.isArray(d.packages) ? d : null); setQuoteFor(quoteSig) } })
+      .catch(() => { if (active) { setQuote(null); setQuoteFor(quoteSig) } })
+    return () => { active = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoteSig, quoteNonce])
+  const activeQuote = sellerCart ? quote : null
+  const quoteReady  = !sellerCart || (quoteFor === quoteSig && quote !== null)
+  const { houseItems, hasSeller } = houseSelection(items, activeQuote)
+  const houseSubtotal = houseItems.reduce((s, i) => s + (i.salePrice ?? i.price) * i.quantity, 0)
+  // The coverage call reads the latest house subtotal through a ref, so the callback stays stable.
+  const houseSubtotalRef = useRef(houseSubtotal)
+  useEffect(() => { houseSubtotalRef.current = houseSubtotal }, [houseSubtotal])
+  // A seller-only checkout has no house package: no delivery option, no coupon, no wallet.
+  const hasHouse = !hasSeller || houseItems.length > 0
+  const sellerPackages = hasSeller && activeQuote ? activeQuote.packages.filter(p => p.shop !== null) : []
+  const blockedLines = sellerCart && activeQuote ? activeQuote.blocked : []
+  // A package's own message (no delivery there, not taking orders, open orders), by shop id.
+  const [packageErrors, setPackageErrors] = useState<Record<string, string>>({})
+  const [amountsNotice, setAmountsNotice] = useState('')
+  // Made once per page load and anew whenever the lines or the phone change: the server binds the
+  // key to the cart and the phone, so an edited cart with the old key would be refused.
+  const checkoutKeyRef = useRef('')
+  const keySig = `${items.map(i => `${cartLineKey(i)}:${i.quantity}`).join('|')}#${recipientPhone.replace(/\D/g, '').slice(-10)}`
+  useEffect(() => { checkoutKeyRef.current = newCheckoutKey(randomText) }, [keySig])
+
   const { deliverySubsidy, orderDiscount: autoDiscount } = (() => {
-    const active = autoRules.filter(r => r.isActive && subtotal >= r.minOrder)
+    const active = autoRules.filter(r => r.isActive && houseSubtotal >= r.minOrder)
     const subsidy = active.filter(r => r.type === 'DELIVERY_SUBSIDY').sort((a,b) => b.minOrder - a.minOrder)[0]
     let od = 0
     for (const r of active.filter(r => r.type === 'ORDER_DISCOUNT')) {
-      const raw = r.percent ? Math.round((subtotal * r.percent) / 100) : 0
+      const raw = r.percent ? Math.round((houseSubtotal * r.percent) / 100) : 0
       od += r.maxDiscount ? Math.min(raw, r.maxDiscount) : raw
     }
     return { deliverySubsidy: subsidy?.deliveryCredit ?? 0, orderDiscount: od }
@@ -415,18 +484,18 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
   // Per-item free-delivery proration: if all items are flagged free, ship for
   // 0. Mixed cart → charge the carrier rate × (non-free subtotal / subtotal).
-  const nonFreeSubtotal = items.reduce((s, i) => {
+  const nonFreeSubtotal = houseItems.reduce((s, i) => {
     const isFree = freeDeliveryFlags[i.id]
     if (isFree) return s
     return s + (i.salePrice ?? i.price) * i.quantity
   }, 0)
-  const allItemsFree = subtotal > 0 && nonFreeSubtotal === 0
-  const proratedFactor = subtotal > 0 ? nonFreeSubtotal / subtotal : 1
+  const allItemsFree = houseSubtotal > 0 && nonFreeSubtotal === 0
+  const proratedFactor = houseSubtotal > 0 ? nonFreeSubtotal / houseSubtotal : 1
 
   const carrierCharge = selectedOption?.charge ?? 0
   const isExpress = (selectedOption?.meta as Record<string, unknown> | undefined)?.express === true
   const freeByGlobalMode      = deliveryMode === 'FREE'
-  const freeByThreshold       = subtotal >= FREE_DELIVERY_THRESHOLD
+  const freeByThreshold       = houseSubtotal >= FREE_DELIVERY_THRESHOLD
   const freeByAllItemsFlagged = allItemsFree
   // Express same-day is a paid upgrade: it ignores free-delivery promos and
   // per-item proration — the flat fee always applies.
@@ -437,7 +506,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       ? 0
       : Math.round(carrierCharge * proratedFactor)
   const deliveryCharge        = Math.max(0, rawDelivery - deliverySubsidy)
-  const totalBeforeGiftCard = Math.max(0, subtotal + deliveryCharge - couponDiscount - autoDiscount)
+  const totalBeforeGiftCard = Math.max(0, houseSubtotal + deliveryCharge - couponDiscount - autoDiscount)
   // Gift card is applied last — uses whatever's left, up to its balance
   const giftCardDiscount = giftCardApplied ? Math.min(giftCardBalance, totalBeforeGiftCard) : 0
   const totalAfterGiftCard = Math.max(0, totalBeforeGiftCard - giftCardDiscount)
@@ -446,14 +515,19 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   // COD, eSewa, and Khalti all charge the discounted total, so store credit
   // works with every payment method offered here. (PARTIAL_COD isn't an option
   // in this UI; the server rejects credit on it as a backstop.)
-  const storeCreditEligible = payment === 'COD' || payment === 'KHALTI' || payment === 'ESEWA'
+  // A checkout with a seller's package is cash on delivery, whatever was picked before it was known.
+  const payMethod: KnownPaymentMethod = hasSeller ? 'COD' : payment
+  const storeCreditEligible = payMethod === 'COD' || payMethod === 'KHALTI' || payMethod === 'ESEWA'
   const storeCreditUsed = useStoreCredit && storeCreditEligible
     ? Math.min(storeCreditBalance, totalAfterGiftCard)
     : 0
   const total = Math.max(0, totalAfterGiftCard - storeCreditUsed)
+  // Only Bala Pasa's package is delivered by the store's couriers; a seller-only checkout picks none.
+  const needsHouseDelivery = hasHouse && deliveryMode !== 'FREE'
 
   const fetchCoverage = useCallback(async (addr: NepalAddress, branchName?: string) => {
     if (!addr.province || !addr.district || !addr.municipality) return
+    const houseSubtotal = houseSubtotalRef.current
     abortRef.current?.abort()
     const ctrl = new AbortController()
     abortRef.current = ctrl
@@ -465,7 +539,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: ctrl.signal,
-        body: JSON.stringify({ ...addr, subtotal, destinationBranch: branchName || undefined }),
+        body: JSON.stringify({ ...addr, subtotal: houseSubtotal, destinationBranch: branchName || undefined }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Coverage check failed')
@@ -480,7 +554,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     } finally {
       setLoading(false)
     }
-  }, [subtotal])
+  }, [])
 
   // Auto-suggest a PnD branch from the customer's full address (multi-atom
   // match against each branch's area[] tokens — the branch with the most
@@ -531,6 +605,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
   function maybeFetchCoverage(addr: NepalAddress) {
     if (deliveryMode === 'FREE') return
+    if (!hasHouse) return
     if (!addr.province || !addr.district || !addr.municipality) return
     const key = `${addr.province}:${addr.district}:${addr.municipality}`
     if (key === lastCoverageKey.current) return
@@ -550,6 +625,27 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       lastCoverageKey.current = ''
     }
   }, [deliveryMode])
+
+  // Once a seller's items are known, Bala Pasa's package is its own items only: its delivery
+  // options and its coupon are asked for again with those. A house-only cart never gets here.
+  const sawSeller = useRef(false)
+  useEffect(() => {
+    if (hasSeller) sawSeller.current = true
+    if (!sawSeller.current) return
+    // A beat later, so a run of quote answers asks once.
+    const t = setTimeout(() => {
+      if (hasHouse) {
+        lastCoverageKey.current = ''
+        maybeFetchCoverage(address)
+      }
+      if (couponApplied) {
+        if (hasHouse) applyCoupon()
+        else removeCoupon()
+      }
+    }, 0)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasSeller, houseSubtotal])
 
   // Pre-load coverage + weather for default saved address on mount
   useEffect(() => {
@@ -632,7 +728,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       showError('Please fill in Street / Road and Tole / Locality before placing your order.')
       return
     }
-    if (deliveryMode !== 'FREE' && !selectedOption) return
+    if (needsHouseDelivery && !selectedOption) return
+    if (sellerCart && (!quoteReady || blockedLines.length > 0)) return
     frozenTotal.current = total
     setPlacing(true)
     try {
@@ -647,18 +744,24 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items, subtotal, deliveryCharge, total,
-          couponCode:     couponApplied ? coupon.trim().toUpperCase() : undefined,
-          couponDiscount: couponApplied ? couponDiscount : undefined,
-          autoDiscount:   autoDiscount > 0 ? autoDiscount : undefined,
-          giftCardCode:   giftCardApplied ? giftCard.trim().toUpperCase() : undefined,
-          storeCreditAmount: storeCreditUsed > 0 ? storeCreditUsed : undefined,
-          paymentMethod: payment,
-          shippingOption:   deliveryMode === 'FREE' ? 'FREE_DELIVERY' : selectedOption!.name,
-          shippingProvider: deliveryMode === 'FREE' ? null : selectedOption!.provider,
-          shippingMeta:     deliveryMode === 'FREE' ? null : selectedOption!.meta,
-          express:          deliveryMode !== 'FREE' && isExpress,   // paid same-day upgrade (server re-validates)
-          selectedBranchName: deliveryMode === 'FREE' ? undefined : (selectedBranchName || undefined),
+          // The whole cart; every figure below is Bala Pasa's package alone, and absent without one.
+          items,
+          ...(hasHouse ? {
+            subtotal: houseSubtotal, deliveryCharge, total,
+            couponCode:     couponApplied ? coupon.trim().toUpperCase() : undefined,
+            couponDiscount: couponApplied ? couponDiscount : undefined,
+            autoDiscount:   autoDiscount > 0 ? autoDiscount : undefined,
+            giftCardCode:   giftCardApplied ? giftCard.trim().toUpperCase() : undefined,
+            storeCreditAmount: storeCreditUsed > 0 ? storeCreditUsed : undefined,
+          } : {}),
+          paymentMethod: payMethod,
+          ...(hasHouse ? {
+            shippingOption:   deliveryMode === 'FREE' ? 'FREE_DELIVERY' : selectedOption!.name,
+            shippingProvider: deliveryMode === 'FREE' ? null : selectedOption!.provider,
+            shippingMeta:     deliveryMode === 'FREE' ? null : selectedOption!.meta,
+            express:          deliveryMode !== 'FREE' && isExpress,   // paid same-day upgrade (server re-validates)
+            selectedBranchName: deliveryMode === 'FREE' ? undefined : (selectedBranchName || undefined),
+          } : {}),
           deliveryNote:     deliveryNote.trim() || undefined,
           name: recipientName, phone: recipientPhone, email: recipientEmail || undefined,
           address: fullAddress, city: address.municipality,
@@ -686,6 +789,16 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
           createAccount: !user && saveInfo && !!recipientEmail.trim() ? true : undefined,
           // Logged-in: link order to this saved address (informational; orders API may ignore)
           savedAddressId: user && !isAddingNew ? selectedSavedId : undefined,
+          // The website's marker and this checkout's key (harmless on a house-only cart).
+          split: 1,
+          checkoutKey: checkoutKeyRef.current || undefined,
+          // What the page showed for each package; the server compares and refuses on a difference.
+          ...(hasSeller ? {
+            packages: {
+              houseTotal: hasHouse ? total : null,
+              vendor: sellerPackages.map(p => ({ shopId: p.shop!.id, deliveryCharge: p.deliveryCharge, total: p.total })),
+            },
+          } : {}),
         }),
       })
       const data = await res.json()
@@ -693,12 +806,34 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       if (!res.ok) {
         // The server prices the order itself; when its figures differ it sends the current ones back.
         if (data.code === 'PRICE_CHANGED' && Array.isArray(data.items)) syncPrices(data.items)
-        showError(data.error ?? 'Order could not be created. Please try again.')
+        if (hasSeller || sellerCart) {
+          // A package's own refusal stands beside that package, with its Remove button.
+          const byName = sellerPackages.find(p => p.shop!.name === data.shopName)
+          const shopId = typeof data.shopId === 'string' ? data.shopId : byName?.shop!.id
+          if (data.code === 'CHECKOUT_KEY_REUSED') {
+            checkoutKeyRef.current = newCheckoutKey(randomText)
+            showError(CONFIRM_AGAIN)
+          } else if (data.code === 'PACKAGES_CHANGED') {
+            setAmountsNotice(AMOUNTS_UPDATED)
+            setQuoteNonce(n => n + 1)
+            lastCoverageKey.current = ''
+            if (hasHouse) maybeFetchCoverage(address)
+          } else if (shopId && (data.code === 'SHOP_NO_DELIVERY' || data.code === 'SHOP_NOT_TAKING_ORDERS' || data.code === 'BUYER_OPEN_ORDERS')) {
+            setPackageErrors(prev => ({ ...prev, [shopId]: data.error }))
+          } else {
+            // A shop that closed since the quote (the order gate's 409): the quote moves its items
+            // to the blocked list with the sentence.
+            if (res.status === 409) setQuoteNonce(n => n + 1)
+            showError(data.error ?? 'Order could not be created. Please try again.')
+          }
+        } else {
+          showError(data.error ?? 'Order could not be created. Please try again.')
+        }
         setPlacing(false)
         return
       }
 
-      if (payment === 'ESEWA' && data.esewaData) {
+      if (payMethod === 'ESEWA' && data.esewaData) {
         const f = document.createElement('form')
         f.method = 'POST'; f.action = data.esewaUrl
         Object.entries(data.esewaData).forEach(([k, v]) => {
@@ -708,11 +843,11 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
         })
         document.body.appendChild(f); f.submit(); return
       }
-      if (payment === 'KHALTI' && data.paymentUrl) {
+      if (payMethod === 'KHALTI' && data.paymentUrl) {
         window.location.href = data.paymentUrl; return
       }
 
-      if (payment === 'ESEWA' || payment === 'KHALTI') {
+      if (payMethod === 'ESEWA' || payMethod === 'KHALTI') {
         showError('Payment gateway error. Please try again or choose a different payment method.')
         setPlacing(false)
         return
@@ -760,6 +895,10 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       if (isBuyNow) {
         clearBuyNow()
         if (checkoutMode === 'allCart') clearCart()
+      } else if (checkoutSelection) {
+        // "Check out these items only": the other lines stay in the cart.
+        removeLines(cartItems.map(cartLineKey))
+        clearCheckoutSelection()
       } else {
         clearCart()
       }
@@ -769,6 +908,11 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       // can render the "claim your account" button.
       const orderId = data.orderId ?? data.order?.id ?? ''
       const claimParam = data.magicLinkToken ? `?claim=${encodeURIComponent(data.magicLinkToken)}` : ''
+      // A checkout that made seller orders lands on the page of all its orders.
+      if (Array.isArray(data.orders) && typeof data.checkoutId === 'string') {
+        router.push(`/checkout/placed/${encodeURIComponent(data.checkoutId)}${claimParam}`)
+        return
+      }
       router.push(orderId ? `/checkout/success/${orderId}${claimParam}` : '/checkout/success')
     } catch {
       setPlacing(false)
@@ -777,6 +921,32 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
   // Suppress unused-var warning for cartSubtotal (kept for future use)
   void cartSubtotal
+
+  // The package summary: drawn only when the quote has a seller's package, or a seller's item
+  // that cannot be ordered (so its sentence and Remove button show).
+  const showPackages = !!activeQuote && (hasSeller || blockedLines.length > 0)
+  const houseTotalKnown = deliveryMode === 'FREE' || !!selectedOption
+  const summaryRows = activeQuote
+    ? summaryPackages(activeQuote.packages, items, HOUSE_NAME, {
+        deliveryCharge: houseTotalKnown ? deliveryCharge : null,
+        total: houseTotalKnown ? total : null,
+      })
+    : []
+  // Remove one package's items, or one product's lines, from the cart (and from the selection).
+  function removeKeys(keys: string[]) {
+    if (keys.length === 0) return
+    removeLines(keys)
+    setPackageErrors({})
+    setAmountsNotice('')
+  }
+  function removePackage(key: string) {
+    const ids = new Set(activeQuote?.packages.find(q => q.key === key)?.itemIds ?? [])
+    removeKeys(items.filter(i => ids.has(i.id)).map(cartLineKey))
+  }
+  function removeProduct(id: string) {
+    removeKeys(items.filter(i => i.id === id).map(cartLineKey))
+  }
+  void removeItem
 
   if (arrangement === 'market-flat') {
     // The same figures and rules as the Classic body below, handed to the Marketplace drawing.
@@ -1044,6 +1214,19 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
           )}
         </div>
 
+        {checkoutSelection && !isBuyNow && (
+          <div className="mb-5 glass-panel px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm animate-fade-in">
+            <Store size={15} className="text-primary shrink-0" aria-hidden="true" />
+            <p className="text-slate-700">
+              Checking out {HOUSE_NAME}&apos;s items only. The rest stay in your cart.
+            </p>
+            <button type="button" onClick={clearCheckoutSelection}
+              className="ml-auto min-h-11 sm:min-h-0 text-xs font-bold text-primary underline underline-offset-2 hover:text-primary-dark cursor-pointer">
+              Check out the whole cart
+            </button>
+          </div>
+        )}
+
         {/* Cart staleness banner — flags items the store no longer offers or
             doesn't have enough stock for. Surfaced BEFORE the form so the
             customer fixes their cart instead of hitting the 409 after submit. */}
@@ -1212,14 +1395,14 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
               </div>
 
               {/* ── Shipping Options ───────────────────────────────── */}
-              {deliveryMode !== 'FREE' && (
+              {needsHouseDelivery && (
               <div className="glass-card overflow-hidden">
                 <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
                   <h2 className="font-heading font-bold text-slate-900 flex items-center gap-3">
                     <span className="w-7 h-7 rounded-full bg-primary text-white text-xs font-extrabold flex items-center justify-center shrink-0">
                       {user && savedAddresses.length > 0 ? (isAddingNew ? 4 : 3) : 3}
                     </span>
-                    <Truck size={16} className="text-primary" /> Shipping Options
+                    <Truck size={16} className="text-primary" /> Shipping Options{hasSeller ? ` for ${HOUSE_NAME}'s package` : null}
                   </h2>
                   {shippingLoading && (
                     <span className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -1484,6 +1667,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                 <h2 className="font-heading font-bold text-slate-900 mb-5 flex items-center gap-2">
                   <CreditCard size={18} className="text-primary" /> Payment Method
                 </h2>
+                {hasSeller ? <CodOnlyLine /> : (<>
                 <div className="grid sm:grid-cols-3 gap-3">
                   {ALL_PAYMENT_OPTS.filter(o => enabledPaymentMethods.includes(o.value)).map(opt => (
                     <label key={opt.value}
@@ -1525,6 +1709,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                 {payment === 'COD' && (
                   <p className="mt-3 text-xs text-slate-500 bg-slate-50 rounded-xl px-4 py-2.5">Pay in cash when your delivery arrives at your door.</p>
                 )}
+                </>)}
               </div>
 
               {/* ── Guest: save my info for next time ─────────────────── */}
@@ -1541,6 +1726,37 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
               <div className="glass-card p-6 sticky top-20">
                 <h2 className="font-heading font-bold text-slate-900 mb-5">Order Summary</h2>
 
+                {showPackages && (
+                  <div className="mb-4">
+                    <PackageSummary
+                      packages={summaryRows}
+                      itemsOf={pkg => {
+                        const ids = new Set(activeQuote!.packages.find(q => q.key === pkg.key)?.itemIds ?? [])
+                        return items.filter(i => ids.has(i.id)).map(i => ({
+                          key: cartLineKey(i), name: i.variantTitle ? `${i.name} (${i.variantTitle})` : i.name,
+                          quantity: i.quantity, lineTotal: (i.salePrice ?? i.price) * i.quantity,
+                        }))
+                      }}
+                      houseDeliveryLabel={selectedOption ? `Delivery (${(PROVIDER_META[selectedOption.provider] ?? PROVIDER_META.COURIER).badge})` : 'Delivery'}
+                      houseAdjustments={[
+                        ...(autoDiscount > 0 ? [{ label: 'Automatic discount', amount: autoDiscount }] : []),
+                        ...(deliverySubsidy > 0 && !freeDelivery && rawDelivery > 0 ? [{ label: 'Delivery subsidy', amount: Math.min(deliverySubsidy, rawDelivery) }] : []),
+                        ...(couponApplied && couponDiscount > 0 ? [{ label: `Coupon ${coupon.trim().toUpperCase()}`, amount: couponDiscount }] : []),
+                        ...(giftCardDiscount > 0 ? [{ label: 'Gift card', amount: giftCardDiscount }] : []),
+                        ...(storeCreditUsed > 0 ? [{ label: 'Store credit', amount: storeCreditUsed }] : []),
+                      ]}
+                      errors={packageErrors}
+                      onRemovePackage={pkg => removePackage(pkg.key)}
+                      blocked={blockedLines.map(b => ({ id: b.id, name: items.find(i => i.id === b.id)?.name ?? (b.shopName ?? 'An item'), message: b.message }))}
+                      onRemoveItem={removeProduct}
+                      payLine={payLine(sellerPackages, hasHouse ? (houseTotalKnown ? total : null) : null)}
+                      notice={amountsNotice}
+                      needsAddress={!address.district || !address.municipality}
+                    />
+                  </div>
+                )}
+
+                {!showPackages && (
                 <div className="space-y-3 max-h-52 overflow-y-auto pr-1 mb-4">
                   {items.map(item => (
                     <div key={cartLineKey(item)} className="flex items-center gap-3">
@@ -1560,7 +1776,12 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                     </div>
                   ))}
                 </div>
+                )}
 
+                {hasHouse && (<>
+                {hasSeller && (
+                  <p className="mb-2 text-[11px] font-semibold text-slate-500">For {HOUSE_NAME}&apos;s package</p>
+                )}
                 <div className="mb-4">
                   {couponApplied ? (
                     <div className="flex items-center gap-2 px-3 py-2.5 rounded-2xl bg-green-50 border border-green-200">
@@ -1682,6 +1903,9 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                   </div>
                 )}
 
+                </>)}
+
+                {!showPackages && (
                 <div className="border-t border-slate-100 pt-4 space-y-2.5 text-sm">
                   <div className="flex justify-between text-slate-500">
                     <span>Subtotal</span>
@@ -1775,6 +1999,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                     </span>
                   </div>
                 </div>
+                )}
 
                 {!deliveryEnabled && (
                   <div className="mt-4 px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-sm text-amber-800 text-center font-medium">
@@ -1784,21 +2009,25 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
                 <button
                   type="submit"
-                  disabled={placing || items.length === 0 || (deliveryMode !== 'FREE' && !selectedOption) || !recipientName || !recipientPhone || !deliveryEnabled}
+                  disabled={placing || items.length === 0 || (needsHouseDelivery && !selectedOption) || !recipientName || !recipientPhone || !deliveryEnabled || (sellerCart && (!quoteReady || blockedLines.length > 0))}
                   className="w-full mt-5 flex items-center justify-center gap-2 py-4 bg-primary hover:bg-primary-dark disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-2xl transition-all cursor-pointer shadow-lg shadow-primary/20"
                 >
                   {placing ? (
                     <><Loader2 size={18} className="animate-spin" /> Processing…</>
                   ) : !deliveryEnabled ? (
                     'Delivery unavailable'
-                  ) : (deliveryMode !== 'FREE' && !selectedOption) ? (
+                  ) : sellerCart && !quoteReady ? (
+                    'Working out your packages…'
+                  ) : (needsHouseDelivery && !selectedOption) ? (
                     'Select delivery option'
+                  ) : hasSeller ? (
+                    placeLabel(summaryRows.length)
                   ) : (
                     `Place Order — ${formatPrice(placing ? frozenTotal.current : total)}`
                   )}
                 </button>
 
-                {deliveryMode !== 'FREE' && !address.municipality && (
+                {(needsHouseDelivery || hasSeller) && !address.municipality && (
                   <p className="mt-2 text-center text-xs text-slate-400">
                     Select your address to unlock delivery options
                   </p>

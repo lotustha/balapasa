@@ -12,6 +12,8 @@ import { formatPrice } from '@/lib/utils'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import dynamic from 'next/dynamic'
 import { useTheme } from '@/components/theme/ThemeProvider'
+import { customerStage, type Stage } from '@/lib/vendor-orders/lifecycle'
+import { returnsLine } from '@/lib/vendor-orders/split'
 
 // The Marketplace status chip, steps and courier icons: only that layout downloads them.
 const TrackStatus = dynamic(() => import('@/components/market/TrackStatus'))
@@ -21,7 +23,8 @@ const CourierIcon = dynamic(() => import('@/components/market/CourierIcon'))
 
 interface OrderItem { name: string; image: string | null; quantity: number; price: number }
 interface OrderStatusLog {
-  id: string; source: string; rawStatus: string; mappedStatus: string | null
+  // A seller's order's public timeline has no raw status: its fixed wording is the comment.
+  id: string; source: string; rawStatus?: string; mappedStatus: string | null
   comment: string | null; epodUrl: string | null; createdAt: string
 }
 interface OrderDetail {
@@ -34,6 +37,8 @@ interface OrderDetail {
   address: string
   customerName: string
   logs: OrderStatusLog[]
+  // A seller's order (piece 4): no id, customer or address; its stage, shop and packages instead.
+  stage?: string; shopName?: string | null; packageNo?: number | null; packageCount?: number | null; canCancel?: boolean
 }
 interface OrderSummary {
   id: string; orderCode: string | null
@@ -437,6 +442,8 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
   useEffect(() => { setOrder(initialOrder) }, [initialOrder])
 
   const code = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
+  // A seller's order is answered without its customer: it has a shop and a stage instead.
+  const seller = order.stage !== undefined && order.customerName === undefined
   const lastLog = order.logs[order.logs.length - 1]
   const lastUpdate = lastLog?.createdAt ?? order.createdAt
 
@@ -560,7 +567,12 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
         </div>
       </div>
 
+      {seller && (
+        <SellerPackage order={order} code={code} onCancelled={() => { void pollOnce() }} />
+      )}
+
       {/* Address */}
+      {!seller && (
       <div className="glass-card p-5 sm:p-6 mb-5">
         <h2 className="font-heading font-bold text-slate-900 text-sm flex items-center gap-2 mb-3">
           <MapPin size={15} className="text-primary" aria-hidden="true" /> Delivery to
@@ -568,6 +580,7 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
         <p className="text-sm font-semibold text-slate-800">{order.customerName}</p>
         <p className="text-xs text-slate-500 mt-1 leading-relaxed">{order.address}</p>
       </div>
+      )}
 
       {/* Help */}
       <div className="glass-card p-5 sm:p-6 mk:hidden">
@@ -593,7 +606,11 @@ function DetailView({ order: initialOrder, fromList, onBack, onRefresh }: {
 }
 
 function TimelineItem({ log, isFirst, isLast }: { log: OrderStatusLog; isFirst: boolean; isLast: boolean }) {
-  const friendly = friendlyStatusLabel(log.rawStatus)
+  // A seller's order's row has no raw status; its fixed wording (the comment) is the label.
+  const friendly = log.rawStatus
+    ? friendlyStatusLabel(log.rawStatus)
+    : { label: log.comment ?? 'Update', icon: '•', iconName: 'dot' as const }
+  const comment = log.rawStatus ? log.comment : null
   const market = useTheme().shell === 'marketplace'
   const when = new Date(log.createdAt)
   const timeStr = when.toLocaleString('en-NP', { dateStyle: 'medium', timeStyle: 'short' })
@@ -615,9 +632,9 @@ function TimelineItem({ log, isFirst, isLast }: { log: OrderStatusLog; isFirst: 
             <span className="text-[10px] text-slate-300 uppercase tracking-wider">· {log.source.toLowerCase()}</span>
           )}
         </p>
-        {log.comment && (
+        {comment && (
           <p className="mt-1.5 text-[12px] text-slate-600 italic leading-relaxed border-l-2 border-slate-200 pl-3">
-            &ldquo;{log.comment}&rdquo;
+            &ldquo;{comment}&rdquo;
           </p>
         )}
         {log.epodUrl && (
@@ -649,4 +666,77 @@ function timeAgo(iso: string): string {
   const days = Math.floor(hrs / 24)
   if (days < 30)   return `${days} day${days !== 1 ? 's' : ''} ago`
   return new Date(iso).toLocaleDateString('en-NP', { dateStyle: 'medium' })
+}
+
+// ── A seller's order ───────────────────────────────────────────────────────
+
+const STAGES = ['NEW', 'ACCEPTED', 'PACKED', 'HANDED_OVER', 'DELIVERED', 'RETURNED', 'CANCELLED']
+
+/** Who sells the package, its stage in the customer's words, and the guest cancel form. */
+function SellerPackage({ order, code, onCancelled }: { order: OrderDetail; code: string; onCancelled: () => void }) {
+  const [codeInput, setCodeInput] = useState(code)
+  const [phone, setPhone] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const stage = STAGES.includes(order.stage ?? '') ? customerStage(order.stage as Stage) : null
+  const shop = order.shopName ?? 'the seller'
+
+  async function cancel(e: React.FormEvent) {
+    e.preventDefault()
+    setResult(null)
+    if (phone.replace(/\D/g, '').length < 10) { setResult({ tone: 'error', text: 'Enter the whole phone number the order was placed with.' }); return }
+    setBusy(true)
+    try {
+      const res = await fetch('/api/track/cancel', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: codeInput.trim(), phone }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) setResult({ tone: 'error', text: data.error ?? 'This order could not be cancelled. Please try again.' })
+      else { setResult({ tone: 'ok', text: 'This order is cancelled. The seller has been told.' }); onCancelled() }
+    } catch {
+      setResult({ tone: 'error', text: 'Could not reach our server. Please try again.' })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="glass-card p-5 sm:p-6 mb-5">
+      <h2 className="font-heading font-bold text-slate-900 text-sm flex items-center gap-2 break-words">
+        <Package size={15} className="text-primary shrink-0" aria-hidden="true" />
+        {order.packageNo != null && <>Package {order.packageNo} of {order.packageCount ?? order.packageNo} · </>}Sold by {shop}
+      </h2>
+      {stage && <p className="mt-2 text-sm font-semibold text-slate-800">{stage}</p>}
+      <p className="mt-2 text-xs text-slate-500 leading-relaxed">{returnsLine(shop)}</p>
+
+      {result && (
+        <p role={result.tone === 'error' ? 'alert' : 'status'}
+          className={`mt-4 px-3 py-2.5 rounded-xl text-sm ${result.tone === 'error' ? 'bg-red-50 border border-red-200 text-red-700' : 'bg-green-50 border border-green-200 text-green-800'}`}>
+          {result.text}
+        </p>
+      )}
+
+      {order.canCancel && result?.tone !== 'ok' && (
+        <form onSubmit={cancel} className="mt-4 pt-4 border-t border-slate-100" aria-labelledby="track-cancel-h">
+          <h3 id="track-cancel-h" className="text-sm font-bold text-slate-900">Cancel this order</h3>
+          <p className="mt-1 text-xs text-slate-500">Enter the order code and the whole phone number the order was placed with.</p>
+          <div className="mt-3 grid sm:grid-cols-2 gap-3">
+            <label className="block text-xs font-semibold text-slate-600">
+              Order code
+              <input value={codeInput} onChange={e => setCodeInput(e.target.value)} autoComplete="off"
+                className="mt-1 w-full min-h-11 px-3 rounded-xl border border-slate-200 bg-surface text-sm font-mono text-slate-900 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-600">
+              Phone number
+              <input value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" autoComplete="tel"
+                className="mt-1 w-full min-h-11 px-3 rounded-xl border border-slate-200 bg-surface text-sm text-slate-900 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15" />
+            </label>
+          </div>
+          <button type="submit" disabled={busy}
+            className="mt-3 inline-flex items-center gap-1.5 min-h-11 px-4 rounded-xl border border-red-200 bg-surface text-sm font-bold text-red-600 hover:bg-red-50 disabled:opacity-60 cursor-pointer">
+            {busy && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} Cancel this order
+          </button>
+        </form>
+      )}
+    </div>
+  )
 }

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
+import { customerMayCancel, type Stage } from '@/lib/vendor-orders/lifecycle'
 
 // Public tracking endpoint. Two query shapes:
 //   ?code=<orderCode>            → single order detail (404 if not found)
@@ -99,7 +100,7 @@ export async function projectVendorOrderPublic(orderId: string) {
         total: true, subtotal: true, deliveryCharge: true, shippingOption: true, shippingProvider: true,
         createdAt: true, shopId: true, packageNo: true, packageCount: true,
         items: { select: { name: true, image: true, quantity: true, price: true } },
-        vendorOrder: { select: { stage: true } },
+        vendorOrder: { select: { stage: true, late: true } },
       },
     }),
     // any-order: the timeline of the same order
@@ -118,6 +119,8 @@ export async function projectVendorOrderPublic(orderId: string) {
     status:           order.status,
     // The seller's stage; an order written before its vendor row exists falls back to the status.
     stage:            order.vendorOrder?.stage ?? order.status,
+    // Whether the guest cancel form may be offered; the cancel route decides again.
+    canCancel:        order.vendorOrder ? customerMayCancel(order.vendorOrder.stage as Stage, order.vendorOrder.late) : false,
     paymentStatus:    order.paymentStatus,
     paymentMethod:    order.paymentMethod,
     total:            order.total,

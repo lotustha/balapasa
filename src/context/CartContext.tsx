@@ -38,6 +38,14 @@ interface CartContextValue {
   buyNowItem: CartItem | null
   setBuyNow: (item: Omit<CartItem, 'quantity'>, qty?: number) => void
   clearBuyNow: () => void
+
+  // ── Checking out some lines only (kept in memory, like the Buy Now session) ──
+  // The line keys of "Check out these items only"; null: the whole cart, as always.
+  checkoutSelection: string[] | null
+  startCheckoutWith: (lineKeys: string[]) => void
+  clearCheckoutSelection: () => void
+  // After a checkout of a selection: only those lines leave the cart.
+  removeLines: (lineKeys: string[]) => void
 }
 
 const CartContext = createContext<CartContextValue | null>(null)
@@ -51,6 +59,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items,      setItems]      = useState<CartItem[]>([])
   const [isOpen,     setIsOpen]     = useState(false)
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null)
+  const [checkoutSelection, setCheckoutSelection] = useState<string[] | null>(null)
   const hydratedRef = useRef(false)
 
   useEffect(() => {
@@ -110,6 +119,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearBuyNow = useCallback(() => setBuyNowItem(null), [])
 
+  // ── Checkout selection ─────────────────────────────────────────────────────────
+
+  const startCheckoutWith = useCallback((lineKeys: string[]) => setCheckoutSelection([...lineKeys]), [])
+  const clearCheckoutSelection = useCallback(() => setCheckoutSelection(null), [])
+  const removeLines = useCallback((lineKeys: string[]) => {
+    const gone = new Set(lineKeys)
+    setItems(prev => prev.filter(i => !gone.has(cartLineKey(i))))
+  }, [])
+
   const count    = items.reduce((s, i) => s + i.quantity, 0)
   const subtotal = items.reduce((s, i) => s + (i.salePrice ?? i.price) * i.quantity, 0)
 
@@ -119,6 +137,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addItem, removeItem, updateQty, syncPrices, clearCart,
       isOpen, openCart: () => setIsOpen(true), closeCart: () => setIsOpen(false),
       buyNowItem, setBuyNow, clearBuyNow,
+      checkoutSelection, startCheckoutWith, clearCheckoutSelection, removeLines,
     }}>
       {children}
     </CartContext.Provider>

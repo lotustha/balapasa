@@ -220,3 +220,16 @@ test('save for later signs in with returnTo and never touches the heart\'s redir
   const page = src('src/components/product/useProductDetail.ts')
   assert.match(page, /\/login\?next=\$\{encodeURIComponent\(`\/products\/\$\{p\.slug\}`\)\}/)
 })
+
+test("a selling shop's state carries its returns and delivery sentences, as text, and only then", () => {
+  const sells = {
+    returnsLine: 'Sold and delivered by SEED Gadget House. Returns and problems with this item are handled by SEED Gadget House, not Bala Pasa.',
+    deliversLine: 'Delivers across Nepal',
+  }
+  assert.deepEqual(readShopLive({ takingOrders: true, reason: null, followers: 2, following: null, sells }),
+    { takingOrders: true, reason: null, followers: 2, following: null, sells })
+  // Anything that is not two strings is not read; no other answer gains the key.
+  assert.deepEqual(readShopLive({ takingOrders: true, reason: null, followers: 2, following: null, sells: { returnsLine: 3 } }),
+    { takingOrders: true, reason: null, followers: 2, following: null })
+  assert.equal('sells' in readShopLive({ takingOrders: true, reason: null, followers: 0, following: null }), false)
+})

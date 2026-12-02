@@ -4,6 +4,7 @@ import { getShopScope } from '@/lib/catalog/scope'
 import { shopTaking } from '@/lib/catalog/shop-state'
 import { followerCount } from '@/lib/catalog/shops'
 import { isFollowing } from '@/lib/catalog/follows'
+import { sellsFor } from '@/lib/vendor-orders/shop-sells'
 
 // The one small uncached read a product page or a store page makes about its shop: is it
 // taking orders (and if not, why), how many follow it, and does this viewer. Everything
@@ -22,12 +23,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ slug: string }
     if (!shop || !taking) return NOT_FOUND()
 
     const user = await getCurrentUser().catch(() => null)
-    const [followers, following] = await Promise.all([
+    const [followers, following, sells] = await Promise.all([
       followerCount(shop.id),
       user ? isFollowing(user.sub, shop.id) : Promise.resolve(null),
+      sellsFor(scope, shop.id),
     ])
     return Response.json(
-      { takingOrders: taking.takingOrders, reason: taking.reason, followers, following },
+      { takingOrders: taking.takingOrders, reason: taking.reason, followers, following, ...(sells ? { sells } : {}) },
       { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch {

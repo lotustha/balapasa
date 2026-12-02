@@ -36,6 +36,7 @@ export const ROUTES = [
   r('/checkout', 'checkout', 'none', ['guest', 'signed-in', 'empty-cart', 'error'], 'B'),
   r('/checkout/success', 'checkout-success', 'none', ['placed']),
   r('/checkout/success/[orderId]', 'checkout-success-order', 'none', ['placed', 'unknown-order']),
+  r('/checkout/placed/[checkoutId]', 'checkout-placed', 'checkout', ['one-order', 'several-orders', 'unknown-checkout'], 'B'),
   r('/checkout/failed', 'checkout-failed', 'none', ['failed']),
   r('/checkout/verify', 'checkout-verify', 'none', ['waiting', 'notice']),
   r('/login', 'login', 'none', ['plain', 'sent-by-action', 'error']),

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { CheckCircle, ArrowRight, Package, ShieldCheck, Truck, Mail, Sparkles, KeyRound } from 'lucide-react'
 import type { Metadata } from 'next'
 import { prisma } from '@/lib/prisma'
@@ -42,12 +42,22 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
   const order = await fetchOrder(orderId)
   if (!order) notFound()
   // A seller's order shows its customer's name, address and email to the signed-in owner only.
-  // Anyone else is sent away: to the placed page once it exists (Task 15), until then not found.
+  // Anyone else is sent to the placed page of its checkout, which names no customer.
   // A house order is not touched: the session is read only for an order with a shop.
+  let packageLine: string | null = null
   if (order.shopId != null) {
     const viewer = await getCurrentUser()
-    if (!viewer || !order.userId || viewer.sub !== order.userId) notFound()
+    if (!viewer || !order.userId || viewer.sub !== order.userId) {
+      if (!order.checkoutId) notFound()
+      redirect(`/checkout/placed/${encodeURIComponent(order.checkoutId)}${sp.claim ? `?claim=${encodeURIComponent(sp.claim)}` : ''}`)
+    }
+    const shop = await prisma.shop.findUnique({ where: { id: order.shopId }, select: { name: true } }).catch(() => null)
+    packageLine = `Package ${order.packageNo ?? 1} of ${order.packageCount ?? 1} · Sold by ${shop?.name ?? 'the seller'}`
   }
+  // A seller's order is tracked by its code: the id is never looked up for one.
+  const trackHref = order.shopId != null && order.orderCode
+    ? `/track-order?code=${encodeURIComponent(order.orderCode)}`
+    : `/track-order?id=${order.id}`
 
   // Validate the claim token (if any) — only show signup card when token is valid
   // and matches the order's email.
@@ -74,11 +84,12 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
         <OutcomeCard icon={CheckCircle} title="Order placed" code={orderShort}
           actions={(
             <>
-              <Btn variant="primary" href={`/track-order?id=${order.id}`} icon={<Package size={18} />}>Track this order</Btn>
+              <Btn variant="primary" href={trackHref} icon={<Package size={18} />}>Track this order</Btn>
               <Btn href="/">Continue shopping</Btn>
             </>
           )}>
           <p>Thank you, {order.name}. We will confirm your order shortly.</p>
+          {packageLine && <p>{packageLine}</p>}
           {order.email && <p>The confirmation and receipt go to {order.email}.</p>}
         </OutcomeCard>
 
@@ -150,6 +161,7 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
             <Package size={13} className="text-primary" />
             <span className="text-xs font-bold text-slate-700">Order #{orderShort}</span>
           </div>
+          {packageLine && <p className="mt-3 text-sm font-semibold text-slate-700">{packageLine}</p>}
         </div>
 
         {/* Guest signup card (claim + 10% off) */}
@@ -288,7 +300,7 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
 
         {/* Footer CTAs */}
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-center">
-          <Link href={`/track-order?id=${order.id}`}
+          <Link href={trackHref}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary hover:bg-primary-dark text-white font-bold rounded-2xl transition-all cursor-pointer shadow-lg shadow-primary/20">
             <Package size={15} /> Track this order
           </Link>

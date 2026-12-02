@@ -6,12 +6,15 @@ import { formatPrice } from '@/lib/utils'
 import { Btn, EmptyState, Notice, StatusChip } from './ui'
 import OrderSteps from './OrderSteps'
 import CancelOrder from './CancelOrder'
+import { packageLineText } from '@/lib/vendor-orders/checkout-view'
 
 // The orders list in the Marketplace layout (Phase A): one card per order with its code, date,
 // total, the status chip, the four steps (none for a cancelled order), thumbnails and its actions.
 // The data and the cancel request are the Classic page's; only the drawing differs.
 
 export interface ListOrder {
+  /** A package of a checkout with seller orders (piece 4). */
+  shopId?: string | null; packageNo?: number | null; packageCount?: number | null; shopName?: string | null
   id: string; orderCode: string | null; status: string; paymentMethod: string
   total: number; createdAt: string; items: { name: string; quantity: number; image?: string | null }[]
 }
@@ -72,6 +75,7 @@ export default function AccountOrders({ orders, loading, unauth, payment, method
               <b className="mk-num">{formatPrice(order.total)}</b>
             </div>
             <p className="mk-acct-muted">Placed {placed(order.createdAt)}, {units} {units === 1 ? 'item' : 'items'}</p>
+            {packageLineText(order) && <p className="mk-acct-muted">{packageLineText(order)}</p>}
             <div className="mk-acct-chips"><StatusChip status={order.status} /></div>
             <OrderSteps status={order.status} />
             <div className="mk-acct-thumbs">
@@ -86,7 +90,10 @@ export default function AccountOrders({ orders, loading, unauth, payment, method
             </div>
             <div className="mk-acct-act">
               <Btn href={`/account/orders/${order.id}`}>Order details</Btn>
-              {order.status !== 'CANCELLED' && <Btn href={`/track-order?id=${order.id}`}>Track</Btn>}
+              {order.status !== 'CANCELLED' && (
+                // A seller's order is tracked by its code: the id is never looked up for one.
+                <Btn href={order.shopId && order.orderCode ? `/track-order?code=${encodeURIComponent(order.orderCode)}` : `/track-order?id=${order.id}`}>Track</Btn>
+              )}
               {PRE_SHIPPED.has(order.status) && (
                 <CancelOrder orderId={order.id} code={code} paymentMethod={order.paymentMethod} onCancelled={() => onCancelled(order.id)} />
               )}

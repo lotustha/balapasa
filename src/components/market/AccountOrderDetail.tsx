@@ -46,11 +46,15 @@ function when(d: Date) {
   return d.toLocaleString('en-NP', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-export default function AccountOrderDetail({ order, timeline, canEdit, canReturn }: {
+export default function AccountOrderDetail({ order, timeline, canEdit, canReturn, trackHref, packageSlot }: {
   order: DetailOrder
   timeline: DetailLog[]
   canEdit: boolean
   canReturn: boolean
+  /** Where "Track order" goes; a seller's order is tracked by its code (piece 4). */
+  trackHref?: string
+  /** A seller's package line (piece 4), drawn under the order's card. */
+  packageSlot?: React.ReactNode
 }) {
   const latest = order.status === 'SHIPPED' && timeline.length ? friendlyStatusLabel(timeline[timeline.length - 1].rawStatus) : null
   return (
@@ -68,15 +72,17 @@ export default function AccountOrderDetail({ order, timeline, canEdit, canReturn
           <b className="mk-num">{formatPrice(order.total)}</b>
         </p>
         <div className="mk-acct-act">
-          <Btn variant="primary" href={`/track-order?id=${order.id}`} icon={<Truck size={18} />}>Track order</Btn>
+          <Btn variant="primary" href={trackHref ?? `/track-order?id=${order.id}`} icon={<Truck size={18} />}>Track order</Btn>
           <a className="mk-btn mk-btn-sec" href={`/api/account/orders/${order.id}/invoice`} target="_blank" rel="noopener noreferrer">
             <Download size={18} aria-hidden="true" />Download invoice
           </a>
           {canEdit && <Btn href={`/account/orders/${order.id}/edit-address`} icon={<Pencil size={18} />}>Edit address</Btn>}
-          {canEdit && <CancelOrder orderId={order.id} code={order.code} paymentMethod={order.paymentMethod} />}
+          {canEdit && !packageSlot && <CancelOrder orderId={order.id} code={order.code} paymentMethod={order.paymentMethod} />}
           {canReturn && <Btn href={`/account/orders/${order.id}/return`} icon={<RotateCcw size={18} />}>Request return</Btn>}
         </div>
       </section>
+
+      {packageSlot}
 
       <section className="mk-acct-card" aria-labelledby="mk-od-items">
         <h2 id="mk-od-items" className="mk-acct-h2">Items ({order.items.length})</h2>

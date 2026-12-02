@@ -56,6 +56,7 @@ export const ANY = {
   'src/app/api/account/orders/[id]/return/route.ts': "the customer's own order; a seller's order is refused with the seller's contact",
   'src/app/api/account/orders/[id]/invoice/route.ts': "the customer's own order; a seller's invoice only once delivered",
   'src/app/api/account/orders/[id]/package/route.ts': "the customer's own seller package and the other packages of their checkout",
+  'src/app/(shop)/checkout/placed/[checkoutId]/page.tsx': "the orders of one checkout by the browser's own key: codes, totals and sellers only, never the customer",
   'src/app/api/track/cancel/route.ts': "a guest cancels a seller's order by exact code and whole phone; house orders answer as unknown",
   'src/lib/return-eligibility.ts': 'decides for the order it is given',
   'src/lib/review-eligibility.ts': "the customer's own delivered orders",
