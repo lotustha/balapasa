@@ -113,6 +113,28 @@ function diff(a, b, path, out) {
   if (JSON.stringify(a) !== JSON.stringify(b)) out.push(`${path}: ${show(a)} → ${show(b)}`)
 }
 
+/** The order columns vendor selling adds, null on every house order for the whole plan. */
+const PACKAGE_COLUMNS = ['shopId', 'checkoutId', 'packageNo', 'packageCount']
+const isOrderRow = v => Boolean(v) && typeof v === 'object' && !Array.isArray(v) && 'paymentMethod' in v && 'createdAt' in v
+
+/**
+ * Some staff answers are the whole order row (GET /api/admin/orders/[id], the admin PATCH). Such an
+ * answer gains the package columns with the schema. While a column is null there it is information,
+ * like on a row read from the database; the after scenario is returned without it. The checkout's
+ * own answer is built by hand, is not an order row, and stays strict.
+ */
+function rowAnswerColumns(sa, sb, path, out) {
+  if (!isOrderRow(sa.answer) || !isOrderRow(sb.answer)) return sb
+  const gained = PACKAGE_COLUMNS.filter(k => !(k in sa.answer) && k in sb.answer && sb.answer[k] === null)
+  if (!gained.length) return sb
+  for (const k of gained) out.push(`info: ${path}.answer.${k}: a new column, null`)
+  const answer = Object.fromEntries(Object.entries(sb.answer).filter(([k]) => !gained.includes(k)))
+  const keys = Array.isArray(sb.keys) && Array.isArray(sa.keys)
+    ? sb.keys.filter(k => !(gained.includes(k) && !sa.keys.includes(k)))
+    : sb.keys
+  return { ...sb, answer, keys }
+}
+
 /**
  * Every difference between two records, one line each, naming its scenario. Lines that start
  * "info:" are not differences: a column a later task adds that is still null on a house row.
@@ -124,7 +146,7 @@ export function compareRecords(before, after) {
   const sa = byName(a), sb = byName(b)
   for (const [name, s] of sa) {
     if (!sb.has(name)) { out.push(`scenario ${name}: missing from the after run`); continue }
-    diff(s, sb.get(name), `scenario ${name}`, out)
+    diff(s, rowAnswerColumns(s, sb.get(name), `scenario ${name}`, out), `scenario ${name}`, out)
   }
   for (const name of sb.keys()) if (!sa.has(name)) out.push(`scenario ${name}: new in the after run`)
   return out

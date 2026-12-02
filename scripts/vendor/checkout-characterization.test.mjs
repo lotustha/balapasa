@@ -105,6 +105,24 @@ test('an added key on the answer is reported as a difference', () => {
   assert.ok(diffs.every(d => !d.startsWith('info:')))
 })
 
+test('an answer that is a whole order row gains the four package columns as information while they are null', () => {
+  const row = { id: ORDER, orderCode: 'DZ1543697949-0042', paymentMethod: 'COD', createdAt: '2026-12-02T10:11:12.345Z', total: 549 }
+  const before = raw({ keys: Object.keys(row).sort(), answer: { ...row } })
+  const added = { shopId: null, checkoutId: null, packageNo: null, packageCount: null }
+  const after = raw({ keys: [...Object.keys(row), ...Object.keys(added)].sort(), answer: { ...row, ...added } })
+  const lines = compareRecords(before, after)
+  assert.equal(lines.length, 4, lines.join('\n'))
+  assert.ok(lines.every(l => l.startsWith('info:')), lines.join('\n'))
+
+  // A value, another key, or the same key on an answer that is not an order row stays a difference.
+  const set = raw({ keys: after.scenarios[0].keys, answer: { ...row, ...added, shopId: 'shop-1' } })
+  assert.ok(compareRecords(before, set).some(l => !l.startsWith('info:') && /shopId/.test(l)))
+  const other = raw({ keys: [...Object.keys(row), 'vendorId'].sort(), answer: { ...row, vendorId: null } })
+  assert.ok(compareRecords(before, other).some(l => !l.startsWith('info:') && /vendorId/.test(l)))
+  const placed = raw({ keys: ['magicLinkToken', 'orderCode', 'orderId', 'shopId', 'status'], answer: { ...raw().scenarios[0].answer, shopId: null } })
+  assert.ok(compareRecords(raw(), placed).some(l => !l.startsWith('info:') && /shopId/.test(l)), 'the checkout answer must not grow')
+})
+
 test('a new column that is null on the order row is listed as information, and one that is not null is a difference', () => {
   const nulls = raw()
   Object.assign(nulls.scenarios[0].orders[0], { shopId: null, checkoutId: null, packageNo: null })
