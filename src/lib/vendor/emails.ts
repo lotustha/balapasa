@@ -7,6 +7,7 @@ import { sendEmailLogged } from '@/lib/email'
 import { getSetting } from '@/lib/appSettings'
 import { getSiteSettings } from '@/lib/site-settings'
 import { createVerifyEmailToken, verifyEmailUrl } from '@/lib/magic-link'
+import { blacklistEmail, reviewAnswerEmail, type BlacklistKind } from '@/lib/catalog/blacklist'
 
 interface Notice { event: string; to: string | null | undefined; subject: string; lines: string[]; cta?: { label: string; path: string } }
 
@@ -72,4 +73,19 @@ export async function sendInviteEmail(invite: { email: string; vendorName: strin
     lines: [`${invite.inviterName} invited you to work on ${invite.vendorName}.`, `Your access: ${invite.roles}.`, 'The link works for 7 days and only for this email address.'],
     cta: { label: 'Accept invite', path: `/invite/${invite.token}` },
   })
+}
+
+/**
+ * A product block, shop ban or seller ban, or its lift, to the vendor owner. The parameters
+ * carry the vendor note only: the admin's private note cannot reach a vendor email.
+ */
+export async function sendBlacklistEmail(to: string, m: { kind: BlacklistKind; names: string[]; reason: string; vendorNote: string | null; lifted: boolean; stillHiddenBecause?: string | null }): Promise<void> {
+  const { subject, lines } = blacklistEmail(m)
+  await send({ event: m.lifted ? 'vendor-blacklist-lift' : 'vendor-blacklist', to, subject, lines, cta: { label: 'Open your seller panel', path: '/vendor' } })
+}
+
+/** "Keep the block": the admin's answer to a review request. */
+export async function sendReviewAnswerEmail(to: string, m: { kind: BlacklistKind; names: string[]; answer: string }): Promise<void> {
+  const { subject, lines } = reviewAnswerEmail(m)
+  await send({ event: 'vendor-blacklist-review-answer', to, subject, lines, cta: { label: 'Open your seller panel', path: '/vendor' } })
 }

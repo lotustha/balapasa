@@ -591,3 +591,71 @@ test('the Daraz copy applies the blocks to every product it inserts', () => {
   // The admin routes use the same statement.
   assert.match(src('src/lib/catalog/blacklist-store.ts'), /\$executeRawUnsafe\(APPLY_BLOCKS_SQL, productIds\)/)
 })
+
+// ── The admin API (Task 6) ───────────────────────────────────────────────────
+
+const API_DIR = 'src/app/api/admin/blacklist'
+const apiRoutes = () => walk(API_DIR).filter(p => p.endsWith('/route.ts'))
+
+test('every blacklist route is for admins only', async () => {
+  const routes = apiRoutes()
+  for (const f of ['route.ts', 'products/route.ts', 'products/lift/route.ts', 'keep/route.ts', 'open-orders/route.ts']) {
+    assert.ok(routes.includes(`${API_DIR}/${f}`), `missing ${API_DIR}/${f}`)
+  }
+  for (const path of routes) {
+    const text = src(path)
+    const handlers = [...text.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)\b/g)].length
+    assert.ok(handlers > 0, `${path} has no handler`)
+    assert.equal([...text.matchAll(/await requireRole\('ADMIN'\)/g)].length, handlers, `${path}: every handler starts with requireRole('ADMIN')`)
+  }
+  const { apiMinRole, pageMinRole } = await import('../admin-access.ts')
+  assert.equal(apiMinRole('/api/admin/blacklist'), 'ADMIN')
+  assert.equal(apiMinRole('/api/admin/blacklist/products'), 'ADMIN')
+  assert.equal(apiMinRole('/api/admin/blacklist/products/lift'), 'ADMIN')
+  assert.equal(pageMinRole('/admin/blacklist'), 'ADMIN')
+  assert.equal(pageMinRole('/admin/blacklist/x'), 'ADMIN')
+})
+
+test('every blacklist write revalidates the storefront', () => {
+  for (const path of apiRoutes()) {
+    const text = src(path)
+    if (!/export async function POST\b/.test(text)) continue
+    const post = body(text, 'POST')
+    assert.match(post, /revalidatePath\('\/', 'layout'\)/, `${path} does not revalidate`)
+  }
+})
+
+test('no blacklist file talks to Daraz', () => {
+  for (const path of [...apiRoutes(), 'src/lib/catalog/blacklist-store.ts', 'src/lib/catalog/blacklist.ts']) {
+    const text = src(path)
+    assert.doesNotMatch(text, /darazPost|\/product\/|mirror-/, `${path} names a Daraz write`)
+  }
+})
+
+test('the blacklist email cannot carry the private note', () => {
+  const emails = src('src/lib/vendor/emails.ts')
+  for (const name of ['sendBlacklistEmail', 'sendReviewAnswerEmail']) {
+    const sig = new RegExp(`export async function ${name}\\(([^)]*)\\)`).exec(emails)?.[1]
+    assert.ok(sig, `no ${name}`)
+    assert.doesNotMatch(sig, /\bnote\b/, `${name} takes a note`)
+    assert.doesNotMatch(body(emails, name), /\.note\b/, `${name} reads a note`)
+  }
+  // The routes hand the emails the vendor note only.
+  for (const path of apiRoutes()) assert.doesNotMatch(src(path), /note: (input|v)\.note\b/, `${path} passes the private note on`)
+})
+
+test('keep the block answers the request and lifting answers it too', () => {
+  const store = src('src/lib/catalog/blacklist-store.ts')
+  assert.match(body(store, 'keepBlock'), /SET review_answered_at = \$1, review_answered_by = \$2, review_answer = \$3/)
+  assert.match(inner(store, 'liftRows'), /review_answered_at = CASE WHEN review_requested_at > coalesce\(review_answered_at, 'epoch'::timestamp\) THEN \$1/)
+  for (const [fn, table] of [['liftProductBlocks', 'product_blocks'], ['liftShopBan', 'shop_bans'], ['liftSellerBan', 'vendor_bans']]) {
+    assert.match(body(store, fn), new RegExp(`liftRows\\(tx, '${table}'`), `${fn} does not lift through liftRows`)
+  }
+  // House products email no one: the vendor's email is never the platform's.
+  assert.match(inner(store, 'vendorEmailOf'), /if \(!v \|\| v\.isPlatform\) return null/)
+  // The keep route answers 409 when nothing is open, and emails the answer through sendReviewAnswerEmail.
+  const keep = src(`${API_DIR}/keep/route.ts`)
+  assert.match(keep, /keepBlock\(/)
+  assert.match(keep, /sendReviewAnswerEmail\(/)
+  assert.match(keep, /There is no open review request\./)
+})

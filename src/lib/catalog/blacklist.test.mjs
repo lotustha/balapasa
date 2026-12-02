@@ -369,3 +369,25 @@ test('blacklist.ts has no value import line', () => {
   for (const line of code.split('\n').filter(l => /^\s*import\s/.test(l))) assert.match(line, /^\s*import\s+type\s/)
   assert.doesNotMatch(code, /\brequire\(|\bimport\(/)
 })
+
+test('the blacklist email: spec subjects, the vendor line, up to 20 names', async () => {
+  const { blacklistEmail, reviewAnswerEmail } = await import('./blacklist.ts')
+  const one = blacklistEmail({ kind: 'product', names: ['SEED Kettle'], reason: 'unsafe', vendorNote: 'Remove the listing.', lifted: false })
+  assert.equal(one.subject, 'A product was blocked on Bala Pasa')
+  assert.deepEqual(one.lines, ['SEED Kettle', vendorBlockLine('product', 'unsafe', 'Remove the listing.')])
+  const many = Array.from({ length: 23 }, (_, i) => `SEED Item ${i + 1}`)
+  const bulk = blacklistEmail({ kind: 'product', names: many, reason: 'other', vendorNote: null, lifted: false })
+  assert.equal(bulk.subject, '23 products were blocked on Bala Pasa')
+  assert.equal(bulk.lines[0], `${many.slice(0, 20).join(', ')} and 3 more`)
+  assert.equal(blacklistEmail({ kind: 'shop', names: ['SEED Shop'], reason: 'fraud', vendorNote: null, lifted: false }).subject, 'Your shop SEED Shop was banned on Bala Pasa')
+  assert.equal(blacklistEmail({ kind: 'seller', names: ['SEED Seller'], reason: 'fraud', vendorNote: null, lifted: false }).subject, 'Your seller account was closed on Bala Pasa')
+  // A lift uses liftEmail; several products are counted in the subject and named in the body.
+  const lift = blacklistEmail({ kind: 'product', names: ['SEED Kettle'], reason: 'unsafe', vendorNote: null, lifted: true })
+  assert.deepEqual(lift, { subject: 'The block on SEED Kettle was lifted', lines: ['SEED Kettle', LIFT_BODY] })
+  const lifts = blacklistEmail({ kind: 'product', names: ['A', 'B'], reason: 'unsafe', vendorNote: null, lifted: true })
+  assert.equal(lifts.subject, 'The block on 2 products was lifted')
+  const shopLift = blacklistEmail({ kind: 'shop', names: ['SEED Shop'], reason: 'fraud', vendorNote: null, lifted: true, stillHiddenBecause: 'This shop is paused.' })
+  assert.deepEqual(shopLift.lines, ['SEED Shop', `${LIFT_BODY} This shop is paused.`])
+  assert.deepEqual(reviewAnswerEmail({ kind: 'product', names: ['SEED Kettle'], answer: 'The item is still unsafe.' }),
+    { subject: 'About your review request on Bala Pasa', lines: ['SEED Kettle', `${REVIEW_KEPT_LINE} The item is still unsafe.`] })
+})

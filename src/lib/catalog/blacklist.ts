@@ -389,6 +389,40 @@ export function liftEmail(kind: BlacklistKind, name: string, stillHiddenBecause:
   return { subject, body: stillHiddenBecause ? `${LIFT_BODY} ${stillHiddenBecause}` : LIFT_BODY }
 }
 
+const EMAIL_NAMES_MAX = 20
+
+/** Up to 20 names, then "and N more". */
+function namesLine(names: string[]): string {
+  const shown = names.slice(0, EMAIL_NAMES_MAX).join(', ')
+  return names.length > EMAIL_NAMES_MAX ? `${shown} and ${names.length - EMAIL_NAMES_MAX} more` : shown
+}
+
+/**
+ * The block or lift email to a vendor owner. It takes the vendor note only: the private note
+ * has no way in. One product keeps the spec's subject; several are counted in it.
+ */
+export function blacklistEmail(m: {
+  kind: BlacklistKind; names: string[]; reason: string; vendorNote: string | null; lifted: boolean; stillHiddenBecause?: string | null
+}): { subject: string; lines: string[] } {
+  const single = m.names.length === 1
+  if (m.lifted) {
+    const name = m.kind === 'product' && !single ? `${m.names.length} products` : m.names[0] ?? ''
+    const e = liftEmail(m.kind, name, m.stillHiddenBecause ?? null)
+    return { subject: e.subject, lines: [namesLine(m.names), e.body] }
+  }
+  const subject = m.kind === 'product'
+    ? single ? 'A product was blocked on Bala Pasa' : `${m.names.length} products were blocked on Bala Pasa`
+    : m.kind === 'shop'
+      ? `Your shop ${m.names[0] ?? ''} was banned on Bala Pasa`
+      : 'Your seller account was closed on Bala Pasa'
+  return { subject, lines: [namesLine(m.names), vendorBlockLine(m.kind, m.reason, m.vendorNote)] }
+}
+
+/** "Keep the block": the answer to a review request. */
+export function reviewAnswerEmail(m: { kind: BlacklistKind; names: string[]; answer: string }): { subject: string; lines: string[] } {
+  return { subject: 'About your review request on Bala Pasa', lines: [namesLine(m.names), `${REVIEW_KEPT_LINE} ${m.answer}`] }
+}
+
 // ── Lifting a seller ban ─────────────────────────────────────────────────────
 
 /**

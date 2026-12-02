@@ -428,14 +428,17 @@ const TABLE: Record<BlacklistKind, 'product_blocks' | 'shop_bans' | 'vendor_bans
   product: 'product_blocks', shop: 'shop_bans', seller: 'vendor_bans',
 }
 
-/** The email of the vendor's first owner, or the vendor's own email when it has no owner with one. */
+/**
+ * The email of the vendor's first owner, or the vendor's own email when it has no owner with one.
+ * None for the platform vendor: house products email no one.
+ */
 async function vendorEmailOf(vendorId: string | null): Promise<string | null> {
   if (!vendorId) return null
   const v = await prisma.vendor.findUnique({
     where: { id: vendorId },
-    select: { email: true, members: { where: { isOwner: true }, orderBy: { createdAt: 'asc' }, select: { profileId: true }, take: 1 } },
+    select: { email: true, isPlatform: true, members: { where: { isOwner: true }, orderBy: { createdAt: 'asc' }, select: { profileId: true }, take: 1 } },
   })
-  if (!v) return null
+  if (!v || v.isPlatform) return null
   const owner = v.members[0] ? await prisma.profile.findUnique({ where: { id: v.members[0].profileId }, select: { email: true } }) : null
   return owner?.email || v.email || null
 }
@@ -485,6 +488,42 @@ export async function keepBlock(kind: BlacklistKind, id: string, answer: string,
   ))
   if (n === 0) return { status: 409, error: 'There is no open review request to answer.' }
   return { ok: true, vendorEmail: await vendorEmailOf(entry.vendorId), names: [entry.name] }
+}
+
+/**
+ * Who to email about these product blocks: one notice per vendor owner, with the product names in
+ * the order given. House products (the platform vendor's) and products with no shop email no one.
+ * Blocks with a different reason or vendor note go in separate notices. The private note is not read.
+ */
+export async function productNotices(blockIds: string[]):
+  Promise<{ to: string; names: string[]; reason: string; vendorNote: string | null }[]> {
+  if (blockIds.length === 0) return []
+  const [entries, blocks] = await Promise.all([
+    entriesOf('product', blockIds),
+    prisma.productBlock.findMany({ where: { id: { in: blockIds } }, select: { id: true, reason: true, vendorNote: true } }),
+  ])
+  const vendorIds = [...new Set(entries.map(e => e.vendorId).filter((x): x is string => !!x))]
+  const sellers = vendorIds.length
+    ? new Set((await prisma.vendor.findMany({ where: { id: { in: vendorIds }, isPlatform: false }, select: { id: true } })).map(v => v.id))
+    : new Set<string>()
+  const entryById = new Map(entries.map(e => [e.id, e]))
+  const blockById = new Map(blocks.map(b => [b.id, b]))
+  const groups = new Map<string, { vendorId: string; names: string[]; reason: string; vendorNote: string | null }>()
+  for (const id of blockIds) {
+    const e = entryById.get(id)
+    const b = blockById.get(id)
+    if (!e || !b || !e.vendorId || !sellers.has(e.vendorId)) continue
+    const key = JSON.stringify([e.vendorId, b.reason, b.vendorNote])
+    const g = groups.get(key) ?? { vendorId: e.vendorId, names: [], reason: b.reason, vendorNote: b.vendorNote }
+    g.names.push(e.name)
+    groups.set(key, g)
+  }
+  const out: { to: string; names: string[]; reason: string; vendorNote: string | null }[] = []
+  for (const g of groups.values()) {
+    const to = await vendorEmailOf(g.vendorId)
+    if (to) out.push({ to, names: g.names, reason: g.reason, vendorNote: g.vendorNote })
+  }
+  return out
 }
 
 /** The start of today in Nepal (UTC+5:45), for the per-vendor daily count. */
