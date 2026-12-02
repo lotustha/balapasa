@@ -75,11 +75,14 @@ export const SQL = {
 
   // Distinct delivered orders, not units: one order of 50 is one, and an order nobody accepted at
   // the door is none. (/api/products/trending is not a model: it counts every order row.)
+  // House orders only: a seller's hand-entered "delivered" is not proof (Task 29 lets a
+  // courier-proven delivery in).
   sales: `
   SELECT oi.product_id, COUNT(DISTINCT o.id)::int AS orders
     FROM order_items oi
     JOIN orders o ON o.id = oi.order_id
    WHERE o.status = 'DELIVERED' AND o.created_at >= $1::timestamp
+     AND o.shop_id IS NULL
    GROUP BY oi.product_id`,
 
   writeScores: `

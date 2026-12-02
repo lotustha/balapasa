@@ -7,6 +7,7 @@ import { aggregateOrderPackage } from '@/lib/order-package'
 import { notifyDeliveryDispatched } from '@/lib/notify-delivery-dispatched'
 import { computeOrderTotal } from '@/lib/order-total'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -22,8 +23,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params
   const provider = req.nextUrl.searchParams.get('provider') ?? 'PATHAO'
   try {
+    // any-order: a seller's order is refused just below; it is never booked on the platform's courier
     const order = await prisma.order.findUnique({ where: { id } })
     if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
+    const refused = vendorOrderRefusal(order)
+    if (refused) return refused
 
     if (provider === 'PICKNDROP') {
       const cfg = await getPicknDropConfig()
@@ -63,8 +67,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const body = await req.json()
     const { type, sid, serviceOptionId, trackingNumber, trackingUrl, deliveryCharge, notes } = body
 
+    // any-order: a seller's order is refused just below; it is never booked on the platform's courier
     const order = await prisma.order.findUnique({ where: { id } })
     if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
+    const refused = vendorOrderRefusal(order)
+    if (refused) return refused
 
     // The customer's delivery was free (free-delivery mode/product/threshold, or
     // store pickup) ⇒ they were charged 0 at checkout. Assigning a courier is a
@@ -106,7 +113,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const pathaoCharge = deliveryIsFree ? 0 : (deliveryCharge ?? d.charge ?? 0)
       const pathaoTotal  = await computeOrderTotal(order, pathaoCharge)
       const updated = await prisma.order.update({
-        where: { id },
+        where: { id, ...HOUSE_ORDER },
         data: {
           status:         'CONFIRMED',
           pathaoOrderId:  String(d.order_id  ?? ''),          // display tracking ID e.g. "4LHV8CX"
@@ -149,7 +156,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         ?? (await resolveBranchForAddress(addressAtoms(order.address, order.city))).branch?.branch_name
         ?? cityToDistrict(order.city)
 
-      const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id } })
+      const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER } })
       const itemSummary = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
 
       // Aggregate package dimensions from item products. Admin body overrides
@@ -198,7 +205,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       })
 
       const updated = await prisma.order.update({
-        where: { id },
+        where: { id, ...HOUSE_ORDER },
         data: {
           status:           'CONFIRMED',
           shippingProvider: 'PICKNDROP',
@@ -229,7 +236,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const manualCharge = deliveryIsFree ? 0 : (deliveryCharge ?? 0)
       const manualTotal  = await computeOrderTotal(order, manualCharge)
       const updated = await prisma.order.update({
-        where: { id },
+        where: { id, ...HOUSE_ORDER },
         data: {
           status:         'CONFIRMED',
           pathaoOrderId:  trackingNumber ?? null,

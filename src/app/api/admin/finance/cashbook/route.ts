@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -13,7 +14,7 @@ export async function GET(req: NextRequest) {
   try {
     const [orders, expenses] = await Promise.all([
       prisma.order.findMany({
-        where: { paymentStatus: 'PAID', createdAt: { gte: from, lte: to } },
+        where: { paymentStatus: 'PAID', createdAt: { gte: from, lte: to }, ...HOUSE_ORDER },
         select: { id: true, name: true, total: true, paymentMethod: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
       }),

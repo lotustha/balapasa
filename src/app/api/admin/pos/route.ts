@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isPlatformProduct, SELLER_PRODUCT_NOT_SOLD_HERE } from '@/lib/catalog/shop-state'
 import { TILL_BLOCKED } from '@/lib/catalog/blacklist'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 interface POSItem { id: string; name: string; price: number; quantity: number; image?: string }
 
@@ -34,8 +35,10 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: TILL_BLOCKED }, { status: 409 })
     }
 
+    // A till sale is a house order, and stays one.
     const order = await prisma.order.create({
       data: {
+        ...HOUSE_ORDER,
         source: 'POS',
         name:    customerName  ?? 'Walk-in Customer',
         phone:   customerPhone ?? '0000000000',

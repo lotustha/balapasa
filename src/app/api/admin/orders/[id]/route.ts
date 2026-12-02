@@ -13,10 +13,18 @@ import { awardLoyaltyForOrder } from '@/lib/loyalty'
 import { rewardReferralForOrder } from '@/lib/referral'
 import { requireRole } from '@/lib/auth'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
+
+// A seller's order is neither read nor moved here: every handler refuses an order with a shop
+// (vendor orders are read under Vendors, Orders, which is ADMIN only).
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
   try {
+    // any-order: reads only the shop, to refuse a seller's order before anything changes
+    const head = await prisma.order.findUnique({ where: { id }, select: { shopId: true } })
+    const refused = vendorOrderRefusal(head)
+    if (refused) return refused
     const body = await req.json()
     const data: Record<string, unknown> = {}
     const allowed = ['status','paymentStatus','notes','name','phone','email',
@@ -25,6 +33,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     for (const key of allowed) {
       if (body[key] !== undefined) data[key] = body[key] === '' ? null : body[key]
     }
+    // any-order: refused above for an order with a shop
     const order = await prisma.order.update({
       where: { id }, data,
       include: { items: true },
@@ -188,13 +197,17 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
   try {
+    // any-order: reads the order to refuse one with a shop just below, before anything is answered
     const order = await prisma.order.findUnique({
       where: { id },
       include: { items: true },
     })
     if (!order) return Response.json({ error: 'Not found' }, { status: 404 })
+    const refused = vendorOrderRefusal(order)
+    if (refused) return refused
     // Carrier/admin status timeline — the granular logistics sub-states
     // (pickup, hub, out-for-delivery, …) that roll up to order.status.
+    // any-order: the order was refused above when it has a shop
     const timeline = await prisma.orderStatusLog.findMany({
       where:   { orderId: id },
       orderBy: { createdAt: 'asc' },
@@ -222,10 +235,15 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if ('error' in guard) return guard.error
   const { id } = await ctx.params
   try {
+    // any-order: reads only the shop, to refuse a seller's order before anything changes
+    const head = await prisma.order.findUnique({ where: { id }, select: { shopId: true } })
+    const refused = vendorOrderRefusal(head)
+    if (refused) return refused
+    // any-order: the order was refused above when it has a shop (status logs have no relation)
     await prisma.$transaction([
       prisma.orderStatusLog.deleteMany({ where: { orderId: id } }),
-      prisma.orderItem.deleteMany({ where: { orderId: id } }),
-      prisma.order.delete({ where: { id } }),
+      prisma.orderItem.deleteMany({ where: { orderId: id, order: HOUSE_ORDER } }),
+      prisma.order.delete({ where: { id, ...HOUSE_ORDER } }),
     ])
     return Response.json({ success: true })
   } catch (e) {

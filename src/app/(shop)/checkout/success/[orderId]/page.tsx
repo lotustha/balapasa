@@ -6,6 +6,7 @@ import type { Metadata } from 'next'
 import { prisma } from '@/lib/prisma'
 import { formatPrice } from '@/lib/utils'
 import { verifyMagicToken } from '@/lib/magic-link'
+import { getCurrentUser } from '@/lib/auth'
 import { getActiveTheme } from '@/lib/theme/server'
 import { Btn, Notice, OutcomeCard } from '@/components/market/ui'
 import SummaryCard, { type SummaryRow } from '@/components/market/SummaryCard'
@@ -40,6 +41,13 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
 
   const order = await fetchOrder(orderId)
   if (!order) notFound()
+  // A seller's order shows its customer's name, address and email to the signed-in owner only.
+  // Anyone else is sent away: to the placed page once it exists (Task 15), until then not found.
+  // A house order is not touched: the session is read only for an order with a shop.
+  if (order.shopId != null) {
+    const viewer = await getCurrentUser()
+    if (!viewer || !order.userId || viewer.sub !== order.userId) notFound()
+  }
 
   // Validate the claim token (if any) — only show signup card when token is valid
   // and matches the order's email.

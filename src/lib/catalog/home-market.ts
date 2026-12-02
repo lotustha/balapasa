@@ -154,7 +154,7 @@ export async function trendingRows(scope: ShopScope): Promise<{ now: Date; rows:
       SELECT oi.product_id, SUM(oi.quantity) AS qty
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
-      WHERE o.created_at >= ${day7ago}
+      WHERE o.created_at >= ${day7ago} AND o.shop_id IS NULL
       GROUP BY oi.product_id
     `,
 
@@ -162,15 +162,17 @@ export async function trendingRows(scope: ShopScope): Promise<{ now: Date; rows:
       SELECT oi.product_id, SUM(oi.quantity) AS qty
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
-      WHERE o.created_at >= ${day30ago}
+      WHERE o.created_at >= ${day30ago} AND o.shop_id IS NULL
       GROUP BY oi.product_id
     `,
 
     // All-time sales — needed for conversion rate
     prisma.$queryRaw<{ product_id: string; qty: bigint }[]>`
-      SELECT product_id, SUM(quantity) AS qty
-      FROM order_items
-      GROUP BY product_id
+      SELECT oi.product_id, SUM(oi.quantity) AS qty
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      WHERE o.shop_id IS NULL
+      GROUP BY oi.product_id
     `,
   ])
 
@@ -245,6 +247,8 @@ export async function topCategories(scope: ShopScope, limit: number): Promise<To
     FROM categories c
     LEFT JOIN products p ON p.category_id = c.id
     LEFT JOIN order_items oi ON oi.product_id = p.id
+      -- House sales only. The lines of a seller's order are not the platform's sales.
+      AND EXISTS (SELECT 1 FROM orders h WHERE h.id = oi.order_id AND h.shop_id IS NULL)
     LEFT JOIN orders o ON o.id = oi.order_id
       AND o.created_at >= ${weekAgo}
     GROUP BY c.id, c.name, c.slug, c.color, c.icon, c.image

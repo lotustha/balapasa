@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { restoreStockForReturn } from '@/lib/restore-stock'
 import { notifyReturnState } from '@/lib/notify-return-state'
+import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
 // Allowed FSM transitions for admin. Skipping states (REQUESTED → REFUNDED)
 // is rejected so the inventory + refund side-effects fire in the right order.
@@ -24,10 +25,13 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   if (!rr) return Response.json({ error: 'Not found' }, { status: 404 })
 
   // Hydrate order + items so the admin detail page has everything in one fetch.
+  // any-order: reads the order to refuse a return on a seller's order just below
   const order = await prisma.order.findUnique({
     where:  { id: rr.orderId },
     include: { items: { select: { id: true, name: true, image: true, quantity: true, price: true } } },
   })
+  const refused = vendorOrderRefusal(order)
+  if (refused) return refused
 
   return Response.json({
     ...rr,
@@ -52,6 +56,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
   const rr = await prisma.returnRequest.findUnique({ where: { id } })
   if (!rr) return Response.json({ error: 'Not found' }, { status: 404 })
+  // any-order: reads only the shop, to refuse a return on a seller's order before anything changes
+  const head = await prisma.order.findUnique({ where: { id: rr.orderId }, select: { shopId: true } })
+  const refused = vendorOrderRefusal(head)
+  if (refused) return refused
 
   const allowed = TRANSITIONS[rr.status]
   if (!allowed || !allowed.has(target)) {
@@ -66,7 +74,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (creditRefund) {
     creditUserId = rr.userId
     if (!creditUserId) {
-      const o = await prisma.order.findUnique({ where: { id: rr.orderId }, select: { userId: true } })
+      const o = await prisma.order.findUnique({ where: { id: rr.orderId, ...HOUSE_ORDER }, select: { userId: true } })
       creditUserId = o?.userId ?? null
     }
     if (!creditUserId) {
@@ -91,7 +99,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const u = await tx.returnRequest.update({ where: { id: rr.id }, data })
     if (target === 'REFUNDED') {
       await tx.order.update({
-        where: { id: rr.orderId },
+        where: { id: rr.orderId, ...HOUSE_ORDER },
         data:  { paymentStatus: 'REFUNDED' },
       })
       // Issue the refund as store credit, atomically with the refund itself.
@@ -112,6 +120,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         })
       }
     }
+    // any-order: the order was refused above when it has a shop
     await tx.orderStatusLog.create({
       data: {
         orderId:   rr.orderId,

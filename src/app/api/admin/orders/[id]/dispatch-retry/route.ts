@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { createPndOrder, resolveBranchForAddress, addressAtoms, cityToDistrict } from '@/lib/pickndrop'
 import { notifyDeliveryDispatched } from '@/lib/notify-delivery-dispatched'
+import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
 // Admin-only: re-runs the Pick & Drop create_order call for an order whose
 // initial dispatch failed (sentinel "PND_DISPATCH_FAILED:" is written into
@@ -24,11 +25,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = (await req.json().catch(() => ({}))) as { destinationBranch?: string }
   const explicitBranch = (body.destinationBranch ?? '').trim()
 
+  // any-order: a seller's order is refused just below; it is never sent to the platform's courier
   const order = await prisma.order.findUnique({
     where: { id },
     include: { items: { select: { name: true, quantity: true } } },
   })
   if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
+  const refused = vendorOrderRefusal(order)
+  if (refused) return refused
 
   if (order.shippingProvider !== 'PICKNDROP') {
     return Response.json({ error: 'Order is not assigned to Pick & Drop' }, { status: 400 })
@@ -80,7 +84,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       .trim() || null
 
     await prisma.order.update({
-      where: { id: order.id },
+      where: { id: order.id, ...HOUSE_ORDER },
       data: {
         pndOrderId:  result.trackingId,
         trackingUrl: result.trackingUrl,

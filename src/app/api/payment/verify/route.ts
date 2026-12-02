@@ -3,8 +3,24 @@ import { prisma } from '@/lib/prisma'
 import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payment'
 import { notifyPaymentReceipt } from '@/lib/notify-payment-receipt'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { HOUSE_ORDER, VENDOR_ORDER_COD_ONLY } from '@/lib/vendor-orders/house'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+
+// A seller's order is paid in cash on delivery and never online. A reference that is such an
+// order is refused before any gateway is asked; a house order and a reference that is no order
+// at all go on exactly as before.
+async function isSellerOrder(id: unknown): Promise<boolean> {
+  if (typeof id !== 'string' || !id) return false
+  try {
+    // any-order: reads only the shop, to refuse a seller's order
+    const head = await prisma.order.findUnique({ where: { id }, select: { shopId: true } })
+    return head?.shopId != null
+  } catch {
+    return false
+  }
+}
+const codOnly = () => Response.json({ error: VENDOR_ORDER_COD_ONLY }, { status: 400 })
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -30,6 +46,7 @@ export async function GET(req: NextRequest) {
     if (status !== 'COMPLETE') {
       return Response.redirect(new URL(`/checkout/failed?reason=${status}`, APP_URL))
     }
+    if (await isSellerOrder(transaction_uuid)) return codOnly()
 
     // Step 3: Double-verify with eSewa's status API (don't trust callback alone)
     let statusCheck: { status: string; ref_id?: string } = { status: 'UNKNOWN' }
@@ -50,7 +67,7 @@ export async function GET(req: NextRequest) {
     const esewaTxn = transaction_code ?? statusCheck.ref_id ?? transaction_uuid
     try {
       await prisma.order.update({
-        where: { id: transaction_uuid },
+        where: { id: transaction_uuid, ...HOUSE_ORDER },
         data: {
           paymentStatus: 'PAID',
           transactionId: esewaTxn,
@@ -80,6 +97,7 @@ export async function GET(req: NextRequest) {
     if (callbackStatus === 'User canceled') {
       return Response.redirect(new URL('/checkout/failed?reason=user_canceled', APP_URL))
     }
+    if (await isSellerOrder(purchaseOrderId)) return codOnly()
 
     // Step 2: Call Khalti Lookup API — ONLY 'Completed' is success
     let lookup: { status: string; transaction_id?: string; total_amount?: number }
@@ -100,7 +118,7 @@ export async function GET(req: NextRequest) {
     try {
       if (purchaseOrderId) {
         await prisma.order.update({
-          where: { id: purchaseOrderId },
+          where: { id: purchaseOrderId, ...HOUSE_ORDER },
           data: {
             paymentStatus: 'PAID',
             transactionId: khaltiTxn,

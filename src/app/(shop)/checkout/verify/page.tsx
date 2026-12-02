@@ -4,11 +4,26 @@ import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payme
 import { markInvoicePaid } from '@/lib/billing'
 import { pushOrderEvent } from '@/lib/push'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 function sp(v: string | string[] | undefined): string {
   return Array.isArray(v) ? v[0] ?? '' : v ?? ''
+}
+
+// A seller's order (shopId set) is paid in cash on delivery and never online: a reference that
+// is one is sent to the failed page before any gateway is asked. Subscriptions and house orders
+// go on exactly as before.
+async function isSellerOrder(id: unknown): Promise<boolean> {
+  if (typeof id !== 'string' || !id) return false
+  try {
+    // any-order: reads only the shop, to refuse a seller's order
+    const head = await prisma.order.findUnique({ where: { id }, select: { shopId: true } })
+    return head?.shopId != null
+  } catch {
+    return false
+  }
 }
 
 export default async function CheckoutVerifyPage({
@@ -33,6 +48,7 @@ export default async function CheckoutVerifyPage({
     const { transaction_uuid, total_amount, status, transaction_code } = decoded
 
     if (status !== 'COMPLETE') redirect(`/checkout/failed?reason=${status}`)
+    if (!isSub && await isSellerOrder(transaction_uuid)) redirect('/checkout/failed?reason=cod_only')
 
     // Double-check with eSewa status API
     let statusCheck: { status: string; ref_id?: string } = { status: 'UNKNOWN' }
@@ -55,7 +71,7 @@ export default async function CheckoutVerifyPage({
     // ── Order ──
     try {
       const order = await prisma.order.update({
-        where: { id: transaction_uuid },
+        where: { id: transaction_uuid, ...HOUSE_ORDER },
         data: { paymentStatus: 'PAID', transactionId: txn },
       })
       pushOrderEvent({
@@ -79,6 +95,7 @@ export default async function CheckoutVerifyPage({
 
     if (!pidx) redirect('/checkout/failed?reason=missing_pidx')
     if (callbackStatus === 'User canceled') redirect('/checkout/failed?reason=user_canceled')
+    if (!isSub && await isSellerOrder(purchaseOrderId)) redirect('/checkout/failed?reason=cod_only')
 
     let lookup: { status: string; transaction_id?: string }
     try { lookup = await khaltiLookup(pidx) }
@@ -101,7 +118,7 @@ export default async function CheckoutVerifyPage({
     try {
       if (purchaseOrderId) {
         const order = await prisma.order.update({
-          where: { id: purchaseOrderId },
+          where: { id: purchaseOrderId, ...HOUSE_ORDER },
           data: { paymentStatus: 'PAID', transactionId: txn },
         })
         pushOrderEvent({

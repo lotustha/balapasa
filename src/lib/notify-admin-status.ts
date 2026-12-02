@@ -1,5 +1,6 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { render as renderEmail } from '@/lib/emails/registry'
 import { sendEmailLogged } from '@/lib/email'
 import { getSiteSettings } from '@/lib/site-settings'
@@ -23,8 +24,9 @@ export async function notifyAdminStatusChange(params: {
     const to      = cfg.ORDER_NOTIFICATION_EMAIL?.trim()
     if (!enabled || !to) return
 
+    // A seller's order is not mailed to the platform's admin address: not found among house orders.
     const order = await prisma.order.findUnique({
-      where:  { id: params.orderId },
+      where:  { id: params.orderId, ...HOUSE_ORDER },
       select: { id: true, orderCode: true, name: true, phone: true, total: true, shippingOption: true },
     })
     if (!order) return

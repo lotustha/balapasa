@@ -15,7 +15,7 @@ export async function GET() {
     const orderStats = await prisma.$queryRaw<{ user_id: string; cnt: bigint; total: number }[]>`
       SELECT user_id, COUNT(*) as cnt, COALESCE(SUM(total), 0) as total
       FROM orders
-      WHERE user_id IS NOT NULL
+      WHERE user_id IS NOT NULL AND shop_id IS NULL
       GROUP BY user_id
     `
     const statsMap = new Map(orderStats.map(s => [s.user_id, { count: Number(s.cnt), total: Number(s.total) }]))

@@ -48,9 +48,31 @@ export interface FetchCarrierInput {
   trackingUrl: string | null
   internalStatus: string  // current OrderStatus enum value
   shippingProviderTrackingId?: string | null
+  /** A seller's order (shopId set) answers its stored state and never calls the platform's courier. */
+  shopId?: string | null
+}
+
+// The stored state only: no courier, no cache. A seller's parcel is read with the seller's own
+// courier account (Phase B), never the platform's.
+function storedStatus(input: FetchCarrierInput): CarrierStatus {
+  return {
+    provider:    null,
+    label:       null,
+    liveStatus:  null,
+    mappedStage: internalStatusToStage(input.internalStatus),
+    eta:         null,
+    rider:       null,
+    events:      [],
+    trackingUrl: null,
+    fetchedAt:   new Date().toISOString(),
+    error:       null,
+    isMock:      false,
+  }
 }
 
 export async function fetchCarrierStatus(orderId: string, input: FetchCarrierInput): Promise<CarrierStatus> {
+  if (input.shopId != null) return storedStatus(input)
+
   const cached = cache.get(orderId)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.data
 

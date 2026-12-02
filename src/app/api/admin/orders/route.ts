@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { NextRequest } from 'next/server'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -8,8 +9,9 @@ export async function GET(req: NextRequest) {
   try {
     const where: Record<string, unknown> = {}
     if (status) where.status = status
+    // House orders only: a seller's orders are read under Vendors, Orders.
     const orders = await prisma.order.findMany({
-      where,
+      where: { ...where, ...HOUSE_ORDER },
       include: { items: true },
       orderBy: { createdAt: 'desc' },
       take: limit,

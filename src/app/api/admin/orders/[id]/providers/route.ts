@@ -3,6 +3,7 @@ import { requireRole } from '@/lib/auth'
 import { getPathaoConfig, getPicknDropConfig, type CarrierLimits } from '@/lib/logistics-config'
 import { aggregateOrderPackage } from '@/lib/order-package'
 import { exceeds, summarize, type Pkg } from '@/lib/carrier-limits'
+import { vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -14,8 +15,11 @@ export async function GET(_req: Request, ctx: Ctx) {
 
   const { id } = await ctx.params
 
-  const order = await prisma.order.findUnique({ where: { id }, select: { id: true } })
+  // any-order: reads the shop to refuse a seller's order: it is never booked on the platform's courier
+  const order = await prisma.order.findUnique({ where: { id }, select: { id: true, shopId: true } })
   if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
+  const refused = vendorOrderRefusal(order)
+  if (refused) return refused
 
   const [pathao, pnd, pkg] = await Promise.all([
     getPathaoConfig(),

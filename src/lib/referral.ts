@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import type { ReferralStatus } from '@prisma/client'
 
 // ── Config (app_settings, 30s cache) ────────────────────────────────────────
@@ -105,7 +106,8 @@ export async function rewardReferralForOrder(orderId: string): Promise<{ rewarde
   const cfg = await getReferralConfig()
   if (!cfg.enabled) return { rewarded: false }
 
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { userId: true, subtotal: true } })
+  // A seller's order rewards no referral: it is not found among house orders.
+  const order = await prisma.order.findUnique({ where: { id: orderId, ...HOUSE_ORDER }, select: { userId: true, subtotal: true } })
   if (!order?.userId) return { rewarded: false }
   if ((order.subtotal ?? 0) < cfg.minOrder) return { rewarded: false }
 

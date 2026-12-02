@@ -10,6 +10,7 @@ import { signToken } from '@/lib/auth'
 import { searchProductIds } from '@/lib/product-search'
 import { parseMaintenance } from '@/lib/site-settings-shared'
 import { getHeldPrices, getPlatformShops } from '@/lib/daraz-admin'
+import { HOUSE_ORDER, VENDOR_ORDER_STAFF } from '@/lib/vendor-orders/house'
 
 export interface BotReply { text: string; confirm?: boolean }
 
@@ -30,25 +31,30 @@ const ref = (o: { orderCode: string | null; id: string }) => o.orderCode ?? o.id
 
 async function salesBetween(start: Date, end: Date) {
   const agg = await prisma.order.aggregate({
-    where: { createdAt: { gte: start, lt: end }, status: { not: 'CANCELLED' } },
+    where: { ...HOUSE_ORDER, createdAt: { gte: start, lt: end }, status: { not: 'CANCELLED' } },
     _sum: { total: true }, _count: true,
   })
   return { count: agg._count, revenue: agg._sum.total ?? 0 }
 }
 
+// A seller's order is not the bot's to show or move: an exact code that names one is answered
+// with VENDOR_ORDER_STAFF, and the looser lookups never reach one.
+const SELLER_ORDER = 'seller-order' as const
+
 async function findOrder(arg: string) {
   const code = arg.trim().replace(/^#/, '')
   if (!code) return null
   const include = { items: true } as const
+  // any-order: an exact code may name a seller's order, which is refused by name just below
   const exact = await prisma.order.findFirst({ where: { orderCode: { equals: code, mode: 'insensitive' } }, include })
-  if (exact) return exact
-  const tail = await prisma.order.findMany({ where: { orderCode: { endsWith: code, mode: 'insensitive' } }, include, take: 2 })
+  if (exact) return exact.shopId != null ? SELLER_ORDER : exact
+  const tail = await prisma.order.findMany({ where: { ...HOUSE_ORDER, orderCode: { endsWith: code, mode: 'insensitive' } }, include, take: 2 })
   if (tail.length === 1) return tail[0]
-  const byId = await prisma.order.findMany({ where: { id: { startsWith: code.toLowerCase() } }, include, take: 2 })
+  const byId = await prisma.order.findMany({ where: { ...HOUSE_ORDER, id: { startsWith: code.toLowerCase() } }, include, take: 2 })
   return byId.length === 1 ? byId[0] : null
 }
 
-type FoundOrder = NonNullable<Awaited<ReturnType<typeof findOrder>>>
+type FoundOrder = Exclude<NonNullable<Awaited<ReturnType<typeof findOrder>>>, typeof SELLER_ORDER>
 
 function orderText(o: FoundOrder): string {
   return [
@@ -66,8 +72,8 @@ async function ordersCommand(): Promise<string> {
   const start = nptDayStart(now)
   const [today, waiting, recent] = await Promise.all([
     salesBetween(start, now),
-    prisma.order.count({ where: { status: { in: ['PENDING', 'CONFIRMED', 'PROCESSING'] } } }),
-    prisma.order.findMany({ where: { createdAt: { gte: new Date(now.getTime() - 3 * DAY_MS) } }, orderBy: { createdAt: 'desc' }, take: 8 }),
+    prisma.order.count({ where: { ...HOUSE_ORDER, status: { in: ['PENDING', 'CONFIRMED', 'PROCESSING'] } } }),
+    prisma.order.findMany({ where: { ...HOUSE_ORDER, createdAt: { gte: new Date(now.getTime() - 3 * DAY_MS) } }, orderBy: { createdAt: 'desc' }, take: 8 }),
   ])
   return [
     `Today: ${today.count} order${today.count === 1 ? '' : 's'}, ${rs(today.revenue)}`,
@@ -144,6 +150,7 @@ async function statusCommand(verb: string, arg: string, confirmed: boolean, orig
   if (!arg) return { text: `Send "${verb} <order code>". Send "orders" to see recent codes.` }
   const order = await findOrder(arg)
   if (!order) return { text: `No single order matches "${arg}". Send "orders" to see recent codes.` }
+  if (order === SELLER_ORDER) return { text: VENDOR_ORDER_STAFF }
   if (!ALLOWED_FROM[order.status].includes(status)) {
     return { text: `Order ${ref(order)} is ${order.status}, so it cannot be set to ${status}.` }
   }
@@ -199,7 +206,7 @@ export async function dailySummary(force = false): Promise<string | null> {
   const [today, yesterday, waiting, visitors, viewed, daraz] = await Promise.all([
     salesBetween(start, now),
     salesBetween(new Date(start.getTime() - DAY_MS), start),
-    prisma.order.count({ where: { status: { in: ['PENDING', 'CONFIRMED', 'PROCESSING'] } } }),
+    prisma.order.count({ where: { ...HOUSE_ORDER, status: { in: ['PENDING', 'CONFIRMED', 'PROCESSING'] } } }),
     prisma.$queryRaw<{ n: bigint }[]>`SELECT count(DISTINCT visitor_id) AS n FROM page_views WHERE created_at >= ${start}`.catch(() => [{ n: BigInt(0) }]),
     prisma.$queryRaw<{ name: string; views: bigint }[]>`
       SELECT p.name, count(*) AS views FROM page_views v JOIN products p ON v.path = '/products/' || p.slug
@@ -234,6 +241,7 @@ export async function runBotCommand(command: string, arg: string, confirmed: boo
     case 'order': {
       if (!arg) return { text: 'Send "order <code>". Send "orders" to see recent codes.' }
       const order = await findOrder(arg)
+      if (order === SELLER_ORDER) return { text: VENDOR_ORDER_STAFF }
       return { text: order ? orderText(order) : `No single order matches "${arg}".` }
     }
     case 'sales': return { text: await salesCommand() }

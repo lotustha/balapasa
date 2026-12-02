@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { getShopScope, platformProductWhere, platformSql } from '@/lib/catalog/scope'
 
 // Nepal is UTC+5:45 — there is no DST. We compute calendar-day boundaries in NPT
@@ -70,27 +71,28 @@ export async function GET(req: NextRequest) {
       dailyRevenue,
     ] = await Promise.all([
       // ── Range-scoped performance ──
-      prisma.order.aggregate({ where: { paymentStatus: 'PAID', createdAt: { gte: start, lt: end } }, _sum: { total: true } }),
-      prisma.order.aggregate({ where: { paymentStatus: 'PAID', createdAt: { gte: prevStart, lt: prevEnd } }, _sum: { total: true } }),
+      prisma.order.aggregate({ where: { ...HOUSE_ORDER, paymentStatus: 'PAID', createdAt: { gte: start, lt: end } }, _sum: { total: true } }),
+      prisma.order.aggregate({ where: { ...HOUSE_ORDER, paymentStatus: 'PAID', createdAt: { gte: prevStart, lt: prevEnd } }, _sum: { total: true } }),
 
-      prisma.order.count({ where: { createdAt: { gte: start, lt: end } } }),
-      prisma.order.count({ where: { createdAt: { gte: prevStart, lt: prevEnd } } }),
-      prisma.order.count({ where: { paymentStatus: 'PAID', createdAt: { gte: start, lt: end } } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, createdAt: { gte: start, lt: end } } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, createdAt: { gte: prevStart, lt: prevEnd } } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, paymentStatus: 'PAID', createdAt: { gte: start, lt: end } } }),
 
       prisma.profile.count({ where: { role: 'CUSTOMER', createdAt: { gte: start, lt: end } } }),
       prisma.profile.count({ where: { role: 'CUSTOMER', createdAt: { gte: prevStart, lt: prevEnd } } }),
       prisma.profile.count({ where: { role: 'CUSTOMER' } }),
 
       // ── Live operations (NOT range-scoped — current pipeline / inventory) ──
-      prisma.order.count({ where: { status: 'PENDING' } }),
-      prisma.order.count({ where: { status: 'CONFIRMED' } }),
-      prisma.order.count({ where: { status: 'PROCESSING' } }),
-      prisma.order.count({ where: { status: 'SHIPPED' } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, status: 'PENDING' } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, status: 'CONFIRMED' } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, status: 'PROCESSING' } }),
+      prisma.order.count({ where: { ...HOUSE_ORDER, status: 'SHIPPED' } }),
 
       prisma.product.count({ where: { isActive: true, AND: own } }),
       prisma.product.count({ where: { isActive: true, trackInventory: true, stock: 0, AND: own } }),
 
       prisma.order.findMany({
+        where: HOUSE_ORDER,
         orderBy: { createdAt: 'desc' }, take: 8,
         select: {
           id: true, name: true, total: true, status: true,
@@ -107,7 +109,7 @@ export async function GET(req: NextRequest) {
         FROM products p
         JOIN order_items oi ON oi.product_id = p.id
         JOIN orders o ON o.id = oi.order_id
-        WHERE o.created_at >= ${start} AND o.created_at < ${end}
+        WHERE o.created_at >= ${start} AND o.created_at < ${end} AND o.shop_id IS NULL
         GROUP BY p.id, p.name, p.images
         ORDER BY total_qty DESC LIMIT 5
       `,
@@ -125,7 +127,7 @@ export async function GET(req: NextRequest) {
         SELECT TO_CHAR(created_at AT TIME ZONE 'Asia/Kathmandu', 'Mon DD') AS day,
                COALESCE(SUM(total), 0) AS revenue
         FROM orders
-        WHERE payment_status = 'PAID' AND created_at >= ${start} AND created_at < ${end}
+        WHERE payment_status = 'PAID' AND created_at >= ${start} AND created_at < ${end} AND shop_id IS NULL
         GROUP BY TO_CHAR(created_at AT TIME ZONE 'Asia/Kathmandu', 'Mon DD'),
                  DATE_TRUNC('day', created_at AT TIME ZONE 'Asia/Kathmandu')
         ORDER BY DATE_TRUNC('day', created_at AT TIME ZONE 'Asia/Kathmandu')

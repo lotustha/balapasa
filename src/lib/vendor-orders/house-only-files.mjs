@@ -1,0 +1,80 @@
+// Every file that reads or writes `orders` or its children (order_items, order_status_logs,
+// order_code_counters), classified. house-only.test.mjs walks src/ and scripts/ and fails on a
+// file in neither list.
+//
+// HOUSE: the file means the platform's own orders. Every query in it names the house filter
+// (HOUSE_ORDER, houseOrderSql, or the literal `shop_id IS NULL`) or carries a comment
+// `// any-order: <why>` just above it, and every exported route handler names the filter or
+// vendorOrderRefusal.
+//
+// ANY: the file may read any order, with the reason. Tasks 9 and later add the shop branches
+// where an order's owner needs them.
+
+export const HOUSE = [
+  // Lists and sums: the platform's sales.
+  'src/app/api/admin/orders/route.ts',
+  'src/app/api/admin/dashboard/route.ts',
+  'src/app/api/admin/finance/summary/route.ts',
+  'src/app/api/admin/finance/cashbook/route.ts',
+  'src/app/api/admin/finance/sales-register/route.ts',
+  'src/app/api/admin/customers/route.ts',
+  'src/app/(admin)/admin/analytics/page.tsx',
+  'src/lib/bot-commands.ts',
+  'src/lib/catalog/home-market.ts',          // trending, best-selling categories (api/products/trending, api/categories)
+  'src/app/api/admin/pos/route.ts',          // its lists; the orders it creates are house orders
+  'scripts/catalog/rank-refresh-lib.mjs',    // SQL.sales
+  // Staff doors on one order: the refusal in every exported handler.
+  'src/app/api/admin/orders/[id]/route.ts',
+  'src/app/api/admin/orders/[id]/assign-delivery/route.ts',
+  'src/app/api/admin/orders/[id]/cancel-delivery/route.ts',
+  'src/app/api/admin/orders/[id]/dispatch-retry/route.ts',
+  'src/app/api/admin/orders/[id]/items/route.ts',
+  'src/app/api/admin/orders/[id]/providers/route.ts',
+  'src/app/api/admin/orders/print/route.ts',
+  'src/app/api/admin/returns/route.ts',
+  'src/app/api/admin/returns/[id]/route.ts',
+  'src/app/api/payment/verify/route.ts',
+  'src/app/(shop)/checkout/verify/page.tsx',
+  'src/app/api/mobile/esewa-redirect/route.ts',
+  'src/lib/print/order-documents.ts',
+  'src/app/api/admin/danger/route.ts',
+  // Helpers that act on the platform's orders: the filter, or an early return.
+  'src/lib/pickndrop-webhook.ts',
+  'src/lib/loyalty.ts',
+  'src/lib/referral.ts',
+  'src/lib/notify-admin-status.ts',
+]
+
+export const ANY = {
+  'src/app/api/orders/route.ts': "the customer's own orders, and placing them (Tasks 7 and 8 add the vendor branch)",
+  'src/app/(shop)/account/page.tsx': "the signed-in customer's own orders",
+  'src/app/(shop)/account/orders/[id]/page.tsx': "the signed-in customer's own order",
+  'src/app/(shop)/account/orders/[id]/edit-address/page.tsx': "the signed-in customer's own order",
+  'src/app/(shop)/account/orders/[id]/return/page.tsx': "the signed-in customer's own order",
+  'src/app/api/account/orders/[id]/cancel/route.ts': "the customer's own order; Task 9 adds the shop branch",
+  'src/app/api/account/orders/[id]/update-address/route.ts': "the customer's own order; Task 9 adds the shop branch",
+  'src/app/api/account/orders/[id]/return/route.ts': "the customer's own order; Task 9 adds the shop branch",
+  'src/app/api/account/orders/[id]/invoice/route.ts': "the customer's own order; Task 9 adds the shop branch",
+  'src/lib/return-eligibility.ts': 'decides for the order it is given',
+  'src/lib/review-eligibility.ts': "the customer's own delivered orders",
+  'src/lib/notify-order-cancelled.ts': 'mails the customer about their own order',
+  'src/lib/notify-delivery-dispatched.ts': 'mails the customer about their own order',
+  'src/lib/notify-payment-receipt.ts': 'mails the customer about their own order',
+  'src/lib/notify-return-state.ts': 'mails the customer about their own order',
+  'src/lib/order-code.ts': 'assigns a code to the id it is given; counters number house codes only',
+  'src/lib/order-package.ts': 'measures the order it is given; its callers refuse an order with a shop',
+  'src/lib/restore-stock.ts': 'acts on the order it is given; its callers branch on the shop',
+  'src/lib/catalog/shop-day.ts': "counts a shop's day from the order it is given",
+  'src/lib/catalog/scope.ts': "a selling shop's own backlog of open orders (Task 5)",
+  'src/lib/catalog/shops.ts': 'a delivered order of any shop shows that a follower is a real buyer',
+  'src/lib/catalog/blacklist-store.ts': 'open orders of any shop block taking a product down',
+  'src/app/api/track/route.ts': 'public tracking, with the public rules: projectVendorOrderPublic, exact code only',
+  'src/app/api/track/[code]/route.ts': 'public tracking, with the public rules: projectVendorOrderPublic, exact code only',
+  'src/app/api/orders/track/route.ts': 'public tracking, with the public rules: projectVendorOrderPublic, exact code and whole phone',
+  'src/app/(shop)/checkout/success/[orderId]/page.tsx': "the owner's own order; a stranger never sees a seller order's customer",
+  'scripts/vendor/isolation-check.mjs': 'local check: writes and removes its own orders',
+  'scripts/vendor/checkout-characterization.mjs': 'local check: reads the house orders it places',
+  'scripts/vendor/credit-race.mjs': 'local proof: writes and removes its own race orders',
+  'scripts/vendor/credit-sql.mjs': 'the ledger reconciles vendor orders against their holds',
+  'scripts/look/seed-look.mjs': 'local seed: writes and removes its own SEED orders',
+}

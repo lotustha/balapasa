@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import QRCode from 'qrcode'
 import bwipjs from 'bwip-js/node'
 
@@ -944,8 +945,10 @@ body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #111;
 // ── Data fetch ────────────────────────────────────────────────────────────────
 
 async function fetchOrders(ids: string[]) {
+  // House orders only: the platform's invoice and label never print for a seller's order (its
+  // papers are the seller's own, Task 12), whichever route asks.
   const orders = await prisma.order.findMany({
-    where: { id: { in: ids } },
+    where: { id: { in: ids }, ...HOUSE_ORDER },
     include: { items: true },
     orderBy: { createdAt: 'desc' },
   })

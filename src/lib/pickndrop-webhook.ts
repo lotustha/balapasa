@@ -12,6 +12,7 @@ import { notifyAdminStatusChange } from '@/lib/notify-admin-status'
 import { awardLoyaltyForOrder } from '@/lib/loyalty'
 import { rewardReferralForOrder } from '@/lib/referral'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import type { DeliveryExceptionKind } from '@/lib/emails/types'
 
 // ── PnD event shape ─────────────────────────────────────────────────────────
@@ -98,6 +99,7 @@ export function canAdvanceStatus(current: MappedStatus, next: MappedStatus): boo
 export async function alreadyLogged(orderId: string, rawStatus: string, isoTimestamp: string | null): Promise<boolean> {
   // We treat (orderId, rawStatus, timestamp) as the unique key. Without a real
   // composite unique constraint we just query — webhook volume is low.
+  // any-order: called only with an order found among house orders (processPndWebhookEvent)
   const existing = await prisma.orderStatusLog.findFirst({
     where: {
       orderId,
@@ -128,9 +130,11 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
   // Find the order by tracking number. PnD may echo back the orderID we stored
   // (pndOrderId / pathaoOrderId) OR the vendorTrackingNumber we sent (our own
   // order.id) — match any of them so a real delivered event is never missed.
+  // House orders only: this webhook takes unsigned posts and finds an order by bare id, so it
+  // must never reach a seller's order (a seller's parcel is proved by its own courier read).
   const tn = event.tracking_number.trim()
   const order = await prisma.order.findFirst({
-    where: { OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn }] },
+    where: { ...HOUSE_ORDER, OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn }] },
     select: { id: true, userId: true, status: true, paymentStatus: true, paymentMethod: true, transactionId: true },
   })
   if (!order) return result   // matched stays false; caller returns 200 OK so PnD doesn't retry forever
@@ -147,6 +151,7 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
   }
 
   // Persist the log first so even if downstream notifications fail, we keep the audit row.
+  // any-order: the order was found among house orders only, above
   await prisma.orderStatusLog.create({
     data: {
       orderId:      order.id,
@@ -177,7 +182,7 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
     firePaymentReceipt = true
   }
   if (Object.keys(dataUpdate).length > 0) {
-    await prisma.order.update({ where: { id: order.id }, data: dataUpdate })
+    await prisma.order.update({ where: { id: order.id, ...HOUSE_ORDER }, data: dataUpdate })
     // The courier moved the order on (or cancelled it, or it was paid on delivery): keep the
     // shop's day count in line. Never throws.
     await settleOrderCount(order.id)
@@ -272,7 +277,7 @@ function parsePndTimestamp(s: string | null | undefined): string | null {
 
 async function sendShipmentUpdate(orderId: string, status: 'SHIPPED' | 'DELIVERED' | 'CANCELLED'): Promise<void> {
   const order = await prisma.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId, ...HOUSE_ORDER },
     select: { id: true, orderCode: true, name: true, email: true, shippingOption: true, trackingUrl: true },
   })
   if (!order?.email) return
@@ -292,7 +297,7 @@ async function sendShipmentUpdate(orderId: string, status: 'SHIPPED' | 'DELIVERE
 
 async function sendDeliveryException(orderId: string, kind: DeliveryExceptionKind, comment: string | null): Promise<void> {
   const order = await prisma.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId, ...HOUSE_ORDER },
     select: { id: true, orderCode: true, name: true, email: true },
   })
   if (!order?.email) return

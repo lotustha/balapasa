@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
         SELECT TO_CHAR(created_at, 'YYYY-MM') AS month,
                COALESCE(SUM(total), 0)        AS revenue
         FROM orders
-        WHERE payment_status = 'PAID' AND created_at >= ${from}
+        WHERE payment_status = 'PAID' AND created_at >= ${from} AND shop_id IS NULL
         GROUP BY TO_CHAR(created_at, 'YYYY-MM')
         ORDER BY month
       `,
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
       prisma.$queryRaw<{ revenue: number }[]>`
         SELECT COALESCE(SUM(total), 0) AS revenue
         FROM orders
-        WHERE payment_status = 'PAID' AND created_at >= ${prevFrom} AND created_at < ${prevTo}
+        WHERE payment_status = 'PAID' AND created_at >= ${prevFrom} AND created_at < ${prevTo} AND shop_id IS NULL
       `,
       // Previous period: total expenses
       prisma.$queryRaw<{ expenses: number }[]>`
@@ -67,16 +68,16 @@ export async function GET(req: NextRequest) {
       prisma.$queryRaw<{ pending: number }[]>`
         SELECT COALESCE(SUM(total), 0) AS pending
         FROM orders
-        WHERE payment_status = 'UNPAID' AND status NOT IN ('CANCELLED')
+        WHERE payment_status = 'UNPAID' AND status NOT IN ('CANCELLED') AND shop_id IS NULL
       `,
       // Paid order count for AOV
       prisma.$queryRaw<{ cnt: number }[]>`
         SELECT COUNT(*) AS cnt FROM orders
-        WHERE payment_status = 'PAID' AND created_at >= ${from}
+        WHERE payment_status = 'PAID' AND created_at >= ${from} AND shop_id IS NULL
       `,
       // Recent paid orders (for activity feed)
       prisma.order.findMany({
-        where: { paymentStatus: 'PAID' },
+        where: { paymentStatus: 'PAID', ...HOUSE_ORDER },
         orderBy: { createdAt: 'desc' },
         take: 6,
         select: { id: true, name: true, total: true, paymentMethod: true, createdAt: true },

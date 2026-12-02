@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 // Public tracking endpoint. Two query shapes:
 //   ?code=<orderCode>            → single order detail (404 if not found)
@@ -7,6 +8,10 @@ import { prisma } from '@/lib/prisma'
 //
 // No external tracking URL is ever surfaced in the response — our own UI
 // owns the experience end-to-end.
+//
+// A seller's order (shopId set) is found only by its exact order code, never by part of an id
+// or of a phone number, and is answered through projectVendorOrderPublic: no internal id, no
+// customer name, address, phone or email. A house order's answers are as they were.
 
 const PHONE_DIGITS = (s: string) => s.replace(/\D/g, '')
 
@@ -29,7 +34,7 @@ export async function GET(req: NextRequest) {
     // input; covers users who enter with/without country code.
     const last10 = digits.slice(-10)
     const orders = await prisma.order.findMany({
-      where:   { phone: { contains: last10 } },
+      where:   { ...HOUSE_ORDER, phone: { contains: last10 } },
       orderBy: { createdAt: 'desc' },
       take:    50,
       select: {
@@ -71,22 +76,80 @@ async function findOrderByCode(code: string) {
   // First try the human-readable code; fall back to a cuid prefix match so
   // legacy customers who only have the old "#abcd1234" can still look up.
   const upper = code.toUpperCase()
+  // any-order: the exact code may name a seller's order, which is answered by the public projection
   const byCode = await prisma.order.findFirst({ where: { orderCode: upper } })
   const order  = byCode
-    ?? await prisma.order.findFirst({ where: { id: { startsWith: code.toLowerCase() } } })
+    ?? await prisma.order.findFirst({ where: { ...HOUSE_ORDER, id: { startsWith: code.toLowerCase() } } })
   if (!order) return null
 
+  if (order.shopId != null) return projectVendorOrderPublic(order.id)
   return projectOrderDetail(order.id)
+}
+
+/** What anyone with a seller order's code may read: its code, status and stage, the items, the
+ *  package numbers, the shop's name and the timeline. Never the internal id, the customer's name,
+ *  address, phone or email. Timeline rows of a seller's order carry fixed wording only. */
+export async function projectVendorOrderPublic(orderId: string) {
+  const [order, logs] = await Promise.all([
+    // any-order: the public projection of a seller's order; it names no customer
+    prisma.order.findUnique({
+      where: { id: orderId },
+      select: {
+        orderCode: true, status: true, paymentStatus: true, paymentMethod: true,
+        total: true, subtotal: true, deliveryCharge: true, shippingOption: true, shippingProvider: true,
+        createdAt: true, shopId: true, packageNo: true, packageCount: true,
+        items: { select: { name: true, image: true, quantity: true, price: true } },
+        vendorOrder: { select: { stage: true } },
+      },
+    }),
+    // any-order: the timeline of the same order
+    prisma.orderStatusLog.findMany({
+      where:   { orderId },
+      orderBy: { createdAt: 'asc' },
+      select:  { id: true, source: true, mappedStatus: true, comment: true, createdAt: true },
+    }),
+  ])
+  if (!order) return null
+  const shop = order.shopId
+    ? await prisma.shop.findUnique({ where: { id: order.shopId }, select: { name: true } }).catch(() => null)
+    : null
+  return {
+    orderCode:        order.orderCode,
+    status:           order.status,
+    // The seller's stage; an order written before its vendor row exists falls back to the status.
+    stage:            order.vendorOrder?.stage ?? order.status,
+    paymentStatus:    order.paymentStatus,
+    paymentMethod:    order.paymentMethod,
+    total:            order.total,
+    subtotal:         order.subtotal,
+    deliveryCharge:   order.deliveryCharge,
+    shippingOption:   order.shippingOption,
+    shippingProvider: order.shippingProvider,
+    createdAt:        order.createdAt.toISOString(),
+    packageNo:        order.packageNo,
+    packageCount:     order.packageCount,
+    shopName:         shop?.name ?? null,
+    items: order.items.map(it => ({ name: it.name, image: it.image, quantity: it.quantity, price: it.price })),
+    logs: logs.map(l => ({
+      id:           l.id,
+      source:       l.source,
+      mappedStatus: l.mappedStatus,
+      comment:      l.comment,
+      createdAt:    l.createdAt.toISOString(),
+    })),
+  }
 }
 
 export async function projectOrderDetail(orderId: string) {
   const [order, logs] = await Promise.all([
+    // any-order: callers send a seller's order to projectVendorOrderPublic instead
     prisma.order.findUnique({
       where: { id: orderId },
       include: {
         items: { select: { name: true, image: true, quantity: true, price: true } },
       },
     }),
+    // any-order: the timeline of the same order
     prisma.orderStatusLog.findMany({
       where:   { orderId },
       orderBy: { createdAt: 'asc' },

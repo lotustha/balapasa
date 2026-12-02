@@ -1,6 +1,12 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { fetchCarrierStatus } from '@/lib/tracking'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
+import { projectVendorOrderPublic } from '@/app/api/track/route'
+
+// The looser lookups (part of an id, part of a phone) look among house orders only. A seller's
+// order is found by its exact order code alone, and when a phone is sent with it, only when the
+// whole number matches; it is answered without its id or its customer.
 
 export async function GET(req: NextRequest) {
   const id    = req.nextUrl.searchParams.get('id')?.trim()    ?? ''
@@ -15,6 +21,7 @@ export async function GET(req: NextRequest) {
       order = await prisma.order.findFirst({
         where: phone
           ? {
+              ...HOUSE_ORDER,
               phone: { contains: digitsOnly(phone) },
               OR: [
                 { id:            { contains: id, mode: 'insensitive' } },
@@ -22,6 +29,7 @@ export async function GET(req: NextRequest) {
               ],
             }
           : {
+              ...HOUSE_ORDER,
               OR: [
                 { id:            { contains: id, mode: 'insensitive' } },
                 { pathaoOrderId: { contains: id, mode: 'insensitive' } },
@@ -30,10 +38,27 @@ export async function GET(req: NextRequest) {
         include: { items: true },
         orderBy: { createdAt: 'desc' },
       })
+      if (!order) {
+        // any-order: a seller's order, by its exact code only
+        const seller = await prisma.order.findFirst({
+          where:  { NOT: HOUSE_ORDER, orderCode: id.toUpperCase() },
+          select: { id: true, phone: true, status: true, shopId: true },
+        })
+        if (seller && (!phone || digitsOnly(seller.phone) === digitsOnly(phone))) {
+          const detail = await projectVendorOrderPublic(seller.id)
+          if (detail) {
+            const carrier = await fetchCarrierStatus(seller.id, {
+              shippingProvider: null, pathaoHash: null, pathaoOrderId: null, trackingUrl: null,
+              internalStatus: seller.status, shopId: seller.shopId,
+            })
+            return Response.json({ order: detail, carrier })
+          }
+        }
+      }
     } else {
       // Phone-only lookup → most recent order
       order = await prisma.order.findFirst({
-        where:   { phone: { contains: digitsOnly(phone) } },
+        where:   { ...HOUSE_ORDER, phone: { contains: digitsOnly(phone) } },
         include: { items: true },
         orderBy: { createdAt: 'desc' },
       })

@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import type { LoyaltyTxnType } from '@prisma/client'
 
 // ── Config (app_settings, 30s cache) ────────────────────────────────────────
@@ -55,8 +56,9 @@ export async function awardLoyaltyForOrder(orderId: string): Promise<{ awarded: 
   const cfg = await getLoyaltyConfig()
   if (!cfg.enabled) return null
 
+  // A seller's order earns no platform points: it is not found among house orders.
   const order = await prisma.order.findUnique({
-    where:  { id: orderId },
+    where:  { id: orderId, ...HOUSE_ORDER },
     select: { id: true, userId: true, subtotal: true },
   })
   if (!order?.userId) return null

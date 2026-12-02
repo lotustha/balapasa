@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { esewaFormData, getEsewaPaymentUrl } from '@/lib/payment'
+import { VENDOR_ORDER_COD_ONLY } from '@/lib/vendor-orders/house'
 
 // Returns an auto-submitting HTML form for eSewa — used by the Flutter WebView
 export async function GET(req: NextRequest) {
@@ -8,11 +9,13 @@ export async function GET(req: NextRequest) {
   if (!orderId) return new Response('Missing orderId', { status: 400 })
 
   try {
+    // any-order: reads the shop to refuse a seller's order, which is paid in cash on delivery
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { id: true, total: true, paymentStatus: true },
+      select: { id: true, total: true, paymentStatus: true, shopId: true },
     })
     if (!order) return new Response('Order not found', { status: 404 })
+    if (order.shopId != null) return new Response(VENDOR_ORDER_COD_ONLY, { status: 400 })
     if (order.paymentStatus === 'PAID') return new Response('Already paid', { status: 400 })
 
     // Charge the order's stored (discounted) total, not subtotal+delivery — the

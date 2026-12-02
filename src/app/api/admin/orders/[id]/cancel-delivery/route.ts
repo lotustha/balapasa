@@ -4,12 +4,16 @@ import { cancelParcel } from '@/lib/pathao'
 import { cancelPndOrder } from '@/lib/pickndrop'
 import { computeOrderTotal } from '@/lib/order-total'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
   try {
+    // any-order: a seller's order is refused just below; its booking is the seller's
     const order = await prisma.order.findUnique({ where: { id } })
     if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
+    const refused = vendorOrderRefusal(order)
+    if (refused) return refused
 
     const errors: string[] = []
 
@@ -47,7 +51,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     // Clear delivery fields from the order, revert status to PENDING
     const updated = await prisma.order.update({
-      where: { id },
+      where: { id, ...HOUSE_ORDER },
       data: {
         pathaoOrderId:  null,
         pndOrderId:     null,

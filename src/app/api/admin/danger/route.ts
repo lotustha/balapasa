@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { getShopScope, platformProductWhere } from '@/lib/catalog/scope'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 // Destructive bulk-clear endpoint for the admin Settings → Danger Zone.
 // ADMIN only. Every action requires the client to echo back the target
@@ -25,7 +26,8 @@ export async function GET() {
     const [products, orders, expenses, invoices, redemptions, staff, customers] = await Promise.all([
       // What "clear all products" would remove: the platform's own, never a seller's catalog.
       prisma.product.count({ where: { AND: platformProductWhere(await getShopScope()) } }),
-      prisma.order.count(),
+      // What "clear all orders" would remove: the platform's own, never a seller's.
+      prisma.order.count({ where: HOUSE_ORDER }),
       prisma.expense.count(),
       prisma.invoice.count(),
       prisma.giftCardRedemption.count(),
@@ -105,15 +107,24 @@ async function clearProducts(tx: Tx, own: Prisma.ProductWhereInput) {
   return { products: count }
 }
 
-// Everything keyed to an order. Return-request items cascade from their
+// Everything keyed to a house order. Return-request items cascade from their
 // request. Order codes counters are reset so numbering starts fresh.
+// A seller's orders (shopId set), their items, timelines, returns, redemptions and
+// notifications are left whole: they are the seller's and the ledger's, and the
+// vendor_orders key would refuse the delete anyway. Rows keyed to no order at all
+// go as before.
 async function clearOrders(tx: Tx) {
-  await tx.returnRequest.deleteMany()
-  await tx.orderStatusLog.deleteMany()
-  await tx.giftCardRedemption.deleteMany()
-  await tx.notificationLog.deleteMany()
-  await tx.orderItem.deleteMany()
-  const { count } = await tx.order.deleteMany()
+  const sellerIds = (await tx.order.findMany({ where: { NOT: HOUSE_ORDER }, select: { id: true } })).map(o => o.id)
+  const notSeller = { orderId: { notIn: sellerIds } }
+  await tx.returnRequest.deleteMany({ where: notSeller })
+  // any-order: every timeline row but a seller's order's (status logs have no relation to filter on)
+  await tx.orderStatusLog.deleteMany({ where: notSeller })
+  await tx.giftCardRedemption.deleteMany({ where: notSeller })
+  await tx.notificationLog.deleteMany({ where: notSeller })
+  await tx.orderItem.deleteMany({ where: { order: HOUSE_ORDER } })
+  const { count } = await tx.order.deleteMany({ where: HOUSE_ORDER })
+  // any-order: the counters number house codes only. A seller's order code has a random part and
+  // no counter (Task 7), so restarting the numbering cannot collide with a seller's code.
   await tx.orderCodeCounter.deleteMany()
   return { orders: count }
 }
@@ -151,16 +162,18 @@ async function clearCustomers(tx: Tx) {
   const ids = rows.map((r) => r.id)
   if (ids.length === 0) return { customers: 0, orders: 0 }
 
-  const orderRows = await tx.order.findMany({ where: { userId: { in: ids } }, select: { id: true } })
+  // Their house orders only: a seller's order stays whole with the seller (see clearOrders).
+  const orderRows = await tx.order.findMany({ where: { userId: { in: ids }, ...HOUSE_ORDER }, select: { id: true } })
   const orderIds = orderRows.map((o) => o.id)
   let orders = 0
   if (orderIds.length > 0) {
     await tx.returnRequest.deleteMany({ where: { orderId: { in: orderIds } } })
+    // any-order: orderIds hold house orders only (found with HOUSE_ORDER above)
     await tx.orderStatusLog.deleteMany({ where: { orderId: { in: orderIds } } })
     await tx.giftCardRedemption.deleteMany({ where: { orderId: { in: orderIds } } })
     await tx.notificationLog.deleteMany({ where: { orderId: { in: orderIds } } })
-    await tx.orderItem.deleteMany({ where: { orderId: { in: orderIds } } })
-    orders = (await tx.order.deleteMany({ where: { id: { in: orderIds } } })).count
+    await tx.orderItem.deleteMany({ where: { orderId: { in: orderIds }, order: HOUSE_ORDER } })
+    orders = (await tx.order.deleteMany({ where: { id: { in: orderIds }, ...HOUSE_ORDER } })).count
   }
 
   await tx.review.deleteMany({ where: { userId: { in: ids } } })
