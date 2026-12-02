@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { getShopScope, shopNameFor } from '@/lib/catalog/scope'
-import { blockFor, orderRefusal, ITEM_UNAVAILABLE, type ShopScope } from '@/lib/catalog/shop-state'
+import { blockFor, orderRefusal, ITEM_UNAVAILABLE, type OrderBlock, type ShopScope } from '@/lib/catalog/shop-state'
 
 // Prices an order from the database. The browser and the mobile app send prices with the cart, but
 // those are only ever used to notice that the customer was looking at stale numbers: what is
@@ -14,10 +14,15 @@ export interface PricedLine {
   image:        string
   quantity:     number
   price:        number          // unit price charged
+  shopId:       string | null   // the product's shop: which package the line belongs to
+  categoryId:   string | null   // for the commission rate of a seller's line
 }
 
+/** A line left out because its shop may not be ordered from (only with tolerateBlocks: the quote). */
+export interface BlockedLine { id: string; shopId: string | null; block: OrderBlock; message: string }
+
 export type PricingResult =
-  | { ok: true; lines: PricedLine[]; subtotal: number }
+  | { ok: true; lines: PricedLine[]; subtotal: number; blocked?: BlockedLine[] }
   | { ok: false; status: number; error: string }
 
 const MAX_QTY = 999
@@ -36,7 +41,12 @@ function productPrice(p: { price: number; salePrice: number | null; salePriceSta
   return saleLive ? p.salePrice! : p.price
 }
 
-export async function priceOrderLines(raw: unknown, now: Date = new Date(), givenScope?: ShopScope): Promise<PricingResult> {
+// With `tolerateBlocks` (the checkout quote), a line whose shop may not be ordered from is left
+// out of `lines` and reported in `blocked`, so the page can say which items to take out. Without
+// it, the answer is exactly what the order route has always had.
+export async function priceOrderLines(
+  raw: unknown, now: Date = new Date(), givenScope?: ShopScope, opts?: { tolerateBlocks?: boolean },
+): Promise<PricingResult> {
   if (!Array.isArray(raw) || raw.length === 0) return fail(400, 'Your cart is empty.')
 
   const incoming: { id: string; quantity: number; variantId: string | null; sentPrice: number | null }[] = []
@@ -58,7 +68,7 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date(), give
     where:  { id: { in: [...new Set(incoming.map(l => l.id))] } },
     select: {
       id: true, name: true, price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
-      isActive: true, images: true, shopId: true, blockedAt: true,
+      isActive: true, images: true, shopId: true, blockedAt: true, categoryId: true,
       variants: { where: { isActive: true }, select: { id: true, title: true, price: true, image: true } },
     },
   })
@@ -67,6 +77,7 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date(), give
   const scope = givenScope ?? await getShopScope()
 
   const lines: PricedLine[] = []
+  const blocked: BlockedLine[] = []
   for (const l of incoming) {
     const p = byId.get(l.id)
     // A product the admin has blacklisted gets the same answer as a missing one.
@@ -74,7 +85,12 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date(), give
     // A hidden shop's product and a seller's product get the same answer as a missing one;
     // a shop closed for the day is named, so the customer knows which items to take out.
     const block = blockFor(scope, p.shopId)
-    if (block) return fail(409, orderRefusal(block, block === 'closed' ? await shopNameFor(scope, p.shopId) : null)!)
+    if (block) {
+      const message = orderRefusal(block, block === 'closed' ? await shopNameFor(scope, p.shopId) : null)!
+      if (!opts?.tolerateBlocks) return fail(409, message)
+      blocked.push({ id: p.id, shopId: p.shopId, block, message })
+      continue
+    }
 
     const base = productPrice(p, now)
     let variant = l.variantId ? p.variants.find(v => v.id === l.variantId) ?? null : null
@@ -98,9 +114,11 @@ export async function priceOrderLines(raw: unknown, now: Date = new Date(), give
       image: variant?.image ?? p.images[0] ?? '',
       quantity: l.quantity,
       price: variant?.price ?? base,
+      shopId: p.shopId,
+      categoryId: p.categoryId,
     })
   }
 
   const subtotal = Math.round(lines.reduce((sum, l) => sum + l.price * l.quantity, 0) * 100) / 100
-  return { ok: true, lines, subtotal }
+  return opts?.tolerateBlocks ? { ok: true, lines, subtotal, blocked } : { ok: true, lines, subtotal }
 }
