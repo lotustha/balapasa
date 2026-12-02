@@ -14,6 +14,7 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 // PATCH { name?, phone?, pickupAddress? } edits details; { status: 'ACTIVE' | 'PAUSED' } pauses or resumes.
+// A banned shop answers 403 with the ban sentence, here and in DELETE: it is view-only to its vendor.
 // A `logo` sent here is ignored: the appearance route (./appearance) is the only writer of a shop's pictures.
 export async function PATCH(req: Request, ctx: Ctx) {
   const { shopId } = await ctx.params
@@ -24,11 +25,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (input.status !== undefined) {
     if (input.status !== 'ACTIVE' && input.status !== 'PAUSED') return Response.json({ error: 'status must be ACTIVE or PAUSED' }, { status: 400 })
     const shop = await setShopStatus(gate.access, shopId, input.status)
-    return shop ? Response.json(shop) : notFound()
+    if (!shop) return notFound()
+    if ('error' in shop) return Response.json({ error: shop.error }, { status: shop.status ?? 400 })
+    return Response.json(shop)
   }
   const shop = await updateShop(gate.access, shopId, input)
   if (!shop) return notFound()
-  if ('error' in shop) return Response.json({ error: shop.error }, { status: 400 })
+  if ('error' in shop) return Response.json({ error: shop.error }, { status: shop.status ?? 400 })
   return Response.json(shop)
 }
 
@@ -38,6 +41,6 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   if ('error' in gate) return gate.error
   const result = await removeShop(gate.access, shopId)
   if (!result) return notFound()
-  if ('error' in result) return Response.json({ error: result.error }, { status: 409 })
+  if ('error' in result) return Response.json({ error: result.error }, { status: result.status ?? 409 })
   return Response.json(result)
 }

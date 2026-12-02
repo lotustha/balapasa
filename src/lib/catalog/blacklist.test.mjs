@@ -391,3 +391,36 @@ test('the blacklist email: spec subjects, the vendor line, up to 20 names', asyn
   assert.deepEqual(reviewAnswerEmail({ kind: 'product', names: ['SEED Kettle'], answer: 'The item is still unsafe.' }),
     { subject: 'About your review request on Bala Pasa', lines: ['SEED Kettle', `${REVIEW_KEPT_LINE} The item is still unsafe.`] })
 })
+
+// ── Task 7: shop bans and seller bans ────────────────────────────────────────
+
+test("shop-state's copy of the ban sentence agrees with the blacklist's", async () => {
+  const shopState = await import('./shop-state.ts')
+  assert.equal(shopState.LIFT_BAN_FIRST, LIFT_BAN_FIRST)
+})
+
+test('vendorMayEnter counts a missing ban column as no ban', () => {
+  assert.equal(vendorMayEnter({ status: 'SUSPENDED' }), false)
+  assert.equal(vendorMayEnter({ status: 'SUSPENDED', bannedAt: undefined }), false)
+  assert.equal(vendorMayEnter({ status: 'ACTIVE' }), true)
+})
+
+test('a lift names what still keeps the shop hidden, and nothing when nothing does', async () => {
+  const { stillHiddenBecause } = await import('./blacklist.ts')
+  const f = over => ({ status: 'ACTIVE', vendorStatus: 'ACTIVE', listed: true, isPlatform: false, live: true, ...over })
+  assert.equal(stillHiddenBecause(f()), null)
+  assert.equal(stillHiddenBecause(f({ status: 'ARCHIVED' })), 'The shop is removed, so it stays hidden.')
+  assert.equal(stillHiddenBecause(f({ vendorStatus: 'SUSPENDED' })), 'Your seller account is suspended, so your shops stay hidden.')
+  assert.equal(stillHiddenBecause(f({ listed: false })), 'The shop is not listed on Bala Pasa yet.')
+  assert.equal(stillHiddenBecause(f({ live: false })), 'Seller shops are not shown on Bala Pasa yet.')
+  assert.equal(stillHiddenBecause(f({ status: 'PAUSED' })), 'The shop is paused.')
+  // The first reason wins: removed before suspended before not listed.
+  assert.equal(stillHiddenBecause(f({ status: 'ARCHIVED', vendorStatus: 'SUSPENDED', listed: false })), 'The shop is removed, so it stays hidden.')
+  assert.equal(stillHiddenBecause(f({ vendorStatus: 'SUSPENDED', listed: false, live: false })), 'Your seller account is suspended, so your shops stay hidden.')
+  // A seller lift asks about the account alone.
+  assert.equal(stillHiddenBecause({ vendorStatus: 'SUSPENDED', live: true }), 'Your seller account is suspended, so your shops stay hidden.')
+  assert.equal(stillHiddenBecause({ vendorStatus: 'ACTIVE', live: true }), null)
+  for (const line of [stillHiddenBecause(f({ status: 'PAUSED' })), stillHiddenBecause(f({ listed: false }))]) {
+    assert.doesNotMatch(line, /is back/i)
+  }
+})

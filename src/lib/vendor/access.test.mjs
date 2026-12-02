@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveAccess, abilitiesFor } from './access.ts'
+import { resolveAccess, abilitiesFor, vendorMayEnter, VIEW_ABILITIES } from './access.ts'
+import { vendorMayEnter as vendorMayEnterRule } from '../catalog/blacklist.ts'
 
 const A = { id: 'vA', name: 'Alpha', status: 'ACTIVE', isPlatform: false, shops: [{ id: 'a1', status: 'ACTIVE' }, { id: 'a2', status: 'ACTIVE' }] }
 const B = { id: 'vB', name: 'Beta', status: 'ACTIVE', isPlatform: false, shops: [{ id: 'b1', status: 'ACTIVE' }] }
@@ -157,4 +158,91 @@ test('on the platform vendor a stored owner row only counts for a platform admin
 
 test('a stored owner row on an ordinary vendor counts whatever the platform role', () => {
   assert.equal(resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [A], { platformRole: 'CUSTOMER' }).isOwner, true)
+})
+
+// ── The admin blacklist (Task 7) ─────────────────────────────────────────────
+
+const BANNED_AT = new Date('2026-12-01T00:00:00Z')
+const OWNER_A = [{ vendorId: 'vA', isOwner: true, shopRoles: [] }]
+const withShops = (vendor, extra, shopExtra = {}) =>
+  ({ ...vendor, ...extra, shops: vendor.shops.map(s => ({ ...s, ...(shopExtra[s.id] ?? {}) })) })
+
+test('a banned shop is view-only for its owner', () => {
+  const access = resolve(OWNER_A, [withShops(A, {}, { a1: { bannedAt: BANNED_AT } })])
+  assert.equal(access.can('shop.edit', 'a1'), false)
+  assert.equal(access.can('daraz.connect', 'a1'), false)
+  assert.equal(access.can('orders.view', 'a1'), true)
+  assert.equal(access.can('synclog.view', 'a1'), true)
+  assert.equal(access.can('catalog.view', 'a1'), true)
+  // Another shop of the same vendor is unaffected.
+  assert.equal(access.can('shop.edit', 'a2'), true)
+  assert.deepEqual(access.shopsWith('shop.edit'), ['a2'])
+  assert.deepEqual(access.shopsWith('orders.view'), ['a1', 'a2'])
+  assert.deepEqual(access.bannedShopIds, ['a1'])
+  assert.equal(access.vendorBanned, false)
+  // The vendor-wide abilities stay: the owner still runs the other shop.
+  assert.equal(access.can('shops.manage'), true)
+})
+
+test('a banned seller keeps view abilities and loses every vendor-wide one', () => {
+  const access = resolve(OWNER_A, [withShops(A, { bannedAt: BANNED_AT })])
+  assert.equal(access.vendorBanned, true)
+  for (const a of ['shops.manage', 'team.manage', 'account.manage']) assert.equal(access.can(a), false, a)
+  for (const s of ['a1', 'a2']) {
+    assert.equal(access.can('catalog.view', s), true)
+    assert.equal(access.can('orders.view', s), true)
+    assert.equal(access.can('synclog.view', s), true)
+    assert.equal(access.can('shop.edit', s), false)
+    assert.equal(access.can('daraz.connect', s), false)
+  }
+  assert.deepEqual(access.shopsWith('shop.edit'), [])
+  // Under a seller ban every shop counts as banned, whatever its own column says.
+  assert.deepEqual(access.bannedShopIds, ['a1', 'a2'])
+})
+
+test('a banned shop is still listed so the panel can show the ban', () => {
+  const access = resolve(OWNER_A, [withShops(A, {}, { a1: { bannedAt: BANNED_AT } })])
+  assert.deepEqual(access.shopIds, ['a1', 'a2'])
+  const seller = resolve(OWNER_A, [withShops(A, { bannedAt: BANNED_AT })])
+  assert.deepEqual(seller.shopIds, ['a1', 'a2'])
+  // A packer on a banned shop keeps seeing its orders and nothing more.
+  const packer = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'PACKER' }] }], [withShops(A, {}, { a1: { bannedAt: BANNED_AT } })])
+  assert.deepEqual(packer.shopIds, ['a1'])
+  assert.equal(packer.can('orders.view', 'a1'), true)
+  assert.equal(packer.can('catalog.view', 'a1'), false) // a view ability the role never had stays off
+})
+
+test('a SUSPENDED and banned vendor gets view abilities only; a SUSPENDED unbanned vendor gets none, as today', () => {
+  const banned = resolve(OWNER_A, [withShops(A, { status: 'SUSPENDED', bannedAt: BANNED_AT })])
+  assert.equal(banned.can('orders.view', 'a1'), true)
+  assert.equal(banned.can('catalog.view'), true)
+  assert.equal(banned.can('shop.edit', 'a1'), false)
+  assert.equal(banned.can('shops.manage'), false)
+  assert.deepEqual(banned.shopsWith('orders.view'), ['a1', 'a2'])
+  for (const bannedAt of [null, undefined]) {
+    const plain = resolve(OWNER_A, [withShops(A, { status: 'SUSPENDED', bannedAt })])
+    assert.equal(plain.can('orders.view', 'a1'), false)
+    assert.equal(plain.can('orders.view'), false)
+    assert.deepEqual(plain.shopsWith('orders.view'), [])
+    assert.equal(plain.vendorBanned, false)
+  }
+  // PENDING and REJECTED never get in, banned or not.
+  for (const status of ['PENDING', 'REJECTED']) {
+    assert.equal(resolve(OWNER_A, [withShops(A, { status, bannedAt: BANNED_AT })]).can('orders.view', 'a1'), false, status)
+  }
+})
+
+test('the view abilities are the three the spec names', () => {
+  assert.deepEqual([...VIEW_ABILITIES].sort(), ['catalog.view', 'orders.view', 'synclog.view'])
+})
+
+test("access.ts's vendorMayEnter agrees with the blacklist's", () => {
+  for (const status of ['PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED']) {
+    for (const bannedAt of [null, BANNED_AT]) {
+      assert.equal(vendorMayEnter({ status, bannedAt }), vendorMayEnterRule({ status, bannedAt }), `${status} ${bannedAt}`)
+    }
+    // A missing column counts as not banned, in both copies.
+    assert.equal(vendorMayEnter({ status }), status === 'ACTIVE')
+    assert.equal(vendorMayEnterRule({ status }), status === 'ACTIVE')
+  }
 })

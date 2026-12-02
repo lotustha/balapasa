@@ -324,8 +324,25 @@ export function banActionRefusal(vendor: { bannedAt: Date | null }, action: stri
 }
 
 /** ACTIVE, or SUSPENDED and banned, so the panel can show the ban read-only. */
-export function vendorMayEnter(v: { status: string; bannedAt: Date | null }): boolean {
-  return v.status === 'ACTIVE' || (v.status === 'SUSPENDED' && v.bannedAt !== null)
+export function vendorMayEnter(v: { status: string; bannedAt?: Date | null }): boolean {
+  return v.status === 'ACTIVE' || (v.status === 'SUSPENDED' && v.bannedAt != null)
+}
+
+/**
+ * What still keeps a shop off the storefront once its ban is lifted, for the lift email, or null
+ * when nothing does. The first reason wins. A seller lift passes the account and the switch only.
+ * It never says the shop "is back": the email body already says it shows once copied from Daraz.
+ */
+export function stillHiddenBecause(f: {
+  status?: string; vendorStatus: string; listed?: boolean; isPlatform?: boolean; live: boolean
+}): string | null {
+  if (f.status === 'ARCHIVED') return 'The shop is removed, so it stays hidden.'
+  if (f.vendorStatus === 'SUSPENDED') return 'Your seller account is suspended, so your shops stay hidden.'
+  if (f.vendorStatus !== 'ACTIVE') return 'Your seller account is not active, so your shops stay hidden.'
+  if (f.listed === false) return 'The shop is not listed on Bala Pasa yet.'
+  if (!f.isPlatform && !f.live) return 'Seller shops are not shown on Bala Pasa yet.'
+  if (f.status === 'PAUSED') return 'The shop is paused.'
+  return null
 }
 
 // ── Ask for a review ─────────────────────────────────────────────────────────

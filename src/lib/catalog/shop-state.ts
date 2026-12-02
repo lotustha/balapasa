@@ -235,11 +235,16 @@ export function publicSinceStamps(
  * Why the catalog of this shop may not be deleted by the admin, or null when it may: only a
  * removed shop of an outside seller, and only with the shop's name typed.
  */
+/** A copy of blacklist.ts's sentence (pure modules keep their own copies; an agreement test holds them equal). */
+export const LIFT_BAN_FIRST = 'Lift the ban first.'
+
 export function catalogDeleteRefusal(
-  shop: { status: string; isPlatform: boolean; name: string },
+  shop: { status: string; isPlatform: boolean; name: string; banned?: boolean },
   confirm: unknown,
 ): string | null {
   if (shop.isPlatform) return 'The catalog of your own shops cannot be deleted here'
+  // A banned shop keeps its skus: deleting its products would free them for another shop.
+  if (shop.banned) return LIFT_BAN_FIRST
   if (shop.status !== 'ARCHIVED') return 'Only the catalog of a removed shop can be deleted'
   if (!typedNameMatches(confirm, shop.name)) return "Type the shop's name to confirm"
   return null

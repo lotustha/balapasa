@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
 import { isStale } from '@/lib/catalog/shop-state'
+import { SHOP_BANNED_VENDOR } from '@/lib/catalog/blacklist'
 import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
@@ -18,6 +19,19 @@ import {
 } from '@/lib/vendor/print-rules'
 
 const PAGE_SIZE = 25
+
+/** A refusal with its own status. Routes answer `status ?? 400`. */
+export type Refusal = { error: string; status?: number }
+/**
+ * The answer to any write on a banned shop. Each write also carries the ban in its WHERE, so a ban
+ * placed after the caller's access was read still stops it: no row updated means this answer.
+ */
+const SHOP_BANNED: Refusal = { error: SHOP_BANNED_VENDOR, status: 403 }
+
+/** Whether this shop of the caller's vendor is banned now (read again after a write found no row). */
+async function bannedNow(access: VendorAccess, shopId: string): Promise<boolean> {
+  return (await prisma.shop.count({ where: { id: shopId, vendorId: access.vendorId, bannedAt: { not: null } } })) > 0
+}
 /** Words in a Daraz status that mean the order needs no more work. Same list as the admin Daraz page. */
 export const CLOSED_WORDS = ['cancel', 'returned', 'failed', 'delivered', 'lost', 'damaged', 'shipped_back']
 const closedFilter = (): Prisma.MarketplaceOrderWhereInput[] =>
@@ -124,7 +138,8 @@ export interface ShopInput { name?: string; phone?: string | null; pickupAddress
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 export async function createShop(access: VendorAccess, input: ShopInput): Promise<VendorShop | { error: string } | null> {
-  if (!access.can('shops.manage')) return null
+  // A seller ban takes shops.manage away; checked by name too, and again under the row lock below.
+  if (access.vendorBanned || !access.can('shops.manage')) return null
   const name = clean(input.name, 80)
   const problem = shopNameProblem(name)
   if (problem) return { error: problem }
@@ -134,13 +149,20 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
     const base = shopSlug(name, () => false)
     const existing = new Set((await prisma.shop.findMany({ where: { slug: { startsWith: base.slice(0, 30) } }, select: { slug: true } })).map(s => s.slug))
     try {
-      const shop = await prisma.shop.create({
-        data: {
-          vendorId: access.vendorId, name, slug: shopSlug(name, s => existing.has(s)),
-          phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null,
-        },
-        select: { id: true },
+      // A create has no WHERE, so the vendor row is locked first: a seller ban committed meanwhile
+      // leaves no row, and a ban that comes after waits for this shop and then bans it too.
+      const shop = await prisma.$transaction(async tx => {
+        const open = await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM vendors WHERE id = ${access.vendorId} AND banned_at IS NULL FOR UPDATE`
+        if (open.length === 0) return null
+        return tx.shop.create({
+          data: {
+            vendorId: access.vendorId, name, slug: shopSlug(name, s => existing.has(s)),
+            phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null,
+          },
+          select: { id: true },
+        })
       })
+      if (!shop) return null
       // The creator is an owner, so the new shop is theirs to see without re-resolving access.
       const full = await prisma.shop.findFirstOrThrow({ where: { id: shop.id }, select: shopSelect })
       const facts = shopFacts(access, full, new Date())
@@ -155,7 +177,8 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
   return { error: 'Could not create the shop. Try a different name.' }
 }
 
-export async function updateShop(access: VendorAccess, shopId: string, input: ShopInput): Promise<VendorShop | { error: string } | null> {
+export async function updateShop(access: VendorAccess, shopId: string, input: ShopInput): Promise<VendorShop | Refusal | null> {
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
   if (!access.can('shop.edit', shopId)) return null
   const data: Prisma.ShopUpdateManyMutationInput = {}
   if (input.name !== undefined) {
@@ -166,7 +189,8 @@ export async function updateShop(access: VendorAccess, shopId: string, input: Sh
   }
   if (input.phone !== undefined) data.phone = clean(input.phone, 30) || null
   if (input.pickupAddress !== undefined) data.pickupAddress = clean(input.pickupAddress, 500) || null
-  await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId }, data })
+  const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null }, data })
+  if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
   return getShop(access, shopId)
 }
 
@@ -179,7 +203,7 @@ const appearanceSelect = { id: true, name: true, slug: true, logo: true, banner:
 /** The shop's appearance row, or null unless it is the caller's and the caller may edit it. Used by the upload route. */
 export async function shopForAppearance(access: VendorAccess, shopId: string) {
   if (!access.can('shop.edit', shopId)) return null
-  return prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: appearanceSelect })
+  return prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null }, select: appearanceSelect })
 }
 
 export interface ShopAppearance {
@@ -211,7 +235,8 @@ export const PICTURE_GONE = 'That picture is no longer there. Upload it again.'
  * scoped to the vendor. No revalidatePath: cached pages pick the change up when they are rebuilt.
  */
 export async function saveAppearance(access: VendorAccess, shopId: string, input: unknown, onDisk: (url: string) => Promise<boolean>):
-  Promise<ShopAppearance | { error: string } | null> {
+  Promise<ShopAppearance | Refusal | null> {
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
   if (!access.can('shop.edit', shopId)) return null
   const exists = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: { id: true } })
   if (!exists) return null
@@ -221,7 +246,8 @@ export async function saveAppearance(access: VendorAccess, shopId: string, input
     if (url && !(await onDisk(url))) return { error: PICTURE_GONE }
   }
   if (Object.keys(cleaned.data).length) {
-    await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, data: cleaned.data })
+    const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null }, data: cleaned.data })
+    if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
   }
   return getAppearance(access, shopId)
 }
@@ -231,30 +257,36 @@ export async function saveAppearance(access: VendorAccess, shopId: string, input
  * time the catalog is copied. Owners only. Never the house shop: its website prices are pushed
  * back to Daraz, so a rule other than 0 would feed itself.
  */
-export async function setPriceRule(access: VendorAccess, shopId: string, raw: unknown): Promise<VendorShop | { error: string } | null> {
+export async function setPriceRule(access: VendorAccess, shopId: string, raw: unknown): Promise<VendorShop | Refusal | null> {
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
   if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
   const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId }, select: { slug: true } })
   if (!shop) return null
   if (isHouseShop(access, shop)) return { error: 'Website prices for this shop are managed in Settings, Daraz' }
   const parsed = parsePercent(raw)
   if (parsed.error !== undefined) return { error: parsed.error }
-  await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId }, data: { pricePercent: parsed.percent } })
+  const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null }, data: { pricePercent: parsed.percent } })
+  if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
   return getShop(access, shopId)
 }
 
 /** Pause or resume copying a shop's Daraz orders. */
-export async function setShopStatus(access: VendorAccess, shopId: string, status: 'ACTIVE' | 'PAUSED'): Promise<VendorShop | null> {
+export async function setShopStatus(access: VendorAccess, shopId: string, status: 'ACTIVE' | 'PAUSED'): Promise<VendorShop | Refusal | null> {
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
   if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
-  await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, data: { status } })
+  const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null }, data: { status } })
+  if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
   return getShop(access, shopId)
 }
 
 /**
  * Remove a shop. One that has copied orders or products is archived (hidden, syncs stopped, tokens
  * deleted, history kept); only one with neither is deleted. The platform's own two shops cannot be
- * removed.
+ * removed, nor can a banned shop: archiving it would disconnect its Daraz account and free its
+ * seller id from the unique index, and deleting it would drop the ban's shop.
  */
-export async function removeShop(access: VendorAccess, shopId: string): Promise<{ removed: 'archived' | 'deleted' } | { error: string } | null> {
+export async function removeShop(access: VendorAccess, shopId: string): Promise<{ removed: 'archived' | 'deleted' } | Refusal | null> {
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
   if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
   const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId }, select: { id: true, slug: true } })
   if (!shop) return null
@@ -266,13 +298,21 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
     prisma.product.count({ where: { shopId } }),
   ])
   if (orders === 0 && products === 0) {
-    await prisma.shop.deleteMany({ where: { id: shopId, vendorId: access.vendorId } })
+    const { count } = await prisma.shop.deleteMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null } })
+    if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
     return { removed: 'deleted' }
   }
-  await prisma.$transaction([
-    prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId }, data: { status: 'ARCHIVED' } }),
-    prisma.darazConnection.updateMany({ where: { shopId }, data: { status: 'DISCONNECTED', tokensEnc: null, expiresAt: null, refreshExpiresAt: null } }),
-  ])
+  // One interactive transaction: the archive carries the ban in its WHERE and is checked before
+  // the connection is touched, and the connection statement checks the ban again by itself.
+  const now = new Date()
+  const archived = await prisma.$transaction(async tx => {
+    const archived = await tx.$executeRaw`UPDATE shops SET status = 'ARCHIVED', updated_at = ${now} WHERE id = ${shopId} AND vendor_id = ${access.vendorId} AND banned_at IS NULL`
+    if (archived === 0) return 0
+    await tx.$executeRaw`UPDATE daraz_connections SET status = 'DISCONNECTED', tokens_enc = NULL, expires_at = NULL, refresh_expires_at = NULL, updated_at = ${now}
+       WHERE shop_id = ${shopId} AND EXISTS (SELECT 1 FROM shops WHERE id = ${shopId} AND banned_at IS NULL)`
+    return archived
+  })
+  if (archived === 0) return (await bannedNow(access, shopId)) ? SHOP_BANNED : null
   return { removed: 'archived' }
 }
 

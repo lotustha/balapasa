@@ -10,6 +10,7 @@ import {
   TOO_MANY, TYPE_REFUSAL, UPLOADS_PER_HOUR, sizeRefusal, sniffImage, staleUploads, uploadStem, type ImageKind,
 } from '@/lib/catalog/shop-image'
 import { processShopImage } from '@/lib/catalog/shop-image-store'
+import { SHOP_BANNED_VENDOR } from '@/lib/catalog/blacklist'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ shopId: string }> }
@@ -25,6 +26,9 @@ export async function POST(req: Request, ctx: Ctx) {
   const gate = await requireVendor()
   if ('error' in gate) return gate.error
   const kindParam = new URL(req.url).searchParams.get('kind')
+  // A banned shop is view-only: no upload, before the file is read. (shopForAppearance also leaves
+  // out a shop banned since this request's access was read.)
+  if (gate.access.bannedShopIds.includes(shopId)) return refuse(SHOP_BANNED_VENDOR, 403)
   const shop = await shopForAppearance(gate.access, shopId)
   if (!shop) return notFound()
   if (kindParam !== 'logo' && kindParam !== 'banner') return refuse('kind must be logo or banner')

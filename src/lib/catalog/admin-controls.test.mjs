@@ -110,3 +110,10 @@ test('the live switch is saved only as the two exact words', () => {
   assert.equal(isLiveValue('false'), true)
   for (const v of ['TRUE', '1', 'on', '', ' true', true, null, undefined]) assert.equal(isLiveValue(v), false, String(v))
 })
+
+test('the catalog of a banned shop cannot be deleted: its skus stay with it', () => {
+  const s = { status: 'ARCHIVED', isPlatform: false, name: 'Gadget House' }
+  assert.equal(catalogDeleteRefusal({ ...s, banned: true }, 'Gadget House'), 'Lift the ban first.')
+  assert.equal(catalogDeleteRefusal({ ...s, banned: false }, 'Gadget House'), null)
+  assert.equal(catalogDeleteRefusal(s, 'Gadget House'), null) // no flag, as before
+})

@@ -158,17 +158,18 @@ export async function deleteArchivedCatalog(vendorId: string, shopId: string, co
   Promise<{ deleted: number } | { error: string } | null> {
   const shop = await prisma.shop.findFirst({
     where: { id: shopId, vendorId },
-    select: { name: true, status: true, vendor: { select: { isPlatform: true } } },
+    select: { name: true, status: true, bannedAt: true, vendor: { select: { isPlatform: true } } },
   })
   if (!shop) return null
-  const refusal = catalogDeleteRefusal({ status: shop.status, isPlatform: shop.vendor.isPlatform, name: shop.name }, confirm)
+  // A banned shop keeps its products: deleting them would free its skus for another shop.
+  const refusal = catalogDeleteRefusal({ status: shop.status, isPlatform: shop.vendor.isPlatform, name: shop.name, banned: shop.bannedAt !== null }, confirm)
   if (refusal) return { error: refusal }
 
   // Every statement names the shop itself, never a list of ids read earlier. The shop's
   // state is tested again inside the transaction, so a shop restored meanwhile keeps its products.
   const of = { product: { shopId } }
   return prisma.$transaction(async tx => {
-    const still = await tx.shop.findFirst({ where: { id: shopId, vendorId, status: 'ARCHIVED', vendor: { isPlatform: false } }, select: { id: true } })
+    const still = await tx.shop.findFirst({ where: { id: shopId, vendorId, status: 'ARCHIVED', bannedAt: null, vendor: { isPlatform: false } }, select: { id: true } })
     if (!still) return { error: 'Only the catalog of a removed shop can be deleted' }
     await tx.review.deleteMany({ where: of })
     // Wishlist rows have no relation to a product, so they are matched by a subquery.

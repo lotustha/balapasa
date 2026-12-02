@@ -659,3 +659,135 @@ test('keep the block answers the request and lifting answers it too', () => {
   assert.match(keep, /sendReviewAnswerEmail\(/)
   assert.match(keep, /There is no open review request\./)
 })
+
+// ── Shop bans, seller bans and the writes that respect them (Task 7) ─────────
+
+const ADMIN_VENDOR = 'src/app/api/admin/vendors/[id]/route.ts'
+const QUERIES = 'src/lib/vendor/queries.ts'
+const BAN_ROUTES = ['shops/route.ts', 'shops/[banId]/lift/route.ts', 'sellers/route.ts', 'sellers/[banId]/lift/route.ts'].map(f => `${API_DIR}/${f}`)
+
+test('the ban routes exist, and each write stamps, revalidates and emails', () => {
+  const routes = apiRoutes()
+  for (const path of BAN_ROUTES) {
+    assert.ok(routes.includes(path), `missing ${path}`)
+    const post = body(src(path), 'POST')
+    assert.match(post, /await requireRole\('ADMIN'\)/, path)
+    assert.match(post, /stampPublicSinceQuietly\(\)/, `${path} does not stamp public_since`)
+    assert.match(post, /revalidatePath\('\/', 'layout'\)/, path)
+    assert.match(post, /sendBlacklistEmail\(/, `${path} does not email the vendor`)
+  }
+  // The seller dialog's read is a second handler in the same file, for admins too.
+  assert.match(body(src(`${API_DIR}/sellers/route.ts`), 'GET'), /await requireRole\('ADMIN'\)[\s\S]*matchingVendors\(/)
+})
+
+test('the admin vendor route checks the seller ban before nextStatus', () => {
+  const text = src(ADMIN_VENDOR)
+  const refusal = text.indexOf('banActionRefusal(vendor, input.action)')
+  const next = text.indexOf('nextStatus(vendor, input.action)')
+  assert.ok(refusal > 0, 'the action branch does not call banActionRefusal')
+  assert.ok(next > refusal, 'banActionRefusal must come before nextStatus')
+  assert.match(text, /select: \{[^}]*bannedAt: true[^}]*\}/, 'the vendor read does not select bannedAt')
+})
+
+test('approve checks blocked identities', () => {
+  const text = src(ADMIN_VENDOR)
+  const at = text.indexOf("input.action === 'approve'")
+  assert.ok(at > 0)
+  const approve = text.slice(at, text.indexOf('nextStatus(vendor, input.action)'))
+  assert.match(approve, /matchesBlacklist\(vendor\)/)
+  assert.match(inner(text, 'matchesBlacklist'), /isIdentityBlocked\(identitiesOf\(\{[\s\S]*phones:[\s\S]*emails:[\s\S]*pans: \[vendor\.pan\]/)
+  assert.match(approve, /IDENTITY_MATCH_ADMIN/)
+  assert.match(approve, /status: 409/)
+})
+
+test('requireVendor lets a banned suspended vendor in', () => {
+  const context = src('src/lib/vendor/context.ts')
+  assert.match(body(context, 'requireVendor'), /!vendorMayEnter\(\{ status: access\.vendorStatus, bannedAt: access\.vendorBanned \? /)
+  assert.doesNotMatch(context, /vendorStatus !== 'ACTIVE'/)
+  assert.match(context, /bannedAt: true/, 'accessForProfile does not read banned_at')
+  assert.match(src('src/lib/vendor/access.ts'), /const active = vendorMayEnter\(vendor\)/)
+  const shell = src('src/components/vendor/VendorShell.tsx')
+  assert.match(shell, /if \(\(vendor\.status === 'SUSPENDED' && !me\.vendorBanned\) \|\| !me\.can\)/)
+  assert.match(src('src/app/api/vendor/me/route.ts'), /vendorBanned: access\.vendorBanned/)
+})
+
+const BAN_WHERE = /bannedAt: null|banned_at IS NULL/
+
+test('every vendor write to a shop carries the ban in its where', () => {
+  const q = src(QUERIES)
+  for (const fn of ['updateShop', 'setShopStatus', 'removeShop', 'saveAppearance', 'shopForAppearance', 'setPriceRule']) {
+    const b = body(q, fn)
+    assert.match(b, BAN_WHERE, `${fn} has no ban condition`)
+  }
+  for (const fn of ['updateShop', 'setShopStatus', 'removeShop', 'saveAppearance', 'setPriceRule']) {
+    assert.match(body(q, fn), /access\.bannedShopIds\.includes\(shopId\)/, `${fn} does not answer the ban sentence`)
+  }
+  // Each updateMany on shops in these functions names bannedAt: null.
+  for (const fn of ['updateShop', 'setShopStatus', 'saveAppearance', 'setPriceRule']) {
+    const writes = [...body(q, fn).matchAll(/prisma\.shop\.updateMany\(\{ where: (\{.*?\}), data/g)]
+    assert.ok(writes.length >= 1, `${fn} writes no shop`)
+    for (const m of writes) assert.match(m[1], /bannedAt: null/, `${fn}: ${m[1]}`)
+  }
+  const remove = body(q, 'removeShop')
+  assert.match(remove, /prisma\.\$transaction\(async tx =>/)
+  assert.match(remove, /UPDATE shops SET status = 'ARCHIVED'[^`]*WHERE id = \$\{shopId\} AND vendor_id = \$\{access\.vendorId\} AND banned_at IS NULL/)
+  assert.match(remove, /deleteMany\(\{ where: \{ id: shopId, vendorId: access\.vendorId, bannedAt: null \} \}\)/)
+  // The archive is checked before the connection is touched.
+  assert.ok(remove.indexOf("SET status = 'ARCHIVED'") < remove.indexOf('daraz_connections'), 'the connection is written before the archive')
+  assert.match(remove, /if \(archived === 0\)/)
+  const create = body(q, 'createShop')
+  assert.match(create, /SELECT 1 AS ok FROM vendors WHERE id = \$\{access\.vendorId\} AND banned_at IS NULL FOR UPDATE/)
+  assert.match(create, /access\.vendorBanned/)
+  // The upload route answers the sentence before reading the file.
+  assert.match(src('src/app/api/vendor/shops/[shopId]/image/route.ts'), /bannedShopIds\.includes\(shopId\)/)
+})
+
+test('no connection is disconnected while its shop is banned', () => {
+  let seen = 0
+  for (const path of walk('src')) {
+    const text = src(path)
+    for (const m of text.matchAll(/status: 'DISCONNECTED'|status = 'DISCONNECTED'/g)) {
+      seen++
+      // The statement around the assignment, up to the end of its template literal.
+      const from = Math.max(text.lastIndexOf(';', m.index), text.lastIndexOf('\n\n', m.index))
+      const to = text.indexOf('`', m.index + m[0].length)
+      const stmt = text.slice(from, to > 0 ? to : m.index + 400)
+      assert.match(stmt, /AND EXISTS \(SELECT 1 FROM shops WHERE id = \$\{shopId\} AND banned_at IS NULL\)/, `${path}: ${stmt.trim().slice(0, 160)}`)
+    }
+  }
+  assert.ok(seen >= 1, 'removeShop no longer disconnects anything: update this test')
+})
+
+test('the admin vendor route refuses shop changes on a banned shop', () => {
+  const text = src(ADMIN_VENDOR)
+  const check = text.indexOf('LIFT_BAN_FIRST }, { status: 409 }')
+  assert.ok(check > 0, 'no LIFT_BAN_FIRST refusal')
+  for (const call of ['updateShopCatalog(', 'resetShopAppearance(', 'deleteArchivedCatalog(', 'data: { status: input.shopStatus }']) {
+    assert.ok(text.indexOf(call) > check, `${call} comes before the ban check`)
+  }
+  assert.match(text, /where: \{ id: input\.shopId, vendorId: id, status: \{ not: 'ARCHIVED' \}, bannedAt: null \}/)
+  // deleteArchivedCatalog itself refuses a banned shop, and re-checks inside its transaction.
+  const admin = body(src('src/lib/catalog/admin.ts'), 'deleteArchivedCatalog')
+  assert.match(admin, /banned: shop\.bannedAt !== null/)
+  assert.match(admin, /status: 'ARCHIVED', bannedAt: null/)
+})
+
+test('no ban code disconnects a Daraz connection', () => {
+  for (const path of ['src/lib/catalog/blacklist-store.ts', ...BAN_ROUTES]) {
+    const text = src(path)
+    assert.doesNotMatch(text, /DISCONNECTED/, path)
+    assert.doesNotMatch(text, /tokensEnc|tokens_enc|refreshExpiresAt|darazConnection\.(update|delete)/, path)
+  }
+})
+
+test('the seller ban never writes vendor status', () => {
+  const store = src('src/lib/catalog/blacklist-store.ts')
+  assert.doesNotMatch(store, /SUSPENDED/)
+  let writes = 0
+  for (const m of store.matchAll(/\.vendor\.update(Many)?\(\{[^]*?data: \{([^}]*)\}/g)) {
+    writes++
+    assert.doesNotMatch(m[2], /\bstatus\b/, m[0])
+  }
+  assert.ok(writes >= 2, 'banSeller and liftSellerBan write vendors.banned_at')
+  assert.doesNotMatch(store, /UPDATE vendors SET[^`]*status/)
+})

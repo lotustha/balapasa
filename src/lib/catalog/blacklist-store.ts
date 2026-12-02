@@ -1,10 +1,10 @@
 import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { typedNameMatches } from '@/lib/catalog/shop-state'
+import { LIVE_KEY, typedNameMatches } from '@/lib/catalog/shop-state'
 import {
   APPLY_BLOCKS_SQL, BLACKLIST_PAGE_SIZE, LIFT_SELLER_BAN_FIRST, RECONCILE_BLOCKED_SQL, REVIEW_BATCH_MAX, REVIEW_MAX, REVIEW_VENDOR_DAILY_MAX,
-  banRefusal, identitiesOf, identityHit, liftPlan, reviewOpen, reviewRefusal, sellerBanRefusal,
+  banRefusal, identitiesOf, identityHit, liftPlan, reviewOpen, reviewRefusal, sellerBanRefusal, stillHiddenBecause,
   type BlacklistKind, type BlockInput, type IdentityKind,
 } from '@/lib/catalog/blacklist'
 
@@ -696,4 +696,35 @@ export async function listBlacklist(q: ListQuery): Promise<{ rows: unknown[]; to
     prisma.vendorBan.count({ where }),
   ])
   return { rows, total }
+}
+
+// ── Notices for shop and seller bans ─────────────────────────────────────────
+
+export type BanNotice = { to: string; names: string[]; reason: string; vendorNote: string | null; stillHiddenBecause: string | null }
+
+/**
+ * Who to email about a shop or seller ban (or its lift), and what to tell them. Null when there
+ * is no one to tell. The private note is not read. A lift names what still keeps the shop (or the
+ * seller's shops) off the storefront, from the rows as they are after the lift.
+ */
+export async function banNotice(kind: 'shop' | 'seller', banId: string, lifted: boolean): Promise<BanNotice | null> {
+  const row = kind === 'shop'
+    ? await prisma.shopBan.findUnique({ where: { id: banId }, select: { shopId: true, shopName: true, vendorId: true, reason: true, vendorNote: true } })
+      .then(r => r && { ...r, name: r.shopName })
+    : await prisma.vendorBan.findUnique({ where: { id: banId }, select: { vendorId: true, vendorName: true, reason: true, vendorNote: true } })
+      .then(r => r && { ...r, shopId: null, name: r.vendorName })
+  if (!row) return null
+  const to = await vendorEmailOf(row.vendorId)
+  if (!to) return null
+  let still: string | null = null
+  if (lifted) {
+    const live = (await prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`)[0]?.value === 'true'
+    const vendor = row.vendorId ? await prisma.vendor.findUnique({ where: { id: row.vendorId }, select: { status: true, isPlatform: true } }) : null
+    const shop = row.shopId ? await prisma.shop.findUnique({ where: { id: row.shopId }, select: { status: true, listed: true } }) : null
+    still = stillHiddenBecause({
+      vendorStatus: vendor?.status ?? 'ACTIVE', isPlatform: vendor?.isPlatform ?? false, live,
+      ...(shop ? { status: shop.status, listed: shop.listed } : {}),
+    })
+  }
+  return { to, names: [row.name], reason: row.reason, vendorNote: row.vendorNote, stillHiddenBecause: still }
 }

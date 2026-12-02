@@ -15,6 +15,8 @@ export interface VendorMe {
   isOwner?: boolean
   can?: { orders: boolean; syncLog: boolean; products: boolean; team: boolean; account: boolean; shops: boolean }
   otherVendors?: { id: string; name: string }[]
+  /** Seller-banned: the panel opens read-only, even while the account is suspended. */
+  vendorBanned?: boolean
 }
 
 const VendorContext = createContext<VendorMe | null>(null)
@@ -110,7 +112,8 @@ export default function VendorShell({ siteName, logoUrl, children }: { siteName:
       </StateScreen>
     )
   }
-  if (vendor.status === 'SUSPENDED' || !me.can) {
+  // A seller ban is checked first: a banned vendor sees its read-only pages, not the suspended screen.
+  if ((vendor.status === 'SUSPENDED' && !me.vendorBanned) || !me.can) {
     return (
       <StateScreen icon={ShieldAlert} title="Your vendor account is suspended">
         <p>Contact us to sort it out. Your shops and order history are kept.</p>

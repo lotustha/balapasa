@@ -30,13 +30,14 @@ export async function GET(_req: Request, ctx: Ctx) {
 
 // PATCH any of { logo, banner, pageTemplate, accent }: null removes a picture; a picture must be
 // this shop's own upload and still on disk. This is the only writer of a shop's pictures. It does
-// not revalidate the storefront: cached pages show the change when they are next rebuilt.
+// not revalidate the storefront: cached pages show the change when they are next rebuilt. A banned
+// shop answers 403 with the ban sentence.
 export async function PATCH(req: Request, ctx: Ctx) {
   const { shopId } = await ctx.params
   const gate = await requireVendor()
   if ('error' in gate) return gate.error
   const saved = await saveAppearance(gate.access, shopId, await body(req), onDisk)
   if (!saved) return notFound()
-  if ('error' in saved) return Response.json({ error: saved.error }, { status: 400 })
+  if ('error' in saved) return Response.json({ error: saved.error }, { status: saved.status ?? 400 })
   return Response.json({ ...saved, shellLive: await shellLive() })
 }

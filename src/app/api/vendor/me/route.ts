@@ -24,5 +24,7 @@ export async function GET() {
       team: access.can('team.manage'), account: access.can('account.manage'), shops: access.can('shops.manage'),
     },
     otherVendors: access.otherVendors,
+    // A seller ban: the panel opens read-only (the ban card itself is the admin blacklist's Task 9).
+    vendorBanned: access.vendorBanned,
   })
 }

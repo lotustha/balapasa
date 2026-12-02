@@ -14,6 +14,18 @@ export type ShopStatusName = 'ACTIVE' | 'PAUSED' | 'ARCHIVED'
 
 export const VENDOR_WIDE: ReadonlySet<Ability> = new Set<Ability>(['shops.manage', 'team.manage', 'account.manage'])
 
+/** What a banned shop (or every shop of a banned seller) keeps: it can be looked at, never changed. */
+export const VIEW_ABILITIES: ReadonlySet<Ability> = new Set<Ability>(['orders.view', 'synclog.view', 'catalog.view'])
+
+/**
+ * ACTIVE, or SUSPENDED and banned, so the panel can show the ban read-only. A missing ban
+ * column counts as no ban. A copy of blacklist.ts's rule (this file imports nothing); an
+ * agreement test holds the two equal.
+ */
+export function vendorMayEnter(v: { status: string; bannedAt?: Date | null }): boolean {
+  return v.status === 'ACTIVE' || (v.status === 'SUSPENDED' && v.bannedAt != null)
+}
+
 const BY_ROLE: Record<'OWNER' | ShopRoleName, ReadonlySet<Ability>> = {
   OWNER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'catalog.view', 'shops.manage', 'team.manage', 'account.manage']),
   MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'catalog.view']),
@@ -36,7 +48,10 @@ export interface VendorInput {
   name: string
   status: VendorStatusName
   isPlatform: boolean
-  shops: { id: string; status: ShopStatusName }[]
+  /** Set while an active seller ban names this vendor. */
+  bannedAt?: Date | null
+  /** bannedAt: set while an active shop ban names the shop. */
+  shops: { id: string; status: ShopStatusName; bannedAt?: Date | null }[]
 }
 
 export interface VendorAccess {
@@ -46,10 +61,14 @@ export interface VendorAccess {
   vendorStatus: VendorStatusName
   isOwner: boolean
   isPlatform: boolean
-  /** Every non-archived shop the caller has any ability on. */
+  /** Every non-archived shop the caller has any ability on. Banned shops stay here, so the panel can show the ban. */
   shopIds: string[]
+  /** The vendor is seller-banned: vendor-wide abilities are off and every shop is view-only. */
+  vendorBanned: boolean
+  /** Shops of shopIds that are banned (all of them under a seller ban). Only VIEW_ABILITIES hold there. */
+  bannedShopIds: string[]
   otherVendors: { id: string; name: string }[]
-  /** A shop ability with no shopId asks "on at least one shop?". Always false unless the vendor is active. */
+  /** A shop ability with no shopId asks "on at least one shop?". Always false unless the vendor may enter (vendorMayEnter). */
   can(ability: Ability, shopId?: string): boolean
   shopsWith(ability: Ability): string[]
 }
@@ -81,7 +100,9 @@ export function resolveAccess(input: ResolveInput): VendorAccess | null {
   // The platform's own vendor is owned by platform admins only. A stored owner row there (left
   // over, or written by mistake) must not outlive the admin role.
   const seat = vendor.isPlatform && input.platformRole !== 'ADMIN' ? { ...stored, isOwner: false } : stored
-  const active = vendor.status === 'ACTIVE'
+  const active = vendorMayEnter(vendor)
+  const vendorBanned = vendor.bannedAt != null
+  const banned = new Set(vendor.shops.filter(s => vendorBanned || s.bannedAt != null).map(s => s.id))
 
   const liveShops = vendor.shops.filter(s => s.status !== 'ARCHIVED').map(s => s.id)
   const perShop = new Map<string, Set<Ability>>()
@@ -91,6 +112,8 @@ export function resolveAccess(input: ResolveInput): VendorAccess | null {
     for (const r of seat.shopRoles) {
       if (r.shopId === null || r.shopId === shopId) for (const a of abilitiesFor(r.role)) abilities.add(a)
     }
+    // A banned shop keeps only what its roles gave it to look at.
+    if (banned.has(shopId)) for (const a of [...abilities]) if (!VIEW_ABILITIES.has(a)) abilities.delete(a)
     if (abilities.size) perShop.set(shopId, abilities)
   }
 
@@ -105,10 +128,12 @@ export function resolveAccess(input: ResolveInput): VendorAccess | null {
     isOwner: seat.isOwner,
     isPlatform: vendor.isPlatform,
     shopIds: liveShops.filter(id => perShop.has(id)),
+    vendorBanned,
+    bannedShopIds: liveShops.filter(id => perShop.has(id) && banned.has(id)),
     otherVendors: mine.filter(v => v.id !== vendor.id).map(v => ({ id: v.id, name: v.name })),
     can(ability, shopId) {
       if (!active) return false
-      if (VENDOR_WIDE.has(ability)) return seat.isOwner
+      if (VENDOR_WIDE.has(ability)) return seat.isOwner && !vendorBanned
       if (shopId === undefined) return shopsWith(ability).length > 0
       return perShop.get(shopId)?.has(ability) ?? false
     },
