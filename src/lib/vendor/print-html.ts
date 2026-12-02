@@ -337,3 +337,179 @@ ${notices.length ? `<ul class="bp-message-list">${noticeItems(notices)}</ul>` : 
 </body>
 </html>`
 }
+
+// ── Website orders: the shop's own label and the vendor's invoice ───────────
+// Our own pages, not Daraz's: every value goes through esc(), the barcode is a data: PNG made on
+// the server, and neither page prints a link (a shipment stores none). The sender and the seller
+// are the vendor's; the platform's name, address and PAN appear on neither.
+
+export interface SiteLabel {
+  from: { name: string; address: string; phone: string }
+  to: { name: string; phone: string; address: string }
+  code: string; cash: number; tracking: string; courier: string
+  /** Code 128 of the tracking number, as a data:image/png URL; anything else is left out. */
+  barcode: string
+}
+export interface VendorInvoice {
+  seller: { name: string; shop: string; pan: string; address: string; phone: string }
+  buyer: { name: string; phone: string; address: string }
+  code: string; date: string
+  lines: { name: string; variant: string; quantity: number; price: number; amount: number }[]
+  subtotal: number; delivery: number; total: number
+}
+
+/** "Rs 1,100" or "Rs 22.50". */
+function rs(amount: number): string {
+  const whole = Number.isInteger(amount)
+  return `Rs ${amount.toLocaleString('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`
+}
+
+const PNG_DATA = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/
+
+const SITE_FONT = "'Segoe UI', Arial, sans-serif"
+const SITE_LABEL_CSS = `
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: #fff; color: #000; font: 12px/1.4 ${SITE_FONT}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.bp-site-sheet { padding: 12px; }
+.bp-site-label { width: 115mm; max-width: 100%; min-height: 160mm; margin: 0 0 12px; padding: 5mm; border: 2px solid #000; display: flex; flex-direction: column; gap: 3mm; break-inside: avoid; page-break-inside: avoid; overflow-wrap: anywhere; }
+.bp-site-row { display: flex; justify-content: space-between; align-items: baseline; gap: 3mm; border-bottom: 1px solid #000; padding-bottom: 2mm; }
+.bp-site-code { font: 800 15px/1.2 ${SITE_FONT}; letter-spacing: 0.3px; }
+.bp-site-courier { font: 600 12px/1.3 ${SITE_FONT}; text-align: right; }
+.bp-site-part { border-bottom: 1px solid #000; padding-bottom: 2.5mm; }
+.bp-site-tag { font: 700 11px/1.2 ${SITE_FONT}; color: #333; margin-bottom: 1mm; }
+.bp-site-name { font: 800 15px/1.25 ${SITE_FONT}; }
+.bp-site-to .bp-site-name { font-size: 18px; }
+.bp-site-line { margin-top: 0.5mm; }
+.bp-site-phone { margin-top: 0.5mm; font-weight: 700; }
+.bp-site-cash { border: 2px solid #000; border-radius: 2mm; padding: 2.5mm 3mm; display: flex; justify-content: space-between; align-items: baseline; gap: 3mm; }
+.bp-site-cash-word { font: 700 13px/1.2 ${SITE_FONT}; }
+.bp-site-cash-sum { font: 900 22px/1.1 ${SITE_FONT}; }
+.bp-site-bars { margin-top: auto; text-align: center; }
+.bp-site-bars img { display: block; max-width: 100%; height: 22mm; margin: 0 auto; image-rendering: pixelated; }
+.bp-site-track { margin-top: 1mm; font: 700 13px/1.2 ${SITE_FONT}; letter-spacing: 0.5px; }
+@media print {
+  .bp-bar { display: none; }
+  .bp-site-sheet { padding: 0; }
+  .bp-site-label { margin: 0; break-after: page; page-break-after: always; }
+  .bp-site-label:last-child { break-after: auto; page-break-after: auto; }
+}`
+
+// Two labels a sheet, side by side, each 115 by 160 mm (A4 on its side leaves 281 by 194).
+// A class of its own: never Daraz's label class.
+const SITE_TWO_UP_CSS = `
+@media print {
+  .bp-site-twoup .bp-site-label { display: inline-flex; vertical-align: top; margin: 0 5mm 0 0; break-after: auto; page-break-after: auto; }
+  .bp-site-twoup .bp-site-label:nth-child(2n) { margin-right: 0; break-after: page; page-break-after: always; }
+  .bp-site-twoup .bp-site-label:last-child { break-after: auto; page-break-after: auto; }
+}`
+
+function siteLabelBlock(l: SiteLabel): string {
+  const bars = PNG_DATA.test(l.barcode) ? `<img src="${esc(l.barcode)}" alt="Barcode of tracking number ${esc(l.tracking)}">` : ''
+  return `<div class="bp-site-label">` +
+    `<div class="bp-site-row"><span class="bp-site-code">${esc(l.code)}</span><span class="bp-site-courier">${esc(l.courier)}</span></div>` +
+    `<div class="bp-site-part bp-site-to"><div class="bp-site-tag">To</div><div class="bp-site-name">${esc(l.to.name)}</div>` +
+    `<div class="bp-site-line">${esc(l.to.address)}</div><div class="bp-site-phone">${esc(l.to.phone)}</div></div>` +
+    `<div class="bp-site-part"><div class="bp-site-tag">From</div><div class="bp-site-name">${esc(l.from.name)}</div>` +
+    (l.from.address ? `<div class="bp-site-line">${esc(l.from.address)}</div>` : '') +
+    (l.from.phone ? `<div class="bp-site-phone">${esc(l.from.phone)}</div>` : '') + `</div>` +
+    `<div class="bp-site-cash"><span class="bp-site-cash-word">Cash to collect</span><span class="bp-site-cash-sum">${esc(rs(l.cash))}</span></div>` +
+    `<div class="bp-site-bars">${bars}<div class="bp-site-track">${esc(l.tracking)}</div></div>` +
+    `</div>`
+}
+
+/** The shop's own shipping labels for website orders, on any of the four papers. Send only with printHeaders(nonce). */
+export function siteLabelPage(input: { labels: SiteLabel[]; paper: DarazPaper; nonce: string; notices: Notice[] }): string {
+  const { labels, paper, notices } = input
+  const twoUp = paper === 'a4x2'
+  const summary = `${plural(labels.length, 'label')}${notices.length ? `, ${notices.length} left out` : ''}`
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shipping labels</title>
+<style>${pageRule('label', paper)}${SITE_LABEL_CSS}${twoUp ? SITE_TWO_UP_CSS : ''}${barCss()}${notices.length ? leftOutCss() : ''}
+</style>
+${scriptTag(input.nonce, notices)}
+</head>
+<body>
+${bar('Shipping labels', summary, ['If nothing happens, press Ctrl+P.', paperLine('label', paper)], [], notices)}
+<div class="${twoUp ? 'bp-site-sheet bp-site-twoup' : 'bp-site-sheet'}">${labels.map(siteLabelBlock).join('\n')}</div>${leftOut(notices)}
+</body>
+</html>`
+}
+
+const INVOICE_CSS = `
+@page { size: A4; margin: 10mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: #fff; color: #111; font: 12px/1.5 ${SITE_FONT}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.bp-inv { max-width: 190mm; margin: 0 auto; padding: 6mm 4mm; overflow-wrap: anywhere; }
+.bp-inv + .bp-inv { break-before: page; page-break-before: always; }
+.bp-inv-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4mm 8mm; padding-bottom: 4mm; border-bottom: 2px solid #111; }
+.bp-inv-seller-name { font: 800 18px/1.25 ${SITE_FONT}; }
+.bp-inv-muted { color: #444; }
+.bp-inv-doc { text-align: right; margin-left: auto; }
+.bp-inv-title { font: 800 20px/1.2 ${SITE_FONT}; }
+.bp-inv-parties { display: flex; flex-wrap: wrap; gap: 4mm 10mm; margin: 5mm 0; }
+.bp-inv-party { flex: 1 1 70mm; }
+.bp-inv-tag { font: 700 11px/1.3 ${SITE_FONT}; color: #444; margin-bottom: 1mm; }
+.bp-inv-strong { font-weight: 700; }
+table { width: 100%; border-collapse: collapse; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+th { text-align: left; font: 700 11px/1.3 ${SITE_FONT}; border-bottom: 1.5px solid #111; padding: 2mm; }
+td { border-bottom: 1px solid #ccc; padding: 2mm; vertical-align: top; }
+.bp-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bp-inv-sums { margin: 4mm 0 0 auto; width: 75mm; max-width: 100%; }
+.bp-inv-sums div { display: flex; justify-content: space-between; padding: 1mm 0; }
+.bp-inv-total { border-top: 2px solid #111; margin-top: 1mm; padding-top: 2mm !important; font: 800 15px/1.3 ${SITE_FONT}; }
+.bp-inv-note { margin-top: 8mm; color: #444; }
+@media print {
+  .bp-bar { display: none; }
+  .bp-inv { max-width: none; padding: 0; }
+}`
+
+function invoiceBlock(inv: VendorInvoice): string {
+  const rows = inv.lines.map(l =>
+    `<tr><td>${esc(l.name)}${l.variant ? `<div class="bp-inv-muted">${esc(l.variant)}</div>` : ''}</td>` +
+    `<td class="bp-num">${esc(l.quantity)}</td><td class="bp-num">${esc(rs(l.price))}</td><td class="bp-num">${esc(rs(l.amount))}</td></tr>`).join('')
+  const sellerLines = [
+    inv.seller.shop && inv.seller.shop !== inv.seller.name ? inv.seller.shop : '',
+    inv.seller.address, inv.seller.phone ? `Phone ${inv.seller.phone}` : '', inv.seller.pan ? `PAN ${inv.seller.pan}` : '',
+  ].filter(Boolean)
+  return `<div class="bp-inv">` +
+    `<div class="bp-inv-head"><div><div class="bp-inv-seller-name">${esc(inv.seller.name)}</div>` +
+    sellerLines.map(line => `<div class="bp-inv-muted">${esc(line)}</div>`).join('') + `</div>` +
+    `<div class="bp-inv-doc"><div class="bp-inv-title">Invoice</div><div>Order ${esc(inv.code)}</div><div class="bp-inv-muted">${esc(inv.date)}</div></div></div>` +
+    `<div class="bp-inv-parties"><div class="bp-inv-party"><div class="bp-inv-tag">Bill to</div><div class="bp-inv-strong">${esc(inv.buyer.name)}</div>` +
+    `<div>${esc(inv.buyer.address)}</div><div>${esc(inv.buyer.phone)}</div></div>` +
+    `<div class="bp-inv-party"><div class="bp-inv-tag">Payment</div><div>Cash on delivery</div></div></div>` +
+    `<table><thead><tr><th>Item</th><th class="bp-num">Qty</th><th class="bp-num">Price</th><th class="bp-num">Amount</th></tr></thead><tbody>${rows}</tbody></table>` +
+    `<div class="bp-inv-sums"><div><span>Items</span><span class="bp-num">${esc(rs(inv.subtotal))}</span></div>` +
+    `<div><span>Delivery</span><span class="bp-num">${esc(rs(inv.delivery))}</span></div>` +
+    `<div class="bp-inv-total"><span>Total</span><span class="bp-num">${esc(rs(inv.total))}</span></div></div>` +
+    `<div class="bp-inv-note">Prices include taxes where they apply. Sold and delivered by ${esc(inv.seller.shop || inv.seller.name)}.</div>` +
+    `</div>`
+}
+
+/** A vendor's invoices for website orders, A4, the vendor as the seller. Send only with printHeaders(nonce). */
+export function vendorInvoicePage(input: { invoices: VendorInvoice[]; nonce: string; notices?: Notice[] }): string {
+  const notices = input.notices ?? []
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice</title>
+<style>${INVOICE_CSS}${barCss()}${notices.length ? leftOutCss() : ''}
+</style>
+${scriptTag(input.nonce, notices)}
+</head>
+<body>
+${bar(input.invoices.length === 1 ? 'Invoice' : 'Invoices', plural(input.invoices.length, 'invoice'), ['If nothing happens, press Ctrl+P.', 'Prints on A4.'], [], notices)}
+${input.invoices.map(invoiceBlock).join('\n')}${leftOut(notices)}
+</body>
+</html>`
+}

@@ -11,7 +11,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { applyDue } from '@/lib/vendor-orders/actions'
-import { getSellingSettings } from '@/lib/vendor-orders/settings'
+import { getSellingSettings, getSellingTexts } from '@/lib/vendor-orders/settings'
 import { contactFor, transition, type Action, type Actor, type Stage } from '@/lib/vendor-orders/lifecycle'
 import { REASON_TEXT } from '@/lib/vendor-orders/lifecycle'
 
@@ -44,6 +44,8 @@ export interface SiteOrderMoney {
 export interface SiteOrderRow {
   orderId: string; orderCode: string | null; shopId: string; shopName: string; stage: Stage; placedAt: Date
   acceptBy: Date; handOverBy: Date | null; late: boolean; reviewReason: string | null
+  /** A first order from this buyer: a forgiven reason then never counts against the shop. */
+  buyerNew: boolean
   items: SiteOrderItem[]; codAmount: number
   customer: { name: string; phone: string; address: string; city: string; deliveryNote: string | null }
   shipment: { provider: string; carrierKey: string | null; carrierName: string | null; trackingId: string; bookedAt: Date } | null
@@ -68,7 +70,7 @@ const rowSelect = {
   orderId: true, shopId: true, stage: true, settlement: true,
   acceptBy: true, handOverBy: true, handedOverAt: true, late: true, reviewReason: true, evidence: true, closedAt: true, createdAt: true,
   darazStockAt: true, labelPrintedAt: true, invoicePrintedAt: true, pickListPrintedAt: true,
-  cancelledBy: true, cancelReason: true, cancelNote: true, adminNote: true,
+  cancelledBy: true, cancelReason: true, cancelNote: true, adminNote: true, buyerNew: true,
   order: { select: orderSelect },
 } satisfies Prisma.VendorOrderSelect
 const moneyRowSelect = {
@@ -133,7 +135,7 @@ function toRow(access: VendorAccess, r: Loaded, shopNames: Map<string, string>, 
   const masked = contact.address !== r.order.address
   const row: SiteOrderRow = {
     orderId: r.orderId, orderCode: r.order.orderCode, shopId: r.shopId, shopName: shopNames.get(r.shopId) ?? '',
-    stage: r.stage as Stage, placedAt: r.createdAt, acceptBy: r.acceptBy, handOverBy: r.handOverBy, late: r.late, reviewReason: r.reviewReason,
+    stage: r.stage as Stage, placedAt: r.createdAt, acceptBy: r.acceptBy, handOverBy: r.handOverBy, late: r.late, reviewReason: r.reviewReason, buyerNew: r.buyerNew,
     items: r.order.items.map(i => ({
       productId: i.productId, name: i.name, variant: i.variantTitle, quantity: i.quantity, picture: i.image,
       sku: (i.variantId ? skuMap.get(`v:${i.variantId}`) : undefined) ?? skuMap.get(i.productId) ?? null, price: i.price,
@@ -293,4 +295,19 @@ export async function clearShipment(access: VendorAccess, orderId: string): Prom
     await tx.vendorOrder.update({ where: { orderId }, data: { evidence: null } })
     return { ok: true as const }
   }, { timeout: 20_000, maxWait: 10_000 })
+}
+
+/**
+ * What the Website orders page needs beside the list: the caller's shops (for the picker), the
+ * admin's courier list (keys and names only; the tracking pattern is the customer's), and after how
+ * many days without courier news an order goes to the platform.
+ */
+export async function siteOrdersContext(access: VendorAccess): Promise<{ shops: { id: string; name: string }[]; couriers: { key: string; name: string }[]; silentDays: number }> {
+  const ids = access.isPlatform ? [] : access.shopsWith('siteorders.fulfil')
+  const [shops, texts, settings] = await Promise.all([
+    ids.length ? prisma.shop.findMany({ where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }) : [],
+    getSellingTexts(),
+    getSellingSettings(),
+  ])
+  return { shops, couriers: texts.couriers.map(c => ({ key: c.key, name: c.name })), silentDays: settings.courierSilentDays }
 }

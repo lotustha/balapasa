@@ -24,6 +24,7 @@ const MARK_AT_ONCE = 200      // the `print-marks` route's ceiling
 const UNLOCK_AFTER_MS = 15_000
 const CHECK_EVERY_MS = 5_000
 const GIVE_UP_AFTER_MS = 90_000
+const TOO_MANY_SITE = 'Print up to 200 orders at a time. Untick some first.'
 
 const chunks = <T,>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
 
@@ -49,9 +50,17 @@ async function setMarks(ids: string[], kind: Kind, printed: boolean): Promise<nu
 
 const orders = (n: number) => `${n} order${n === 1 ? '' : 's'}`
 
-export default function PrintBar({ ticked, visibleIds, onTicked, onReload }: {
-  ticked: Ticks; visibleIds: string[]; onTicked: (update: (prev: Ticks) => Ticks) => void; onReload: () => void
-}) {
+type BarProps = { ticked: Ticks; visibleIds: string[]; onTicked: (update: (prev: Ticks) => Ticks) => void; onReload: () => void }
+
+/**
+ * The print bar of an orders list. `source` says which: "daraz" (the default, piece 2's Daraz orders,
+ * unchanged) or "site" (website orders: our own label, the vendor's invoice and the pick list).
+ */
+export default function PrintBar({ source = 'daraz', ...props }: BarProps & { source?: 'daraz' | 'site' }) {
+  return source === 'site' ? <SitePrintBar {...props} /> : <DarazPrintBar {...props} />
+}
+
+function DarazPrintBar({ ticked, visibleIds, onTicked, onReload }: BarProps) {
   const form = useRef<HTMLFormElement>(null)
   const [open, setOpen] = useState(false)
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -300,6 +309,107 @@ export default function PrintBar({ ticked, visibleIds, onTicked, onReload }: {
             </section>
           </div>
         )}
+        <div className="mt-5 flex justify-end">
+          <Button variant="quiet" onClick={() => setOpen(false)}>Close</Button>
+        </div>
+      </Dialog>
+    </>
+  )
+}
+
+const SITE_KINDS: { kind: Kind; text: string; hint: string }[] = [
+  { kind: 'label', text: 'Print labels', hint: 'One label per order with a tracking number. Orders without one are listed on the page.' },
+  { kind: 'invoice', text: 'Print invoices', hint: 'Your invoice for each order, with your shop as the seller. Prints on A4.' },
+  { kind: 'pick-list', text: 'Print pick list', hint: 'Everything to pick across the orders not yet handed over. Prints on A4.' },
+]
+const SITE_RELOAD_AFTER_MS = 4_000
+
+/** Website orders: everything printed is our own page, so there is nothing to ask before sending. */
+function SitePrintBar({ ticked, visibleIds, onTicked, onReload }: BarProps) {
+  const form = useRef<HTMLFormElement>(null)
+  const [open, setOpen] = useState(false)
+  const [paper, setPaper] = useState<Paper>(DEFAULT_PAPER)
+  const [sent, setSent] = useState<Kind | null>(null)
+  const reloadLater = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (reloadLater.current) clearTimeout(reloadLater.current) }, [])
+
+  function openDialog() {
+    try { setPaper(paperOf(window.localStorage.getItem(PAPER_KEY))) } catch { /* storage switched off: the default paper */ }
+    setSent(null)
+    setOpen(true)
+  }
+  function choosePaper(value: Paper) {
+    setPaper(value)
+    try { window.localStorage.setItem(PAPER_KEY, value) } catch { /* not remembered, still used */ }
+  }
+  function send(kind: Kind) {
+    const el = form.current
+    if (!el || ticked.size === 0) return
+    const set = (name: string, value: string) => { (el.elements.namedItem(name) as HTMLInputElement).value = value }
+    set('kind', kind); set('ids', [...ticked.keys()].join(',')); set('paper', kind === 'label' ? paper : '')
+    el.requestSubmit()
+    setSent(kind)
+    // The printed marks are stamped before the page opens: show them when the list is read again.
+    if (reloadLater.current) clearTimeout(reloadLater.current)
+    reloadLater.current = setTimeout(onReload, SITE_RELOAD_AFTER_MS)
+  }
+
+  const tooMany = ticked.size > MARK_AT_ONCE
+  const elsewhere = [...ticked.keys()].filter(id => !visibleIds.includes(id)).length
+  return (
+    <>
+      <form ref={form} method="post" action="/api/vendor/site-orders/print" target="_blank" {...{ rel: 'noopener' }} className="hidden" aria-hidden="true">
+        <input type="hidden" name="kind" /><input type="hidden" name="ids" /><input type="hidden" name="paper" />
+      </form>
+
+      {ticked.size > 0 && (
+        <>
+          <div aria-hidden="true" className="h-24" />
+          <section aria-label="Ticked orders"
+            className="fixed z-30 inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:left-[17rem] md:right-8 md:bottom-4 md:max-w-[60rem] rounded-2xl bg-slate-900 text-white shadow-xl">
+            <div className="flex items-center gap-2 px-4 py-2.5">
+              <p className="flex-1 min-w-0 text-sm leading-snug">
+                <span className="block font-bold tabular-nums">{ticked.size} ticked</span>
+                {elsewhere > 0 && <span className="block text-slate-200 tabular-nums">{elsewhere} not on this page</span>}
+              </p>
+              <button type="button" onClick={() => onTicked(() => new Map())}
+                className="min-h-11 px-3 rounded-xl text-sm font-bold text-white cursor-pointer transition-colors duration-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                Clear
+              </button>
+              <Button icon={Printer} onClick={openDialog}>Print</Button>
+            </div>
+          </section>
+        </>
+      )}
+
+      <Dialog title="Print ticked orders" open={open} onClose={() => setOpen(false)}>
+        <div className="space-y-5">
+          <p className="text-sm text-slate-700">{orders(ticked.size)} ticked. Each print opens in a new tab and marks the orders as printed.</p>
+          {tooMany && <p role="alert" className="px-4 py-3 rounded-xl bg-amber-50 text-amber-900 text-sm font-medium">{TOO_MANY_SITE}</p>}
+          {sent && <p role="status" className="px-4 py-3 rounded-xl bg-blue-50 text-blue-800 text-sm font-medium">{KIND_TITLE[sent]}: opening in a new tab.</p>}
+          {SITE_KINDS.map(({ kind, text, hint }) => (
+            <section key={kind} aria-labelledby={`site-print-${kind}`} className="pt-4 border-t border-slate-100">
+              <h3 id={`site-print-${kind}`} className="font-bold text-slate-900">{KIND_TITLE[kind]}</h3>
+              <p className="mt-0.5 text-sm text-slate-700">{hint}</p>
+              {kind === 'label' && (
+                <fieldset className="mt-2">
+                  <legend className="text-sm font-bold text-slate-800">Paper</legend>
+                  <div className="flex flex-wrap gap-x-4">
+                    {PAPERS.map(p => (
+                      <label key={p.value} className="inline-flex items-center gap-2 min-h-11 text-sm text-slate-800 cursor-pointer">
+                        <input type="radio" name="site-label-paper" value={p.value} checked={paper === p.value} onChange={() => choosePaper(p.value)} className="w-4 h-4 accent-primary" />
+                        {p.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              <div className="mt-2">
+                <Button variant={kind === 'label' ? 'primary' : 'quiet'} disabled={tooMany} onClick={() => send(kind)}>{text}</Button>
+              </div>
+            </section>
+          ))}
+        </div>
         <div className="mt-5 flex justify-end">
           <Button variant="quiet" onClick={() => setOpen(false)}>Close</Button>
         </div>

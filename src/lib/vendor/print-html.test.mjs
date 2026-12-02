@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { esc, httpsUrl, printHeaders, darazPage, pickListPage, messagePage, DARAZ_DOCTYPE } from './print-html.ts'
+import { esc, httpsUrl, printHeaders, darazPage, pickListPage, messagePage, siteLabelPage, vendorInvoicePage, DARAZ_DOCTYPE } from './print-html.ts'
 
 const SEPARATOR = "\n<hr style='page-break-after: always;border-top: 3px dashed;'/>\n"
 const PARTS = ['<div id="p1">one</div>', '<div id="p2">two</div>']
@@ -370,4 +370,68 @@ test('a message page is plain and has no script', () => {
   assert.ok(hostile.includes('&lt;b&gt;2145&lt;/b&gt;'))
   assert.ok(hostile.includes('&lt;i&gt;why&lt;/i&gt;'))
   assert.ok(hostile.includes('general'))
+})
+
+// Website orders: the label and the vendor invoice.
+
+const BAD = '<script>alert(1)</script>'
+function siteLabel(over = {}) {
+  return siteLabelPage({
+    nonce: 'abc', paper: 'a4', notices: [],
+    labels: [{
+      from: { name: 'SEED Gadget House', address: 'Pickup lane 4, Lalitpur', phone: '9800000101' },
+      to: { name: BAD, phone: '9800000011', address: `${BAD} street` },
+      code: 'BPSSEED-K7Q4XM', cash: 1100, tracking: 'TRK-0001', courier: BAD, barcode: 'data:image/png;base64,AAAA',
+    }],
+    ...over,
+  })
+}
+function vendorInvoice() {
+  return vendorInvoicePage({
+    nonce: 'abc',
+    invoices: [{
+      seller: { name: 'SEED Vendor One', shop: 'SEED Gadget House', pan: '600000001', address: 'Pickup lane 4, Lalitpur', phone: '9800000101' },
+      buyer: { name: BAD, phone: '9800000011', address: `${BAD} street` },
+      code: 'BPSSEED-K7Q4XM', date: '1 Dec 2026',
+      lines: [{ name: BAD, variant: '', quantity: 2, price: 250, amount: 500 }],
+      subtotal: 500, delivery: 100, total: 600,
+    }],
+  })
+}
+
+test('a customer name with a script tag is escaped on the label and the invoice', () => {
+  for (const out of [siteLabel(), vendorInvoice()]) {
+    assert.ok(!out.includes(BAD), 'the raw tag never appears')
+    assert.ok(out.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
+    // The only script is ours, with the nonce.
+    assert.equal((out.match(/<script/g) ?? []).length, 1)
+    assert.match(out, /<script nonce="abc"/)
+    assert.doesNotMatch(out, /<a\s/i, 'no link on either page')
+  }
+  const label = siteLabel()
+  assert.match(label, /Cash to collect/)
+  assert.match(label, /Rs 1,100/)
+  assert.match(label, /<img[^>]+src="data:image\/png;base64,AAAA"/)
+  const invoice = vendorInvoice()
+  assert.match(invoice, /PAN 600000001/)
+  assert.match(invoice, /Prices include taxes where they apply\./)
+  assert.doesNotMatch(invoice, /VAT|13%/)
+})
+
+test('the two-up label page is A4 landscape', () => {
+  const two = styleOf(siteLabel({ paper: 'a4x2' }))
+  assert.match(two, /@page \{ size: A4 landscape; margin: 8mm; \}/)
+  assert.match(two, /\.bp-site-twoup/)
+  assert.doesNotMatch(two, /\.cn-html-body/)
+  assert.match(siteLabel({ paper: 'a4x2' }), /class="bp-site-sheet bp-site-twoup"/)
+  assert.match(styleOf(siteLabel()), /@page \{ size: A4; margin: 8mm; \}/)
+  assert.match(styleOf(siteLabel({ paper: '115x160' })), /@page \{ size: 115mm 160mm; margin: 0; \}/)
+  assert.match(styleOf(siteLabel({ paper: 'printer' })), /@page \{ margin: 0; \}/)
+  assert.doesNotMatch(siteLabel(), /bp-site-twoup"/)
+})
+
+test('a label page with orders left out names them and does not print by itself', () => {
+  const out = siteLabel({ notices: [{ order: 'BPSSEED-AAAAAA', text: 'No tracking number yet.' }] })
+  assert.match(out, /data-auto="0"/)
+  assert.match(out, /BPSSEED-AAAAAA/)
 })

@@ -1,6 +1,6 @@
 import { requireVendor } from '@/lib/vendor/context'
 import { forbidden, notFound } from '@/lib/vendor/http'
-import { listSiteOrders, SITE_TABS, type SiteTab } from '@/lib/vendor/site-orders'
+import { listSiteOrders, siteOrdersContext, SITE_TABS, type SiteTab } from '@/lib/vendor/site-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,10 +17,14 @@ export async function GET(req: Request) {
   const tab = sp.get('tab')
   const shopId = sp.get('shopId') || undefined
   if (shopId && !access.can('siteorders.fulfil', shopId)) return notFound()
-  return Response.json(await listSiteOrders(access, {
-    shopId,
-    tab: tab && (SITE_TABS as string[]).includes(tab) ? tab as SiteTab : undefined,
-    q: sp.get('q') ?? undefined,
-    page: Number(sp.get('page')) || 1,
-  }))
+  const [list, context] = await Promise.all([
+    listSiteOrders(access, {
+      shopId,
+      tab: tab && (SITE_TABS as string[]).includes(tab) ? tab as SiteTab : undefined,
+      q: sp.get('q') ?? undefined,
+      page: Number(sp.get('page')) || 1,
+    }),
+    siteOrdersContext(access),
+  ])
+  return Response.json({ ...list, ...context })
 }

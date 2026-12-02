@@ -79,6 +79,7 @@ export const ANY = {
   'scripts/vendor/credit-race.mjs': 'local proof: writes and removes its own race orders',
   'scripts/vendor/credit-sql.mjs': 'the ledger reconciles vendor orders against their holds',
   'src/lib/vendor/site-orders.ts': "a vendor's own website orders: vendor_orders of the shops the caller may fulfil, and their timeline",
+  'src/lib/vendor/site-print.ts': "printing a vendor's own website orders: vendor_orders of the shops the caller may fulfil; the customer's seller invoice only once delivered",
   'src/lib/vendor/credit.ts': "the order codes of a vendor's own ledger entries (orders with a shop only)",
   'scripts/daraz/stock-plan.mjs': "a vendor shop's units in its own open vendor orders, subtracted by the catalog copy",
   'scripts/look/seed-look.mjs': 'local seed: writes and removes its own SEED orders',
