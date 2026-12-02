@@ -556,38 +556,41 @@ export async function afterVendorPackages(
     }
   }
 
-  const byId = new Map(plan.packages.map(p => [p.orderId, p]))
-  if (plan.contact.email) {
-    await sendPackagesPlacedMail({
-      to: plan.contact.email,
-      name: plan.contact.name,
-      magicLinkToken: magicLinkToken ?? null,
-      packages: sellers.map(p => {
-        const pkg = byId.get(p.orderId)!
-        return {
-          orderId: p.orderId, orderCode: p.orderCode, shopId: pkg.shopId, shopName: pkg.shopName,
-          packageNo: p.packageNo, packageCount: p.packageCount,
-          items: pkg.lines.map(l => ({ name: l.name, quantity: l.quantity, price: l.price })),
-          subtotal: pkg.subtotal, deliveryCharge: pkg.deliveryCharge, total: pkg.total,
-        }
-      }),
-    })
-  }
-
-  // The customer's phone: the approved "order confirmed" message, once per seller package. Silent
-  // when no WhatsApp token is configured. This is a message to the customer, not the staff alert.
-  for (const p of sellers) {
-    try {
-      const { sendOrderConfirmation } = await import('@/lib/notifications')
-      await sendOrderConfirmation(p.orderId, plan.contact.phone, plan.contact.name, p.total)
-    } catch { /* non-fatal */ }
-  }
-
-  await notifyShopsOfNewOrders(sellers.map(p => ({ shopId: p.shopId as string, shopName: p.shopName ?? '', orderCode: p.orderCode })))
-
   if (sellers.some(p => p.closedShop)) {
     try { revalidatePath('/', 'layout') } catch { /* outside a request */ }
   }
+
+  // The messages go out without holding the answer, as the house order's do.
+  const byId = new Map(plan.packages.map(p => [p.orderId, p]))
+  void (async () => {
+    if (plan.contact.email) {
+      await sendPackagesPlacedMail({
+        to: plan.contact.email,
+        name: plan.contact.name,
+        magicLinkToken: magicLinkToken ?? null,
+        packages: sellers.map(p => {
+          const pkg = byId.get(p.orderId)!
+          return {
+            orderId: p.orderId, orderCode: p.orderCode, shopId: pkg.shopId, shopName: pkg.shopName,
+            packageNo: p.packageNo, packageCount: p.packageCount,
+            items: pkg.lines.map(l => ({ name: l.name, quantity: l.quantity, price: l.price })),
+            subtotal: pkg.subtotal, deliveryCharge: pkg.deliveryCharge, total: pkg.total,
+          }
+        }),
+      })
+    }
+
+    // The customer's phone: the approved "order confirmed" message, once per seller package. Silent
+    // when no WhatsApp token is configured. This is a message to the customer, not the staff alert.
+    for (const p of sellers) {
+      try {
+        const { sendOrderConfirmation } = await import('@/lib/notifications')
+        await sendOrderConfirmation(p.orderId, plan.contact.phone, plan.contact.name, p.total)
+      } catch { /* non-fatal */ }
+    }
+
+    await notifyShopsOfNewOrders(sellers.map(p => ({ shopId: p.shopId as string, shopName: p.shopName ?? '', orderCode: p.orderCode })))
+  })().catch(e => console.warn('[vendor-orders] follow-up failed (non-fatal):', e))
 }
 
 /** The answer's packages, house order first. */
