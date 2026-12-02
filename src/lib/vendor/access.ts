@@ -6,13 +6,17 @@
 
 export type Ability =
   | 'orders.view' | 'synclog.view' | 'shop.edit' | 'daraz.connect' | 'catalog.view' // per shop
+  | 'siteorders.fulfil' | 'siteorders.manage' | 'money.view' | 'courier.manage'    // per shop (website orders)
   | 'shops.manage' | 'team.manage' | 'account.manage'              // vendor-wide, owners only
+  | 'credit.view' | 'credit.topup' | 'promo.manage'                // vendor-wide, owners only
 
 export type ShopRoleName = 'MANAGER' | 'PACKER'
 export type VendorStatusName = 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED'
 export type ShopStatusName = 'ACTIVE' | 'PAUSED' | 'ARCHIVED'
 
-export const VENDOR_WIDE: ReadonlySet<Ability> = new Set<Ability>(['shops.manage', 'team.manage', 'account.manage'])
+export const VENDOR_WIDE: ReadonlySet<Ability> = new Set<Ability>([
+  'shops.manage', 'team.manage', 'account.manage', 'credit.view', 'credit.topup', 'promo.manage',
+])
 
 /** What a banned shop (or every shop of a banned seller) keeps: it can be looked at, never changed. */
 export const VIEW_ABILITIES: ReadonlySet<Ability> = new Set<Ability>(['orders.view', 'synclog.view', 'catalog.view'])
@@ -27,9 +31,13 @@ export function vendorMayEnter(v: { status: string; bannedAt?: Date | null }): b
 }
 
 const BY_ROLE: Record<'OWNER' | ShopRoleName, ReadonlySet<Ability>> = {
-  OWNER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'catalog.view', 'shops.manage', 'team.manage', 'account.manage']),
-  MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'catalog.view']),
-  PACKER: new Set<Ability>(['orders.view']),
+  OWNER: new Set<Ability>([
+    'orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'catalog.view',
+    'siteorders.fulfil', 'siteorders.manage', 'money.view', 'courier.manage',
+    'shops.manage', 'team.manage', 'account.manage', 'credit.view', 'credit.topup', 'promo.manage',
+  ]),
+  MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'catalog.view', 'siteorders.fulfil', 'siteorders.manage', 'money.view']),
+  PACKER: new Set<Ability>(['orders.view', 'siteorders.fulfil']),
 }
 
 export function abilitiesFor(role: 'OWNER' | ShopRoleName): ReadonlySet<Ability> {
@@ -68,7 +76,7 @@ export interface VendorAccess {
   /** Shops of shopIds that are banned (all of them under a seller ban). Only VIEW_ABILITIES hold there. */
   bannedShopIds: string[]
   otherVendors: { id: string; name: string }[]
-  /** A shop ability with no shopId asks "on at least one shop?". Always false unless the vendor may enter (vendorMayEnter). */
+  /** A shop ability with no shopId asks "on at least one shop?". Always false unless the vendor may enter (vendorMayEnter), except credit.view, which a suspended or banned vendor's owner keeps. */
   can(ability: Ability, shopId?: string): boolean
   shopsWith(ability: Ability): string[]
 }
@@ -101,6 +109,9 @@ export function resolveAccess(input: ResolveInput): VendorAccess | null {
   // over, or written by mistake) must not outlive the admin role.
   const seat = vendor.isPlatform && input.platformRole !== 'ADMIN' ? { ...stored, isOwner: false } : stored
   const active = vendorMayEnter(vendor)
+  // Prepaid credit is the vendor's own money: the owner of a suspended vendor, and of a banned
+  // one, keeps reading it and may ask for it back. Nothing else opens for them.
+  const creditOwner = seat.isOwner && (vendor.status === 'ACTIVE' || vendor.status === 'SUSPENDED')
   const vendorBanned = vendor.bannedAt != null
   const banned = new Set(vendor.shops.filter(s => vendorBanned || s.bannedAt != null).map(s => s.id))
 
@@ -132,6 +143,7 @@ export function resolveAccess(input: ResolveInput): VendorAccess | null {
     bannedShopIds: liveShops.filter(id => perShop.has(id) && banned.has(id)),
     otherVendors: mine.filter(v => v.id !== vendor.id).map(v => ({ id: v.id, name: v.name })),
     can(ability, shopId) {
+      if (ability === 'credit.view') return creditOwner
       if (!active) return false
       if (VENDOR_WIDE.has(ability)) return seat.isOwner && !vendorBanned
       if (shopId === undefined) return shopsWith(ability).length > 0

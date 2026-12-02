@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { getVendorAccess } from '@/lib/vendor/context'
+import { creditBanner } from '@/lib/vendor/credit'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +28,15 @@ export async function GET() {
     can: {
       orders: access.can('orders.view'), syncLog: access.can('synclog.view'), products: access.can('catalog.view'),
       team: access.can('team.manage'), account: access.can('account.manage'), shops: access.can('shops.manage'),
+      // Selling on the website: never for the platform vendor, whose website orders are in the admin.
+      siteOrders: !access.isPlatform && access.can('siteorders.fulfil'),
+      manageSiteOrders: !access.isPlatform && access.can('siteorders.manage'),
+      money: !access.isPlatform && access.can('money.view'),
+      credit: !access.isPlatform && access.can('credit.view'),
+      promote: !access.isPlatform && access.can('promo.manage'),
     },
+    // Low credit: the figure for owners only; null for the platform vendor before anything is read.
+    creditBanner: await creditBanner(access),
     otherVendors: access.otherVendors,
     // A seller ban: the panel opens read-only, with the ban card above every page.
     vendorBanned: access.vendorBanned,

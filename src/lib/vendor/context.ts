@@ -66,3 +66,26 @@ export async function requireVendor(ability?: Ability, shopId?: string):
   if (ability && !access.can(ability, shopId)) return { error: deny(403, { error: 'Forbidden' }) }
   return { user, access }
 }
+
+/**
+ * The credit page's gate: requireVendor's checks, except that a SUSPENDED vendor's OWNER passes,
+ * so the only page that shows their money (and lets them ask for it back) stays open to them.
+ * Used by exactly GET /api/vendor/credit, GET /api/vendor/credit/entries and GET / POST
+ * /api/vendor/credit/withdrawals (access.test.mjs fails when any other route names it).
+ * The caller must hold credit.view: an owner only, never a manager or a packer.
+ */
+export async function requireVendorOwnerForCredit():
+  Promise<{ user: AuthPayload; access: VendorAccess } | { error: Response }> {
+  const found = await getVendorAccess()
+  if (!found) return { error: deny(401, { error: 'Not authenticated' }) }
+  const { user, access } = found
+  if (!access) return { error: deny(403, { error: 'No vendor access' }) }
+  const suspendedOwner = access.vendorStatus === 'SUSPENDED' && access.isOwner
+  if (!suspendedOwner && !vendorMayEnter({ status: access.vendorStatus, bannedAt: access.vendorBanned ? new Date(0) : null })) {
+    return { error: deny(403, { error: 'Vendor is not active', status: access.vendorStatus }) }
+  }
+  // The platform vendor has no credit at all: not found, for every member alike.
+  if (access.isPlatform) return { error: deny(404, { error: 'Not found' }) }
+  if (!access.can('credit.view')) return { error: deny(403, { error: 'Forbidden' }) }
+  return { user, access }
+}

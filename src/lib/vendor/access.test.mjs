@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { resolveAccess, abilitiesFor, vendorMayEnter, VIEW_ABILITIES } from './access.ts'
 import { vendorMayEnter as vendorMayEnterRule } from '../catalog/blacklist.ts'
 
@@ -10,10 +13,75 @@ const PLATFORM = { id: 'vP', name: 'Bala Pasa', status: 'ACTIVE', isPlatform: tr
 const resolve = (memberships, vendors, extra = {}) =>
   resolveAccess({ profileId: 'u1', platformRole: 'CUSTOMER', memberships, vendors, ...extra })
 
-test('abilities: an owner has all eight, a manager four, a packer one', () => {
-  assert.equal(abilitiesFor('OWNER').size, 8)
-  assert.deepEqual([...abilitiesFor('MANAGER')].sort(), ['catalog.view', 'orders.view', 'shop.edit', 'synclog.view'])
-  assert.deepEqual([...abilitiesFor('PACKER')], ['orders.view'])
+test('abilities: an owner has all fifteen, a manager seven, a packer two', () => {
+  assert.equal(abilitiesFor('OWNER').size, 15)
+  assert.deepEqual([...abilitiesFor('MANAGER')].sort(), [
+    'catalog.view', 'money.view', 'orders.view', 'shop.edit', 'siteorders.fulfil', 'siteorders.manage', 'synclog.view',
+  ])
+  assert.deepEqual([...abilitiesFor('PACKER')].sort(), ['orders.view', 'siteorders.fulfil'])
+  for (const a of ['siteorders.fulfil', 'siteorders.manage', 'money.view', 'courier.manage', 'credit.view', 'credit.topup', 'promo.manage']) {
+    assert.ok(abilitiesFor('OWNER').has(a), a)
+  }
+})
+
+test('a packer may fulfil and may not manage website orders', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'PACKER' }] }], [A])
+  assert.equal(access.can('siteorders.fulfil', 'a1'), true)
+  assert.equal(access.can('siteorders.manage', 'a1'), false)
+  assert.equal(access.can('money.view', 'a1'), false)
+  assert.equal(access.can('money.view'), false)
+  assert.equal(access.can('courier.manage', 'a1'), false)
+  assert.deepEqual(access.shopsWith('siteorders.fulfil'), ['a1'])
+  assert.deepEqual(access.shopsWith('siteorders.manage'), [])
+})
+
+test('a manager sees commission on their shop and no credit', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'MANAGER' }] }], [A])
+  assert.equal(access.can('money.view', 'a1'), true)
+  assert.equal(access.can('money.view', 'a2'), false)
+  assert.equal(access.can('siteorders.manage', 'a1'), true)
+  assert.equal(access.can('courier.manage', 'a1'), false) // the courier key is the owner's
+  for (const a of ['credit.view', 'credit.topup', 'promo.manage']) assert.equal(access.can(a), false, a)
+})
+
+test("credit and promotions are the owner's alone", () => {
+  const owner = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [A])
+  for (const a of ['credit.view', 'credit.topup', 'promo.manage']) assert.equal(owner.can(a), true, a)
+  assert.equal(owner.can('courier.manage', 'a1'), true)
+  // A role on every shop is still not ownership.
+  const all = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: null, role: 'MANAGER' }] }], [A])
+  for (const a of ['credit.view', 'credit.topup', 'promo.manage']) assert.equal(all.can(a), false, a)
+  // A suspended vendor's owner keeps reading the credit page (and asking for it back); nothing else.
+  const suspended = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [{ ...A, status: 'SUSPENDED' }])
+  assert.equal(suspended.can('credit.view'), true)
+  assert.equal(suspended.can('credit.topup'), false)
+  assert.equal(suspended.can('promo.manage'), false)
+  assert.equal(suspended.can('siteorders.fulfil', 'a1'), false)
+  const suspendedManager = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: null, role: 'MANAGER' }] }], [{ ...A, status: 'SUSPENDED' }])
+  assert.equal(suspendedManager.can('credit.view'), false)
+  // A banned seller's owner keeps read-only credit; top-ups and promotions are off.
+  const banned = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [{ ...A, bannedAt: new Date('2026-12-01T00:00:00Z') }])
+  assert.equal(banned.can('credit.view'), true)
+  assert.equal(banned.can('credit.topup'), false)
+  assert.equal(banned.can('promo.manage'), false)
+  // Pending and rejected applicants have no credit page.
+  for (const status of ['PENDING', 'REJECTED']) {
+    assert.equal(resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [{ ...A, status }]).can('credit.view'), false, status)
+  }
+})
+
+test("a manager of one shop cannot fulfil another shop's website orders", () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'MANAGER' }] }], [A, B])
+  assert.equal(access.can('siteorders.fulfil', 'a2'), false)
+  assert.equal(access.can('siteorders.manage', 'a2'), false)
+  assert.equal(access.can('siteorders.fulfil', 'b1'), false)
+  assert.deepEqual(access.shopsWith('siteorders.fulfil'), ['a1'])
+})
+
+test('a banned shop has no website-order abilities: it stays view-only', () => {
+  const access = resolve([{ vendorId: 'vA', isOwner: true, shopRoles: [] }], [{ ...A, shops: [{ id: 'a1', status: 'ACTIVE', bannedAt: new Date() }, { id: 'a2', status: 'ACTIVE' }] }])
+  for (const a of ['siteorders.fulfil', 'siteorders.manage', 'money.view', 'courier.manage']) assert.equal(access.can(a, 'a1'), false, a)
+  assert.equal(access.can('siteorders.fulfil', 'a2'), true)
 })
 
 test('a manager sees the products of their own shop and not of another', () => {
@@ -244,5 +312,63 @@ test("access.ts's vendorMayEnter agrees with the blacklist's", () => {
     // A missing column counts as not banned, in both copies.
     assert.equal(vendorMayEnter({ status }), status === 'ACTIVE')
     assert.equal(vendorMayEnterRule({ status }), status === 'ACTIVE')
+  }
+})
+
+// ── Source-reading pins (Task 11 of vendor selling) ─────────────────────────
+
+const root = fileURLToPath(new URL('../../../', import.meta.url))
+const read = rel => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n')
+function walk(dir, out = []) {
+  for (const name of readdirSync(join(root, dir))) {
+    const rel = `${dir}/${name}`
+    if (statSync(join(root, rel)).isDirectory()) walk(rel, out)
+    else if (/\.(ts|tsx)$/.test(name)) out.push(rel)
+  }
+  return out
+}
+
+test('the suspended-owner gate is used by the credit and withdrawal routes and by nothing else', () => {
+  const allowed = [
+    'src/app/api/vendor/credit/route.ts',
+    'src/app/api/vendor/credit/entries/route.ts',
+    'src/app/api/vendor/credit/withdrawals/route.ts',
+  ]
+  const users = walk('src/app').filter(f => /requireVendorOwnerForCredit/.test(read(f))).sort()
+  assert.deepEqual(users, [...allowed].sort())
+  // Each of those routes gates every handler with it, and with no other vendor gate.
+  for (const f of allowed) {
+    const text = read(f)
+    const handlers = [...text.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)\b/g)].length
+    assert.ok(handlers > 0, f)
+    assert.equal([...text.matchAll(/await requireVendorOwnerForCredit\(/g)].length, handlers, f)
+    assert.equal(/\brequireVendor\(/.test(text), false, f)
+  }
+  // Outside src/app it is only defined, never called.
+  const libUsers = walk('src/lib').filter(f => /requireVendorOwnerForCredit/.test(read(f)))
+  assert.deepEqual(libUsers, ['src/lib/vendor/context.ts'])
+})
+
+/** The text of one exported function, up to the next top-level export. */
+function bodyOf(text, name) {
+  const start = text.indexOf(`export async function ${name}(`)
+  assert.ok(start >= 0, `${name} not found`)
+  const next = text.indexOf('\nexport ', start + 1)
+  return text.slice(start, next < 0 ? undefined : next)
+}
+
+test('cancelTopUp and cancelWithdrawal are single conditional updates', () => {
+  const text = read('src/lib/vendor/credit.ts')
+  for (const [name, table] of [['cancelTopUp', 'vendor_top_ups'], ['cancelWithdrawal', 'vendor_withdrawals']]) {
+    const body = bodyOf(text, name)
+    const update = body.search(new RegExp(`UPDATE ${table}\\s+SET status = 'CANCELLED'`))
+    assert.ok(update >= 0, `${name}: no UPDATE ${table}`)
+    const statement = body.slice(update, body.indexOf('`', update))
+    assert.match(statement, /status = 'PENDING'/, name)
+    assert.match(statement, /vendor_id = /, name)
+    assert.match(statement, /RETURNING id/, name)
+    const before = body.slice(0, update)
+    assert.equal(/findFirst|findUnique|findMany|SELECT/.test(before), false, `${name} reads before it writes`)
+    assert.equal([...body.matchAll(/\$queryRaw|\$executeRaw|\.update\(|\.updateMany\(/g)].length, 1, `${name}: one statement`)
   }
 })

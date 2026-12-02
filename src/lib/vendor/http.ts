@@ -15,3 +15,6 @@ export async function body(req: Request): Promise<Record<string, unknown>> {
 
 // One answer for "not yours" and "does not exist", so an id cannot be probed for.
 export const notFound = () => Response.json({ error: 'Not found' }, { status: 404 })
+
+/** A caller who may enter the panel but lacks the ability. */
+export const forbidden = () => Response.json({ error: 'Forbidden' }, { status: 403 })

@@ -166,3 +166,37 @@ export async function sendOrderReturned(to: string, m: ShopOrderNotice): Promise
     cta: { label: 'Open website orders', path: '/vendor/site-orders' },
   })
 }
+
+// The admin's queue: a vendor sent money, or asks for unused credit back. The vendor's name and
+// the amount only: never the slip, its file name, or where the vendor wants the money sent.
+const rupees = (paisa: number) => {
+  const whole = Math.floor(paisa / 100).toLocaleString('en-IN')
+  const rest = paisa % 100
+  return `Rs ${whole}${rest ? '.' + String(rest).padStart(2, '0') : ''}`
+}
+
+/** A top-up is waiting for the admin's check. Goes to the order-notification address. */
+export async function sendTopUpWaiting(m: { vendorName: string; amountPaisa: number }): Promise<void> {
+  const to = (await getSetting('ORDER_NOTIFICATION_EMAIL').catch(() => null))?.trim()
+  await send({
+    event: 'vendor-topup-waiting', to, subject: `Top-up to check: ${m.vendorName}, ${rupees(m.amountPaisa)}`,
+    lines: [
+      `${m.vendorName} says they paid ${rupees(m.amountPaisa)} for selling credit.`,
+      'Check the payment against your statement, then approve or reject the request.',
+    ],
+    cta: { label: 'Open top-ups', path: '/admin/vendors/top-ups' },
+  })
+}
+
+/** A vendor asks for unused credit back. Goes to the order-notification address. */
+export async function sendWithdrawalWaiting(m: { vendorName: string; amountPaisa: number }): Promise<void> {
+  const to = (await getSetting('ORDER_NOTIFICATION_EMAIL').catch(() => null))?.trim()
+  await send({
+    event: 'vendor-withdrawal-waiting', to, subject: `Credit back requested: ${m.vendorName}, ${rupees(m.amountPaisa)}`,
+    lines: [
+      `${m.vendorName} asks for ${rupees(m.amountPaisa)} of unused credit back.`,
+      'Send the money, then mark the request paid with the payment reference.',
+    ],
+    cta: { label: 'Open withdrawals', path: '/admin/vendors/top-ups' },
+  })
+}

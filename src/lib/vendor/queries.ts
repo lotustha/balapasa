@@ -8,7 +8,14 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
-import { isStale } from '@/lib/catalog/shop-state'
+import { revalidatePath } from 'next/cache'
+import { isStale, whySelling } from '@/lib/catalog/shop-state'
+import { NEPAL_PROVINCES } from '@/data/nepal-addresses'
+import { parseTerms } from '@/lib/vendor-orders/delivery-terms'
+import { getSellingSettings } from '@/lib/vendor-orders/settings'
+import { openOrderCount } from '@/lib/vendor-orders/actions'
+import { OPEN_ORDERS_FIRST, PICKUP_NEEDED, PLATFORM_SELLS_ITSELF, readyToSell } from '@/lib/vendor/topup-rules'
+import { getCredit } from '@/lib/vendor/credit'
 import { BLOCK_MATCH_SQL, IDENTITY_REFUSAL_ACCOUNT, SHOP_BANNED_VENDOR, identitiesOf } from '@/lib/catalog/blacklist'
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
@@ -49,6 +56,9 @@ const shopSelect = {
   // not read: the ranking refresh writes it, and until that runs it says 0 for every shop.
   listed: true, publicSince: true, catalogSync: true, pricePercent: true, tier: true, dailyOrderLimit: true, featured: true,
   catalogSyncedAt: true, catalogStatus: true, catalogNote: true, bannedAt: true,
+  // Selling on the website: written by setSelling, startSelling and stopSelling only.
+  pickupDistrict: true, deliveryLocal: true, deliveryElsewhere: true, freeDeliveryOver: true, deliversTo: true,
+  deliveryExcluded: true, sellingSince: true,
   connection: { select: connectionSelect },
 } satisfies Prisma.ShopSelect
 
@@ -220,8 +230,13 @@ export async function updateShop(access: VendorAccess, shopId: string, input: Sh
   }
   if (input.phone !== undefined) data.phone = clean(input.phone, 30) || null
   if (input.pickupAddress !== undefined) data.pickupAddress = clean(input.pickupAddress, 500) || null
-  const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null }, data })
+  // A selling shop keeps its pickup details: the write itself refuses to blank them (no row changes).
+  const blanking = (input.phone !== undefined && data.phone === null) || (input.pickupAddress !== undefined && data.pickupAddress === null)
+  const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null, ...(blanking ? { sellingSince: null } : {}) }, data })
   if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
+  if (count === 0 && blanking && await prisma.shop.count({ where: { id: shopId, vendorId: access.vendorId, sellingSince: { not: null } } })) {
+    return { error: PICKUP_NEEDED }
+  }
   return getShop(access, shopId)
 }
 
@@ -324,11 +339,15 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
   if (access.isPlatform && (shop.slug === 'trendwave' || shop.slug === 'balapasa')) {
     return { error: 'This shop runs the website and cannot be removed' }
   }
-  const [orders, products] = await Promise.all([
+  // Website orders in progress are finished or cancelled first, in both branches.
+  if (await openOrderCount(shopId) > 0) return { error: OPEN_ORDERS_FIRST, status: 409 }
+  const [orders, products, websiteOrders] = await Promise.all([
     prisma.marketplaceOrder.count({ where: { shopId } }),
     prisma.product.count({ where: { shopId } }),
+    // A shop that ever sold on the website is archived, never deleted: its orders name it.
+    prisma.vendorOrder.count({ where: { shopId } }),
   ])
-  if (orders === 0 && products === 0) {
+  if (orders === 0 && products === 0 && websiteOrders === 0) {
     const { count } = await prisma.shop.deleteMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null } })
     if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
     return { removed: 'deleted' }
@@ -337,7 +356,7 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
   // the connection is touched, and the connection statement checks the ban again by itself.
   const now = new Date()
   const archived = await prisma.$transaction(async tx => {
-    const archived = await tx.$executeRaw`UPDATE shops SET status = 'ARCHIVED', updated_at = ${now} WHERE id = ${shopId} AND vendor_id = ${access.vendorId} AND banned_at IS NULL`
+    const archived = await tx.$executeRaw`UPDATE shops SET status = 'ARCHIVED', selling_since = NULL, updated_at = ${now} WHERE id = ${shopId} AND vendor_id = ${access.vendorId} AND banned_at IS NULL`
     if (archived === 0) return 0
     await tx.$executeRaw`UPDATE daraz_connections SET status = 'DISCONNECTED', tokens_enc = NULL, expires_at = NULL, refresh_expires_at = NULL, updated_at = ${now}
        WHERE shop_id = ${shopId} AND EXISTS (SELECT 1 FROM shops WHERE id = ${shopId} AND banned_at IS NULL)`
@@ -345,6 +364,159 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
   })
   if (archived === 0) return (await bannedNow(access, shopId)) ? SHOP_BANNED : null
   return { removed: 'archived' }
+}
+
+// ── Selling on the website ──────────────────────────────────────────────────
+// The shop's pickup and delivery terms (owners and managers: shop.edit), and Start / Stop selling
+// (owners only). Never for the platform vendor: its shops sell through the store's own checkout,
+// and every function here answers null for it (the routes answer 404).
+
+/** The checkout's district list: an excluded district or a pickup district must be one of them. */
+const DISTRICTS: string[] = [...new Set(NEPAL_PROVINCES.flatMap(p => p.districts.map(d => d.name)))].sort((a, b) => a.localeCompare(b))
+
+const sellingSelect = {
+  id: true, name: true, status: true, catalogSyncedAt: true, pickupAddress: true, phone: true, pickupDistrict: true,
+  deliversTo: true, deliveryLocal: true, deliveryElsewhere: true, freeDeliveryOver: true, deliveryExcluded: true,
+  sellingSince: true, dailyOrderLimit: true, listed: true, bannedAt: true,
+} satisfies Prisma.ShopSelect
+
+export interface SellingSetup {
+  shopId: string; shopName: string
+  pickupAddress: string | null; phone: string | null; pickupDistrict: string | null
+  deliversTo: string; deliveryLocal: number | null; deliveryElsewhere: number | null; freeDeliveryOver: number | null; excluded: string[]
+  sellingSince: Date | null
+  ready: { ready: boolean; missing: string[] }
+  /** Why a selling shop is closed as busy, for the vendor only: the public never learns which. */
+  busy: 'credit' | 'backlog' | null
+  canStart: boolean
+  deliveryMaxRs: number
+  districts: string[]
+}
+
+/** The selling setup screen's facts. */
+export async function getSelling(access: VendorAccess, shopId: string): Promise<SellingSetup | null> {
+  // Owners and managers; an owner also on a banned shop, so it can still be stopped.
+  if (access.isPlatform || !(access.can('shop.edit', shopId) || (access.isOwner && access.shopIds.includes(shopId)))) return null
+  const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: sellingSelect })
+  if (!shop) return null
+  const [settings, credit, pending] = await Promise.all([
+    getSellingSettings(),
+    // The credit figure is the owner's; a manager gets readiness without it.
+    accountFacts(access.vendorId),
+    shop.dailyOrderLimit != null ? prisma.vendorOrder.count({ where: { shopId, stage: 'NEW' } }) : Promise.resolve(0),
+  ])
+  const now = new Date()
+  const creditFacts = credit ? { availablePaisa: credit.availablePaisa, floorPaisa: settings.floorRs * 100 } : null
+  const busy = whySelling({
+    status: shop.status, listed: shop.listed, vendorStatus: access.vendorStatus, isPlatform: false,
+    dailyOrderLimit: shop.dailyOrderLimit, ordersToday: 0, catalogSyncedAt: shop.catalogSyncedAt, banned: !!shop.bannedAt,
+    selling: !!shop.sellingSince,
+    creditShort: !creditFacts || creditFacts.availablePaisa <= creditFacts.floorPaisa,
+    backlogFull: shop.dailyOrderLimit != null && pending >= shop.dailyOrderLimit,
+  })
+  return {
+    shopId: shop.id, shopName: shop.name,
+    pickupAddress: shop.pickupAddress, phone: shop.phone, pickupDistrict: shop.pickupDistrict,
+    deliversTo: shop.deliversTo, deliveryLocal: shop.deliveryLocal, deliveryElsewhere: shop.deliveryElsewhere,
+    freeDeliveryOver: shop.freeDeliveryOver, excluded: shop.deliveryExcluded,
+    sellingSince: shop.sellingSince,
+    ready: readyToSell({ ...shop, isPlatform: false }, creditFacts, now),
+    busy,
+    canStart: access.can('shops.manage') && !shop.bannedAt,
+    deliveryMaxRs: settings.deliveryMaxRs,
+    districts: DISTRICTS,
+  }
+}
+
+/** Available credit, read without a lock (readiness only: the checkout's hold is the real guard). Null: no account. */
+async function accountFacts(vendorId: string): Promise<{ availablePaisa: number } | null> {
+  const a = await prisma.vendorCreditAccount.findUnique({ where: { vendorId }, select: { balancePaisa: true, heldPaisa: true } })
+  return a ? { availablePaisa: a.balancePaisa - a.heldPaisa } : null
+}
+
+const pickupText = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : undefined)
+
+/**
+ * The pickup details and delivery terms. The terms are always sent whole (parseTerms); the pickup
+ * address, phone and district may be left empty while the shop is not selling, and never blanked
+ * while it is (the write carries that in its WHERE).
+ */
+export async function setSelling(access: VendorAccess, shopId: string, raw: unknown): Promise<VendorShop | Refusal | null> {
+  if (access.isPlatform) return null
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
+  if (!access.can('shop.edit', shopId)) return null
+  if (!raw || typeof raw !== 'object') return { error: 'Fill in the selling setup.' }
+  const r = raw as Record<string, unknown>
+  const settings = await getSellingSettings()
+  const parsed = parseTerms(r, settings.deliveryMaxRs, DISTRICTS)
+  if ('error' in parsed) return { error: parsed.error }
+
+  const data: Prisma.ShopUpdateManyMutationInput = {
+    deliversTo: parsed.terms.deliversTo, deliveryLocal: parsed.terms.deliveryLocal, deliveryElsewhere: parsed.terms.deliveryElsewhere,
+    freeDeliveryOver: parsed.terms.freeDeliveryOver, deliveryExcluded: parsed.terms.excluded,
+  }
+  const address = pickupText(r.pickupAddress, 500)
+  const phone = pickupText(r.phone, 30)
+  if (address !== undefined) data.pickupAddress = address || null
+  if (phone !== undefined) {
+    if (phone && !/^[0-9+\-\s]{7,20}$/.test(phone)) return { error: 'Enter the shop phone number in digits.' }
+    data.phone = phone || null
+  }
+  if (r.pickupDistrict !== undefined) {
+    const typed = typeof r.pickupDistrict === 'string' ? r.pickupDistrict.trim().toLowerCase() : ''
+    const district = typed ? DISTRICTS.find(d => d.toLowerCase() === typed) : null
+    if (typed && !district) return { error: 'Choose the pickup district from the list.' }
+    data.pickupDistrict = district ?? null
+  }
+  const blanking = data.pickupAddress === null || data.phone === null || data.pickupDistrict === null
+  const { count } = await prisma.shop.updateMany({
+    where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, ...(blanking ? { sellingSince: null } : {}) },
+    data,
+  })
+  if (count === 0) {
+    if (await bannedNow(access, shopId)) return SHOP_BANNED
+    if (blanking && await prisma.shop.count({ where: { id: shopId, vendorId: access.vendorId, sellingSince: { not: null } } })) return { error: PICKUP_NEEDED }
+    return null
+  }
+  // A selling shop's terms show on its cached pages ("Delivers in ...").
+  if (await prisma.shop.count({ where: { id: shopId, sellingSince: { not: null } } })) rebuildStorefront()
+  return getShop(access, shopId)
+}
+
+const rebuildStorefront = () => { try { revalidatePath('/', 'layout') } catch { /* outside a request */ } }
+
+/**
+ * "Start selling": owners only, never a platform shop, and only when readyToSell says so. Records
+ * selling_since once, then rebuilds the cached storefront (the shop's page stops saying ordering
+ * has not opened).
+ */
+export async function startSelling(access: VendorAccess, shopId: string): Promise<VendorShop | Refusal | null> {
+  if (access.isPlatform) return { error: PLATFORM_SELLS_ITSELF }
+  if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
+  if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
+  const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: sellingSelect })
+  if (!shop) return null
+  const [settings, credit] = await Promise.all([getSellingSettings(), getCredit(access)])
+  const ready = readyToSell({ ...shop, isPlatform: false }, credit ? { availablePaisa: credit.availablePaisa, floorPaisa: settings.floorRs * 100 } : null, new Date())
+  if (!ready.ready) return { error: `Not ready to sell yet. Still needed: ${ready.missing.join(' ')}` }
+  const now = new Date()
+  const { count } = await prisma.shop.updateMany({
+    where: { id: shopId, vendorId: access.vendorId, status: 'ACTIVE', bannedAt: null, sellingSince: null, vendor: { isPlatform: false, bannedAt: null } },
+    data: { sellingSince: now },
+  })
+  if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
+  if (count > 0) rebuildStorefront()
+  return getShop(access, shopId)
+}
+
+/** "Stop selling": orders already placed must still be fulfilled. Owners only; allowed under a ban. */
+export async function stopSelling(access: VendorAccess, shopId: string): Promise<VendorShop | null> {
+  if (access.isPlatform || !access.isOwner || !access.shopIds.includes(shopId)) return null
+  const { count } = await prisma.shop.updateMany({
+    where: { id: shopId, vendorId: access.vendorId, sellingSince: { not: null } }, data: { sellingSince: null },
+  })
+  if (count > 0) rebuildStorefront()
+  return getShop(access, shopId)
 }
 
 // ── Products ────────────────────────────────────────────────────────────────
