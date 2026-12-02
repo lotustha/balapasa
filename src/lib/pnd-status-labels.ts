@@ -33,6 +33,20 @@ export const PND_STATUS_LABELS: Record<string, StatusLabel> = {
   package_returned:                                 { label: 'Package returned',          icon: '↩️', iconName: 'return' },
   package_returned_from_lastmile_sation_to_transporter: { label: 'Returned via transporter', icon: '↩️', iconName: 'return' },
   cr_package_ready_to_delivered_to_qcc:             { label: 'Returning via quality-check', icon: '↩️', iconName: 'return' },
+  // A seller's order (vendor lifecycle). Plain marks only: the Marketplace pages draw the icon.
+  placed:                                           { label: 'Order placed',              icon: '•', iconName: 'clipboard' },
+  accepted_by_seller:                               { label: 'Accepted by the seller',    icon: '•', iconName: 'check' },
+  packed:                                           { label: 'Packed by the seller',      icon: '•', iconName: 'package' },
+  handed_to_courier:                                { label: 'With the courier',          icon: '•', iconName: 'truck' },
+  returned_to_seller:                               { label: 'Returned to the seller',    icon: '•', iconName: 'return' },
+  cancelled_by_seller:                              { label: 'Cancelled by the seller',   icon: '•', iconName: 'x' },
+  cancelled_no_response:                            { label: 'Cancelled: not accepted in time', icon: '•', iconName: 'x' },
+  cancelled_late:                                   { label: 'Cancelled: not sent in time', icon: '•', iconName: 'x' },
+  cancelled_by_admin:                               { label: 'Cancelled by Bala Pasa',    icon: '•', iconName: 'x' },
+  shipment_entered:                                 { label: 'Tracking number added',     icon: '•', iconName: 'send' },
+  courier_silent:                                   { label: 'Delayed with the courier',  icon: '•', iconName: 'alert' },
+  reported_lost:                                    { label: 'Delayed with the courier',  icon: '•', iconName: 'alert' },
+  lost_by_courier:                                  { label: 'Lost by the courier',       icon: '•', iconName: 'x' },
 }
 
 // Internal sources (admin clicks, system inserts) get the raw event name

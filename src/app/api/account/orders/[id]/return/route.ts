@@ -37,10 +37,19 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const order = await prisma.order.findUnique({
     where:   { id },
-    select:  { id: true, userId: true, status: true, items: { select: { id: true, productId: true, name: true, quantity: true, price: true } } },
+    select:  { id: true, userId: true, status: true, shopId: true, items: { select: { id: true, productId: true, name: true, quantity: true, price: true } } },
   })
   if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
   if (order.userId !== user.sub) return Response.json({ error: 'Not your order' }, { status: 403 })
+
+  // A seller's order: the seller handles returns. The buyer gets the seller's name and phone.
+  if (order.shopId) {
+    const shop = await prisma.shop.findUnique({ where: { id: order.shopId }, select: { name: true, phone: true } })
+    return Response.json(
+      { error: 'Returns for this order are handled by the seller.', seller: { name: shop?.name ?? null, phone: shop?.phone ?? null } },
+      { status: 409 },
+    )
+  }
 
   const eligibility = await isOrderReturnable(order.id)
   if (!eligibility.ok) return Response.json({ error: eligibility.reason }, { status: 409 })

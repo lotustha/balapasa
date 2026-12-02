@@ -10,7 +10,13 @@ export async function hasDeliveredPurchase(userId: string, productId: string): P
   const item = await prisma.orderItem.findFirst({
     where: {
       productId,
-      order: { userId, status: { in: REVIEWABLE_STATUSES } },
+      order: {
+        userId,
+        status: { in: REVIEWABLE_STATUSES },
+        // A seller's order counts only when the courier proved the delivery: a hand-entered
+        // "delivered" is the seller's own word.
+        OR: [{ shopId: null }, { vendorOrder: { is: { evidence: 'COURIER' } } }],
+      },
     },
     select: { id: true },
   })

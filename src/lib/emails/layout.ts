@@ -97,3 +97,15 @@ export function escapeAttr(s: string): string {
 export function formatNpr(amount: number): string {
   return 'Rs. ' + Math.round(amount).toLocaleString('en-IN')
 }
+
+/**
+ * "Sold by <shop>" for a seller's order. Empty without a seller, so a house mail renders exactly
+ * as it did before the per-order templates gained the optional `seller` prop.
+ */
+export function soldByLine(seller?: { name: string } | null): string {
+  if (!seller) return ''
+  return `<p style="margin:10px 0 0;font-size:13px;color:#475569;line-height:1.5;">Sold by <strong style="color:#0F172A;">${escapeHtml(seller.name)}</strong></p>`
+}
+
+/** The seller wording of a cancelled cash-on-delivery order. */
+export const SELLER_NOTHING_CHARGED = 'This order was cash on delivery, so nothing was charged.'

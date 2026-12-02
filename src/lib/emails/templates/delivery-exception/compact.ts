@@ -1,7 +1,7 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { DeliveryExceptionData, DeliveryExceptionKind } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, soldByLine, SELLER_NOTHING_CHARGED } from '../../layout'
 
 const CHIP: Record<DeliveryExceptionKind, { label: string; bg: string; fg: string; verb: string }> = {
   PICKUP_FAILED:           { label: 'PICKUP DELAY',  bg: '#FEF3C7', fg: '#92400E', verb: 'pickup delayed' },
@@ -34,7 +34,7 @@ function render(data: DeliveryExceptionData): { subject: string; html: string } 
 
     <p style="margin:14px 0 0;font-size:14px;color:#0F172A;line-height:1.5;">
       <strong>${escapeHtml(data.recipientName)}</strong>, your order ${escapeHtml(c.verb)}.${data.comment ? ' <span style="color:#64748B;">"' + escapeHtml(data.comment) + '"</span>' : ''}
-    </p>
+    </p>${soldByLine(data.seller)}${data.seller && data.kind === 'CANCELLED' ? `<p style="margin:10px 0 0;font-size:13px;color:#475569;line-height:1.5;">${escapeHtml(SELLER_NOTHING_CHARGED)}</p>` : ''}
   `
 
   return {

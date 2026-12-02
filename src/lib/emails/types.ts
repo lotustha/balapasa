@@ -117,6 +117,7 @@ export interface DeliveryDispatchedData extends BrandFields {
   trackingNumber: string | null
   etaText:        string | null          // friendly window, e.g. "Same day, by 6 PM"
   orderUrl:       string
+  seller?:        { name: string }       // a seller's order: a "Sold by" line; absent on a house order
 }
 
 export type DeliveryExceptionKind =
@@ -133,6 +134,7 @@ export interface DeliveryExceptionData extends BrandFields {
   kind:          DeliveryExceptionKind
   comment:       string | null           // PnD `comments` field verbatim
   orderUrl:      string
+  seller?:       { name: string }        // a seller's order: a "Sold by" line; absent on a house order
 }
 
 export interface PickupReadyData extends BrandFields {
@@ -153,6 +155,7 @@ export interface CustomerOrderCancelledData extends BrandFields {
   paymentMethod:  string
   refundPending:  boolean              // true when a wallet refund is owed
   orderUrl:       string
+  seller?:        { name: string }     // a seller's order: seller wording, nothing charged; absent on a house order
 }
 
 export interface ReturnFiledData extends BrandFields {

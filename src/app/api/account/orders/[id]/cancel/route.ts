@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { restoreStockForOrder } from '@/lib/restore-stock'
 import { notifyOrderCancelled } from '@/lib/notify-order-cancelled'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { actOnVendorOrder } from '@/lib/vendor-orders/actions'
 
 // Customer-initiated pre-shipped cancellation. Allowed only while the order
 // hasn't left the store (PENDING / CONFIRMED / PROCESSING). For wallet-paid
@@ -21,10 +22,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const order = await prisma.order.findUnique({
     where:  { id },
-    select: { id: true, userId: true, status: true, paymentStatus: true, paymentMethod: true, notes: true },
+    select: { id: true, userId: true, status: true, paymentStatus: true, paymentMethod: true, notes: true, shopId: true },
   })
   if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
   if (order.userId !== user.sub) return Response.json({ error: 'Not your order' }, { status: 403 })
+
+  // A seller's order follows its own lifecycle, branched on the order alone: no switch is read, so
+  // the house body below (product-only restock, the house day counter, no hold released) never runs for it.
+  if (order.shopId) {
+    const r = await actOnVendorOrder(order.id, 'customer-cancel', { actor: 'customer', profileId: user.sub })
+    if (!r.ok) return Response.json({ error: r.error }, { status: r.status })
+    return Response.json({ ok: true, refundPending: false })
+  }
   if (!EDITABLE_STATUSES.has(order.status)) {
     return Response.json(
       { error: `Sorry — this order is already ${order.status.toLowerCase()} and can't be cancelled here. Reach out to support if you need help.` },

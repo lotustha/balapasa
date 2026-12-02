@@ -1,7 +1,8 @@
 import 'server-only'
-import { emailLayout, escapeHtml, escapeAttr } from './layout'
+import { emailLayout, escapeHtml, escapeAttr, soldByLine } from './layout'
 
-type Status = 'SHIPPED' | 'DELIVERED' | 'CANCELLED'
+// ACCEPTED is sent only for a seller's order, always with `seller`.
+type Status = 'SHIPPED' | 'DELIVERED' | 'CANCELLED' | 'ACCEPTED'
 
 export interface ShipmentEmailData {
   orderId:       string
@@ -14,6 +15,8 @@ export interface ShipmentEmailData {
   siteName:      string
   tagline?:      string
   logoUrl?:      string
+  // A seller's order: a "Sold by" line. Absent on a house order, which renders as before.
+  seller?:       { name: string }
 }
 
 const COPY: Record<Status, { title: string; subject: (s: string) => string; lead: string; emoji: string; color: string; bg: string }> = {
@@ -33,6 +36,14 @@ const COPY: Record<Status, { title: string; subject: (s: string) => string; lead
     color:   '#16A34A',
     bg:      '#DCFCE7',
   },
+  ACCEPTED: {
+    title:   'Your order was accepted',
+    subject: (s) => `Order #${s} accepted by the seller`,
+    lead:    'was accepted by the seller and is being prepared.',
+    emoji:   '✓',
+    color:   '#16A34A',
+    bg:      '#DCFCE7',
+  },
   CANCELLED: {
     title:   'Order cancelled',
     subject: (s) => `Order #${s} was cancelled`,
@@ -46,6 +57,7 @@ const COPY: Record<Status, { title: string; subject: (s: string) => string; lead
 export function renderShipmentUpdate(data: ShipmentEmailData): { subject: string; html: string } {
   const short = data.orderId.slice(0, 8).toUpperCase()
   const copy  = COPY[data.status]
+  const lead  = data.status === 'ACCEPTED' && data.seller ? `was accepted by ${data.seller.name} and is being prepared.` : copy.lead
   const trackHref = data.trackingUrl ?? `${data.siteUrl}/track-order?id=${encodeURIComponent(data.orderId)}`
 
   const trackBtn = data.status === 'CANCELLED' ? '' : `
@@ -63,8 +75,8 @@ export function renderShipmentUpdate(data: ShipmentEmailData): { subject: string
       <div style="display:inline-block;width:64px;height:64px;line-height:64px;background:${copy.bg};border-radius:50%;font-size:32px;color:${copy.color};">${copy.emoji}</div>
       <h1 style="margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;">${escapeHtml(copy.title)}</h1>
       <p style="margin:0;font-size:14px;color:#64748B;line-height:1.55;">
-        ${escapeHtml(data.recipientName)}, your order <strong style="color:#0F172A;">#${short}</strong> ${escapeHtml(copy.lead)}
-      </p>
+        ${escapeHtml(data.recipientName)}, your order <strong style="color:#0F172A;">#${short}</strong> ${escapeHtml(lead)}
+      </p>${soldByLine(data.seller)}
       ${shippingLine}
       <p style="margin:14px 0 0;display:inline-block;padding:6px 14px;background:#F1F5F9;border-radius:999px;font-size:12px;font-weight:700;color:#475569;">Order #${short}</p>
     </div>

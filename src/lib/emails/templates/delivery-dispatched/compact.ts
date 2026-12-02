@@ -1,7 +1,7 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { DeliveryDispatchedData } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, soldByLine } from '../../layout'
 
 function render(data: DeliveryDispatchedData): { subject: string; html: string } {
   const code = data.orderCode ?? data.orderId.slice(0, 8).toUpperCase()
@@ -25,7 +25,7 @@ function render(data: DeliveryDispatchedData): { subject: string; html: string }
 
     <p style="margin:14px 0 0;font-size:14px;color:#0F172A;line-height:1.5;">
       <strong>${escapeHtml(data.recipientName)}</strong>, your order is on the move.${data.etaText ? ' Expected ' + escapeHtml(data.etaText) + '.' : ''}${data.trackingNumber ? ' Tracking <span style="font-family:ui-monospace,Menlo,monospace;color:#475569;">' + escapeHtml(data.trackingNumber) + '</span>.' : ''}
-    </p>
+    </p>${soldByLine(data.seller)}
   `
 
   return {

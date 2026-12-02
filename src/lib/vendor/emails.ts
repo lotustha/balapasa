@@ -111,3 +111,58 @@ export async function sendNewSiteOrderEmail(to: string, m: { shopName: string; o
     cta: { label: 'Open website orders', path: '/vendor/site-orders' },
   })
 }
+
+// The shop's notices about a website order that changed. Each carries the order code and a link to
+// the panel, never the customer's name, phone or address.
+type ShopOrderNotice = { shopName: string; orderCode: string | null }
+const codeOf = (m: ShopOrderNotice) => (m.orderCode ? ` ${m.orderCode}` : '')
+
+/** One reminder, when a quarter of the accept window is left. */
+export async function sendAcceptReminder(to: string, m: ShopOrderNotice & { acceptBy: Date }): Promise<void> {
+  const by = m.acceptBy.toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  await send({
+    event: 'vendor-accept-reminder', to, subject: `Accept order${codeOf(m)} soon`,
+    lines: [
+      `Website order${codeOf(m)} for ${m.shopName} is still waiting to be accepted.`,
+      `Accept or reject it by ${by}, Nepal time. After that it is cancelled and counts against the shop.`,
+    ],
+    cta: { label: 'Open website orders', path: '/vendor/site-orders' },
+  })
+}
+
+/** "Order cancelled: not accepted in time", or not handed over in time. */
+export async function sendOrderTimedOut(to: string, m: ShopOrderNotice & { reason: 'ACCEPT_TIMEOUT' | 'HANDOVER_TIMEOUT' }): Promise<void> {
+  const why = m.reason === 'ACCEPT_TIMEOUT' ? 'not accepted in time' : 'not handed to the courier in time'
+  await send({
+    event: 'vendor-order-timed-out', to, subject: `Order${codeOf(m)} cancelled: ${why}`,
+    lines: [
+      `Website order${codeOf(m)} for ${m.shopName} was cancelled because it was ${why}.`,
+      'The commission held for it was released and the stock was put back. Late orders count against the shop.',
+    ],
+    cta: { label: 'Open website orders', path: '/vendor/site-orders' },
+  })
+}
+
+/** The customer cancelled before the parcel left. */
+export async function sendOrderCancelledByBuyer(to: string, m: ShopOrderNotice): Promise<void> {
+  await send({
+    event: 'vendor-order-cancelled-by-buyer', to, subject: `Order${codeOf(m)} cancelled by the customer`,
+    lines: [
+      `The customer cancelled website order${codeOf(m)} for ${m.shopName}. Do not send it.`,
+      'The commission held for it was released and the stock was put back.',
+    ],
+    cta: { label: 'Open website orders', path: '/vendor/site-orders' },
+  })
+}
+
+/** The courier reported the parcel returned. */
+export async function sendOrderReturned(to: string, m: ShopOrderNotice): Promise<void> {
+  await send({
+    event: 'vendor-order-returned', to, subject: `Order${codeOf(m)} returned`,
+    lines: [
+      `Website order${codeOf(m)} for ${m.shopName} was returned and is on its way back to you.`,
+      'No commission is charged for a returned order.',
+    ],
+    cta: { label: 'Open website orders', path: '/vendor/site-orders' },
+  })
+}

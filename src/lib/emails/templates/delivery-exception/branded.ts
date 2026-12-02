@@ -1,7 +1,7 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { DeliveryExceptionData, DeliveryExceptionKind } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, soldByLine, SELLER_NOTHING_CHARGED } from '../../layout'
 
 const COPY: Record<DeliveryExceptionKind, { title: string; lead: string; subjectVerb: string; emoji: string; color: string; bg: string; nextSteps: string }> = {
   PICKUP_FAILED:           { title: "We couldn't pick up your package yet", lead: 'Our courier wasn\'t able to collect your order from us. We\'re trying again.', subjectVerb: 'pickup delayed',     emoji: '⏳', color: '#D97706', bg: '#FEF3C7', nextSteps: 'No action needed from you — we\'ll keep retrying.' },
@@ -14,6 +14,7 @@ const COPY: Record<DeliveryExceptionKind, { title: string; lead: string; subject
 function render(data: DeliveryExceptionData): { subject: string; html: string } {
   const code  = data.orderCode ?? data.orderId.slice(0, 8).toUpperCase()
   const copy  = COPY[data.kind]
+  const nextSteps = data.seller && data.kind === 'CANCELLED' ? SELLER_NOTHING_CHARGED : copy.nextSteps
   const subject = `Order ${code} — ${copy.subjectVerb}`
 
   const comment = data.comment
@@ -31,14 +32,14 @@ function render(data: DeliveryExceptionData): { subject: string; html: string } 
       <h1 style="margin:16px 0 4px;font-size:22px;color:#0F172A;font-weight:800;">${escapeHtml(copy.title)}</h1>
       <p style="margin:0;font-size:14px;color:#64748B;line-height:1.55;">
         ${escapeHtml(data.recipientName)} — ${escapeHtml(copy.lead)}
-      </p>
+      </p>${soldByLine(data.seller)}
       <p style="margin:14px 0 0;display:inline-block;padding:6px 14px;background:#F1F5F9;border-radius:999px;font-size:12px;font-weight:700;color:#475569;">Order ${escapeHtml(code)}</p>
     </div>
 
     ${comment}
 
     <p style="margin:18px 0 0;font-size:13px;color:#475569;line-height:1.5;">
-      <strong>Next:</strong> ${escapeHtml(copy.nextSteps)}
+      <strong>Next:</strong> ${escapeHtml(nextSteps)}
     </p>
 
     <div style="text-align:center;margin-top:24px;">

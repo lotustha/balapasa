@@ -1,13 +1,15 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { CustomerOrderCancelledData } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr, formatNpr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, formatNpr, soldByLine, SELLER_NOTHING_CHARGED } from '../../layout'
 
 function render(data: CustomerOrderCancelledData): { subject: string; html: string } {
   const code = data.orderCode ?? data.orderId.slice(0, 8).toUpperCase()
   const subject = `Order ${code} cancelled`
 
-  const refundBlock = data.refundPending
+  const refundBlock = data.seller
+    ? `${soldByLine(data.seller)}<p style="margin:18px 0 0;font-size:13px;color:#475569;">${escapeHtml(SELLER_NOTHING_CHARGED)}</p>`
+    : data.refundPending
     ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#FEF3C7;border:1px solid #FDE68A;border-radius:14px;margin-top:8px;">
          <tr><td style="padding:14px 16px;">
            <p style="margin:0 0 4px;font-size:13px;font-weight:700;color:#92400E;">Refund coming your way</p>
@@ -23,7 +25,7 @@ function render(data: CustomerOrderCancelledData): { subject: string; html: stri
       <div style="display:inline-block;width:64px;height:64px;line-height:64px;background:#FEE2E2;border-radius:50%;font-size:30px;">✕</div>
       <h1 style="margin:16px 0 4px;font-size:22px;color:#0F172A;font-weight:800;">Order cancelled</h1>
       <p style="margin:0;font-size:14px;color:#64748B;line-height:1.55;">
-        ${escapeHtml(data.recipientName)}, we&rsquo;ve cancelled order <strong style="color:#0F172A;">${escapeHtml(code)}</strong> as you requested.
+        ${escapeHtml(data.recipientName)}, ${data.seller ? `order <strong style="color:#0F172A;">${escapeHtml(code)}</strong> from ${escapeHtml(data.seller.name)} was cancelled.` : `we&rsquo;ve cancelled order <strong style="color:#0F172A;">${escapeHtml(code)}</strong> as you requested.`}
       </p>
     </div>
     ${refundBlock}

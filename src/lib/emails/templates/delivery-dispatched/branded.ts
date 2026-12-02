@@ -1,7 +1,7 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { DeliveryDispatchedData } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, soldByLine } from '../../layout'
 
 function render(data: DeliveryDispatchedData): { subject: string; html: string } {
   const code = data.orderCode ?? data.orderId.slice(0, 8).toUpperCase()
@@ -17,7 +17,7 @@ function render(data: DeliveryDispatchedData): { subject: string; html: string }
       <p style="margin:0;font-size:14px;color:#64748B;line-height:1.55;">
         ${escapeHtml(data.recipientName)}, order <strong style="color:#0F172A;">${escapeHtml(code)}</strong> has been handed off to
         <strong style="color:#0F172A;">${escapeHtml(data.courierName)}</strong>.
-      </p>
+      </p>${soldByLine(data.seller)}
       ${eta}
     </div>
 
