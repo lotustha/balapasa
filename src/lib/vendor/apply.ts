@@ -6,6 +6,22 @@ import { validApplication } from '@/lib/vendor/team-rules'
 import { notifyAdminsOfApplication, sendApplicationVerification } from '@/lib/vendor/emails'
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { IDENTITY_REFUSAL_APPLY, identitiesOf } from '@/lib/catalog/blacklist'
+import { prismaDb } from '@/lib/pg-adapter'
+import { ensureAccount } from '../../../scripts/vendor/credit-sql.mjs'
+
+/**
+ * Gives a seller its credit account row, which the deploy's setup script only made for the
+ * vendors that existed on that day. Never fails the caller: on a database from before the schema
+ * push the table is missing and this does nothing; any other error is logged, and the first
+ * top-up creates the row anyway.
+ */
+export async function ensureCreditAccountQuietly(vendorId: string): Promise<void> {
+  try {
+    await ensureAccount(prismaDb, vendorId)
+  } catch (err) {
+    if (!/vendor_credit_accounts[\s\S]*does not exist/.test(String((err as Error)?.message ?? err))) console.error('[vendor] credit account not created:', err)
+  }
+}
 
 export async function submitApplication(profileId: string, input: unknown):
   Promise<{ ok: true; vendorId: string; submitted: boolean } | { ok: false; error: string; status: number }> {
@@ -31,6 +47,7 @@ export async function submitApplication(profileId: string, input: unknown):
     data: { ...checked.data, status: 'PENDING', submittedAt: verified ? new Date() : null, members: { create: { profileId, isOwner: true } } },
     select: { id: true, name: true, contactName: true, phone: true },
   })
+  await ensureCreditAccountQuietly(vendor.id)
   if (verified) await notifyAdminsOfApplication(vendor)
   else await sendApplicationVerification(profile.email, vendor.name)
   return { ok: true, vendorId: vendor.id, submitted: verified }

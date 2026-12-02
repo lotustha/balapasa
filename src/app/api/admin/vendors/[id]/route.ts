@@ -8,6 +8,7 @@ import { deleteArchivedCatalog, resetShopAppearance, stampPublicSinceQuietly, up
 import { ordersToday } from '@/lib/catalog/shop-day'
 import { IDENTITY_MATCH_ADMIN, LIFT_BAN_FIRST, banActionRefusal, identitiesOf } from '@/lib/catalog/blacklist'
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
+import { ensureCreditAccountQuietly } from '@/lib/vendor/apply'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
@@ -135,6 +136,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       where: { id },
       data: { status, ...(deciding ? { decisionNote: note } : {}), ...(input.action === 'approve' ? { approvedAt: new Date() } : {}) },
     })
+    if (input.action === 'approve') await ensureCreditAccountQuietly(id)
     // Reinstating or approving a vendor can make its listed shops public; suspending hides them.
     await stampPublicSinceQuietly()
     revalidatePath('/', 'layout')
