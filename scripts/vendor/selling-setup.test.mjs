@@ -1,0 +1,153 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {
+  planSetup, missingSchema, REQUIRED_SCHEMA, CHECKS, TRIGGER_NAME,
+  VENDORS_WITHOUT_ACCOUNT_SQL, CREATE_ACCOUNTS_SQL, triggerSql,
+} from './selling-setup-plan.mjs'
+
+const fresh = { tables: { accounts: true, entries: true }, checks: [], trigger: false, vendorsWithoutAccount: 3 }
+const done = { tables: { accounts: true, entries: true }, checks: CHECKS.map(c => c.name), trigger: true, vendorsWithoutAccount: 0 }
+
+test('before the schema is pushed the only action is nothing', () => {
+  for (const tables of [{ accounts: false, entries: true }, { accounts: true, entries: false }, { accounts: false, entries: false }]) {
+    const actions = planSetup({ ...fresh, tables })
+    assert.equal(actions.length, 1)
+    assert.equal(actions[0].type, 'nothing')
+    assert.ok(actions[0].reason.length > 0)
+  }
+})
+
+test('a fresh database gets three checks, the trigger and an account per seller', () => {
+  const actions = planSetup(fresh)
+  assert.deepEqual(actions.filter(a => a.type === 'add-check').map(a => a.name),
+    ['vendor_credit_balance_nonneg', 'vendor_credit_held_nonneg', 'vendor_credit_covers_held'])
+  assert.deepEqual(actions.filter(a => a.type === 'add-check').map(a => a.sql),
+    ['balance_paisa >= 0', 'held_paisa >= 0', 'balance_paisa >= held_paisa'])
+  assert.equal(actions.filter(a => a.type === 'add-trigger').length, 1)
+  assert.deepEqual(actions.find(a => a.type === 'create-accounts'), { type: 'create-accounts', count: 3 })
+  assert.equal(actions.length, 5)
+})
+
+test('a second run plans nothing', () => {
+  assert.deepEqual(planSetup(done), [])
+})
+
+test('one missing check is added alone', () => {
+  const actions = planSetup({ ...done, checks: ['vendor_credit_balance_nonneg', 'vendor_credit_covers_held'] })
+  assert.deepEqual(actions, [{ type: 'add-check', name: 'vendor_credit_held_nonneg', sql: 'held_paisa >= 0' }])
+})
+
+test('the platform vendor gets no account', () => {
+  assert.match(VENDORS_WITHOUT_ACCOUNT_SQL, /NOT\s+v?\.?is_platform/)
+  assert.match(CREATE_ACCOUNTS_SQL, /NOT\s+v?\.?is_platform/)
+  assert.match(CREATE_ACCOUNTS_SQL, /ON CONFLICT[^;]*DO NOTHING/)
+})
+
+test('the trigger refuses update and delete unless the cleanup setting is on', () => {
+  const sql = triggerSql()
+  assert.ok(sql.includes(TRIGGER_NAME))
+  assert.match(sql, /BEFORE UPDATE OR DELETE ON vendor_credit_entries/)
+  assert.ok(sql.includes("current_setting('balapasa.ledger_cleanup', true)"))
+  assert.match(sql, /RAISE EXCEPTION/)
+})
+
+const present = cols => cols.map(name => { const [table, column] = name.split('.'); return { table, column } })
+const everything = present([
+  ...REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : `${r.table}.id`),
+])
+
+test('a database without orders.shop_id is reported as missing it by name', () => {
+  const missing = missingSchema(everything.filter(p => !(p.table === 'orders' && p.column === 'shop_id')), REQUIRED_SCHEMA)
+  assert.deepEqual(missing, ['orders.shop_id'])
+})
+
+test('a missing table is reported by its name alone', () => {
+  const missing = missingSchema(everything.filter(p => p.table !== 'vendor_withdrawals'), REQUIRED_SCHEMA)
+  assert.deepEqual(missing, ['vendor_withdrawals'])
+})
+
+test('a database with everything reports nothing missing', () => {
+  assert.deepEqual(missingSchema(everything, REQUIRED_SCHEMA), [])
+})
+
+test('the required schema names what this code needs, and the blacklist it sits on', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  for (const name of [
+    'orders.shop_id', 'orders.checkout_id', 'orders.package_no', 'orders.package_count',
+    'products.sold_out_here_at', 'shops.selling_since', 'shops.delivers_to', 'vendors.commission_bps',
+    'vendor_orders', 'shipments', 'vendor_credit_accounts', 'vendor_credit_entries', 'vendor_top_ups',
+    'vendor_withdrawals', 'category_commissions', 'commission_changes',
+    'products.blocked_at', 'shops.banned_at', 'vendors.banned_at',
+    'product_blocks', 'shop_bans', 'vendor_bans', 'blocked_identities',
+  ]) assert.ok(names.includes(name), name)
+  assert.equal(new Set(names).size, names.length, 'no name twice')
+})
+
+test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {
+  const seed = fs.readFileSync(new URL('./seed-catalog.mjs', import.meta.url), 'utf8')
+  const remove = seed.slice(seed.indexOf('async function remove()'))
+  const at = needle => { const i = remove.indexOf(needle); assert.ok(i >= 0, needle); return i }
+  const vendors = at('DELETE FROM vendors')
+  const cleanup = at("SET LOCAL balapasa.ledger_cleanup = 'on'")
+  const entries = at('DELETE FROM vendor_credit_entries')
+  assert.ok(cleanup < entries && entries < vendors)
+  assert.ok(entries < at('DELETE FROM vendor_withdrawals'))
+  assert.ok(at('DELETE FROM vendor_withdrawals') < at('DELETE FROM vendor_top_ups'))
+  assert.ok(at('DELETE FROM vendor_top_ups') < at('DELETE FROM vendor_credit_accounts'))
+  assert.ok(at('DELETE FROM vendor_credit_accounts') < vendors)
+  // A database from before this task has none of these tables: every statement asks first.
+  for (const table of ['vendor_credit_entries', 'vendor_withdrawals', 'vendor_top_ups', 'vendor_credit_accounts']) {
+    assert.ok(remove.includes(`'${table}'`), `${table} is looked up before it is deleted from`)
+  }
+  assert.match(remove, /to_regclass/)
+})
+
+// ── Source-reading schema.prisma ────────────────────────────────────────────
+
+const schema = fs.readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+
+/** The block of the model mapped to this table, or null. */
+function modelOf(table) {
+  for (const m of schema.matchAll(/^model \w+ \{\n([\s\S]*?)^\}/gm)) {
+    if (m[1].includes(`@@map("${table}")`)) return m[1]
+  }
+  return null
+}
+
+// Every table this plan adds across its three phases, and the four of the admin blacklist that
+// this branch sits on (piece 4's Task 33 is dropped in favour of them).
+const PLAN_TABLES = [
+  'vendor_orders', 'shipments', 'vendor_credit_accounts', 'vendor_credit_entries', 'vendor_top_ups',
+  'vendor_withdrawals', 'category_commissions', 'commission_changes',
+  'shop_courier_accounts', 'shipment_events', 'shop_scores',
+  'sponsored_slots', 'sponsored_bookings', 'sponsored_booking_days',
+  'product_blocks', 'shop_bans', 'vendor_bans', 'blocked_identities',
+]
+
+test('every table this plan adds is in REQUIRED_SCHEMA once its model exists', () => {
+  const tables = new Set(REQUIRED_SCHEMA.filter(r => !r.column).map(r => r.table))
+  for (const table of PLAN_TABLES) {
+    if (modelOf(table) !== null) assert.ok(tables.has(table), `${table} has a model but is not in REQUIRED_SCHEMA`)
+  }
+})
+
+test('every required table and column exists in schema.prisma under that name', () => {
+  for (const r of REQUIRED_SCHEMA) {
+    const body = modelOf(r.table)
+    assert.ok(body !== null, `no model maps to ${r.table}`)
+    if (r.column) assert.ok(body.includes(`@map("${r.column}")`), `${r.table}.${r.column} is not mapped`)
+  }
+})
+
+test('no unique constraint is added to orders, shops, vendors or products', () => {
+  // A unique on a table that has rows makes `prisma db push` stop for confirmation.
+  const order = modelOf('orders')
+  for (const column of ['shop_id', 'checkout_id', 'package_no', 'package_count']) {
+    const line = order.split('\n').find(l => l.includes(`@map("${column}")`))
+    assert.ok(line && !line.includes('@unique'), column)
+  }
+  for (const table of ['orders', 'shops', 'vendors', 'products']) {
+    assert.ok(!/@@unique/.test(modelOf(table)), `${table} has a @@unique`)
+  }
+})

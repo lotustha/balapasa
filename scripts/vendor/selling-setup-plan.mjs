@@ -1,0 +1,107 @@
+/**
+ * What scripts/vendor/selling-setup.mjs does, decided without a database. Pure: no imports.
+ *
+ * Two jobs. The setup proper creates what Prisma cannot express: three CHECK constraints on the
+ * credit account, a trigger that makes credit entries append-only, and an account row for every
+ * seller that exists today. The schema check names the columns and tables the code of this commit
+ * cannot run without, so a deploy can stop before it builds new code on an old schema.
+ */
+
+/** The CHECK constraints on vendor_credit_accounts, in the order they are added. */
+export const CHECKS = [
+  { name: 'vendor_credit_balance_nonneg', sql: 'balance_paisa >= 0' },
+  { name: 'vendor_credit_held_nonneg', sql: 'held_paisa >= 0' },
+  { name: 'vendor_credit_covers_held', sql: 'balance_paisa >= held_paisa' },
+]
+
+export const TRIGGER_NAME = 'vendor_credit_entries_append_only'
+
+/**
+ * The trigger function and the trigger. An entry is never changed or deleted, except by the
+ * developer-only cleanups (the seeds' --remove, the isolation check), which set
+ * balapasa.ledger_cleanup with SET LOCAL inside their own transaction after assertLocalOnly.
+ */
+export function triggerSql() {
+  return `CREATE OR REPLACE FUNCTION ${TRIGGER_NAME}() RETURNS trigger AS $$
+BEGIN
+  IF coalesce(current_setting('balapasa.ledger_cleanup', true), '') = 'on' THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'vendor_credit_entries is append-only: % refused', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS ${TRIGGER_NAME} ON vendor_credit_entries;
+CREATE TRIGGER ${TRIGGER_NAME} BEFORE UPDATE OR DELETE ON vendor_credit_entries
+  FOR EACH ROW EXECUTE FUNCTION ${TRIGGER_NAME}();`
+}
+
+/** How many sellers have no account yet. The platform vendor never gets one. */
+export const VENDORS_WITHOUT_ACCOUNT_SQL = `SELECT count(*) AS n FROM vendors v
+  WHERE NOT v.is_platform AND NOT EXISTS (SELECT 1 FROM vendor_credit_accounts a WHERE a.vendor_id = v.id)`
+
+/** One account per seller that exists today. A seller created later gets one from the application flow and moveCredit. */
+export const CREATE_ACCOUNTS_SQL = `INSERT INTO vendor_credit_accounts (vendor_id, balance_paisa, held_paisa, updated_at)
+  SELECT v.id, 0, 0, now() FROM vendors v WHERE NOT v.is_platform
+  ON CONFLICT (vendor_id) DO NOTHING`
+
+/**
+ * @param {{ tables: { accounts: boolean, entries: boolean }, checks: string[], trigger: boolean, vendorsWithoutAccount: number }} state
+ * @returns {Array<{ type: 'nothing', reason: string } | { type: 'add-check', name: string, sql: string } | { type: 'add-trigger' } | { type: 'create-accounts', count: number }>}
+ */
+export function planSetup(state) {
+  if (!state.tables.accounts || !state.tables.entries) {
+    const missing = [!state.tables.accounts && 'vendor_credit_accounts', !state.tables.entries && 'vendor_credit_entries'].filter(Boolean)
+    return [{ type: 'nothing', reason: `the schema is not pushed yet (missing ${missing.join(', ')})` }]
+  }
+  const have = new Set(state.checks)
+  const actions = CHECKS.filter(c => !have.has(c.name)).map(c => ({ type: 'add-check', name: c.name, sql: c.sql }))
+  if (!state.trigger) actions.push({ type: 'add-trigger' })
+  if (state.vendorsWithoutAccount > 0) actions.push({ type: 'create-accounts', count: state.vendorsWithoutAccount })
+  return actions
+}
+
+/**
+ * The columns and tables the code of this commit cannot run without. Every later task that edits
+ * schema.prisma adds its tables and columns here in the same commit (Tasks 19, 28 and 30). The
+ * admin blacklist's columns and tables are here because piece 4 sits on it (its Task 33 is dropped).
+ * A table alone is { table }; a column is { table, column }.
+ */
+export const REQUIRED_SCHEMA = [
+  { table: 'orders', column: 'shop_id' },
+  { table: 'orders', column: 'checkout_id' },
+  { table: 'orders', column: 'package_no' },
+  { table: 'orders', column: 'package_count' },
+  { table: 'products', column: 'sold_out_here_at' },
+  { table: 'shops', column: 'selling_since' },
+  { table: 'shops', column: 'delivers_to' },
+  { table: 'vendors', column: 'commission_bps' },
+  { table: 'vendor_orders' },
+  { table: 'shipments' },
+  { table: 'vendor_credit_accounts' },
+  { table: 'vendor_credit_entries' },
+  { table: 'vendor_top_ups' },
+  { table: 'vendor_withdrawals' },
+  { table: 'category_commissions' },
+  { table: 'commission_changes' },
+  // The admin blacklist.
+  { table: 'products', column: 'blocked_at' },
+  { table: 'shops', column: 'banned_at' },
+  { table: 'vendors', column: 'banned_at' },
+  { table: 'product_blocks' },
+  { table: 'shop_bans' },
+  { table: 'vendor_bans' },
+  { table: 'blocked_identities' },
+]
+
+/**
+ * The required names not present, as `table.column` or `table`.
+ * @param {Array<{ table: string, column: string }>} present every column of the schema, as information_schema lists them
+ */
+export function missingSchema(present, required = REQUIRED_SCHEMA) {
+  const tables = new Set(present.map(p => p.table))
+  const columns = new Set(present.map(p => `${p.table}.${p.column}`))
+  return required
+    .filter(r => r.column ? !columns.has(`${r.table}.${r.column}`) : !tables.has(r.table))
+    .map(r => r.column ? `${r.table}.${r.column}` : r.table)
+}

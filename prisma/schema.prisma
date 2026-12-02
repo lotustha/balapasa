@@ -130,6 +130,8 @@ model Product {
   rankScore            Float       @default(0) @map("rank_score") // written by the rank refresh job
   // Set while an active product block matches this row: a cache of product_blocks for the storefront.
   blockedAt            DateTime?   @map("blocked_at")
+  // The seller marked it sold out on the website: the catalog job keeps its stock at zero until cleared.
+  soldOutHereAt        DateTime?   @map("sold_out_here_at")
   createdAt            DateTime    @default(now()) @map("created_at")
   updatedAt            DateTime    @updatedAt @map("updated_at")
 
@@ -302,13 +304,22 @@ model Order {
   deliveryNote     String?       @map("delivery_note") @db.Text
   deliveryMode     String        @default("PAID") @map("delivery_mode")
   notes            String?
+  // A seller's package. Null on a house order, so no existing row changes. Bare columns like
+  // userId: no relation. checkoutId is shared by the packages of one checkout.
+  shopId           String?       @map("shop_id")
+  checkoutId       String?       @map("checkout_id")
+  packageNo        Int?          @map("package_no")
+  packageCount     Int?          @map("package_count")
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 
   // userId stored for reference — no FK relation so guest orders (null) and
   // deleted-profile orders don't break
-  items OrderItem[]
+  items       OrderItem[]
+  vendorOrder VendorOrder?
 
+  @@index([shopId, status])
+  @@index([checkoutId])
   @@map("orders")
 }
 
@@ -1130,13 +1141,17 @@ model Vendor {
   submittedAt  DateTime?    @map("submitted_at") // set once the applicant's email is verified
   approvedAt   DateTime?    @map("approved_at")
   bannedAt     DateTime?    @map("banned_at") // set while an active seller ban names this vendor
+  commissionBps Int?        @map("commission_bps") // null = no override of the default rate
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at")
 
-  shops   Shop[]
-  members VendorMember[]
-  invites VendorInvite[]
-  bans    VendorBan[]
+  shops         Shop[]
+  members       VendorMember[]
+  invites       VendorInvite[]
+  bans          VendorBan[]
+  creditAccount VendorCreditAccount?
+  creditEntries VendorCreditEntry[]
+  withdrawals   VendorWithdrawal[]
 
   @@index([status])
   @@map("vendors")
@@ -1171,6 +1186,21 @@ model Shop {
   pageTemplate        String?   @map("page_template") // front | catalogue | collections | deals; null = front
   accent              String?   // one of the nine preset names; null = from the slug
   bannedAt            DateTime? @map("banned_at") // set while an active shop ban names this shop
+  // ── Selling on the website. Written by the vendor's selling setup and admin routes only. ──
+  pickupDistrict      String?   @map("pickup_district")
+  pickupLat           Float?    @map("pickup_lat")
+  pickupLng           Float?    @map("pickup_lng")
+  deliveryLocal       Int?      @map("delivery_local") // whole rupees, inside the pickup district
+  deliveryElsewhere   Int?      @map("delivery_elsewhere") // whole rupees
+  freeDeliveryOver    Int?      @map("free_delivery_over") // whole rupees; null = never
+  deliversTo          String    @default("NEPAL") @map("delivers_to") // NEPAL | LOCAL
+  deliveryExcluded    String[]  @default([]) @map("delivery_excluded") // districts it does not deliver to
+  sellingSince        DateTime? @map("selling_since")
+  tierPinned          Boolean   @default(false) @map("tier_pinned")
+  score               Float?
+  scoredAt            DateTime? @map("scored_at")
+  tierChangedAt       DateTime? @map("tier_changed_at")
+  darazStockWriteback Boolean   @default(false) @map("daraz_stock_writeback")
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 
@@ -1388,4 +1418,198 @@ model BlockedIdentity {
 
   @@index([kind, value])
   @@map("blocked_identities")
+}
+
+// ── Vendor selling (piece 4) ────────────────────────────────────────────────
+// Every amount in the credit and commission tables is integer paisa; every rate integer basis
+// points. Three things Prisma cannot express (CHECKs on the account, the append-only trigger on the
+// entries, an account per seller) are created by scripts/vendor/selling-setup.mjs.
+
+// One row per order that has a shop: the seller's and the platform's business about it.
+model VendorOrder {
+  orderId             String    @id @map("order_id")
+  shopId              String    @map("shop_id") // copied, so every vendor query filters without a join
+  vendorId            String    @map("vendor_id")
+  stage               String    @default("NEW") // NEW ACCEPTED PACKED HANDED_OVER DELIVERED RETURNED CANCELLED
+  commissionBasePaisa Int       @map("commission_base_paisa")
+  commissionPaisa     Int       @map("commission_paisa") // frozen at placement
+  commissionDetail    Json      @map("commission_detail") // per line: category, rate in bps, amount
+  settlement          String    @default("HELD") // HELD CHARGED RELEASED REVIEW NONE (NONE: commission 0)
+  acceptBy            DateTime  @map("accept_by")
+  acceptedAt          DateTime? @map("accepted_at")
+  handOverBy          DateTime? @map("hand_over_by")
+  packedAt            DateTime? @map("packed_at")
+  handedOverAt        DateTime? @map("handed_over_at")
+  deliveredAt         DateTime? @map("delivered_at")
+  returnedAt          DateTime? @map("returned_at")
+  cancelledAt         DateTime? @map("cancelled_at")
+  closedAt            DateTime? @map("closed_at")
+  cancelledBy         String?   @map("cancelled_by") // CUSTOMER SELLER SYSTEM ADMIN
+  cancelReason        String?   @map("cancel_reason")
+  cancelNote          String?   @map("cancel_note") @db.Text // the seller's, private
+  adminNote           String?   @map("admin_note") @db.Text // the admin's, private
+  evidence            String? // COURIER MANUAL
+  returnFault         String?   @map("return_fault") // SELLER CUSTOMER COURIER UNKNOWN NO_REASON
+  late                Boolean   @default(false) // hand-over deadline missed
+  buyerKey            String?   @map("buyer_key") // the account id, or phone:<digits>
+  buyerNew            Boolean   @default(false) @map("buyer_new")
+  cartHash            String?   @map("cart_hash")
+  reviewReason        String?   @map("review_reason") // RETURN_CLAIM COURIER_SILENT LATE_DELIVERED COURIER_MISMATCH
+  reviewSince         DateTime? @map("review_since")
+  remindedAt          DateTime? @map("reminded_at")
+  guestCancelTries    Int       @default(0) @map("guest_cancel_tries")
+  darazStockAt        DateTime? @map("daraz_stock_at")
+  labelPrintedAt      DateTime? @map("label_printed_at")
+  invoicePrintedAt    DateTime? @map("invoice_printed_at")
+  pickListPrintedAt   DateTime? @map("pick_list_printed_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([shopId, stage])
+  @@index([vendorId, stage])
+  @@index([stage, acceptBy])
+  @@index([closedAt])
+  @@index([reviewReason, reviewSince])
+  @@map("vendor_orders")
+}
+
+// A parcel of a vendor order. No tracking link is stored: a customer's link is built from the
+// admin's courier list, never taken from a seller.
+model Shipment {
+  id            String    @id @default(cuid())
+  orderId       String    @map("order_id")
+  shopId        String    @map("shop_id")
+  provider      String // PICKNDROP | PATHAO (booked by the server) | MANUAL (hand-entered)
+  carrierKey    String?   @map("carrier_key") // MANUAL only: a key of VENDOR_COURIER_LIST, or OTHER
+  carrierName   String?   @map("carrier_name") // MANUAL + OTHER only: what the seller typed; never shown to a customer
+  accountId     String?   @map("account_id")
+  trackingId    String    @map("tracking_id")
+  lookupKey     String?   @map("lookup_key")
+  attempt       Int       @default(1)
+  codAmount     Float     @map("cod_amount")
+  courierCharge Float?    @map("courier_charge")
+  evidence      String // COURIER MANUAL
+  codMismatch   Boolean   @default(false) @map("cod_mismatch")
+  bookedAt      DateTime  @default(now()) @map("booked_at")
+  cancelledAt   DateTime? @map("cancelled_at")
+  lastPolledAt  DateTime? @map("last_polled_at")
+  lastEventAt   DateTime? @map("last_event_at")
+  closedCheckAt DateTime? @map("closed_check_at")
+
+  @@unique([shopId, provider, trackingId])
+  @@index([orderId])
+  @@map("shipments")
+}
+
+// Changed only by moveCredit, under its row lock, by a guarded statement.
+model VendorCreditAccount {
+  vendorId     String    @id @map("vendor_id")
+  balancePaisa Int       @default(0) @map("balance_paisa")
+  heldPaisa    Int       @default(0) @map("held_paisa")
+  lowWarnedAt  DateTime? @map("low_warned_at")
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@map("vendor_credit_accounts")
+}
+
+// Insert-only. seq orders a vendor's entries: it is taken at INSERT, under the account's lock.
+model VendorCreditEntry {
+  id                String   @id @default(cuid())
+  vendorId          String   @map("vendor_id")
+  shopId            String?  @map("shop_id")
+  kind              String // TOPUP COMMISSION_HOLD COMMISSION_CHARGE HOLD_RELEASE REFUND ADJUSTMENT SPONSORED_CHARGE SPONSORED_REFUND WITHDRAWAL LATE_CHARGE
+  amountPaisa       Int      @map("amount_paisa") // the change to the balance
+  heldDeltaPaisa    Int      @map("held_delta_paisa")
+  balanceAfterPaisa Int      @map("balance_after_paisa")
+  heldAfterPaisa    Int      @map("held_after_paisa")
+  refType           String   @map("ref_type")
+  refId             String   @map("ref_id")
+  actorId           String?  @map("actor_id")
+  note              String?  @db.Text
+  createdAt         DateTime @default(now()) @map("created_at")
+  seq               BigInt   @unique @default(autoincrement())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@unique([refType, refId, kind])
+  @@index([vendorId, seq])
+  @@map("vendor_credit_entries")
+}
+
+model VendorTopUp {
+  id            String    @id @default(cuid())
+  vendorId      String    @map("vendor_id")
+  method        String // BANK WALLET_QR
+  amountPaisa   Int       @map("amount_paisa")
+  approvedPaisa Int?      @map("approved_paisa")
+  reference     String
+  referenceKey  String    @map("reference_key") // upper-cased, letters and digits only
+  proofFile     String?   @map("proof_file")
+  proofType     String?   @map("proof_type")
+  proofSha256   String?   @map("proof_sha256")
+  status        String    @default("PENDING") // PENDING APPROVED REJECTED CANCELLED
+  submittedBy   String    @map("submitted_by")
+  decidedBy     String?   @map("decided_by")
+  decidedAt     DateTime? @map("decided_at")
+  decisionNote  String?   @map("decision_note") @db.Text
+  gatewayRef    String?   @map("gateway_ref")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([vendorId, createdAt])
+  @@index([status, createdAt])
+  @@index([referenceKey])
+  @@index([proofSha256])
+  @@map("vendor_top_ups")
+}
+
+// Unused credit asked back.
+model VendorWithdrawal {
+  id               String    @id @default(cuid())
+  vendorId         String    @map("vendor_id")
+  amountPaisa      Int       @map("amount_paisa")
+  payTo            String    @map("pay_to") @db.Text // where to send it, the owner's words
+  status           String    @default("PENDING") // PENDING PAID REJECTED CANCELLED
+  requestedBy      String    @map("requested_by")
+  decidedBy        String?   @map("decided_by")
+  decidedAt        DateTime? @map("decided_at")
+  paymentReference String?   @map("payment_reference")
+  decisionNote     String?   @map("decision_note") @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@index([vendorId, createdAt])
+  @@index([status, createdAt])
+  @@map("vendor_withdrawals")
+}
+
+model CategoryCommission {
+  categoryId String   @id @map("category_id")
+  bps        Int
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("category_commissions")
+}
+
+// Every change of a rate or a selling setting. appliedAt is null while a change dated ahead waits.
+model CommissionChange {
+  id          String    @id @default(cuid())
+  scope       String // DEFAULT | VENDOR | CATEGORY | SETTING
+  scopeId     String?   @map("scope_id") // the vendor, the category, or the setting's key
+  oldBps      Int?      @map("old_bps")
+  newBps      Int?      @map("new_bps")
+  oldValue    String?   @map("old_value") @db.Text
+  newValue    String?   @map("new_value") @db.Text
+  effectiveAt DateTime  @map("effective_at")
+  appliedAt   DateTime? @map("applied_at")
+  actorId     String    @map("actor_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([scope, scopeId, createdAt])
+  @@index([appliedAt, effectiveAt])
+  @@map("commission_changes")
 }

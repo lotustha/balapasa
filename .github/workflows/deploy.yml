@@ -43,10 +43,18 @@ jobs:
                 npx prisma db push --accept-data-loss
               fi
               npx prisma generate
+              # The code needs these columns. A push that failed on an earlier run is not retried by the diff above.
+              if ! node scripts/vendor/selling-setup.mjs --production --check-schema; then
+                echo "schema behind the code -> prisma db push"
+                npx prisma db push --accept-data-loss
+                node scripts/vendor/selling-setup.mjs --production --check-schema
+              fi
               # Every public product read selects shops.accent: stop before the build
               # (the live .next keeps serving) when the shops columns are missing.
               node scripts/look/check-columns.mjs --production
               node scripts/vendor/assign-products.mjs --production
+              # Constraints, the ledger trigger and credit accounts. The store does not depend on them: never block a deploy.
+              node scripts/vendor/selling-setup.mjs --production || echo "::warning::selling-setup failed; the store runs without it. Run it by hand."
               # Zero-downtime build: compile into a side dir so the live process
               # keeps serving the current .next untouched (no in-place rewrite →
               # no mid-deploy 500s), then swap atomically and restart. set -e

@@ -95,6 +95,19 @@ async function remove() {
   await db.query('DELETE FROM sync_runs WHERE shop_id = ANY($1::text[])', [shops])
   await db.query('DELETE FROM marketplace_orders WHERE shop_id = ANY($1::text[])', [shops])
   await db.query('DELETE FROM shops WHERE id = ANY($1::text[])', [shops])
+  // Their credit rows next: an account, an entry or a withdrawal holds its vendor in place. Each
+  // table is looked up first, so this still runs on a database from before vendor selling. The
+  // entries are append-only; this transaction alone may delete them (assertLocalOnly ran above).
+  const seedVendors = (await q(
+    `SELECT id FROM vendors WHERE name LIKE 'SEED %' AND email LIKE 'seed-%@example.invalid' AND is_platform = false`)).map(v => v.id)
+  const exists = async table => (await q('SELECT to_regclass($1) IS NOT NULL AS ok', [table]))[0].ok
+  if (await exists('vendor_credit_entries')) {
+    await db.query("SET LOCAL balapasa.ledger_cleanup = 'on'")
+    await db.query('DELETE FROM vendor_credit_entries WHERE vendor_id = ANY($1::text[])', [seedVendors])
+  }
+  if (await exists('vendor_withdrawals')) await db.query('DELETE FROM vendor_withdrawals WHERE vendor_id = ANY($1::text[])', [seedVendors])
+  if (await exists('vendor_top_ups')) await db.query('DELETE FROM vendor_top_ups WHERE vendor_id = ANY($1::text[])', [seedVendors])
+  if (await exists('vendor_credit_accounts')) await db.query('DELETE FROM vendor_credit_accounts WHERE vendor_id = ANY($1::text[])', [seedVendors])
   // The vendors (their members and invites go with them), then the people.
   const vendors = await db.query(`DELETE FROM vendors WHERE name LIKE 'SEED %' AND email LIKE 'seed-%@example.invalid' AND is_platform = false`)
   await db.query(`DELETE FROM vendor_members WHERE profile_id IN (SELECT id FROM profiles WHERE email LIKE 'seed-%@example.invalid')`)

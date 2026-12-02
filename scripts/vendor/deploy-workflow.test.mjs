@@ -66,6 +66,40 @@ test('the column check runs inside deploy_app, after prisma generate, before the
   assert.ok(!/check-columns\.mjs[^\n]*(\|\||; *true)/.test(text), 'its failure is not swallowed')
 })
 
+// ── Vendor selling: the schema check and the setup ──────────────────────────
+// A push that failed once is not retried by the schema diff (the checkout is already reset), so the
+// workflow checks the schema itself, pushes when it is behind, and stops when it still is. The setup
+// (constraints, trigger, accounts) must never stop a deploy.
+
+const SCHEMA_CHECK = 'node scripts/vendor/selling-setup.mjs --production --check-schema'
+const SETUP = 'node scripts/vendor/selling-setup.mjs --production ||'
+
+test('the schema check runs straight after prisma generate, pushes when behind, and checks again unguarded', () => {
+  const open = at('deploy_app() {')
+  const close = lines.findIndex((l, i) => i > open && l === '}')
+  const guard = at(`if ! ${SCHEMA_CHECK}; then`)
+  assert.ok(guard > 0, 'the check is the condition of an if')
+  const between = lines.slice(at('npx prisma generate') + 1, guard)
+  assert.ok(guard > at('npx prisma generate') && between.every(l => l.startsWith('#')), 'straight after prisma generate')
+  assert.ok(open < guard && guard < close)
+  assert.ok(guard < at(COLUMNS) && guard < at(BACKFILL) && guard < at('built=0'))
+  assert.equal(lines[guard + 2], 'npx prisma db push --accept-data-loss')
+  assert.equal(lines[guard + 3], SCHEMA_CHECK, 'the second check is a plain line: under set -e its failure stops the deploy')
+  assert.equal(lines[guard + 4], 'fi')
+  assert.equal(lines.filter(l => l.includes('selling-setup.mjs --production --check-schema')).length, 2)
+  assert.ok(!/--check-schema[^\n]*(\|\||; *true)/.test(text), 'a check failure is not swallowed')
+})
+
+test('the setup runs after the backfill, before the build, and its failure is only a warning', () => {
+  const setup = at(SETUP)
+  assert.ok(setup > at(BACKFILL), 'after assign-products')
+  assert.ok(setup < at('built=0') && setup < at('pm2 restart'))
+  assert.match(lines[setup], /\|\| echo "::warning::/)
+  assert.equal(lines.filter(l => l.startsWith(SETUP)).length, 1)
+  const before = lines.slice(0, setup)
+  assert.equal(before.filter(l => /^if\b/.test(l)).length, before.filter(l => l === 'fi').length, 'not inside an if')
+})
+
 test('deploy_app is still called for both sites', () => {
   assert.deepEqual(lines.filter(l => l.startsWith('deploy_app /')).map(l => l.split(/\s+/).slice(1)),
     [['/www/wwwroot/balapasa', 'balapasa'], ['/www/wwwroot/dinesh.mugenstream.fun', 'dinesh.mugenstream.fun']])
