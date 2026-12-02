@@ -424,3 +424,23 @@ test('a lift names what still keeps the shop hidden, and nothing when nothing do
     assert.doesNotMatch(line, /is back/i)
   }
 })
+
+// -- Task 8: the admin's review request email ---------------------------------
+
+test('the review request email names up to 20 entries and quotes the message, for the admin', async () => {
+  const { reviewRequestEmail } = await import('./blacklist.ts')
+  const one = reviewRequestEmail({ kind: 'product', names: ['SEED Kettle'], message: 'We changed the listing.' })
+  assert.equal(one.subject, 'A seller asked for a review of a blocked product')
+  assert.deepEqual(one.lines, ['SEED Kettle', 'Their message: We changed the listing.', 'Keep the block with an answer, or lift it, on the blacklist page.'])
+  assert.equal(one.path, '/admin/blacklist?tab=products&state=review')
+  const many = Array.from({ length: 23 }, (_, i) => `SEED Item ${i + 1}`)
+  const bulk = reviewRequestEmail({ kind: 'product', names: many, message: 'x' })
+  assert.equal(bulk.subject, 'A seller asked for a review of 23 blocked products')
+  assert.equal(bulk.lines[0], `${many.slice(0, 20).join(', ')} and 3 more`)
+  const shop = reviewRequestEmail({ kind: 'shop', names: ['SEED Shop'], message: 'x' })
+  assert.equal(shop.subject, 'A seller asked for a review of the ban on SEED Shop')
+  assert.equal(shop.path, '/admin/blacklist?tab=shops&state=review')
+  const seller = reviewRequestEmail({ kind: 'seller', names: ['SEED Seller'], message: 'x' })
+  assert.equal(seller.subject, 'A seller asked for a review of their seller ban')
+  assert.equal(seller.path, '/admin/blacklist?tab=sellers&state=review')
+})

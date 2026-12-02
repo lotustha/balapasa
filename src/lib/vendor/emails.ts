@@ -7,7 +7,7 @@ import { sendEmailLogged } from '@/lib/email'
 import { getSetting } from '@/lib/appSettings'
 import { getSiteSettings } from '@/lib/site-settings'
 import { createVerifyEmailToken, verifyEmailUrl } from '@/lib/magic-link'
-import { blacklistEmail, reviewAnswerEmail, type BlacklistKind } from '@/lib/catalog/blacklist'
+import { blacklistEmail, reviewAnswerEmail, reviewRequestEmail, type BlacklistKind } from '@/lib/catalog/blacklist'
 
 interface Notice { event: string; to: string | null | undefined; subject: string; lines: string[]; cta?: { label: string; path: string } }
 
@@ -88,4 +88,11 @@ export async function sendBlacklistEmail(to: string, m: { kind: BlacklistKind; n
 export async function sendReviewAnswerEmail(to: string, m: { kind: BlacklistKind; names: string[]; answer: string }): Promise<void> {
   const { subject, lines } = reviewAnswerEmail(m)
   await send({ event: 'vendor-blacklist-review-answer', to, subject, lines, cta: { label: 'Open your seller panel', path: '/vendor' } })
+}
+
+/** "Ask for a review", one per request, to the order-notification address as applications are. */
+export async function notifyAdminsOfReview(m: { kind: BlacklistKind; names: string[]; message: string }): Promise<void> {
+  const to = (await getSetting('ORDER_NOTIFICATION_EMAIL').catch(() => null))?.trim()
+  const { subject, lines, path } = reviewRequestEmail(m)
+  await send({ event: 'vendor-blacklist-review', to, subject, lines, cta: { label: 'Open the blacklist', path } })
 }

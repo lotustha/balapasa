@@ -16,6 +16,6 @@ export async function PATCH(req: Request) {
   if ('error' in gate) return gate.error
   const account = await updateAccount(gate.access, await body(req))
   if (!account) return Response.json({ error: 'Forbidden' }, { status: 403 })
-  if ('error' in account) return Response.json({ error: account.error }, { status: 400 })
+  if ('error' in account) return Response.json({ error: account.error }, { status: account.status ?? 400 })
   return Response.json(account)
 }

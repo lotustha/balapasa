@@ -440,6 +440,22 @@ export function reviewAnswerEmail(m: { kind: BlacklistKind; names: string[]; ans
   return { subject: 'About your review request on Bala Pasa', lines: [namesLine(m.names), `${REVIEW_KEPT_LINE} ${m.answer}`] }
 }
 
+const REVIEW_TAB: Record<BlacklistKind, string> = { product: 'products', shop: 'shops', seller: 'sellers' }
+
+/** "Ask for a review", to the admin: the entries, the vendor's message and where to answer it. */
+export function reviewRequestEmail(m: { kind: BlacklistKind; names: string[]; message: string }): { subject: string; lines: string[]; path: string } {
+  const subject = m.kind === 'product'
+    ? m.names.length === 1 ? 'A seller asked for a review of a blocked product' : `A seller asked for a review of ${m.names.length} blocked products`
+    : m.kind === 'shop'
+      ? `A seller asked for a review of the ban on ${m.names[0] ?? ''}`
+      : 'A seller asked for a review of their seller ban'
+  return {
+    subject,
+    lines: [namesLine(m.names), `Their message: ${m.message}`, 'Keep the block with an answer, or lift it, on the blacklist page.'],
+    path: `/admin/blacklist?tab=${REVIEW_TAB[m.kind]}&state=review`,
+  }
+}
+
 // ── Lifting a seller ban ─────────────────────────────────────────────────────
 
 /**

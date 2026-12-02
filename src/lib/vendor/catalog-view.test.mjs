@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPriceRule, parsePercent, PERCENT_MIN, PERCENT_MAX } from '../../../scripts/daraz/catalog-rules.mjs'
+import { applyPriceRule, parsePercent, PERCENT_MIN, PERCENT_MAX, NOT_COPIED_BLOCKED as JOB_BLOCKED, NOT_COPIED_LOOKALIKE as JOB_LOOKALIKE, withoutBlocked } from '../../../scripts/daraz/catalog-rules.mjs'
+import { NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE } from '../catalog/blacklist.ts'
 import {
   HELD_BACK, HOUSE_PRICES, NOT_COPIED_TO_SITE, NOT_OPEN_YET, PAUSE_PLATFORM, PAUSE_VENDOR, PRODUCT_STATES, RULE_APPLIES, RULE_ERROR,
-  copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, readPercent, ruleExample, ruleText, shownPrice, stockText, tierLine, websiteOrdersLine,
+  NOT_COPIED_REASONS, blockedLine, copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, readPercent, ruleExample, ruleText, shownPrice, stockText, tierLine, websiteOrdersLine,
 } from './catalog-view.ts'
 
 // Invented fixtures only.
@@ -157,9 +158,9 @@ test('a sale price is shown only when it is below the price', () => {
   assert.deepEqual(shownPrice({ price: 1000, salePrice: 1000 }), { now: 1000, was: null })
 })
 
-test('the list offers the four states the server knows', () => {
-  assert.deepEqual(PRODUCT_STATES.map(s => s.value), ['', 'visible', 'hidden', 'soldout'])
-  assert.deepEqual(PRODUCT_STATES.map(s => s.label), ['All', 'Visible', 'Hidden', 'Sold out'])
+test('the list offers the five states the server knows', () => {
+  assert.deepEqual(PRODUCT_STATES.map(s => s.value), ['', 'visible', 'hidden', 'soldout', 'blocked'])
+  assert.deepEqual(PRODUCT_STATES.map(s => s.label), ['All', 'Visible', 'Hidden', 'Sold out', 'Blocked'])
 })
 
 test('the pause sentence: a seller is told about products and the store, the platform keeps its wording', () => {
@@ -167,4 +168,49 @@ test('the pause sentence: a seller is told about products and the store, the pla
   assert.equal(pauseSentence(true), PAUSE_PLATFORM)
   assert.equal(PAUSE_VENDOR, "Pausing stops copying this shop's Daraz orders and products, and shows 'not taking orders right now' on the store.")
   assert.equal(PAUSE_PLATFORM, "Pausing stops copying this shop's Daraz orders. It does not change your products.")
+})
+
+// -- The blacklist (Task 8) ---------------------------------------------------
+
+test('blocked is a product state and the summary counts it apart', () => {
+  assert.ok(PRODUCT_STATES.some(s => s.value === 'blocked' && s.label === 'Blocked'))
+  assert.equal(blockedLine({ blocked: 3 }), '3 blocked by Bala Pasa')
+  assert.equal(blockedLine({ blocked: 1 }), '1 blocked by Bala Pasa')
+  assert.equal(blockedLine({ blocked: 0 }), null)
+  assert.equal(blockedLine({}), null)
+  // The copy line carries it beside the product count, which is unchanged.
+  const copy = copyStatus(shop({ blocked: 2 }), false)
+  assert.equal(copy.blocked, '2 blocked by Bala Pasa')
+  assert.equal(copy.products, '214 products')
+  assert.equal(copyStatus(shop(), false).blocked, null)
+  assert.equal(copyStatus(shop({ catalogStatus: 'FAILED', blocked: 4 }), false).blocked, '4 blocked by Bala Pasa')
+  assert.equal(copyStatus(shop({ catalogSyncedAt: null, blocked: 4 }), false).blocked, '4 blocked by Bala Pasa')
+})
+
+test('a blocked line in the catalog note groups under its own reason', () => {
+  const groups = notCopied([
+    '  NOT COPIED  Seed lamp: blocked by Bala Pasa',
+    '  NOT COPIED  Seed mug: looks like a blocked item',
+    '  NOT COPIED  Seed kettle: blocked by Bala Pasa',
+    '  NOT COPIED  Seed fan: already listed by another shop',
+  ].join('\n'))
+  assert.deepEqual(groups.map(g => [g.reason, g.count, g.names]), [
+    ['blocked by Bala Pasa', 2, ['Seed lamp', 'Seed kettle']],
+    ['looks like a blocked item', 1, ['Seed mug']],
+    ['already listed by another shop', 1, ['Seed fan']],
+  ])
+  assert.equal(groups[0].text, '2 products were not copied: blocked by Bala Pasa')
+})
+
+test('the not-copied reasons agree with blacklist.ts', () => {
+  assert.ok(NOT_COPIED_REASONS.includes(NOT_COPIED_BLOCKED))
+  assert.ok(NOT_COPIED_REASONS.includes(NOT_COPIED_LOOKALIKE))
+  // And with the catalog job that writes the lines.
+  assert.equal(JOB_BLOCKED, NOT_COPIED_BLOCKED)
+  assert.equal(JOB_LOOKALIKE, NOT_COPIED_LOOKALIKE)
+  const { lines } = withoutBlocked(
+    [{ sku: 'DZ-1', name: 'Seed lamp' }, { sku: 'DZ-2', name: 'Seed mug' }],
+    { blocked: new Set(['DZ-1']), lookalike: new Set(['DZ-2']) },
+  )
+  assert.deepEqual(notCopied(lines.join('\n')).map(g => [g.reason, g.names]), [[NOT_COPIED_BLOCKED, ['Seed lamp']], [NOT_COPIED_LOOKALIKE, ['Seed mug']]])
 })

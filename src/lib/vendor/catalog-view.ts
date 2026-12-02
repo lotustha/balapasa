@@ -11,6 +11,8 @@ export interface CatalogShop {
   catalogSyncedAt: string | null
   catalogStale: boolean
   products: number
+  /** Of those, the ones Bala Pasa has blocked. Absent where the caller does not count them. */
+  blocked?: number
   listed: boolean
   tier: string
   dailyOrderLimit: number | null
@@ -82,8 +84,15 @@ export interface CopyStatus {
   held: string | null
   /** "214 products", counted live. */
   products: string
+  /** "3 blocked by Bala Pasa", or null when none is. */
+  blocked: string | null
   /** What to expect, for a shop with no copy on record. */
   hint: string | null
+}
+
+/** "3 blocked by Bala Pasa": blocked products, counted apart from the rest. Null when there are none. */
+export function blockedLine(shop: Pick<CatalogShop, 'blocked'>): string | null {
+  return shop.blocked ? `${shop.blocked} ${NOT_COPIED_BLOCKED}` : null
 }
 
 /** A failed copy's message, without the command line the job appends for the platform's operator. */
@@ -97,18 +106,19 @@ export function copyStatus(shop: CatalogShop, isPlatform: boolean): CopyStatus |
   const failed = shop.catalogStatus === 'FAILED'
   const at = shop.catalogSyncedAt
   const products = `${shop.products} product${shop.products === 1 ? '' : 's'}`
+  const blocked = blockedLine(shop)
   // "Held back until the next successful copy" is for a catalog that went stale. A shop with no
   // good copy yet has no listings to hold back: it is told "not copied yet" (or its failure).
   const held = !isPlatform && shop.catalogStale && at ? HELD_BACK : null
-  if (failed) return { tone: 'bad', label: 'Failed', at, message: failureMessage(shop.catalogNote), held, products, hint: null }
+  if (failed) return { tone: 'bad', label: 'Failed', at, message: failureMessage(shop.catalogNote), held, products, blocked, hint: null }
   if (!at) {
     // Products can be here before any copy is on record: the house shop's were, before copies were recorded on the shop.
     const hint = shop.products > 0
       ? 'No copy has been recorded for this shop yet. Your catalog is copied every morning.'
       : 'Your catalog is copied every morning. Products appear here after the first copy.'
-    return { tone: 'muted', label: 'Not copied yet', at: null, message: null, held: null, products, hint }
+    return { tone: 'muted', label: 'Not copied yet', at: null, message: null, held: null, products, blocked, hint }
   }
-  return { tone: 'ok', label: 'OK', at, message: null, held, products, hint: null }
+  return { tone: 'ok', label: 'OK', at, message: null, held, products, blocked, hint: null }
 }
 
 export const listedLine = (shop: Pick<CatalogShop, 'listed'>) => `${shop.listed ? 'Yes' : 'No'}. The platform lists your shop.`
@@ -135,7 +145,10 @@ export function websiteOrdersLine(shop: Pick<CatalogShop, 'websiteOrdersToday' |
 export interface NotCopiedGroup { reason: string; count: number; names: string[]; text: string }
 
 const NOT_COPIED_LINE = /^\s+NOT COPIED\s+(.*)$/
-const REASONS = ['already listed by another shop', 'bad price, stock or picture']
+/** Copies of blacklist.ts's NOT_COPIED_BLOCKED and NOT_COPIED_LOOKALIKE (this file imports nothing); a test holds them equal. */
+export const NOT_COPIED_BLOCKED = 'blocked by Bala Pasa'
+export const NOT_COPIED_LOOKALIKE = 'looks like a blocked item'
+export const NOT_COPIED_REASONS: readonly string[] = ['already listed by another shop', 'bad price, stock or picture', NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE]
 
 /** The "NOT COPIED" lines of a catalog note, grouped by their reason, in the note's order. */
 export function notCopied(note: string | null | undefined): NotCopiedGroup[] {
@@ -143,7 +156,7 @@ export function notCopied(note: string | null | undefined): NotCopiedGroup[] {
   for (const line of String(note ?? '').split(/\r?\n/)) {
     const rest = NOT_COPIED_LINE.exec(line)?.[1]
     if (rest === undefined) continue
-    const reason = REASONS.find(r => rest.endsWith(`: ${r}`)) ?? ''
+    const reason = NOT_COPIED_REASONS.find(r => rest.endsWith(`: ${r}`)) ?? ''
     const name = (reason ? rest.slice(0, -reason.length - 2) : rest).trim()
     let group = groups.find(g => g.reason === reason)
     if (!group) groups.push(group = { reason, count: 0, names: [], text: '' })
@@ -158,8 +171,9 @@ export function notCopied(note: string | null | undefined): NotCopiedGroup[] {
 
 // ── The list ─────────────────────────────────────────────────────────────────
 
-export const PRODUCT_STATES: readonly { value: '' | 'visible' | 'hidden' | 'soldout'; label: string }[] = [
+export const PRODUCT_STATES: readonly { value: '' | 'visible' | 'hidden' | 'soldout' | 'blocked'; label: string }[] = [
   { value: '', label: 'All' }, { value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }, { value: 'soldout', label: 'Sold out' },
+  { value: 'blocked', label: 'Blocked' },
 ]
 
 export function stockText(p: { trackInventory: boolean; stock: number }): string {

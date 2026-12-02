@@ -415,7 +415,7 @@ const ALLOWED = {
   // Staff and admin readers.
   'src/lib/bot-commands.ts': { unfiltered: 2, reason: 'the staff bot: reads by id after searchProductIds (which hides blocked products) and the most-viewed report' },
   'src/lib/daraz-admin.ts': { unfiltered: 1, reason: 'admin held prices on the house Daraz shop' },
-  'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel lists its own products, blocked ones included, with the block shown' },
+  'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden' },
   'src/lib/catalog/admin.ts': { unfiltered: 4, reason: 'admin catalog deletes of a whole shop' },
   'src/lib/catalog/blacklist-store.ts': { unfiltered: 4, reason: 'admin blacklist writes read products to build and clear blocks' },
   'src/app/api/products/[id]/route.ts': { unfiltered: 5, reason: 'the staff-only select and the staff PATCH and DELETE lookups; the bundle part list is filtered by listShopWhere' },
@@ -790,4 +790,109 @@ test('the seller ban never writes vendor status', () => {
   }
   assert.ok(writes >= 2, 'banSeller and liftSellerBan write vendors.banned_at')
   assert.doesNotMatch(store, /UPDATE vendors SET[^`]*status/)
+})
+
+// -- Identity checks and Ask for a review (Task 8) ----------------------------
+
+const APPLY = 'src/lib/vendor/apply.ts'
+const TEAM = 'src/lib/vendor/team.ts'
+const REVIEW_ROUTE = 'src/app/api/vendor/blacklist/review/route.ts'
+
+test('apply, verify, invite accept and account update check blocked identities', () => {
+  const apply = src(APPLY)
+  const submit = body(apply, 'submitApplication')
+  assert.match(submit, /isIdentityBlocked\(identitiesOf\(\{[\s\S]*?phones: \[checked\.data\.phone, profile\.phone\][\s\S]*?emails: \[checked\.data\.email, profile\.email\][\s\S]*?pans: \[checked\.data\.pan\]/)
+  assert.match(submit, /error: IDENTITY_REFUSAL_APPLY, status: 403/)
+  assert.ok(submit.indexOf('isIdentityBlocked(') < submit.indexOf('prisma.vendor.create('), 'the check comes after the write')
+
+  const verify = body(apply, 'markSubmittedIfVerified')
+  assert.match(verify, /isIdentityBlocked\(identitiesOf\(\{[\s\S]*?phones: \[vendor\.phone, profile\.phone\][\s\S]*?emails: \[vendor\.email, profile\.email\][\s\S]*?pans: \[vendor\.pan\]/)
+  const check = verify.indexOf('isIdentityBlocked(')
+  assert.ok(check > 0 && check < verify.indexOf('submittedAt: new Date()') && check < verify.indexOf('notifyAdminsOfApplication('), 'the check comes after the release')
+  assert.match(verify.slice(check, verify.indexOf('submittedAt: new Date()')), /continue/, 'a hit must skip the release')
+
+  const accept = body(src(TEAM), 'acceptInvite')
+  assert.match(accept, /select: \{ email: true, phone: true \}/)
+  assert.match(accept, /isIdentityBlocked\(identitiesOf\(\{ phones: \[profile\.phone\], emails: \[profile\.email\] \}\)\)/)
+  assert.match(accept, /fail\(IDENTITY_REFUSAL_INVITE, 403\)/)
+  assert.ok(accept.indexOf('isIdentityBlocked(') < accept.indexOf('$transaction('), 'the check comes after the join')
+
+  const update = body(src(QUERIES), 'updateAccount')
+  assert.match(update, /isIdentityBlocked\(identitiesOf\(\{ phones: \[data\.phone \?\? null\], emails: \[data\.email \?\? null\] \}\)\)/)
+  assert.match(update, /error: IDENTITY_REFUSAL_ACCOUNT, status: 403/)
+  assert.ok(update.indexOf('isIdentityBlocked(') < update.indexOf('prisma.vendor.update('), 'the check comes after the write')
+  // The account route answers the refusal's own status.
+  assert.match(src('src/app/api/vendor/account/route.ts'), /status: account\.status \?\? 400/)
+})
+
+test('listProducts finds a block with the shared match', () => {
+  const q = src(QUERIES)
+  assert.match(q, /import \{[^}]*\bBLOCK_MATCH_SQL\b[^}]*\} from '@\/lib\/catalog\/blacklist'/)
+  const list = body(q, 'listProducts')
+  assert.match(list, /filters\.state === 'blocked' \? \{ blockedAt: \{ not: null \} \}/)
+  assert.match(list, /filters\.state === 'visible' \? \{ isActive: true, blockedAt: null \}/)
+  assert.match(list, /filters\.state === 'hidden' \? \{ isActive: false, blockedAt: null \}/)
+  // One raw query over the page's ids, never one per row.
+  const raws = [...list.matchAll(/\$queryRaw(Unsafe)?\b/g)]
+  assert.equal(raws.length, 1, 'listProducts must read the blocks in one query')
+  assert.match(list, /\$\{BLOCK_MATCH_SQL\}/)
+  assert.match(list, /p\.id = ANY\(\$1::text\[\]\)/)
+  assert.match(list, /b\.lifted_at IS NULL/)
+  assert.match(src('src/app/api/vendor/products/route.ts'), /'blocked'/)
+})
+
+const BLOCK_TABLES = /\b(FROM|JOIN)\s+(product_blocks|shop_bans|vendor_bans)\b/
+// A bare note column: `note`, `b.note`; vendor_note, lift_note and review_* are not it.
+const BARE_NOTE = /(^|[\s,(.])note\b/
+const STAR = /SELECT\s+(\w+\.)?\*|,\s*\w+\.\*/
+
+test('the vendor side never reads the private note', () => {
+  const files = [...walk('src/lib/vendor'), ...walk('src/app/api/vendor'), ...walk('src/components/vendor')]
+  for (const f of [QUERIES, REVIEW_ROUTE, 'src/app/api/vendor/me/route.ts', 'src/lib/vendor/context.ts']) {
+    assert.ok(files.includes(f), `${f} is not walked`)
+  }
+  let reads = 0
+  for (const file of files) {
+    const lexed = lex(readFileSync(root + file, 'utf8'))
+    for (const call of modelCalls(lexed)) {
+      if (!/^(productBlock|shopBan|vendorBan)$/.test(call.model) || !/^find/.test(call.method)) continue
+      reads++
+      assert.match(call.text, /select: \{/, `${file}: ${call.text.split('\n')[0]} reads every column`)
+      assert.doesNotMatch(call.text, /\bnote: true/, `${file}: ${call.text.split('\n')[0]}`)
+    }
+    for (const l of lexed.literals) {
+      const sql = lexed.text.slice(l.start, l.end)
+      if (!BLOCK_TABLES.test(sql)) continue
+      reads++
+      assert.doesNotMatch(sql, BARE_NOTE, `${file}: a blacklist SQL reads note`)
+      assert.doesNotMatch(sql, STAR, `${file}: a blacklist SQL reads every column`)
+    }
+  }
+  assert.ok(reads >= 1, 'listProducts reads product_blocks')
+  // The review route does not read the tables itself: requestReview does, and returns names only.
+  assert.doesNotMatch(src(REVIEW_ROUTE), /\bnote\b/)
+})
+
+test('the review route starts with requireVendor and checks the owner', () => {
+  const post = body(src(REVIEW_ROUTE), 'POST')
+  const first = /await (\w+)\(/.exec(post)
+  assert.equal(first?.[1], 'requireVendor', 'requireVendor must be the first await')
+  assert.match(post, /if \(!gate\.access\.isOwner\) return Response\.json\(\{ error: 'Forbidden' \}, \{ status: 403 \}\)/)
+  assert.ok(post.indexOf('isOwner') < post.indexOf('requestReview('), 'the owner check comes after the write')
+  assert.match(post, /requestReview\(kind, ids, gate\.access\.vendorId, message, new Date\(\)\)/)
+  assert.equal([...post.matchAll(/notifyAdminsOfReview\(/g)].length, 1)
+  assert.equal([...post.matchAll(/pushToStaff\(/g)].length, 1)
+})
+
+test('the staff ping carries no name and no message', () => {
+  const post = body(src(REVIEW_ROUTE), 'POST')
+  const at = post.indexOf('pushToStaff(')
+  const lexed = lex(post)
+  const call = post.slice(at, closeOf(lexed, at + 'pushToStaff'.length))
+  assert.match(call, /body: 'A seller asked for a blacklist review\.'/)
+  assert.doesNotMatch(call, /\$\{|\bnames\b|\bmessage\b|result\.|\+/, call)
+  // The admin email takes the kind, the names and the message, and nothing else.
+  const emails = src('src/lib/vendor/emails.ts')
+  assert.match(emails, /export async function notifyAdminsOfReview\(m: \{ kind: BlacklistKind; names: string\[\]; message: string \}\): Promise<void>/)
+  assert.match(body(emails, 'notifyAdminsOfReview'), /getSetting\('ORDER_NOTIFICATION_EMAIL'\)/)
 })

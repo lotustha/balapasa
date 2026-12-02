@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, CircleSlash } from 'lucide-react'
 import PriceRuleForm from '@/components/vendor/PriceRuleForm'
 import { ago, card, Pill, when } from '@/components/vendor/ui'
 import {
-  copyStatus, HOUSE_PRICES, listedLine, NOT_COPIED_TO_SITE, notCopied, priceRuleMode, RULE_APPLIES, ruleExample, ruleText, tierLine, websiteOrdersLine,
+  blockedLine, copyStatus, HOUSE_PRICES, listedLine, NOT_COPIED_TO_SITE, notCopied, priceRuleMode, RULE_APPLIES, ruleExample, ruleText, tierLine, websiteOrdersLine,
   type CatalogShop,
 } from '@/lib/vendor/catalog-view'
 
@@ -44,6 +44,7 @@ export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform
                   <Pill tone={copy.tone} icon={COPY_ICON[copy.tone]}>{copy.label}</Pill>
                   {copy.label === 'OK' && copy.at && <span>{when(copy.at)} <span className="font-normal text-slate-600">({ago(copy.at).toLowerCase()})</span></span>}
                   <span className="tabular-nums">{copy.products}</span>
+                  {copy.blocked && <span className="tabular-nums text-red-700">{copy.blocked}</span>}
                 </span>
                 {copy.hint && <span className="mt-1.5 block font-normal text-slate-600">{copy.hint}</span>}
                 {copy.message && (
@@ -58,6 +59,7 @@ export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform
               <>
                 <span className="block">{NOT_COPIED_TO_SITE}</span>
                 <span className="mt-0.5 block font-normal text-slate-600 tabular-nums">{shop.products} product{shop.products === 1 ? '' : 's'} on the website</span>
+                {blockedLine(shop) && <span className="mt-0.5 block font-normal text-red-700 tabular-nums">{blockedLine(shop)}</span>}
               </>
             )}
           </Row>

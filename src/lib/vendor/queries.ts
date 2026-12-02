@@ -9,7 +9,8 @@ import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
 import { isStale } from '@/lib/catalog/shop-state'
-import { SHOP_BANNED_VENDOR } from '@/lib/catalog/blacklist'
+import { BLOCK_MATCH_SQL, IDENTITY_REFUSAL_ACCOUNT, SHOP_BANNED_VENDOR, identitiesOf } from '@/lib/catalog/blacklist'
+import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
@@ -58,6 +59,8 @@ export type VendorShop = ShopRow & {
   ordersOpen: number
   /** Products of this shop on the website, hidden ones included. Counted live. */
   products: number
+  /** Of those, the ones Bala Pasa has blocked. Counted live. */
+  blocked: number
   /** Website orders counted against the shop's daily limit today (Nepal day). */
   websiteOrdersToday: number
   /** No good catalog copy for 3 days (never for the platform's shops): held back from lists. */
@@ -93,18 +96,20 @@ async function withCounts(access: VendorAccess, shops: ShopRow[]): Promise<Vendo
   const ids = shops.map(s => s.id)
   const now = new Date()
   const since = new Date(now.getTime() - 86_400_000)
-  const [today, open, products, website] = ids.length ? await Promise.all([
+  const [today, open, products, blocked, website] = ids.length ? await Promise.all([
     prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, placedAt: { gte: since } }, _count: true }),
     prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, NOT: closedFilter() }, _count: true }),
     prisma.product.groupBy({ by: ['shopId'], where: { shopId: { in: ids } }, _count: true }),
+    prisma.product.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, blockedAt: { not: null } }, _count: true }),
     websiteOrdersTodayByShop(ids, now),
-  ]) : [[], [], [], {} as Record<string, number>]
+  ]) : [[], [], [], [], {} as Record<string, number>]
   const count = (rows: { shopId: string | null; _count: number }[], id: string) => rows.find(r => r.shopId === id)?._count ?? 0
   return shops.map(s => ({
     ...s,
     ordersToday: count(today, s.id),
     ordersOpen: count(open, s.id),
     products: count(products, s.id),
+    blocked: count(blocked, s.id),
     websiteOrdersToday: website[s.id] ?? 0,
     ...shopFacts(access, s, now),
   }))
@@ -167,7 +172,7 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
       const full = await prisma.shop.findFirstOrThrow({ where: { id: shop.id }, select: shopSelect })
       const facts = shopFacts(access, full, new Date())
       return {
-        ...full, ordersToday: 0, ordersOpen: 0, products: 0, websiteOrdersToday: 0, ...facts,
+        ...full, ordersToday: 0, ordersOpen: 0, products: 0, blocked: 0, websiteOrdersToday: 0, ...facts,
         abilities: { edit: true, connect: true, manage: true, syncLog: true, products: true, priceRule: !facts.isHouse },
       }
     } catch (e) {
@@ -324,13 +329,19 @@ export interface VendorProduct {
   id: string; name: string; slug: string; image: string | null; sku: string | null
   price: number; salePrice: number | null; stock: number; trackInventory: boolean; isActive: boolean
   variants: number; updatedAt: Date; shopId: string
+  /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
+  blocked: VendorProductBlock | null
 }
-export type ProductState = 'visible' | 'hidden' | 'soldout'
+export interface VendorProductBlock {
+  blockId: string; reason: string; vendorNote: string | null; since: Date
+  reviewRequestedAt: Date | null; reviewAnswer: string | null; reviewAnsweredAt: Date | null
+}
+export type ProductState = 'visible' | 'hidden' | 'soldout' | 'blocked'
 export interface ProductFilters { shopId?: string | null; q?: string | null; state?: ProductState | null; page?: number }
 
 const vendorProductSelect = {
   id: true, name: true, slug: true, images: true, sku: true, price: true, salePrice: true, stock: true,
-  trackInventory: true, isActive: true, updatedAt: true, shopId: true, _count: { select: { variants: true } },
+  trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, _count: { select: { variants: true } },
 } satisfies Prisma.ProductSelect
 
 /**
@@ -345,11 +356,14 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
   if (!shopIds.length) return { products: [], total: 0, page: 1, totalPages: 1 }
 
   const q = (filters.q ?? '').trim().slice(0, 60)
-  const where: Prisma.ProductWhereInput = {
+  // Named apart from `where`, and typed with `satisfies`: the blacklist source test resolves names across the file.
+  const listed = {
     shopId: { in: shopIds },
-    ...(filters.state === 'visible' ? { isActive: true }
-      : filters.state === 'hidden' ? { isActive: false }
+    // A blocked row is only under "Blocked": visible and hidden leave it out.
+    ...(filters.state === 'visible' ? { isActive: true, blockedAt: null }
+      : filters.state === 'hidden' ? { isActive: false, blockedAt: null }
       : filters.state === 'soldout' ? { trackInventory: true, stock: { lte: 0 } }
+      : filters.state === 'blocked' ? { blockedAt: { not: null } }
       : {}),
     ...(q ? {
       OR: [
@@ -358,14 +372,27 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
         { variants: { some: { sku: { contains: q, mode: 'insensitive' as const } } } },
       ],
     } : {}),
-  }
-  const total = await prisma.product.count({ where })
+  } satisfies Prisma.ProductWhereInput
+  const total = await prisma.product.count({ where: listed })
   const { page, totalPages } = pageWithin(filters.page, total, PAGE_SIZE)
   const rows = await prisma.product.findMany({
-    where, select: vendorProductSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
+    where: listed, select: vendorProductSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
   })
-  const products = rows.map(({ images, _count, shopId, ...p }) => ({
+  // The oldest active block matching each blocked row of the page, in one query: by id, sku or
+  // item id, a variant's included (BLOCK_MATCH_SQL, the reconcile's match), so a row blocked
+  // through its family still shows why. The private note is not selected.
+  const blockedIds = rows.filter(r => r.blockedAt !== null).map(r => r.id)
+  const blocks = blockedIds.length ? await prisma.$queryRawUnsafe<(VendorProductBlock & { productId: string })[]>(
+    `SELECT DISTINCT ON (p.id) p.id AS "productId", b.id AS "blockId", b.reason, b.vendor_note AS "vendorNote", b.created_at AS since,
+            b.review_requested_at AS "reviewRequestedAt", b.review_answer AS "reviewAnswer", b.review_answered_at AS "reviewAnsweredAt"
+       FROM products p JOIN product_blocks b ON b.lifted_at IS NULL AND ${BLOCK_MATCH_SQL}
+      WHERE p.id = ANY($1::text[]) ORDER BY p.id, b.created_at ASC`,
+    blockedIds,
+  ) : []
+  const blockOf = new Map(blocks.map(({ productId, ...b }) => [productId, b]))
+  const products = rows.map(({ images, _count, shopId, blockedAt, ...p }) => ({
     ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',
+    blocked: blockedAt ? blockOf.get(p.id) ?? null : null,
   }))
   return { products, total, page, totalPages }
 }
@@ -565,10 +592,16 @@ export async function getAccount(access: VendorAccess) {
   return prisma.vendor.findUnique({ where: { id: access.vendorId }, select: accountSelect })
 }
 
-/** Contact details only: the business name and PAN are what the admin approved. */
-export async function updateAccount(access: VendorAccess, input: { contactName?: unknown; phone?: unknown; email?: unknown }) {
+type AccountRow = Prisma.VendorGetPayload<{ select: typeof accountSelect }>
+
+/**
+ * Contact details only: the business name and PAN are what the admin approved. A new phone or
+ * email that is blacklisted is refused with one sentence, whichever matched.
+ */
+export async function updateAccount(access: VendorAccess, input: { contactName?: unknown; phone?: unknown; email?: unknown }):
+  Promise<AccountRow | Refusal | null> {
   if (!access.can('account.manage')) return null
-  const data: Prisma.VendorUpdateInput = {}
+  const data: { contactName?: string; phone?: string; email?: string } = {}
   if (input.contactName !== undefined) {
     const v = clean(input.contactName, 80)
     if (!v) return { error: 'Contact name is required' }
@@ -583,6 +616,9 @@ export async function updateAccount(access: VendorAccess, input: { contactName?:
     const v = clean(input.email, 120)
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { error: 'Enter a valid email address' }
     data.email = v
+  }
+  if (await isIdentityBlocked(identitiesOf({ phones: [data.phone ?? null], emails: [data.email ?? null] }))) {
+    return { error: IDENTITY_REFUSAL_ACCOUNT, status: 403 }
   }
   return prisma.vendor.update({ where: { id: access.vendorId }, data, select: accountSelect })
 }

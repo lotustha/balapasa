@@ -4,14 +4,23 @@
 import { prisma } from '@/lib/prisma'
 import { validApplication } from '@/lib/vendor/team-rules'
 import { notifyAdminsOfApplication, sendApplicationVerification } from '@/lib/vendor/emails'
+import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
+import { IDENTITY_REFUSAL_APPLY, identitiesOf } from '@/lib/catalog/blacklist'
 
 export async function submitApplication(profileId: string, input: unknown):
   Promise<{ ok: true; vendorId: string; submitted: boolean } | { ok: false; error: string; status: number }> {
   const checked = validApplication(input)
   if (!checked.ok) return { ok: false, error: checked.error, status: 400 }
 
-  const profile = await prisma.profile.findUnique({ where: { id: profileId }, select: { email: true, emailVerifiedAt: true } })
+  const profile = await prisma.profile.findUnique({ where: { id: profileId }, select: { email: true, phone: true, emailVerifiedAt: true } })
   if (!profile) return { ok: false, error: 'Not authenticated', status: 401 }
+
+  // The same sentence whichever detail matched: it never says which one to change.
+  if (await isIdentityBlocked(identitiesOf({
+    phones: [checked.data.phone, profile.phone],
+    emails: [checked.data.email, profile.email],
+    pans: [checked.data.pan],
+  }))) return { ok: false, error: IDENTITY_REFUSAL_APPLY, status: 403 }
 
   // One application at a time: a second one while the first is undecided is a double submit.
   const open = await prisma.vendorMember.findFirst({ where: { profileId, isOwner: true, vendor: { status: 'PENDING' } }, select: { id: true } })
@@ -32,17 +41,25 @@ export async function submitApplication(profileId: string, input: unknown):
  * application(s) to the admin. Returns how many were released.
  */
 export async function markSubmittedIfVerified(email: string): Promise<number> {
-  const profile = await prisma.profile.findUnique({ where: { email }, select: { id: true, emailVerifiedAt: true } })
+  const profile = await prisma.profile.findUnique({ where: { email }, select: { id: true, email: true, phone: true, emailVerifiedAt: true } })
   if (!profile?.emailVerifiedAt) return 0
   const waiting = await prisma.vendor.findMany({
     where: { status: 'PENDING', submittedAt: null, members: { some: { profileId: profile.id, isOwner: true } } },
-    select: { id: true, name: true, contactName: true, phone: true },
+    select: { id: true, name: true, contactName: true, phone: true, email: true, pan: true },
   })
+  let released = 0
   for (const vendor of waiting) {
+    // Details blacklisted since the application was saved: it stays unsubmitted and no one is told.
+    if (await isIdentityBlocked(identitiesOf({
+      phones: [vendor.phone, profile.phone],
+      emails: [vendor.email, profile.email],
+      pans: [vendor.pan],
+    }))) continue
+    released++
     await prisma.vendor.update({ where: { id: vendor.id }, data: { submittedAt: new Date() } })
     await notifyAdminsOfApplication(vendor)
   }
-  return waiting.length
+  return released
 }
 
 /** Sends the confirmation link again to an applicant who has not verified yet. */

@@ -6,6 +6,8 @@ import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { canChangeOwner, canGrantOwnership, canRemoveMember, inviteMatches, validGrants, type Grant } from '@/lib/vendor/team-rules'
 import { sendInviteEmail } from '@/lib/vendor/emails'
+import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
+import { IDENTITY_REFUSAL_INVITE, identitiesOf } from '@/lib/catalog/blacklist'
 
 const INVITE_DAYS = 7
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -155,10 +157,12 @@ export async function acceptInvite(profileId: string, token: string): Promise<Re
   const invite = await inviteByToken(token)
   if (!invite) return fail('This invite link is not valid', 404)
   // The address comes from the profile row, not the session token, which can be days old.
-  const profile = await prisma.profile.findUnique({ where: { id: profileId }, select: { email: true } })
+  const profile = await prisma.profile.findUnique({ where: { id: profileId }, select: { email: true, phone: true } })
   if (!profile) return fail('Not authenticated', 401)
   const verdict = inviteMatches(invite, profile.email, new Date())
   if (!verdict.ok) return fail(verdict.error, 409)
+  // A blacklisted seller cannot come back as another vendor's member. Same sentence for every detail.
+  if (await isIdentityBlocked(identitiesOf({ phones: [profile.phone], emails: [profile.email] }))) return fail(IDENTITY_REFUSAL_INVITE, 403)
 
   // Shops may have been removed since the invite was written: grant only what still exists.
   const live = new Set((await vendorShops(invite.vendorId)).map(s => s.id))
