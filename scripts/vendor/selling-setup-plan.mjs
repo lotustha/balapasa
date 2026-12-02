@@ -106,3 +106,25 @@ export function missingSchema(present, required = REQUIRED_SCHEMA) {
     .filter(r => r.column ? !columns.has(`${r.table}.${r.column}`) : !tables.has(r.table))
     .map(r => r.column ? `${r.table}.${r.column}` : r.table)
 }
+
+/** Every required name, as `table.column` or `table`: what the schema check prints that it looked for. */
+export function requiredNames(required = REQUIRED_SCHEMA) {
+  return required.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+}
+
+/**
+ * One line per thing the setup creates, present or missing, so a dry run on a set-up database
+ * shows the three checks, the trigger and the accounts by name. Nothing before the schema push.
+ * @param {{ tables: { accounts: boolean, entries: boolean }, checks: string[], trigger: boolean, vendorsWithoutAccount: number }} state
+ */
+export function setupReport(state) {
+  if (!state.tables.accounts || !state.tables.entries) return []
+  const have = new Set(state.checks)
+  return [
+    ...CHECKS.map(c => `${have.has(c.name) ? 'present' : 'missing'}: check ${c.name}`),
+    `${state.trigger ? 'present' : 'missing'}: trigger ${TRIGGER_NAME}`,
+    state.vendorsWithoutAccount > 0
+      ? `missing: a credit account for ${state.vendorsWithoutAccount} seller(s)`
+      : 'present: a credit account for every seller',
+  ]
+}

@@ -151,3 +151,35 @@ test('no unique constraint is added to orders, shops, vendors or products', () =
     assert.ok(!/@@unique/.test(modelOf(table)), `${table} has a @@unique`)
   }
 })
+
+// ── What the script prints (the deployment note's checks read these lines) ──
+import { requiredNames, setupReport } from './selling-setup-plan.mjs'
+
+test('the schema check names every column and table it looked for', () => {
+  const names = requiredNames(REQUIRED_SCHEMA)
+  assert.equal(names.length, REQUIRED_SCHEMA.length)
+  assert.equal(names[0], 'orders.shop_id')
+  assert.ok(names.includes('vendor_orders'))
+  assert.ok(names.includes('vendor_credit_accounts.stop_noticed_at'))
+})
+
+test('the setup reports the three checks, the trigger and the accounts as present on a set-up database', () => {
+  assert.deepEqual(setupReport(done), [
+    'present: check vendor_credit_balance_nonneg',
+    'present: check vendor_credit_held_nonneg',
+    'present: check vendor_credit_covers_held',
+    'present: trigger vendor_credit_entries_append_only',
+    'present: a credit account for every seller',
+  ])
+})
+
+test('the setup reports what is missing on a fresh database, and nothing before the push', () => {
+  assert.deepEqual(setupReport(fresh), [
+    'missing: check vendor_credit_balance_nonneg',
+    'missing: check vendor_credit_held_nonneg',
+    'missing: check vendor_credit_covers_held',
+    'missing: trigger vendor_credit_entries_append_only',
+    'missing: a credit account for 3 seller(s)',
+  ])
+  assert.deepEqual(setupReport({ ...fresh, tables: { accounts: false, entries: true } }), [])
+})

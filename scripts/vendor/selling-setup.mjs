@@ -20,7 +20,7 @@ import pg from 'pg'
 import { useUtc } from '../daraz/utc.mjs'
 import { databaseUrl, localOnlyRefusal } from './local-only.mjs'
 import {
-  planSetup, missingSchema, REQUIRED_SCHEMA, TRIGGER_NAME, triggerSql,
+  planSetup, missingSchema, REQUIRED_SCHEMA, TRIGGER_NAME, triggerSql, requiredNames, setupReport,
   VENDORS_WITHOUT_ACCOUNT_SQL, CREATE_ACCOUNTS_SQL,
 } from './selling-setup-plan.mjs'
 
@@ -56,6 +56,7 @@ async function checkSchema() {
   const missing = missingSchema(rows, REQUIRED_SCHEMA)
   if (missing.length === 0) {
     console.log(`schema ok: ${REQUIRED_SCHEMA.length} of ${REQUIRED_SCHEMA.length}`)
+    console.log(`checked: ${requiredNames(REQUIRED_SCHEMA).join(', ')}`)
     return 0
   }
   for (const name of missing) console.error(`missing: ${name}`)
@@ -99,7 +100,9 @@ async function setup() {
   await db.query('BEGIN')
   try {
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [LOCK_KEY])
-    const actions = planSetup(await readState())
+    const state = await readState()
+    for (const line of setupReport(state)) console.log(line)
+    const actions = planSetup(state)
     if (actions.length === 1 && actions[0].type === 'nothing') {
       console.log(`nothing to do: ${actions[0].reason}`)
       await db.query('ROLLBACK')
