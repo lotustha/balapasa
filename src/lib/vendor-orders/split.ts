@@ -149,3 +149,55 @@ export function cartHash(
 export function returnsLine(shopName: string): string {
   return `Sold and delivered by ${shopName}. Returns and problems with this item are handled by ${shopName}, not Bala Pasa.`
 }
+
+/** A phone's last ten digits, so '+977 98…', '0097798…' and '98-…' are one phone (as buyerKeyOf counts them). */
+export function phoneDigits(phone: unknown): string {
+  return (typeof phone === 'string' ? phone : '').replace(/\D/g, '').slice(-10)
+}
+
+/** One order already placed with a checkout key, as the first answer listed it. shopId null: the house order. */
+export interface PlacedPackage {
+  orderId: string; orderCode: string | null; shopId: string | null; shopName: string | null
+  packageNo: number; packageCount: number; deliveryCharge: number; total: number
+}
+
+/** A row of the replay read: orders LEFT JOIN vendor_orders (cart_hash) LEFT JOIN shops (shop_name). */
+export interface ReplayRow {
+  id: string; order_code: string | null; shop_id: string | null; shop_name: string | null
+  package_no: number | null; package_count: number | null; delivery_charge: number; total: number
+  phone: string | null; cart_hash: string | null
+}
+
+/**
+ * What a checkout key already placed. No rows: nothing. Every row on the request's phone and
+ * every seller row on the request's cart: the first answer again, house order included. Anything
+ * else (another phone, another cart, or no seller row at all) is a reused key, never a false
+ * "placed".
+ */
+export function replayOf(rows: ReplayRow[], digits: string, hash: string): null | { placed: PlacedPackage[] } | { reused: true } {
+  if (rows.length === 0) return null
+  const seller = rows.filter(r => r.shop_id !== null)
+  const same = !!digits
+    && seller.length > 0
+    && rows.every(r => phoneDigits(r.phone) === digits)
+    && seller.every(r => r.cart_hash === hash)
+  if (!same) return { reused: true }
+  const placed = rows.map(r => ({
+    orderId: r.id,
+    orderCode: r.order_code ?? null,
+    shopId: r.shop_id ?? null,
+    shopName: r.shop_name ?? null,
+    packageNo: Number(r.package_no ?? 0),
+    packageCount: Number(r.package_count ?? rows.length),
+    deliveryCharge: Number(r.delivery_charge),
+    total: Number(r.total),
+  }))
+  placed.sort((a, b) => a.packageNo - b.packageNo)
+  return { placed }
+}
+
+/** The house package's final total against the page's `packages.houseTotal`: within Rs 1, like PRICE_CHANGED. */
+export function houseTotalChanged(sent: unknown, serverTotal: number): boolean {
+  const t = sent && typeof sent === 'object' ? (sent as { houseTotal?: unknown }).houseTotal : undefined
+  return !(typeof t === 'number' && Number.isFinite(t) && Math.abs(t - serverTotal) <= 1)
+}

@@ -22,6 +22,11 @@ import { getBundleItemRows } from '@/lib/bundle'
 import { isKtmValley, expressEligibility, EXPRESS_FEE } from '@/lib/delivery-zone'
 import { getShopScope, platformSql } from '@/lib/catalog/scope'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { splitRefusal, houseTotalChanged } from '@/lib/vendor-orders/split'
+import {
+  replayBeforePricing, splitLines, prepareVendorPackages, placeVendorOnly, lockCheckout, writeVendorPackages,
+  afterVendorPackages, placedOrders, vendorErrorResponse, VENDOR_TX_OPTIONS, type VendorPlan, type PlacedPackage,
+} from '@/lib/vendor-orders/place'
 
 // Tag used to distinguish coupon-race aborts from generic Prisma errors so we
 // can surface a 409 to the client instead of a 500.
@@ -81,6 +86,9 @@ export async function POST(req: NextRequest) {
       deliveryNote,
     } = body
 
+    // A seller checkout sent again with its key: the first request's orders, before anything is priced.
+    if (body.split === 1) { const replay = await replayBeforePricing(body); if (replay) return replay }
+
     // ── Prices come from the database, never from the request ─────────────
     // `items` and `subtotal` below are the server's own figures. The prices the client sent are only
     // compared against them, to stop an order going through at numbers the customer did not see.
@@ -88,8 +96,20 @@ export async function POST(req: NextRequest) {
     const scope = await getShopScope()
     const priced = await priceOrderLines(clientItems, new Date(), scope)
     if (!priced.ok) return Response.json({ error: priced.error }, { status: priced.status })
-    const items = priced.lines
-    const subtotal = priced.subtotal
+    // Grouped by seller. With no seller line, everything below is the house path exactly.
+    const split = await splitLines(priced.lines, scope)
+    const refusal = splitRefusal({ vendorPackages: split.vendor.length, clientSplit: body.split === 1, checkout: scope.checkout, paymentMethod })
+    if (refusal) return Response.json({ error: refusal.error, ...(refusal.code ? { code: refusal.code } : {}) }, { status: refusal.status })
+    let vendorPlan: VendorPlan | null = null
+    if (split.vendor.length) {
+      const prepared = await prepareVendorPackages({ split, body, userId, userEmail, scope, now: new Date() })
+      if (!prepared.ok) return Response.json(prepared.body, { status: prepared.status })
+      if (!split.house) return await placeVendorOnly(prepared.plan, body)
+      vendorPlan = prepared.plan
+    }
+    // The house package's lines and subtotal (in a house-only cart, priced.lines and priced.subtotal).
+    const items = vendorPlan ? split.house!.lines : priced.lines
+    const subtotal = vendorPlan ? split.house!.subtotal : priced.subtotal
     if (clientSubtotal != null && Math.abs(Number(clientSubtotal) - subtotal) > 1) {
       return Response.json({
         error: 'Some prices in your cart have changed. We have updated them, please review your order and place it again.',
@@ -270,13 +290,24 @@ export async function POST(req: NextRequest) {
     const bundleIdSet       = new Set(kindRows.filter(k => k.kind === 'BUNDLE').map(k => k.id))
     const bundleComponentMap = await getBundleItemRows([...bundleIdSet])
 
+    // The house package's final total against the page's copy (a checkout with seller packages only).
+    if (vendorPlan && houseTotalChanged(body.packages, serverTotal)) {
+      return Response.json({
+        error: 'The delivery or totals of your order have changed. Please review your order and place it again.',
+        code:  'PACKAGES_CHANGED',
+        packages: { houseTotal: serverTotal },
+      }, { status: 409 })
+    }
+
     // ── Atomic transaction: coupon + gift-card + STOCK + order create ───────
     // Every race-prone write happens under one $transaction. The raw UPDATEs
     // use `WHERE ... AND condition >= qty` so concurrent checkouts can't
     // double-spend a coupon, drain a gift card past zero, or oversell the
     // last unit of a tracked product. Zero rows updated → throw a typed
     // race error → handler maps it to 409.
+    let placed: PlacedPackage[] = []
     const { order, stockUpdates } = await prisma.$transaction(async tx => {
+      if (vendorPlan) await lockCheckout(tx, vendorPlan)
       if (couponCode) {
         const updated = await tx.$executeRaw`
           UPDATE coupons
@@ -422,6 +453,7 @@ export async function POST(req: NextRequest) {
           storeCreditUsed: storeCreditUsed > 0 ? storeCreditUsed : null,
           deliveryNote:   typeof deliveryNote === 'string' && deliveryNote.trim() ? deliveryNote.trim().slice(0, 500) : null,
           deliveryMode,
+          ...(vendorPlan ? { checkoutId: vendorPlan.checkoutId, packageNo: 1, packageCount: vendorPlan.packageCount } : {}),
           items: {
             create: itemList.map(item => ({
               productId: item.id,
@@ -473,8 +505,10 @@ export async function POST(req: NextRequest) {
         })
       }
 
+      if (vendorPlan) placed = await writeVendorPackages(tx, vendorPlan)
+
       return { order: created, stockUpdates }
-    })
+    }, vendorPlan ? VENDOR_TX_OPTIONS : undefined)
 
     const total = serverTotal
 
@@ -502,6 +536,7 @@ export async function POST(req: NextRequest) {
     // chosen provider pre-selected.
 
     // ── Guest signup nudge: create a passwordless Profile + Address + magic-link token ──
+    // (A seller-only checkout has its own copy: saveGuestAccount in src/lib/vendor-orders/guest-account.ts.)
     // Fires only when (1) request is guest (no auth cookie), (2) createAccount flag set,
     // (3) email is present, (4) no existing Profile with that email.
     // Failures are non-blocking — the order is already created.
@@ -796,11 +831,22 @@ export async function POST(req: NextRequest) {
       return Response.json({ orderId: order.id, orderCode, paymentUrl: khalti.payment_url, pidx: khalti.pidx })
     }
 
+    // The seller packages' follow-up, after the house order's own (its guest account included).
+    if (vendorPlan) await afterVendorPackages(placed, vendorPlan, { orderId: order.id, userId })
+
     return Response.json(
-      { orderId: order.id, orderCode, status: 'success', magicLinkToken },
+      {
+        orderId: order.id, orderCode, status: 'success', magicLinkToken,
+        ...(vendorPlan ? {
+          checkoutId: vendorPlan.checkoutId,
+          orders: placedOrders([{ orderId: order.id, orderCode, shopId: null, shopName: null, packageNo: 1, packageCount: vendorPlan.packageCount, deliveryCharge: effectiveDeliveryCharge, total }, ...placed]),
+        } : {}),
+      },
       { status: 201 },
     )
   } catch (e) {
+    const vendorAnswer = await vendorErrorResponse(e)
+    if (vendorAnswer) return vendorAnswer
     if (e instanceof CouponRaceError || e instanceof GiftCardRaceError || e instanceof StockRaceError || e instanceof StoreCreditRaceError) {
       return Response.json({ error: e.message }, { status: 409 })
     }

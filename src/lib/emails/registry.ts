@@ -83,6 +83,7 @@ import { returnRejectedBranded }           from './templates/return-rejected/bra
 import { refundIssuedBranded }             from './templates/refund-issued/branded'
 import { backInStockBranded }              from './templates/back-in-stock/branded'
 import { invoicePaidBranded }              from './templates/invoice-paid/branded'
+import { vendorPackagesPlacedBranded, type VendorPackagesPlacedData } from './templates/vendor-packages-placed/branded'
 
 export type RenderResult = { subject: string; html: string }
 
@@ -147,6 +148,7 @@ export interface EventDataMap {
   'refund-issued':            RefundIssuedData
   'back-in-stock':            BackInStockData
   'invoice-paid':             InvoicePaidData
+  'vendor-packages-placed':   VendorPackagesPlacedData
 }
 
 export type EventId = keyof EventDataMap
@@ -412,6 +414,27 @@ const SAMPLE_INVOICE_PAID: InvoicePaidData = {
   ...SAMPLE_BRAND,
 }
 
+const SAMPLE_VENDOR_PACKAGES_PLACED: VendorPackagesPlacedData = {
+  recipientName: 'Aarav Sharma',
+  packages: [
+    {
+      packageNo: 2, packageCount: 3, shopName: 'Sample Gadget Shop', orderCode: 'BPSSAMP-K7Q4XM',
+      items: [{ name: 'Wireless Earbuds Pro', quantity: 1, price: 3500 }],
+      subtotal: 3500, deliveryCharge: 100, total: 3600,
+      returnsLine: 'Sold and delivered by Sample Gadget Shop. Returns and problems with this item are handled by Sample Gadget Shop, not Bala Pasa.',
+    },
+    {
+      packageNo: 3, packageCount: 3, shopName: 'Sample Kitchen Store', orderCode: 'BPSSAMK-3HNW8R',
+      items: [{ name: 'Steel Water Bottle', quantity: 2, price: 650 }],
+      subtotal: 1300, deliveryCharge: 180, total: 1480,
+      returnsLine: 'Sold and delivered by Sample Kitchen Store. Returns and problems with this item are handled by Sample Kitchen Store, not Bala Pasa.',
+    },
+  ],
+  trackUrl:     'https://balapasa.com/track-order',
+  magicLinkUrl: null,
+  ...SAMPLE_BRAND,
+}
+
 const REGISTRY: Record<EventId, AnyEmailEvent> = {
   'order-confirmed': defineEvent<OrderConfirmationData>({
     id:          'order-confirmed',
@@ -587,6 +610,14 @@ const REGISTRY: Record<EventId, AnyEmailEvent> = {
     description: 'Customer receipt when a subscription-cycle or one-off invoice is paid — amount, method, and a download-invoice link.',
     sampleData:  SAMPLE_INVOICE_PAID,
     variants:    [invoicePaidBranded],
+    customerFacing: true,
+  }),
+  'vendor-packages-placed': defineEvent<VendorPackagesPlacedData>({
+    id:          'vendor-packages-placed',
+    label:       'Seller packages placed',
+    description: 'Customer receipt for the seller packages of a checkout: each seller, its items, delivery and the cash due, and who handles returns.',
+    sampleData:  SAMPLE_VENDOR_PACKAGES_PLACED,
+    variants:    [vendorPackagesPlacedBranded],
     customerFacing: true,
   }),
 }

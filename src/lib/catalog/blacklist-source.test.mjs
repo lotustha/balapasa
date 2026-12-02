@@ -468,6 +468,7 @@ const ALLOWED = {
   'src/lib/print/order-documents.ts': { unfiltered: 1, reason: 'prints an order already placed' },
   'src/lib/catalog/shop-day.ts': { unfiltered: 1, reason: 'counts the shops of an order already placed' },
   'src/lib/order-pricing.ts': { unfiltered: 1, reason: 'the order gate itself: it selects blockedAt and refuses the line' },
+  'src/lib/vendor-orders/place.ts': { unfiltered: 1, reason: "the stock sentence after a seller's stock UPDATE (which carries blocked_at IS NULL) found no row; it selects blockedAt and says taken off sale" },
   'src/app/api/orders/route.ts': { unfiltered: 5, reason: 'free delivery, caps, bundle kinds, the stock message and the supplier note, all after priceOrderLines; the stock UPDATE carries blocked_at IS NULL' },
   // Staff and admin readers.
   'src/lib/bot-commands.ts': { unfiltered: 2, reason: 'the staff bot: reads by id after searchProductIds (which hides blocked products) and the most-viewed report' },

@@ -95,3 +95,19 @@ export async function notifyAdminsOfReview(m: { kind: BlacklistKind; names: stri
   const { subject, lines, path } = reviewRequestEmail(m)
   await send({ event: 'vendor-blacklist-review', to, subject, lines, cta: { label: 'Open the blacklist', path } })
 }
+
+/**
+ * "New website order" to the members who can manage that shop's website orders. The order code
+ * and a link to the panel only: never the customer's name, phone or address.
+ */
+export async function sendNewSiteOrderEmail(to: string, m: { shopName: string; orderCode: string | null }): Promise<void> {
+  const code = m.orderCode ? ` ${m.orderCode}` : ''
+  await send({
+    event: 'vendor-new-site-order', to, subject: `New website order${code} for ${m.shopName}`,
+    lines: [
+      `${m.shopName} has a new order${code} from the website.`,
+      'Open your seller panel to see the items and accept it before the deadline shown there.',
+    ],
+    cta: { label: 'Open website orders', path: '/vendor/site-orders' },
+  })
+}

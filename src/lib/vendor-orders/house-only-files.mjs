@@ -77,4 +77,6 @@ export const ANY = {
   'scripts/vendor/credit-race.mjs': 'local proof: writes and removes its own race orders',
   'scripts/vendor/credit-sql.mjs': 'the ledger reconciles vendor orders against their holds',
   'scripts/look/seed-look.mjs': 'local seed: writes and removes its own SEED orders',
+  'src/lib/vendor-orders/place.ts': "places a checkout's seller packages; reads a checkout's own orders and a buyer's delivered orders of any shop",
+  'src/lib/vendor-orders/guest-account.ts': "gives a guest's new account the seller order it is handed",
 }

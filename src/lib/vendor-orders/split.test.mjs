@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import {
   planSplit, numbered, splitRefusal, samePackages, validCheckoutKey, vendorOrderPrefix,
   CODE_ALPHABET, vendorOrderCode, vendorOrderId, cartHash, returnsLine,
-  VENDOR_ITEMS_NEED_UPDATE_TEXT,
+  VENDOR_ITEMS_NEED_UPDATE_TEXT, replayOf, phoneDigits, houseTotalChanged,
 } from './split.ts'
 import { ITEM_UNAVAILABLE } from '../catalog/shop-state.ts'
 
@@ -185,4 +185,43 @@ test('the returns sentence names the shop twice and Bala Pasa once', () => {
   assert.equal(s, 'Sold and delivered by SEED Gadget House. Returns and problems with this item are handled by SEED Gadget House, not Bala Pasa.')
   assert.equal(s.split('SEED Gadget House').length - 1, 2)
   assert.equal(s.split('Bala Pasa').length - 1, 1)
+})
+
+// ── Task 8: what a checkout key already placed ──────────────────────────────
+const row = (o) => ({ id: 'o1', order_code: null, shop_id: null, shop_name: null, package_no: 1, package_count: 2, delivery_charge: 150, total: 1150, phone: '9800000010', cart_hash: null, ...o })
+
+test('no rows for a checkout key is nothing placed', () => {
+  assert.equal(replayOf([], '9800000010', 'h1'), null)
+})
+
+test('a replay needs every row on the same phone and every seller row on the same cart', () => {
+  const rows = [
+    row({}),
+    row({ id: 'vo_a', shop_id: 's1', shop_name: 'SEED Gadget House', package_no: 2, delivery_charge: 100, total: 600, phone: '+977-980-0000010', cart_hash: 'h1' }),
+  ]
+  const r = replayOf(rows, '9800000010', 'h1')
+  assert.ok(r && 'placed' in r)
+  assert.deepEqual(r.placed.map(p => [p.orderId, p.shopId, p.packageNo, p.packageCount, p.total]), [['o1', null, 1, 2, 1150], ['vo_a', 's1', 2, 2, 600]])
+  assert.equal(r.placed[1].shopName, 'SEED Gadget House')
+})
+
+test('rows with another phone or another cart are a reused key, never a false placed', () => {
+  const rows = [row({ id: 'vo_a', shop_id: 's1', cart_hash: 'h1' })]
+  assert.deepEqual(replayOf(rows, '9800000011', 'h1'), { reused: true })
+  assert.deepEqual(replayOf(rows, '9800000010', 'h2'), { reused: true })
+  // A key whose rows carry no seller cart at all is not a checkout this route placed.
+  assert.deepEqual(replayOf([row({})], '9800000010', 'h1'), { reused: true })
+})
+
+test('phone digits are the last ten digits, so +977 and dashes are one phone', () => {
+  assert.equal(phoneDigits('+977 980-000-0010'), '9800000010')
+  assert.equal(phoneDigits('9800000010'), '9800000010')
+  assert.equal(phoneDigits(undefined), '')
+})
+
+test('the server house total differs from the page only by more than a rupee', () => {
+  assert.equal(houseTotalChanged({ houseTotal: 1000.5 }, 1000), false)
+  assert.equal(houseTotalChanged({ houseTotal: 1002 }, 1000), true)
+  assert.equal(houseTotalChanged({}, 1000), true)
+  assert.equal(houseTotalChanged(null, 1000), true)
 })
