@@ -16,7 +16,10 @@
  * its followers and saved products keep it, a search lifts a followed shop but never past stock
  * or a better match, and no public answer names a tier or carries anything private of a shop.
  *
- *   npm run dev                                   (in another terminal)
+ * And for the blacklist: a vendor asks for a review of its own blocks only, five times a day, the
+ * blacklist is the ADMIN's alone, and a block's private note reaches nobody else.
+ *
+ *   npm run dev                                  (in another terminal)
  *   node scripts/vendor/isolation-check.mjs [--base http://localhost:3000] [--keep]
  *
  * It seeds two throwaway vendors (ISO Alpha, ISO Beta) with *.invalid email addresses, which the
@@ -171,6 +174,7 @@ async function cleanup() {
   await db.query(`DELETE FROM order_code_counters WHERE prefix LIKE '%ISO-${ISO_SKU}%'`)
   // Products before shops: a shop that still owns a product cannot be deleted.
   const products = (await q(`SELECT id FROM products WHERE shop_id = ANY($1::text[]) OR slug LIKE '${TAG}-%'`, [shops])).map(p => p.id)
+  await db.query(`DELETE FROM product_blocks WHERE product_id = ANY($1::text[]) OR shop_id = ANY($2::text[]) OR note LIKE '%${TAG}'`, [products, shops])
   await db.query('DELETE FROM reviews WHERE product_id = ANY($1::text[])', [products])
   await db.query('DELETE FROM wishlist_items WHERE product_id = ANY($1::text[]) OR user_id = ANY($2::text[])', [products, people])
   await db.query('DELETE FROM inventory_logs WHERE product_id = ANY($1::text[])', [products])
@@ -1394,6 +1398,45 @@ try {
   const publicBodies = bodies.filter(b => !b.url.startsWith('/api/vendor') && !b.url.startsWith('/vendor') && !b.url.startsWith('/api/admin'))
   const unsavedShown = publicBodies.filter(b => unsaved.some(u => b.text.includes(u) || b.text.includes(encodeURIComponent(u))))
   check('no public body carries the address of an upload that was never saved', unsaved.length > 5 && unsavedShown.length === 0, unsavedShown.map(b => b.path.slice(0, 60)).join(', ') || `${unsaved.length} unsaved`)
+
+  // ── 30f. The blacklist: a block is the admin's, and its private note never leaves the admin ──
+  // The blocks are written here directly (the admin route also clears category pictures, and the
+  // check's products share /logo.png). Six blocks on A's products, one on B's.
+  const BLOCK_NOTE = `ISO private block note ${TAG}`
+  const blacklistFrom = bodies.length
+  const a13 = await product(A1.id, category.id, 'A1 Extra One'), a14 = await product(A1.id, category.id, 'A1 Extra Two')
+  const blockOf = async (p, s) => (await one(
+    `INSERT INTO product_blocks (id, product_id, sku, daraz_item_ids, shop_id, shop_name, product_name, reason, note, active_key, created_by, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'counterfeit', $8, $3, $9, now()) RETURNING id`,
+    [createId(), p.id, p.sku, [p.sku.slice(3)], s.id, s.name, p.name, BLOCK_NOTE, admin.id])).id
+  const aBlocks = []
+  for (const p of [a11, a12, a21, a22, a13, a14]) aBlocks.push(await blockOf(p, [a11, a12, a13, a14].includes(p) ? A1 : A2))
+  const bBlock = await blockOf(b11, B1)
+  await db.query(`UPDATE products SET blocked_at = now() WHERE id = ANY($1::text[])`, [[a11, a12, a21, a22, a13, a14, b11].map(p => p.id)])
+  const askReview = (who, ids, message = 'ISO check: please look again.') => call(who, 'POST', '/api/vendor/blacklist/review', { kind: 'product', ids, message })
+  const onB = await askReview(aOwner, [bBlock])
+  check('vendor A cannot ask for a review of B\'s block', onB.status === 404 && (await one('SELECT review_requested_at FROM product_blocks WHERE id = $1', [bBlock])).review_requested_at === null, `${onB.status}`)
+  const aBlocked = await call(aOwner, 'GET', '/api/vendor/products')
+  check('A\'s products list shows its blocks and never a note key', aBlocked.status === 200 && aBlocked.json?.products?.length > 0 && !/"note"\s*:/.test(aBlocked.text) && !aBlocked.text.includes(BLOCK_NOTE), `${aBlocked.status}`)
+  check('a MANAGER is refused the blacklist', (await call(pManager, 'GET', '/api/admin/blacklist')).status === 403)
+  const managerPage = await browse(pManager, '/admin/products')
+  check('a MANAGER\'s products page has no Blacklist button and no private note', managerPage.status === 200 && !managerPage.text.includes('Blacklist (') && !managerPage.text.includes(BLOCK_NOTE), `${managerPage.status}`)
+  const managerList = await call(pManager, 'GET', '/api/products?status=blocked&limit=50')
+  check('a MANAGER\'s staff product list carries no private note', managerList.status === 200 && !managerList.text.includes(BLOCK_NOTE), `${managerList.status}`)
+  if (noOrders !== null) {
+    notes.push('the review requests were not sent: a setting that could send a message is still live (see "test orders can be placed")')
+  } else {
+    // ORDER_NOTIFICATION_EMAIL is set aside since section 18, so the five accepted requests email no one.
+    const asked = []
+    for (const id of aBlocks.slice(0, 5)) asked.push((await askReview(aOwner, [id])).status)
+    const sixth = await askReview(aOwner, [aBlocks[5]])
+    check('five review requests in a day are accepted, and the sixth answers 429 with its sentence',
+      asked.every(s => s === 200) && sixth.status === 429 && sixth.json?.error === 'You can ask for 5 reviews a day. Try again tomorrow.', `${asked.join(',')} then ${sixth.status} ${sixth.json?.error ?? ''}`)
+  }
+  const noteShown = bodies.slice(blacklistFrom).filter(b => b.who !== admin.id && b.text.includes(BLOCK_NOTE))
+  check('no answer to anyone but the admin holds the block\'s private note', noteShown.length === 0, noteShown.map(b => b.path.slice(0, 70)).join(', '))
+  await db.query('DELETE FROM product_blocks WHERE id = ANY($1::text[])', [[...aBlocks, bBlock]])
+  await db.query(`UPDATE products SET blocked_at = NULL WHERE id = ANY($1::text[])`, [[a11, a12, a21, a22, a13, a14, b11].map(p => p.id)])
 
   // ── 31. Nothing private left the server ───────────────────────────────────
   // The sellers' products carry a cost price, a barcode and a supplier; B carries an admin note and a pickup address.

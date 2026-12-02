@@ -364,3 +364,9 @@ test('the routes refresh through the library, never through the script that exit
     assert.ok(!/rank-refresh\.mjs['"]/.test(file(name)), `${name} imports the entry script`)
   }
 })
+
+test('a banned shop counts no products while banned, and gets its count back with the lift', () => {
+  // Admin blacklist: the shop ban hides every product of the shop, so its public product count drops to 0;
+  // the next run after the lift counts them again. The products' own rows are not touched.
+  assert.match(SQL.shops, /COALESCE\(p\.shop_id, \$1::text\) = s\.id AND s\.banned_at IS NULL\n/)
+})

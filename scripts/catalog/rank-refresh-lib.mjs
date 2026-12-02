@@ -88,13 +88,14 @@ export const SQL = {
    WHERE p.id = d.id`,
 
   // Each shop's stored figures beside what they should be. $1 = the house shop's id (or null),
-  // which also owns the products with no shop.
+  // which also owns the products with no shop. Blocked products are not counted, and a banned shop
+  // counts none while banned (the admin blacklist); the first run after the lift counts them again.
   shops: `
   SELECT s.id, s.product_count::int AS product_count, s.rating_count::int AS rating_count, s.rating_avg::float8 AS rating_avg,
          COUNT(p.id)::int AS products, COALESCE(SUM(p.review_count), 0)::int AS reviews,
          COALESCE(SUM(p.rating * p.review_count) / NULLIF(SUM(p.review_count), 0), 0)::float8 AS rating
     FROM shops s
-    LEFT JOIN products p ON p.is_active AND p.blocked_at IS NULL AND COALESCE(p.shop_id, $1::text) = s.id
+    LEFT JOIN products p ON p.is_active AND p.blocked_at IS NULL AND COALESCE(p.shop_id, $1::text) = s.id AND s.banned_at IS NULL
    GROUP BY s.id`,
 
   writeShops: `
