@@ -235,3 +235,59 @@ export async function sendRateChange(to: string, m: { text: string }): Promise<v
     cta: { label: 'Open credit', path: '/vendor/credit' },
   })
 }
+
+// ── The tick (Task 16). Credit notices go to the owners; the daily mail to the order-notification address. ──
+
+/** Available credit fell under the warn level. Once per fall. */
+export async function sendLowCredit(to: string, m: { availablePaisa: number; floorPaisa: number }): Promise<void> {
+  await send({
+    event: 'vendor-low-credit', to, subject: 'Your selling credit is low',
+    lines: [
+      `You have ${rupees(Math.max(0, m.availablePaisa))} of selling credit available.`,
+      `Your shops stop taking website orders when it reaches ${rupees(m.floorPaisa)}. Top up to keep taking orders.`,
+    ],
+    cta: { label: 'Top up', path: '/vendor/credit' },
+  })
+}
+
+/** Available credit reached the floor: the vendor's selling shops take no new orders. Once per fall. */
+export async function sendShopsStopped(to: string, m: { shopNames: string[]; floorPaisa: number }): Promise<void> {
+  const names = m.shopNames.length ? m.shopNames.join(', ') : 'Your shops'
+  await send({
+    event: 'vendor-shops-stopped', to, subject: 'Your shop has stopped taking orders',
+    lines: [
+      `${names} ${m.shopNames.length === 1 ? 'has' : 'have'} stopped taking website orders because your available credit is at ${rupees(m.floorPaisa)} or less.`,
+      'Orders you already have carry on as usual. Top up and your shops take orders again as soon as the top-up is approved.',
+    ],
+    cta: { label: 'Top up', path: '/vendor/credit' },
+  })
+}
+
+/** The daily reconciliation found a vendor whose ledger does not add up. Vendor names and problems only. */
+export async function sendLedgerMismatch(m: { vendors: { name: string; problems: string[] }[] }): Promise<void> {
+  const to = (await getSetting('ORDER_NOTIFICATION_EMAIL').catch(() => null))?.trim()
+  const lines = m.vendors.slice(0, 20).flatMap(v => [`${v.name}: ${v.problems.slice(0, 5).join('; ')}${v.problems.length > 5 ? `; and ${v.problems.length - 5} more` : ''}`])
+  await send({
+    event: 'vendor-ledger-mismatch', to, subject: `Selling credit does not add up for ${m.vendors.length} ${m.vendors.length === 1 ? 'seller' : 'sellers'}`,
+    lines: [
+      "Last night's check found credit accounts that do not match their entries or their orders. Nothing was changed.",
+      ...lines,
+      ...(m.vendors.length > 20 ? [`And ${m.vendors.length - 20} more sellers.`] : []),
+    ],
+    cta: { label: 'Open credit reports', path: '/admin/vendors/reports' },
+  })
+}
+
+/** Orders that have waited more than seven days for the admin's decision. Order codes and ages only. */
+export async function sendWaitingForDecision(m: { orders: { orderCode: string; days: number; reason: string }[] }): Promise<void> {
+  const to = (await getSetting('ORDER_NOTIFICATION_EMAIL').catch(() => null))?.trim()
+  await send({
+    event: 'vendor-orders-waiting', to, subject: `${m.orders.length} seller ${m.orders.length === 1 ? 'order has' : 'orders have'} waited more than seven days for a decision`,
+    lines: [
+      'These seller orders are on the "Needs a decision" list. Their commission stays held until you decide.',
+      ...m.orders.slice(0, 50).map(o => `${o.orderCode}: ${o.days} days, ${o.reason}`),
+      ...(m.orders.length > 50 ? [`And ${m.orders.length - 50} more.`] : []),
+    ],
+    cta: { label: 'Open seller orders', path: '/admin/vendors/orders' },
+  })
+}

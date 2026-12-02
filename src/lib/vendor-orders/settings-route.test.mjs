@@ -51,3 +51,24 @@ test('the admin vendors list says whether checkout is live', () => {
   assert.match(text, /\bCHECKOUT_KEY\b/)
   assert.match(text, /checkoutLive:/)
 })
+
+test('checkout goes on only with a fresh tick stamp, checked after the refusals and before the first write', () => {
+  const text = src(ROUTE)
+  assert.match(text, /import \{[^}]*\bTICK_SWITCH_MINUTES\b[^}]*\btickFresh\b[^}]*\} from '@\/lib\/vendor-orders\/tick-rules'/)
+  const post = postBody(text)
+  const check = post.indexOf("body[CHECKOUT_KEY] === 'true'")
+  assert.ok(check >= 0, "POST checks a save of 'true'")
+  assert.ok(check > post.indexOf('isRefusedSettingKey'), 'after the selling refusal')
+  assert.ok(check > post.indexOf('ADMIN_ONLY_KEYS.some'), 'after the role check')
+  assert.ok(check < post.search(/INSERT INTO app_settings/), 'before the first write')
+  const block = post.slice(check, post.indexOf('\n    }\n', check))
+  assert.match(block, /tickFresh\([^\n]*TICK_SWITCH_MINUTES\)/)
+  assert.match(block, /TICK_STALE_TEXT[\s\S]{0,40}status: 409/)
+  assert.doesNotMatch(block, /'false'/, "saving 'false' is never refused")
+})
+
+test('the admin vendors list reports the tick: when, how long ago, and whether fresh', () => {
+  const text = src('src/app/api/admin/vendors/route.ts')
+  assert.match(text, /\bTICK_KEY\b/)
+  assert.match(text, /tick: \{ at[^}]*age[^}]*fresh/)
+})

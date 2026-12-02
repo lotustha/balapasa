@@ -3,6 +3,7 @@ import type { Prisma, VendorStatus } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { CHECKOUT_KEY, LIVE_KEY } from '@/lib/catalog/shop-state'
+import { TICK_KEY, TICK_FRESH_MINUTES, tickAge, tickFresh } from '@/lib/vendor-orders/tick-rules'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,13 +34,17 @@ export async function GET(req: NextRequest) {
     }),
     prisma.vendor.groupBy({ by: ['status'], where: { OR: [{ status: { not: 'PENDING' } }, { submittedAt: { not: null } }] }, _count: true }),
     prisma.vendor.count({ where: { status: 'PENDING', submittedAt: { not: null } } }),
-    prisma.$queryRaw<{ key: string; value: string }[]>`SELECT key, value FROM app_settings WHERE key IN (${LIVE_KEY}, ${CHECKOUT_KEY})`,
+    prisma.$queryRaw<{ key: string; value: string }[]>`SELECT key, value FROM app_settings WHERE key IN (${LIVE_KEY}, ${CHECKOUT_KEY}, ${TICK_KEY})`,
   ])
+  const now = new Date()
+  const stamp = live.find(r => r.key === TICK_KEY)?.value
   return Response.json({
     vendors,
     pendingCount,
     listingsLive: live.some(r => r.key === LIVE_KEY && r.value === 'true'),
     checkoutLive: live.some(r => r.key === CHECKOUT_KEY && r.value === 'true'),
+    // The deadline job's last run. Seller checkout is live only while it is fresh.
+    tick: { at: stamp ?? null, age: tickAge(stamp, now), fresh: tickFresh(stamp, now, TICK_FRESH_MINUTES) },
     counts: Object.fromEntries(STATUSES.map(s => [s, counts.find(c => c.status === s)?._count ?? 0])),
   })
 }

@@ -17,6 +17,8 @@ export interface ShipmentEmailData {
   logoUrl?:      string
   // A seller's order: a "Sold by" line. Absent on a house order, which renders as before.
   seller?:       { name: string }
+  // A seller's order: its code (BPS...), shown instead of a cut of the internal id. The house never passes it.
+  orderCode?:    string | null
 }
 
 const COPY: Record<Status, { title: string; subject: (s: string) => string; lead: string; emoji: string; color: string; bg: string }> = {
@@ -55,7 +57,7 @@ const COPY: Record<Status, { title: string; subject: (s: string) => string; lead
 }
 
 export function renderShipmentUpdate(data: ShipmentEmailData): { subject: string; html: string } {
-  const short = data.orderId.slice(0, 8).toUpperCase()
+  const short = data.orderCode ?? data.orderId.slice(0, 8).toUpperCase()
   const copy  = COPY[data.status]
   const lead  = data.status === 'ACCEPTED' && data.seller ? `was accepted by ${data.seller.name} and is being prepared.` : copy.lead
   const trackHref = data.trackingUrl ?? `${data.siteUrl}/track-order?id=${encodeURIComponent(data.orderId)}`

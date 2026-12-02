@@ -301,9 +301,13 @@ async function notify(orderId: string, change: VendorChange, cancelReason: strin
 /**
  * What the clock says for one order, applied: the reminder (once), the late flag, or a stage
  * change. Used lazily by the package route and the vendor's list, and by the tick, so an order
- * whose deadline passed reads as it now is even when the cron has stalled.
+ * whose deadline passed reads as it now is even when the cron has stalled. Answers what it did, or
+ * null when nothing changed (nothing due, a repeat, a courier that could not be reached), so the
+ * tick can count.
  */
-export async function applyDue(orderId: string, now: Date = new Date()): Promise<void> {
+export type DueAction = NonNullable<ReturnType<typeof due>>
+
+export async function applyDue(orderId: string, now: Date = new Date()): Promise<DueAction | null> {
   const rows = await prisma.$queryRaw<{
     stage: Stage; settlement: string; review_reason: string | null; accept_by: Date; reminded_at: Date | null; created_at: Date
     accepted_at: Date | null; hand_over_by: Date | null; handed_over_at: Date | null; late: boolean; evidence: string | null
@@ -318,28 +322,29 @@ export async function applyDue(orderId: string, now: Date = new Date()): Promise
       LEFT JOIN shops s ON s.id = vo.shop_id
      WHERE vo.order_id = ${orderId}`
   const r = rows[0]
-  if (!r || !OPEN.includes(r.stage)) return
+  if (!r || !OPEN.includes(r.stage)) return null
   const [settings, texts] = await Promise.all([getSellingSettings(), getSellingTexts()])
   const what = due({
     stage: r.stage, settlement: r.settlement, reviewReason: r.review_reason, acceptBy: r.accept_by, remindedAt: r.reminded_at,
     placedAt: r.created_at, acceptedAt: r.accepted_at, handOverBy: r.hand_over_by, handedOverAt: r.handed_over_at,
     lastCourierEventAt: r.last_event_at, evidence: r.evidence, late: r.late,
   }, now, { ...settings, holidays: texts.holidays }, wt)
-  if (!what) return
+  if (!what) return null
   if (what === 'remind') {
     const n = await prisma.$executeRaw`
       UPDATE vendor_orders SET reminded_at = ${now}, updated_at = ${now}
        WHERE order_id = ${orderId} AND stage = 'NEW' AND reminded_at IS NULL`
     if (n > 0) void sendAcceptReminders({ shopId: r.shop_id, shopName: r.shop_name ?? 'Your shop', orderCode: r.order_code, acceptBy: r.accept_by })
-    return
+    return n > 0 ? what : null
   }
   if (what === 'late') {
-    await prisma.$executeRaw`
+    const n = await prisma.$executeRaw`
       UPDATE vendor_orders SET late = TRUE, updated_at = ${now}
        WHERE order_id = ${orderId} AND stage IN ('ACCEPTED', 'PACKED') AND NOT late`
-    return
+    return n > 0 ? what : null
   }
-  await actOnVendorOrder(orderId, what, { actor: 'system', profileId: null, at: now })
+  const done = await actOnVendorOrder(orderId, what, { actor: 'system', profileId: null, at: now })
+  return done.ok && done.changed ? what : null
 }
 
 /**

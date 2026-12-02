@@ -9,6 +9,7 @@ import {
   type ScopeShop, type ShopFacts, type ShopScope,
 } from '@/lib/catalog/shop-state'
 import { SELLING_KEYS, parseSellingSettings } from '@/lib/vendor-orders/selling-settings'
+import { TICK_KEY, TICK_FRESH_MINUTES, tickFresh } from '@/lib/vendor-orders/tick-rules'
 
 // The per-request scope: which shops are visible, listable and orderable right now, and
 // the filter every public product query takes from it. The rules are in shop-state.ts;
@@ -65,14 +66,16 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
        ORDER BY s.created_at, s.id
     `,
     prisma.$queryRaw<{ key: string; value: string }[]>`
-      SELECT key, value FROM app_settings WHERE key IN (${LIVE_KEY}, ${CHECKOUT_KEY}, ${SELLING_KEYS.floorRs})
+      SELECT key, value FROM app_settings WHERE key IN (${LIVE_KEY}, ${CHECKOUT_KEY}, ${SELLING_KEYS.floorRs}, ${TICK_KEY})
     `,
   ])
 
   const settings: Record<string, string> = {}
   for (const s of setting) settings[s.key] = s.value
   const live = settings[LIVE_KEY] === 'true'
-  const checkout = live && settings[CHECKOUT_KEY] === 'true'
+  // Checkout is live only while the tick has run in the last hour: with the cron line missing, no
+  // deadline would end an unanswered order, so no new seller order is taken (existing ones carry on).
+  const checkout = live && settings[CHECKOUT_KEY] === 'true' && tickFresh(settings[TICK_KEY], now, TICK_FRESH_MINUTES)
   const today = new Map<string, number>()
   if (live || opts.forceLive === true) {
     const counts = await prisma.$queryRaw<{ shop_id: string; orders: number }[]>`

@@ -823,3 +823,20 @@ test('a patch of featured alone does not pin', () => {
     assert.equal('tierPinned' in withTierPin(r.patch), false)
   }
 })
+
+test('with a stale stamp the scope is what it is with checkout off', async () => {
+  // scope.ts passes checkout: setting === 'true' && tickFresh(stamp, now, TICK_FRESH_MINUTES).
+  const { tickFresh, TICK_FRESH_MINUTES } = await import('../vendor-orders/tick-rules.ts')
+  const shops = [house(), selling('v1'), selling('v2', { creditShort: true }), seller('v3')]
+  const off = buildScope(shops, { live: true, now, checkout: false })
+  const fresh = new Date(now.getTime() - 10 * 60_000).toISOString()
+  const stale = new Date(now.getTime() - 61 * 60_000).toISOString()
+  for (const stamp of [stale, undefined, null, '', 'nonsense']) {
+    const checkout = 'true' === 'true' && tickFresh(stamp, now, TICK_FRESH_MINUTES)
+    assert.equal(checkout, false, String(stamp))
+    assert.deepEqual(buildScope(shops, { live: true, now, checkout }), off, String(stamp))
+  }
+  const on = buildScope(shops, { live: true, now, checkout: tickFresh(fresh, now, TICK_FRESH_MINUTES) })
+  assert.equal(on.checkout, true)
+  assert.deepEqual(on.vendorOrderShopIds, ['v1'])
+})

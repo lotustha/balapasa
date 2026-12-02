@@ -11,7 +11,7 @@ const COPY = {
 } as const
 
 function render(data: ShipmentEmailData): { subject: string; html: string } {
-  const short  = data.orderId.slice(0, 8).toUpperCase()
+  const short  = data.orderCode ?? data.orderId.slice(0, 8).toUpperCase()
   const copy   = COPY[data.status]
   const url    = data.trackingUrl ?? `${data.siteUrl}/track-order?id=${encodeURIComponent(data.orderId)}`
   const action = copy.action

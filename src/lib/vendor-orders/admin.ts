@@ -71,7 +71,7 @@ function ledgerSentence(reason: string): string {
 }
 
 /** Each vendor's owners' email addresses. */
-async function ownerEmails(vendorIds: string[]): Promise<Map<string, string[]>> {
+export async function ownerEmails(vendorIds: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>()
   if (!vendorIds.length) return out
   const owners = await prisma.vendorMember.findMany({ where: { vendorId: { in: vendorIds }, isOwner: true }, select: { vendorId: true, profileId: true } })

@@ -199,7 +199,7 @@ async function cleanup() {
 }
 
 // ── What the check changes that is not its own, and puts back ───────────────
-const LIVE_KEY = 'VENDOR_LISTINGS_LIVE', SAVED_KEY = `${TAG}-saved-state`
+const LIVE_KEY = 'VENDOR_LISTINGS_LIVE', TICK_KEY = 'VENDOR_TICK_AT', SAVED_KEY = `${TAG}-saved-state`
 const HOUSE = `SELECT s.id, s.name, s.vendor_id, s.listed, s.tier::text AS tier, s.daily_order_limit,
                       s.catalog_backfilled_at::text AS backfilled, s.catalog_synced_at::text AS synced
                  FROM shops s JOIN vendors v ON v.id = s.vendor_id WHERE s.slug = 'trendwave' AND v.is_platform`
@@ -208,19 +208,21 @@ const putSetting = (key, value) => db.query(
   `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now()) ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()`, [key, value])
 const setLive = on => putSetting(LIVE_KEY, on ? 'true' : 'false')
 
-/** Writes down the switch and the house shop as they are. A note left by a killed run is kept: it holds the real state. */
+/** Writes down the switch, the tick's stamp (a step that needs checkout live calls the tick) and the house shop as they are. A note left by a killed run is kept: it holds the real state. */
 async function saveState() {
   if (await setting(SAVED_KEY) !== null) return
-  await putSetting(SAVED_KEY, JSON.stringify({ live: await setting(LIVE_KEY), house: await one(HOUSE) }))
+  await putSetting(SAVED_KEY, JSON.stringify({ live: await setting(LIVE_KEY), tick: await setting(TICK_KEY), house: await one(HOUSE) }))
 }
 /** Puts back the switch, the house shop and the set-aside settings, then forgets the note. Safe to call twice. */
 async function restoreState() {
   await restore(db)
   const note = await setting(SAVED_KEY)
   if (note === null) return
-  const { live, house } = JSON.parse(note)
+  const { live, tick, house } = JSON.parse(note)
   if (live === null) await db.query('DELETE FROM app_settings WHERE key = $1', [LIVE_KEY])
   else await putSetting(LIVE_KEY, live)
+  if (tick === null) await db.query('DELETE FROM app_settings WHERE key = $1', [TICK_KEY])
+  else if (tick !== undefined) await putSetting(TICK_KEY, tick)
   if (house) {
     await db.query(
       `UPDATE shops SET listed = $2, tier = $3::"ShopTier", daily_order_limit = $4, catalog_backfilled_at = $5::timestamp, catalog_synced_at = $6::timestamp

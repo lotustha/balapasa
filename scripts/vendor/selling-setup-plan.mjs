@@ -84,6 +84,7 @@ export const REQUIRED_SCHEMA = [
   { table: 'vendor_withdrawals' },
   { table: 'category_commissions' },
   { table: 'commission_changes' },
+  { table: 'vendor_credit_accounts', column: 'stop_noticed_at' }, // the tick's "stopped taking orders" mark (Task 16)
   // The admin blacklist.
   { table: 'products', column: 'blocked_at' },
   { table: 'shops', column: 'banned_at' },

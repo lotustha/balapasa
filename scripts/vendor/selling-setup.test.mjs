@@ -77,7 +77,7 @@ test('the required schema names what this code needs, and the blacklist it sits 
     'orders.shop_id', 'orders.checkout_id', 'orders.package_no', 'orders.package_count',
     'products.sold_out_here_at', 'shops.selling_since', 'shops.delivers_to', 'vendors.commission_bps',
     'vendor_orders', 'shipments', 'vendor_credit_accounts', 'vendor_credit_entries', 'vendor_top_ups',
-    'vendor_withdrawals', 'category_commissions', 'commission_changes',
+    'vendor_withdrawals', 'category_commissions', 'commission_changes', 'vendor_credit_accounts.stop_noticed_at',
     'products.blocked_at', 'shops.banned_at', 'vendors.banned_at',
     'product_blocks', 'shop_bans', 'vendor_bans', 'blocked_identities',
   ]) assert.ok(names.includes(name), name)

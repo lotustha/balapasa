@@ -88,4 +88,5 @@ export const ANY = {
   'src/lib/vendor-orders/place.ts': "places a checkout's seller packages; reads a checkout's own orders and a buyer's delivered orders of any shop",
   'src/lib/vendor-orders/actions.ts': "every stage change of a vendor order; it acts only on orders that have a vendor_orders row",
   'src/lib/vendor-orders/guest-account.ts': "gives a guest's new account the seller order it is handed",
+  'src/lib/vendor-orders/tick.ts': "the selling tick: reads the codes of orders that have a vendor_orders row, for the admin's daily mail",
 }

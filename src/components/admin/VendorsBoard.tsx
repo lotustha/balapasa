@@ -21,7 +21,9 @@ interface VendorRow {
   id: string; name: string; contactName: string; phone: string; email: string; status: string; isPlatform: boolean
   submittedAt: string | null; createdAt: string; shops: ShopRow[]; _count: { members: number }
 }
-interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean; checkoutLive: boolean }
+interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean; checkoutLive: boolean
+  tick: { at: string | null; age: string; fresh: boolean }
+}
 
 const FILTERS: [string, string][] = [['', 'All'], ['PENDING', 'Waiting for review'], ['ACTIVE', 'Active'], ['SUSPENDED', 'Suspended'], ['REJECTED', 'Rejected']]
 
@@ -86,8 +88,13 @@ export default function VendorsBoard() {
           <div className="mt-2 pt-2 border-t border-slate-100">
             <Switch label="Vendor checkout"
               hint={data.listingsLive ? 'When this is on, customers can order from sellers who have started selling.' : 'Turn vendor listings on first.'}
-              checked={data.checkoutLive} disabled={!data.listingsLive && !data.checkoutLive} busy={saving && !asking && !askingCheckout}
+              checked={data.checkoutLive} disabled={(!data.listingsLive || !data.tick.fresh) && !data.checkoutLive} busy={saving && !asking && !askingCheckout}
               onChange={next => { setFailed(null); if (next) setAskingCheckout(true); else void setCheckout(false) }} />
+            {/* Seller checkout is live only while the deadline job runs: shown beside the switch. */}
+            <p className={`mt-1 text-sm ${data.tick.fresh ? 'text-slate-500' : 'font-semibold text-red-700'}`}>
+              {data.tick.age === 'never' ? 'The deadline job has never run.' : `Deadline job last ran ${data.tick.age}.`}
+              {!data.tick.fresh && <> Seller orders are paused until it runs again.</>}
+            </p>
           </div>
           {failed && !asking && !askingCheckout && <div className="mt-3"><ErrorNote>{failed}</ErrorNote></div>}
           {done && <div className="mt-3"><OkNote>{done}</OkNote></div>}

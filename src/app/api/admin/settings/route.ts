@@ -10,6 +10,7 @@ import { invalidateReturnWindowCache } from '@/lib/return-eligibility'
 import { invalidateFcmConfigCache } from '@/lib/push'
 import { CHECKOUT_KEY, LIVE_KEY, isLiveValue } from '@/lib/catalog/shop-state'
 import { isRefusedSettingKey } from '@/lib/vendor-orders/selling-settings'
+import { TICK_KEY, TICK_SWITCH_MINUTES, TICK_STALE_TEXT, tickFresh } from '@/lib/vendor-orders/tick-rules'
 import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 import { themeKeysIn } from '@/lib/theme/active'
 
@@ -105,6 +106,14 @@ export async function POST(req: NextRequest) {
     }
     if (CHECKOUT_KEY in body && !isLiveValue(body[CHECKOUT_KEY])) {
       return Response.json({ error: `${CHECKOUT_KEY} must be 'true' or 'false'` }, { status: 400 })
+    }
+    // Seller checkout goes on only while the deadline job is running: without it an unanswered
+    // seller order would never end. Saving 'false' is never refused.
+    if (body[CHECKOUT_KEY] === 'true') {
+      const stamp = await prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${TICK_KEY}`
+      if (!tickFresh(stamp[0]?.value, new Date(), TICK_SWITCH_MINUTES)) {
+        return Response.json({ error: TICK_STALE_TEXT }, { status: 409 })
+      }
     }
 
     const entries = Object.entries(body).filter(

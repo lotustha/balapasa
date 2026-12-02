@@ -138,7 +138,7 @@ async function customerMail(change: VendorChange, o: ChangedOrder): Promise<void
     case 'delivered':
       event = 'shipment-update'
       rendered = await renderEmail(event, {
-        orderId: o.id, recipientName: o.name, status: change === 'accepted' ? 'ACCEPTED' : 'DELIVERED', trackingUrl: orderUrl, seller, ...brand,
+        orderId: o.id, orderCode: o.orderCode, recipientName: o.name, status: change === 'accepted' ? 'ACCEPTED' : 'DELIVERED', trackingUrl: orderUrl, seller, ...brand,
       })
       break
     case 'handed-over':

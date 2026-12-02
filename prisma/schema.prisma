@@ -1509,6 +1509,7 @@ model VendorCreditAccount {
   balancePaisa Int       @default(0) @map("balance_paisa")
   heldPaisa    Int       @default(0) @map("held_paisa")
   lowWarnedAt  DateTime? @map("low_warned_at")
+  stopNoticedAt DateTime? @map("stop_noticed_at") // the tick sent "your shops stopped taking orders" for this fall
   updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
 
   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)

@@ -110,3 +110,15 @@ test('with a seller, every look says who sold it, and the cancel mail speaks of 
     .render({ ...CASES['shipment-update'][0][1], status: 'ACCEPTED', seller })
   assert.ok(accepted.html.includes('was accepted by SEED Gadget &lt;House&gt;'))
 })
+
+test("a seller order's status mail names its order code, never its internal id", async () => {
+  const seller = { name: 'SEED Gadget House' }
+  for (const [look, [path, name]] of Object.entries(LOOKS['shipment-update'])) {
+    const variant = (await import(path))[name]
+    for (const status of ['ACCEPTED', 'DELIVERED']) {
+      const { subject, html } = variant.render({ orderId: 'vo_0123456789abcdef01234567', orderCode: 'BPSSEED-K7Q4XM', recipientName: 'Chartest Buyer', status, trackingUrl: orderUrl, seller, ...brand })
+      assert.ok(subject.includes('BPSSEED-K7Q4XM') && html.includes('BPSSEED-K7Q4XM'), `${look} ${status}`)
+      assert.ok(!subject.includes('VO_01234') && !html.includes('VO_01234'), `${look} ${status}`)
+    }
+  }
+})
