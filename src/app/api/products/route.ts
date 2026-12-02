@@ -80,6 +80,7 @@ export async function GET(req: NextRequest) {
     if (admin) {
       if (status === 'active') where.isActive = true
       else if (status === 'draft') where.isActive = false
+      else if (status === 'blocked') where.blockedAt = { not: null }
       // else: no filter — show all
     } else {
       where.isActive = true
@@ -150,9 +151,10 @@ export async function GET(req: NextRequest) {
       sort === 'rating'      ? { rating:    'desc' } :
                                { createdAt: 'desc' }
 
-    // Columns are named, never the whole row. Staff mode reads the private ones and the supplier on top.
+    // Columns are named, never the whole row. Staff mode reads the private ones and the supplier on top,
+    // and the blacklist: blockedAt and the active block's id and reason, never its private note.
     const select = admin
-      ? { ...STAFF_PRODUCT_SELECT, supplier: { select: { id: true, name: true, email: true } } }
+      ? { ...STAFF_PRODUCT_SELECT, supplier: { select: { id: true, name: true, email: true } }, blockedAt: true, blocks: { where: { liftedAt: null }, select: { id: true, reason: true }, take: 1 } }
       : PUBLIC_PRODUCT_SELECT
 
     let rawProducts: ProductRow[], total: number

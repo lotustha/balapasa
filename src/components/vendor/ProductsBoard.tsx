@@ -1,10 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Eye, EyeOff, ImageOff, Package, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, EyeOff, ImageOff, MessageSquareReply, Package, Search, ShieldAlert } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import CatalogSummary, { type SummaryShop } from '@/components/vendor/CatalogSummary'
-import { card, ErrorNote, inputClass, Loading, PageHeader, Pill, Select, useLoad } from '@/components/vendor/ui'
+import { Button, card, ErrorNote, inputClass, Loading, OkNote, PageHeader, Pill, Select, useLoad } from '@/components/vendor/ui'
+import BlacklistCard, { AskReviewDialog, type CardEntry } from '@/components/vendor/BlacklistCard'
+import { REVIEW_BATCH_MAX } from '@/lib/catalog/blacklist'
 import { useVendor } from '@/components/vendor/VendorShell'
 import { NOT_COPIED_TO_SITE, PRODUCT_STATES, shownPrice, stockText } from '@/lib/vendor/catalog-view'
 
@@ -12,6 +14,8 @@ interface Shop extends SummaryShop { abilities: { products: boolean; priceRule: 
 interface Product {
   id: string; name: string; image: string | null; sku: string | null; price: number; salePrice: number | null
   stock: number; trackInventory: boolean; isActive: boolean; variants: number
+  /** The block that hides it, as the seller may read it. */
+  blocked: (CardEntry & { blockId: string; since: string }) | null
 }
 interface Page { products: Product[]; total: number; page: number; totalPages: number }
 
@@ -22,7 +26,11 @@ const pageButton = 'inline-flex items-center gap-1 min-h-11 px-3 rounded-xl text
 
 /** The vendor's Products screen. `initialShopId` is the shop named in the address, or empty. */
 export default function ProductsBoard({ initialShopId }: { initialShopId: string }) {
-  const { vendor } = useVendor()
+  const { vendor, isOwner } = useVendor()
+  // Blocked rows ticked to ask for one review together (block ids).
+  const [ticked, setTicked] = useState<string[]>([])
+  const [asking, setAsking] = useState(false)
+  const [sent, setSent] = useState<string | null>(null)
   const { data: shopData, error: shopError, reload: reloadShops, setData: setShopData } = useLoad<{ shops: Shop[] }>('/api/vendor/shops')
   const [picked, setPicked] = useState(initialShopId)
   const [state, setState] = useState('')
@@ -49,7 +57,7 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
   const { data, error, reload } = useLoad<Page>(shop ? `/api/vendor/products?${params}` : null)
 
   function pickShop(id: string) {
-    setPicked(id); setPage(1)
+    setPicked(id); setPage(1); setTicked([])
     // The address keeps the shop, so a reload or a shared link opens the same one.
     window.history.replaceState(null, '', `?shopId=${encodeURIComponent(id)}`)
   }
@@ -90,6 +98,21 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
         </div>
       )}
 
+      {sent && <OkNote>{sent}</OkNote>}
+      {ticked.length > 0 && (
+        <div className={`${card} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+          <p className="text-sm font-bold text-slate-800 tabular-nums">{ticked.length} chosen</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="quiet" onClick={() => setTicked([])}>Clear</Button>
+            <Button icon={MessageSquareReply} onClick={() => { setSent(null); setAsking(true) }}>Ask for a review ({ticked.length})</Button>
+          </div>
+        </div>
+      )}
+      {asking && (
+        <AskReviewDialog kind="product" ids={ticked} onClose={() => setAsking(false)}
+          onSent={m => { setAsking(false); setTicked([]); setSent(m); reload() }} />
+      )}
+
       {shop && error && <ErrorNote onRetry={reload}>{error}</ErrorNote>}
       {shop && !data && !error && <Loading rows={5} />}
 
@@ -106,8 +129,18 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
               {data.products.map(p => {
                 const price = shownPrice(p)
                 const stock = stockText(p)
+                const block = p.blocked
+                const isTicked = block ? ticked.includes(block.blockId) : false
                 return (
                   <li key={p.id} className="flex items-start gap-3 px-4 sm:px-5 py-3.5">
+                    {block && isOwner && (
+                      <label className="flex w-11 h-14 -ml-2 -mr-1 shrink-0 items-center justify-center cursor-pointer">
+                        <span className="sr-only">Choose {p.name} to ask for a review</span>
+                        <input type="checkbox" className="w-5 h-5 accent-primary cursor-pointer" checked={isTicked}
+                          disabled={!isTicked && ticked.length >= REVIEW_BATCH_MAX}
+                          onChange={e => setTicked(prev => (e.target.checked ? [...prev, block.blockId] : prev.filter(x => x !== block.blockId)))} />
+                      </label>
+                    )}
                     {p.image
                       // eslint-disable-next-line @next/next/no-img-element -- a small thumbnail of the shop's own picture, often Daraz-hosted
                       ? <img src={p.image} alt="" width={56} height={56} className="w-14 h-14 rounded-lg object-cover bg-slate-100 shrink-0" loading="lazy" />
@@ -130,9 +163,17 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                         </p>
                         <p className={`text-sm tabular-nums ${stock === 'Sold out' ? 'font-bold text-red-700' : 'text-slate-700'}`}>{stock}</p>
                         <p className="sm:justify-self-end">
-                          {p.isActive ? <Pill tone="ok" icon={Eye}>Visible</Pill> : <Pill tone="muted" icon={EyeOff}>Hidden</Pill>}
+                          {block ? null : p.isActive ? <Pill tone="ok" icon={Eye}>Visible</Pill> : <Pill tone="muted" icon={EyeOff}>Hidden</Pill>}
                         </p>
                       </div>
+                      {block && (
+                        <div className="mt-2 sm:mt-0 sm:col-span-4">
+                          <Pill tone="danger" icon={ShieldAlert}>Blocked by Bala Pasa</Pill>
+                          <BlacklistCard kind="product" compact ids={[block.blockId]} reason={block.reason} vendorNote={block.vendorNote}
+                            reviewRequestedAt={block.reviewRequestedAt} reviewAnswer={block.reviewAnswer} reviewAnsweredAt={block.reviewAnsweredAt}
+                            canAsk={Boolean(isOwner)} onAsked={reload} />
+                        </div>
+                      )}
                     </div>
                   </li>
                 )

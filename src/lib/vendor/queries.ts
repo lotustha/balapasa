@@ -48,9 +48,27 @@ const shopSelect = {
   // job (the price rule alone is the owner's, through setPriceRule). The stored product_count is
   // not read: the ranking refresh writes it, and until that runs it says 0 for every shop.
   listed: true, publicSince: true, catalogSync: true, pricePercent: true, tier: true, dailyOrderLimit: true, featured: true,
-  catalogSyncedAt: true, catalogStatus: true, catalogNote: true,
+  catalogSyncedAt: true, catalogStatus: true, catalogNote: true, bannedAt: true,
   connection: { select: connectionSelect },
 } satisfies Prisma.ShopSelect
+
+/** A shop's active ban as the vendor sees it: the card's line, the last review and its answer. */
+export interface VendorShopBan {
+  banId: string; reason: string; vendorNote: string | null; since: Date
+  reviewRequestedAt: Date | null; reviewAnswer: string | null; reviewAnsweredAt: Date | null
+}
+
+type ShopBanRow = {
+  id: string; reason: string; vendorNote: string | null; createdAt: Date
+  reviewRequestedAt: Date | null; reviewAnswer: string | null; reviewAnsweredAt: Date | null
+}
+function banOf(b: ShopBanRow | undefined): VendorShopBan | null {
+  if (!b) return null
+  return {
+    banId: b.id, reason: b.reason, vendorNote: b.vendorNote, since: b.createdAt,
+    reviewRequestedAt: b.reviewRequestedAt, reviewAnswer: b.reviewAnswer, reviewAnsweredAt: b.reviewAnsweredAt,
+  }
+}
 
 type ShopRow = Prisma.ShopGetPayload<{ select: typeof shopSelect }>
 
@@ -61,6 +79,8 @@ export type VendorShop = ShopRow & {
   products: number
   /** Of those, the ones Bala Pasa has blocked. Counted live. */
   blocked: number
+  /** The shop's active ban (its own, or from a seller ban), or null. */
+  ban: VendorShopBan | null
   /** Website orders counted against the shop's daily limit today (Nepal day). */
   websiteOrdersToday: number
   /** No good catalog copy for 3 days (never for the platform's shops): held back from lists. */
@@ -84,10 +104,11 @@ function shopFacts(access: VendorAccess, s: ShopRow, now: Date) {
     abilities: {
       edit: access.can('shop.edit', s.id),
       connect: access.can('daraz.connect', s.id),
-      manage: access.can('shops.manage'),
+      // Vendor-wide abilities stand under a shop-only ban: this shop's own controls fold the ban in.
+      manage: access.can('shops.manage') && !s.bannedAt,
       syncLog: access.can('synclog.view', s.id),
       products: access.can('catalog.view', s.id),
-      priceRule: access.can('shops.manage') && !isHouse,
+      priceRule: access.can('shops.manage') && !isHouse && !s.bannedAt,
     },
   }
 }
@@ -96,13 +117,17 @@ async function withCounts(access: VendorAccess, shops: ShopRow[]): Promise<Vendo
   const ids = shops.map(s => s.id)
   const now = new Date()
   const since = new Date(now.getTime() - 86_400_000)
-  const [today, open, products, blocked, website] = ids.length ? await Promise.all([
+  const [today, open, products, blocked, website, bans] = ids.length ? await Promise.all([
     prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, placedAt: { gte: since } }, _count: true }),
     prisma.marketplaceOrder.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, NOT: closedFilter() }, _count: true }),
     prisma.product.groupBy({ by: ['shopId'], where: { shopId: { in: ids } }, _count: true }),
     prisma.product.groupBy({ by: ['shopId'], where: { shopId: { in: ids }, blockedAt: { not: null } }, _count: true }),
     websiteOrdersTodayByShop(ids, now),
-  ]) : [[], [], [], [], {} as Record<string, number>]
+    prisma.shopBan.findMany({ where: { shopId: { in: ids }, liftedAt: null }, select: {
+      // What the vendor may read of a shop ban: never the admin's private note.
+      id: true, shopId: true, reason: true, vendorNote: true, createdAt: true, reviewRequestedAt: true, reviewAnswer: true, reviewAnsweredAt: true,
+    } }),
+  ]) : [[], [], [], [], {} as Record<string, number>, []]
   const count = (rows: { shopId: string | null; _count: number }[], id: string) => rows.find(r => r.shopId === id)?._count ?? 0
   return shops.map(s => ({
     ...s,
@@ -110,6 +135,7 @@ async function withCounts(access: VendorAccess, shops: ShopRow[]): Promise<Vendo
     ordersOpen: count(open, s.id),
     products: count(products, s.id),
     blocked: count(blocked, s.id),
+    ban: banOf(bans.find(b => b.shopId === s.id)),
     websiteOrdersToday: website[s.id] ?? 0,
     ...shopFacts(access, s, now),
   }))
@@ -172,7 +198,7 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
       const full = await prisma.shop.findFirstOrThrow({ where: { id: shop.id }, select: shopSelect })
       const facts = shopFacts(access, full, new Date())
       return {
-        ...full, ordersToday: 0, ordersOpen: 0, products: 0, blocked: 0, websiteOrdersToday: 0, ...facts,
+        ...full, ordersToday: 0, ordersOpen: 0, products: 0, blocked: 0, ban: null, websiteOrdersToday: 0, ...facts,
         abilities: { edit: true, connect: true, manage: true, syncLog: true, products: true, priceRule: !facts.isHouse },
       }
     } catch (e) {

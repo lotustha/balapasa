@@ -896,3 +896,22 @@ test('the staff ping carries no name and no message', () => {
   assert.match(emails, /export async function notifyAdminsOfReview\(m: \{ kind: BlacklistKind; names: string\[\]; message: string \}\): Promise<void>/)
   assert.match(body(emails, 'notifyAdminsOfReview'), /getSetting\('ORDER_NOTIFICATION_EMAIL'\)/)
 })
+
+test('the admin products list carries the block and its reason, never the note', () => {
+  const get = body(src('src/app/api/products/route.ts'), 'GET')
+  // Staff mode only: the shopper's select is the public one, which the test above keeps clean.
+  const staff = /const select = admin\n\s*\? \{([^\n]*)\}\n\s*: PUBLIC_PRODUCT_SELECT/.exec(get)
+  assert.ok(staff, 'the staff select was not found')
+  assert.match(staff[1], /blockedAt: true/)
+  assert.match(staff[1], /blocks: \{ where: \{ liftedAt: null \}, select: \{ id: true, reason: true \}/)
+  assert.doesNotMatch(staff[1], /\bnote\b/)
+  assert.match(get, /else if \(status === 'blocked'\) where\.blockedAt = \{ not: null \}/)
+})
+
+test('the vendor shops and me carry the ban without the note', () => {
+  const queries = src('src/lib/vendor/queries.ts')
+  assert.match(queries, /prisma\.shopBan\.findMany\(\{ where: \{ shopId: \{ in: ids \}, liftedAt: null \}, select: \{/)
+  // A shop-only ban leaves the vendor-wide abilities standing: the shop's own controls fold the ban in.
+  assert.match(queries, /manage: access\.can\('shops\.manage'\) && !s\.bannedAt/)
+  assert.match(queries, /priceRule: access\.can\('shops\.manage'\) && !isHouse && !s\.bannedAt/)
+})

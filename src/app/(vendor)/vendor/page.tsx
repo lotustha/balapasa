@@ -5,15 +5,16 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ChevronRight, Plus, Store } from 'lucide-react'
 import ShopForm from '@/components/vendor/ShopForm'
-import { ago, Button, card, connectionState, Dialog, ErrorNote, Loading, PageHeader, Pill, useLoad, type ConnectionView } from '@/components/vendor/ui'
+import { ago, BannedPill, Button, card, connectionState, Dialog, ErrorNote, Loading, PageHeader, Pill, useLoad, type ConnectionView } from '@/components/vendor/ui'
 
 interface Shop {
   id: string; name: string; phone: string | null; pickupAddress: string | null; status: string
   connection: ConnectionView | null; ordersToday: number; ordersOpen: number
+  ban: { banId: string } | null
 }
 
 // The left edge of a shop card carries its Daraz state, so a row of shops can be read at a glance.
-const EDGE: Record<string, string> = { ok: 'bg-green-500', warn: 'bg-amber-400', bad: 'bg-red-500', muted: 'bg-slate-300', info: 'bg-blue-500' }
+const EDGE: Record<string, string> = { ok: 'bg-green-500', warn: 'bg-amber-400', bad: 'bg-red-500', muted: 'bg-slate-300', info: 'bg-blue-500', danger: 'bg-red-700' }
 
 export default function ShopsPage() {
   const router = useRouter()
@@ -53,12 +54,12 @@ export default function ShopsPage() {
               <li key={s.id}>
                 <Link href={`/vendor/shops/${s.id}`}
                   className={`${card} relative block overflow-hidden pl-6 pr-4 py-5 cursor-pointer hover:border-primary/40 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary`}>
-                  <span className={`absolute inset-y-0 left-0 w-1.5 ${EDGE[state.tone]}`} aria-hidden="true" />
+                  <span className={`absolute inset-y-0 left-0 w-1.5 ${EDGE[s.ban ? 'danger' : state.tone]}`} aria-hidden="true" />
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="font-heading font-bold text-lg text-slate-900 break-words min-w-0">{s.name}</h2>
                     <ChevronRight size={18} className="shrink-0 mt-1 text-slate-400" aria-hidden="true" />
                   </div>
-                  <div className="mt-2"><Pill tone={state.tone} icon={state.icon}>{state.label}</Pill></div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">{s.ban && <BannedPill />}<Pill tone={state.tone} icon={state.icon}>{state.label}</Pill></div>
                   {synced ? (
                     <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
                       <div>

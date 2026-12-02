@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Package, ShoppingBag, Users,
   Tag, Settings, Palette, BarChart3, Truck, Ticket, Zap, MessageCircle, DollarSign, Monitor,
   ShieldCheck, Gift, Boxes, Factory, Repeat, FileText, Download, Mail, Library, Sparkles, RotateCcw,
-  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store,
+  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { hasRole, pageMinRole, type AdminRole } from '@/lib/admin-access'
@@ -82,6 +82,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       item('/admin/team',     ShieldCheck, 'Team',     'staff users roles permissions'),
       item('/admin/vendors',  Store,       'Vendors',  'sellers shops applications approve suspend marketplace daraz'),
+      item('/admin/blacklist', ShieldBan,  'Blacklist', 'ban block banned blocked sellers shops products review identities'),
       item('/admin/appearance', Palette,   'Appearance', 'theme colours layout design look fonts homepage'),
       item('/admin/settings', Settings,    'Settings', 'store maintenance payments delivery notices configuration'),
     ],

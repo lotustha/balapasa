@@ -1,3 +1,4 @@
+import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { BLACKLIST_PAGE_SIZE, PRODUCT_REASONS, SHOP_REASONS } from '@/lib/catalog/blacklist'
 import { listBlacklist } from '@/lib/catalog/blacklist-store'
@@ -10,7 +11,7 @@ type Tab = typeof TABS[number]
 type State = typeof STATES[number]
 
 // GET ?tab=products|shops|sellers|identities &state=active|lifted|review &q &reason &page
-//   → { rows, total, pageSize: 50 }
+//   → { rows, total, pageSize: 50, people: { profileId: name } }
 // One page of the blacklist page. Newest first; "review" lists open review requests oldest first.
 // For admins only: the rows carry the private note.
 export async function GET(req: Request) {
@@ -33,5 +34,12 @@ export async function GET(req: Request) {
   const search = (sp.get('q') ?? '').slice(0, 200)
 
   const { rows, total } = await listBlacklist({ tab, state, search, reason, page })
-  return Response.json({ rows, total, pageSize: BLACKLIST_PAGE_SIZE })
+  // Who placed, lifted and answered each entry, by name: the rows hold profile ids.
+  const ids = new Set<string>()
+  for (const r of rows as Record<string, unknown>[]) {
+    for (const k of ['createdBy', 'liftedBy', 'reviewAnsweredBy']) if (typeof r[k] === 'string') ids.add(r[k] as string)
+  }
+  const profiles = ids.size ? await prisma.profile.findMany({ where: { id: { in: [...ids] } }, select: { id: true, name: true, email: true } }) : []
+  const people = Object.fromEntries(profiles.map(p => [p.id, p.name || p.email]))
+  return Response.json({ rows, total, pageSize: BLACKLIST_PAGE_SIZE, people })
 }

@@ -2,10 +2,13 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
+import BlacklistDialog from '@/components/admin/BlacklistDialog'
+import { LiftDialog } from '@/components/admin/BlacklistBoard'
+import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
 import {
-  ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
+  ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Pill, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
 } from '@/components/vendor/ui'
 import { readLimitField, shrinkCommand, TIER_LABELS, TIER_LIMITS, typedNameMatches, type ShopTier } from '@/lib/catalog/shop-state'
 
@@ -20,7 +23,11 @@ interface Shop {
   products: number; websiteOrdersToday: number
   // The shop's appearance, set by the seller in Shop appearance.
   logo: string | null; banner: string | null; pageTemplate: string | null; accent: string | null
+  /** The active shop ban, with the private note (admins only). */
+  ban: BanView | null
 }
+/** An active shop or seller ban as this admin page shows it. */
+interface BanView { banId: string; reason: string; note: string; vendorNote: string | null; createdAt: string; createdBy: string | null; vendorBanId: string | null }
 type LookReset = 'remove-logo' | 'remove-banner' | 'reset-look'
 const LOOK_ASK: Record<LookReset, { title: (name: string) => string; text: string; confirm: string; done: (name: string) => string }> = {
   'remove-logo': {
@@ -66,6 +73,7 @@ interface Vendor {
   id: string; name: string; contactName: string; phone: string; email: string; pan: string; status: string; isPlatform: boolean
   notes: string | null; decisionNote: string | null; submittedAt: string | null; approvedAt: string | null; createdAt: string
   shops: Shop[]; members: Member[]; failedRuns: { id: string; shopId: string | null; summary: string; startedAt: string }[]
+  ban: BanView | null
 }
 type Action = 'approve' | 'reject' | 'suspend' | 'reinstate'
 
@@ -230,6 +238,26 @@ function StoreControls({ shop, isPlatform, busy, save, onDelete }:
   )
 }
 
+/** A ban in red: reason, private note, the seller's message, who and when, and its lift. */
+function BanBlock({ ban, label, action }: { ban: BanView; label: string; action: React.ReactNode }) {
+  return (
+    <div className="mt-3 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-950">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-56 space-y-1">
+          <p className="font-bold">{label}: {SHOP_REASONS[ban.reason as ShopReason]?.label ?? ban.reason}</p>
+          <p className="break-words"><span className="font-bold">Note: </span>{ban.note}</p>
+          {ban.vendorNote && <p className="break-words"><span className="font-bold">Message to the seller: </span>{ban.vendorNote}</p>}
+          <p className="text-red-900">Since {when(ban.createdAt)}{ban.createdBy ? `, by ${ban.createdBy}` : ''}.</p>
+        </div>
+        {action}
+      </div>
+    </div>
+  )
+}
+
+type Banning = { kind: 'shop'; shop: Shop } | { kind: 'seller' } | null
+type Lifting = { kind: 'shops' | 'sellers'; banId: string; name: string } | null
+
 export default function VendorDetail({ id }: { id: string }) {
   const { data: vendor, error, reload, setData } = useLoad<Vendor>(`/api/admin/vendors/${id}`)
   const [asking, setAsking] = useState<Action | null>(null)
@@ -241,6 +269,9 @@ export default function VendorDetail({ id }: { id: string }) {
   const [confirming, setConfirming] = useState<Confirming | null>(null)
   const [typed, setTyped] = useState('')
   const [lookAsk, setLookAsk] = useState<{ shop: Shop; action: LookReset } | null>(null)
+  const [banning, setBanning] = useState<Banning>(null)
+  const [lifting, setLifting] = useState<Lifting>(null)
+  const blacklisted = (message: string) => { setBanning(null); setLifting(null); setFailed(null); setDone(message); reload() }
 
   async function patch(key: string, body: unknown, message: string) {
     setBusy(key); setFailed(null); setDone(null)
@@ -347,13 +378,19 @@ export default function VendorDetail({ id }: { id: string }) {
             </div>
             {!vendor.isPlatform && (
               <div className="flex flex-wrap gap-2">
-                {(vendor.status === 'PENDING' || vendor.status === 'REJECTED') && <Button icon={Check} onClick={() => setAsking('approve')}>Approve</Button>}
-                {vendor.status === 'PENDING' && <Button variant="danger" icon={X} onClick={() => setAsking('reject')}>Reject</Button>}
-                {vendor.status === 'ACTIVE' && <Button variant="danger" icon={Ban} onClick={() => setAsking('suspend')}>Suspend</Button>}
-                {vendor.status === 'SUSPENDED' && <Button icon={RotateCcw} onClick={() => setAsking('reinstate')}>Reinstate</Button>}
+                {/* A seller ban freezes the status: the route answers "Lift the seller ban first." */}
+                {!vendor.ban && (vendor.status === 'PENDING' || vendor.status === 'REJECTED') && <Button icon={Check} onClick={() => setAsking('approve')}>Approve</Button>}
+                {!vendor.ban && vendor.status === 'PENDING' && <Button variant="danger" icon={X} onClick={() => setAsking('reject')}>Reject</Button>}
+                {!vendor.ban && vendor.status === 'ACTIVE' && <Button variant="danger" icon={Ban} onClick={() => setAsking('suspend')}>Suspend</Button>}
+                {!vendor.ban && vendor.status === 'SUSPENDED' && <Button icon={RotateCcw} onClick={() => setAsking('reinstate')}>Reinstate</Button>}
+                {vendor.ban
+                  ? <Button variant="quiet" icon={ShieldOff} onClick={() => { setFailed(null); setLifting({ kind: 'sellers', banId: vendor.ban!.banId, name: vendor.name }) }}>Lift seller ban</Button>
+                  : <Button variant="danger" icon={ShieldBan} onClick={() => { setFailed(null); setBanning({ kind: 'seller' }) }}>Ban this seller</Button>}
               </div>
             )}
           </div>
+
+          {vendor.ban && <BanBlock ban={vendor.ban} label="Seller banned" action={null} />}
 
           {failed && <ErrorNote>{failed}</ErrorNote>}
           {done && <OkNote>{done}</OkNote>}
@@ -389,6 +426,7 @@ export default function VendorDetail({ id }: { id: string }) {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-slate-900">{s.name}</span>
+                            {s.ban && <Pill tone="danger" icon={ShieldBan}>Banned</Pill>}
                             <ConnectionPill shopStatus={s.status} connection={s.connection} />
                           </div>
                           <p className="mt-1 text-sm text-slate-600">
@@ -396,27 +434,45 @@ export default function VendorDetail({ id }: { id: string }) {
                             Last order sync {ago(s.connection?.lastSyncAt).toLowerCase()}. {s._count.orders} order{s._count.orders === 1 ? '' : 's'} copied.
                           </p>
                         </div>
-                        {s.status === 'ACTIVE' && (
+                        {/* A banned shop shows nothing but the ban, the connection and the history. */}
+                        {!s.ban && (s.status === 'ACTIVE' ? (
                           <Button variant="quiet" icon={Pause} busy={busy === `shop-${s.id}`}
                             onClick={() => patch(`shop-${s.id}`, { shopId: s.id, shopStatus: 'PAUSED' }, `Paused ${s.name}. Its Daraz orders are no longer copied.`)}>
                             Pause orders
                           </Button>
-                        )}
-                        {s.status === 'PAUSED' && (
+                        ) : s.status === 'PAUSED' ? (
                           <Button variant="quiet" icon={Play} busy={busy === `shop-${s.id}`}
                             onClick={() => patch(`shop-${s.id}`, { shopId: s.id, shopStatus: 'ACTIVE' }, `Resumed ${s.name}.`)}>
                             Resume orders
                           </Button>
-                        )}
+                        ) : null)}
                       </div>
                       {failedRun && (
                         <p className="mt-3 px-3 py-2 rounded-lg bg-red-50 text-sm text-red-700 break-words">
                           <span className="font-bold">Sync failed {ago(failedRun.startedAt).toLowerCase()}: </span>{failedRun.summary}
                         </p>
                       )}
-                      <StoreControls shop={s} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
-                        save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
-                      <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
+                      {s.ban && (
+                        <BanBlock ban={s.ban} label="Shop banned" action={s.ban.vendorBanId
+                          ? <p className="text-sm font-bold text-red-900 self-center">Placed with the seller ban. Lift the seller ban first.</p>
+                          : <Button variant="quiet" icon={ShieldOff} onClick={() => { setFailed(null); setLifting({ kind: 'shops', banId: s.ban!.banId, name: s.name }) }}>Lift ban</Button>} />
+                      )}
+                      {!s.ban && (
+                        <>
+                          <StoreControls shop={s} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
+                            save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
+                          <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
+                        </>
+                      )}
+                      {!vendor.isPlatform && (
+                        !s.ban && (
+                          <div className="mt-4 pt-4 border-t border-slate-100">
+                            <Button variant="danger" icon={ShieldBan} onClick={() => { setFailed(null); setBanning({ kind: 'shop', shop: s }) }}>
+                              Ban this shop
+                            </Button>
+                          </div>
+                        )
+                      )}
                     </li>
                   )
                 })}
@@ -488,6 +544,21 @@ export default function VendorDetail({ id }: { id: string }) {
           </div>
         )}
       </Dialog>
+
+      {vendor && banning && (
+        <BlacklistDialog kind={banning.kind}
+          targets={[banning.kind === 'shop' ? { id: banning.shop.id, name: banning.shop.name } : { id: vendor.id, name: vendor.name }]}
+          confirmName={banning.kind === 'shop' ? banning.shop.name : vendor.name}
+          onClose={() => setBanning(null)} onDone={blacklisted} />
+      )}
+      {lifting && (
+        <LiftDialog title={lifting.kind === 'shops' ? `Lift the ban on ${lifting.name}` : `Lift the seller ban on ${lifting.name}`}
+          text={lifting.kind === 'shops'
+            ? 'The shop shows again once it is listed, active and copied from Daraz. Its seller can change it again.'
+            : 'The shops banned with it are lifted too, but not a shop ban placed on its own. Its details are accepted again unless another ban covers them. Its account status stays as it is.'}
+          url={`/api/admin/blacklist/${lifting.kind}/${lifting.banId}/lift`}
+          onClose={() => setLifting(null)} onDone={blacklisted} />
+      )}
 
       <Dialog title={lookAsk ? LOOK_ASK[lookAsk.action].title(lookAsk.shop.name) : ''} open={lookAsk !== null} onClose={() => setLookAsk(null)}>
         {lookAsk && (

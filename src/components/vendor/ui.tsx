@@ -3,7 +3,7 @@
 // Small shared pieces for the vendor panel and the admin Vendors area. They follow the admin's
 // look (white cards on slate, the theme's primary colour) so both sides read as one product.
 import { useCallback, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, CircleSlash, Loader2, PauseCircle, RefreshCw, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, ChevronDown, CircleSlash, Loader2, PauseCircle, RefreshCw, type LucideIcon } from 'lucide-react'
 
 export const card = 'bg-white rounded-2xl border border-slate-100'
 
@@ -51,10 +51,11 @@ export function useLoad<T>(path: string | null) {
   return { data, error, reload, setData }
 }
 
-type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted'
+// `danger` is the blacklist's own tone: solid, so a ban never reads like an ordinary problem.
+type Tone = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'danger'
 const TONES: Record<Tone, string> = {
   ok: 'bg-green-50 text-green-800', warn: 'bg-amber-50 text-amber-800', bad: 'bg-red-50 text-red-700',
-  info: 'bg-blue-50 text-blue-800', muted: 'bg-slate-100 text-slate-600',
+  info: 'bg-blue-50 text-blue-800', muted: 'bg-slate-100 text-slate-600', danger: 'bg-red-700 text-white',
 }
 
 /** A status in words, with an icon, so colour is never the only signal. */
@@ -65,6 +66,9 @@ export function Pill({ tone, icon: Icon, children }: { tone: Tone; icon?: Lucide
     </span>
   )
 }
+
+/** A shop banned by the platform, on the vendor's shop list. */
+export const BannedPill = () => <Pill tone="danger" icon={Ban}>Banned</Pill>
 
 export interface ConnectionView { status: string; lastSyncAt?: string | null; accountName?: string | null }
 

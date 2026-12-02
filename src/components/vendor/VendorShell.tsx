@@ -8,6 +8,7 @@ import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
 import { ClipboardList, History, LogOut, MailCheck, Package, ShieldAlert, Store, Hourglass, UserCog, Users, XCircle, type LucideIcon } from 'lucide-react'
 import { api, Button, card, ErrorNote, Loading, OkNote, useLoad } from '@/components/vendor/ui'
+import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard'
 
 export interface VendorMe {
   user: { name: string | null; email: string }
@@ -17,6 +18,8 @@ export interface VendorMe {
   otherVendors?: { id: string; name: string }[]
   /** Seller-banned: the panel opens read-only, even while the account is suspended. */
   vendorBanned?: boolean
+  /** The active seller ban, as the seller may read it (never the private note). */
+  vendorBan?: (CardEntry & { banId: string; since: string }) | null
 }
 
 const VendorContext = createContext<VendorMe | null>(null)
@@ -179,7 +182,17 @@ export default function VendorShell({ siteName, logoUrl, children }: { siteName:
           <button type="button" onClick={signOut} aria-label="Sign out" className="w-11 h-11 flex items-center justify-center cursor-pointer"><LogOut size={18} aria-hidden="true" /></button>
         </header>
 
-        <main className="flex-1 min-w-0 pt-14 pb-20 md:pt-0 md:pb-0">{children}</main>
+        <main className="flex-1 min-w-0 pt-14 pb-20 md:pt-0 md:pb-0">
+          {/* A seller ban: one card above every page, the seller line alone. */}
+          {me.vendorBan && (
+            <div className="px-4 pt-4 md:px-8 md:pt-8 max-w-5xl">
+              <BlacklistCard kind="seller" ids={[me.vendorBan.banId]} reason={me.vendorBan.reason} vendorNote={me.vendorBan.vendorNote}
+                reviewRequestedAt={me.vendorBan.reviewRequestedAt} reviewAnswer={me.vendorBan.reviewAnswer} reviewAnsweredAt={me.vendorBan.reviewAnsweredAt}
+                canAsk={Boolean(me.isOwner)} />
+            </div>
+          )}
+          {children}
+        </main>
 
         {/* Bottom tabs, phones: a packer standing at a shelf reaches these with a thumb */}
         <nav aria-label="Seller panel" className="md:hidden fixed bottom-0 inset-x-0 z-40 flex bg-white border-t border-slate-200 pb-[env(safe-area-inset-bottom)]">

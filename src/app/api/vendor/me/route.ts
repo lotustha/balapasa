@@ -12,6 +12,11 @@ export async function GET() {
   if (!access) return Response.json({ vendor: null, user: { name: user.name ?? null, email: user.email } })
 
   const vendor = await prisma.vendor.findUnique({ where: { id: access.vendorId }, select: { submittedAt: true, decisionNote: true } })
+  // The active seller ban, as the vendor may read it: never the admin's private note.
+  const ban = access.vendorBanned ? await prisma.vendorBan.findFirst({
+    where: { vendorId: access.vendorId, liftedAt: null },
+    select: { id: true, reason: true, vendorNote: true, createdAt: true, reviewRequestedAt: true, reviewAnswer: true, reviewAnsweredAt: true },
+  }) : null
   return Response.json({
     user: { name: user.name ?? null, email: user.email },
     vendor: {
@@ -24,7 +29,11 @@ export async function GET() {
       team: access.can('team.manage'), account: access.can('account.manage'), shops: access.can('shops.manage'),
     },
     otherVendors: access.otherVendors,
-    // A seller ban: the panel opens read-only (the ban card itself is the admin blacklist's Task 9).
+    // A seller ban: the panel opens read-only, with the ban card above every page.
     vendorBanned: access.vendorBanned,
+    vendorBan: ban ? {
+      banId: ban.id, reason: ban.reason, vendorNote: ban.vendorNote, since: ban.createdAt,
+      reviewRequestedAt: ban.reviewRequestedAt, reviewAnswer: ban.reviewAnswer, reviewAnsweredAt: ban.reviewAnsweredAt,
+    } : null,
   })
 }

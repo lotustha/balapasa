@@ -8,6 +8,7 @@ import ShopForm from '@/components/vendor/ShopForm'
 import DarazConnection from '@/components/vendor/DarazConnection'
 import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, useLoad, type ConnectionView } from '@/components/vendor/ui'
 import { useVendor } from '@/components/vendor/VendorShell'
+import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard'
 import { pauseSentence } from '@/lib/vendor/catalog-view'
 
 export interface ShopFull {
@@ -15,12 +16,14 @@ export interface ShopFull {
   connection: (ConnectionView & { sellerId: string | null; connectedAt: string | null }) | null
   ordersToday: number; ordersOpen: number
   abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean }
+  /** The shop's active ban, as the seller may read it. */
+  ban: (CardEntry & { banId: string; since: string }) | null
 }
 
 export default function ShopPage({ params }: { params: Promise<{ shopId: string }> }) {
   const { shopId } = use(params)
   const router = useRouter()
-  const { vendor } = useVendor()
+  const { vendor, vendorBanned, isOwner } = useVendor()
   const { data: shop, error, reload, setData } = useLoad<ShopFull>(`/api/vendor/shops/${shopId}`)
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -65,6 +68,11 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
             </Link>
           </div>
 
+          {/* Under a seller ban the shell's card already says it: one card, never two. */}
+          {shop.ban && !vendorBanned && <BlacklistCard kind="shop" ids={[shop.ban.banId]} reason={shop.ban.reason} vendorNote={shop.ban.vendorNote}
+            reviewRequestedAt={shop.ban.reviewRequestedAt} reviewAnswer={shop.ban.reviewAnswer} reviewAnsweredAt={shop.ban.reviewAnsweredAt}
+            canAsk={Boolean(isOwner)} onAsked={reload} />}
+
           {failed && <ErrorNote>{failed}</ErrorNote>}
           {done && <OkNote>{done}</OkNote>}
 
@@ -73,9 +81,10 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
           <section className={`${card} p-5`} aria-labelledby="details-h">
             <h2 id="details-h" className="font-heading font-bold text-slate-900">Shop details</h2>
             <div className="mt-4">
-              {shop.abilities.edit ? (
-                <ShopForm<ShopFull> key={shop.id} shop={shop} onSaved={saved => { setData(saved); setFailed(null); setDone('Saved.') }} />
-              ) : (
+              {!shop.ban && (shop.abilities.edit
+                ? <ShopForm<ShopFull> key={shop.id} shop={shop} onSaved={saved => { setData(saved); setFailed(null); setDone('Saved.') }} />
+                : null)}
+              {(shop.ban || !shop.abilities.edit) && (
                 <dl className="grid gap-4 sm:grid-cols-2 text-sm">
                   <div><dt className="text-slate-500">Phone</dt><dd className="mt-0.5 font-semibold text-slate-900">{shop.phone || 'Not given'}</dd></div>
                   <div><dt className="text-slate-500">Pickup address</dt><dd className="mt-0.5 font-semibold text-slate-900 break-words">{shop.pickupAddress || 'Not given'}</dd></div>
@@ -84,7 +93,8 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
             </div>
           </section>
 
-          {shop.abilities.edit && (
+          {/* A banned shop is read-only: no appearance, pause or remove. */}
+          {!shop.ban && (shop.abilities.edit && (
             <Link href={`/vendor/shops/${shop.id}/appearance`}
               className={`${card} group flex items-center gap-4 p-5 cursor-pointer hover:border-slate-300 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary`}>
               <Palette size={22} className="shrink-0 text-slate-500" aria-hidden="true" />
@@ -94,9 +104,9 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
               </span>
               <ChevronRight size={18} className="shrink-0 text-slate-400 group-hover:text-slate-700" aria-hidden="true" />
             </Link>
-          )}
+          ))}
 
-          {shop.abilities.manage && (
+          {!shop.ban && (shop.abilities.manage && (
             <section className={`${card} divide-y divide-slate-100`} aria-label="Pause or remove">
               <div className="p-5 flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0 flex-1 basis-60">
@@ -115,7 +125,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
                 <Button variant="danger" icon={Trash2} onClick={() => setRemoving(true)}>Remove</Button>
               </div>
             </section>
-          )}
+          ))}
 
           <Dialog title={`Remove ${shop.name}?`} open={removing} onClose={() => setRemoving(false)}>
             <p className="text-sm text-slate-700">The shop leaves your panel and stops syncing. To use the same Daraz account again you will add a new shop.</p>
