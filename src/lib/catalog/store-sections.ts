@@ -21,7 +21,7 @@ function shopProducts(scope: ShopScope, shopId: string): Prisma.ProductWhereInpu
 /** A card of this shop's page: the shop is not named again on each one, and a live sale has its end. */
 function storeCard(scope: ShopScope, now: Date) {
   return (row: CardRow): CardProduct => {
-    const made = toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, saleWindow: true, now })
+    const made = toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds, saleWindow: true, now })
     delete made.shop
     return made
   }

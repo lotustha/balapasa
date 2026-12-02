@@ -51,6 +51,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 const NO_SHOPS: ShopScope = {
   legacy: false, marketplace: false, houseShopId: null,
   pageShopIds: [], listShopIds: [], orderShopIds: [], platformShopIds: [],
+  checkout: false, sellingShopIds: [], vendorOrderShopIds: [],
   noShop: { visible: false, listable: false, orderable: false },
   closed: {}, facts: {},
 }

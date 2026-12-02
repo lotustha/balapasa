@@ -56,7 +56,7 @@ async function getProducts(
 ): Promise<{ products: CardProduct[]; total: number }> {
   // Every card here is this shop's, so the shop is not named again on each one.
   const card = (row: CardRow): CardProduct => {
-    const base = { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds }
+    const base = { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds }
     const made = toCard(row, now ? { ...base, saleWindow: true, now } : base)
     delete made.shop
     return made

@@ -93,7 +93,7 @@ export default async function NewlyAddedProducts() {
           {products.map((p, i) => (
             <div key={p.id} className="animate-fade-in-up" style={{ animationDelay: `${Math.min(i * 0.05, 0.3)}s` }}>
               {/* As before, this section's cards are not told whether stock is tracked. */}
-              <ProductCard product={toCard(p, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds })} />
+              <ProductCard product={toCard(p, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds })} />
             </div>
           ))}
         </div>

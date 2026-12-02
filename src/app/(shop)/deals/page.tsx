@@ -41,7 +41,7 @@ export default async function DealsPage() {
     // badge). Read here, where the page is, never inside a card.
     const now = new Date()
     const cards = deals.map(p => toCard(p, {
-      marketplace: scope?.marketplace === true, tracked: true, platformShopIds: scope?.platformShopIds, saleWindow: true, now,
+      marketplace: scope?.marketplace === true, tracked: true, platformShopIds: scope?.platformShopIds, orderableShopIds: scope?.sellingShopIds, saleWindow: true, now,
     }))
     return <MarketDeals cards={cards} limit={DEALS_SHOWN} />
   }
@@ -49,7 +49,7 @@ export default async function DealsPage() {
   // The card's fields as this grid always had them (it does not know whether stock is
   // tracked), plus the sale's end as text for the countdown.
   const serialised = deals.map(p => ({
-    ...toCard(p, { marketplace: scope?.marketplace === true, tracked: false, platformShopIds: scope?.platformShopIds }),
+    ...toCard(p, { marketplace: scope?.marketplace === true, tracked: false, platformShopIds: scope?.platformShopIds, orderableShopIds: scope?.sellingShopIds }),
     salePriceExpiresAt: p.salePriceExpiresAt ? p.salePriceExpiresAt.toISOString() : null,
   }))
 

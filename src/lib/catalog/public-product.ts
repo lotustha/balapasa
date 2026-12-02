@@ -296,6 +296,8 @@ export function toPublicDetail(
  * when the marketplace is on. With the marketplace on and the platform's shops named, a
  * product of any other shop is marked as not orderable: a fact that does not vary by viewer
  * or by the hour, so a cached page may carry it (a shop closed for the day is never marked).
+ * `orderableShopIds` (the scope's sellingShopIds: empty while checkout is not live) names the
+ * sellers' shops that may be ordered from too; a card of one of them is not marked either.
  *
  * `saleWindow` (the Marketplace rows only; Classic calls leave it out and get what they always
  * got): a sale price whose dates are not live at `now` (the time the page is built) is left out,
@@ -304,7 +306,7 @@ export function toPublicDetail(
  */
 export function toCard(
   row: CardRow,
-  opts: { marketplace: boolean; tracked: boolean; platformShopIds?: readonly string[] }
+  opts: { marketplace: boolean; tracked: boolean; platformShopIds?: readonly string[]; orderableShopIds?: readonly string[] }
     & ({ saleWindow?: undefined; now?: Date } | { saleWindow: true; now: Date }),
 ): CardProduct {
   const card: CardProduct = {
@@ -318,7 +320,8 @@ export function toCard(
   if (opts.tracked) card.trackInventory = row.trackInventory
   if (opts.marketplace) {
     card.shop = row.shop ?? null
-    if (opts.platformShopIds && row.shopId && !opts.platformShopIds.includes(row.shopId)) card.canOrder = false
+    if (opts.platformShopIds && row.shopId && !opts.platformShopIds.includes(row.shopId)
+      && !(opts.orderableShopIds ?? []).includes(row.shopId)) card.canOrder = false
   }
   if (opts.saleWindow) {
     // The caller passes the time the page is built: the clock is read where the page is, not here.

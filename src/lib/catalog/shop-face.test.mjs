@@ -24,6 +24,15 @@ test('the notice has one title and a second line chosen by the reason', () => {
   assert.equal(notTakingLine('preview', 'SEED Kitchen Corner'), 'Ordering is switched off in preview.')
 })
 
+test('busy has its own sentence and is a known reason', () => {
+  assert.equal(notTakingLine('busy', 'SEED Kitchen Corner'), 'SEED Kitchen Corner is not taking orders right now.')
+  assert.equal(notTakingLine('busy', null), 'This shop is not taking orders right now.')
+  assert.deepEqual(readShopLive({ takingOrders: false, reason: 'busy', followers: 1, following: null }),
+    { takingOrders: false, reason: 'busy', followers: 1, following: null })
+  const live = { takingOrders: false, reason: 'busy', followers: 0, following: null }
+  assert.equal(notTakingReason({ live, baked: 'open', preview: false }), 'busy')
+})
+
 test('a limit notice with no shop name still reads as a sentence', () => {
   assert.equal(notTakingLine('limit', null), "This shop has reached today's order limit. It opens again tomorrow.")
   assert.equal(notTakingLine('limit', '   '), "This shop has reached today's order limit. It opens again tomorrow.")
@@ -129,6 +138,35 @@ test('a card of a seller\'s product says it cannot be ordered, only with the mar
   assert.ok(!('shop' in off))
   // A caller that does not say which shops are the platform's gets no key either.
   assert.ok(!('canOrder' in toCard(cardRow(), { marketplace: true, tracked: true })))
+})
+
+test('a card of a selling shop can be ordered: the caller names it beside the platform shops', () => {
+  const platformShopIds = ['house']
+  // A shop in the selling list carries no key, like the platform's own.
+  assert.ok(!('canOrder' in toCard(cardRow(), { marketplace: true, tracked: true, platformShopIds, orderableShopIds: ['seller-shop'] })))
+  // Another seller's shop is still marked.
+  assert.equal(toCard(cardRow(), { marketplace: true, tracked: true, platformShopIds, orderableShopIds: ['other'] }).canOrder, false)
+  // An empty selling list (checkout off) is exactly piece 3.
+  assert.deepEqual(
+    toCard(cardRow(), { marketplace: true, tracked: true, platformShopIds, orderableShopIds: [] }),
+    toCard(cardRow(), { marketplace: true, tracked: true, platformShopIds }),
+  )
+})
+
+test('every card caller that names the platform shops names the selling shops too', () => {
+  for (const file of [
+    'src/components/home/NewlyAddedProducts.tsx', 'src/components/home/FeaturedProducts.tsx',
+    'src/app/(shop)/deals/page.tsx', 'src/app/(shop)/page.tsx', 'src/components/shop/ProductsListing.tsx',
+    'src/components/shop/ProductView.tsx', 'src/components/shop/ShopView.tsx', 'src/lib/catalog/store-sections.ts',
+    'src/app/api/follows/products/route.ts',
+  ]) {
+    const text = src(file)
+    // A toCard call's option; the home page's own `platformShopIds: scope?.platformShopIds ?? []` field is not one.
+    const named = text.match(/platformShopIds: scope\??\.platformShopIds(?! \?\?)/g) ?? []
+    const selling = text.match(/orderableShopIds: scope\??\.sellingShopIds/g) ?? []
+    assert.ok(named.length > 0, `${file} names no platform shops`)
+    assert.equal(selling.length, named.length, `${file}: every toCard call passes scope.sellingShopIds`)
+  }
 })
 
 // ── Source: what the public pages must and must not do ───────────────────────

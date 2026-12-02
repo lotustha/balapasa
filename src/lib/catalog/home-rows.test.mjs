@@ -88,7 +88,7 @@ test('no tier and nothing private is named in the two rows', () => {
   }
 })
 
-test('the followed row does not offer add-to-cart on a seller\'s product', () => {
+test('the followed row does not offer add-to-cart on a seller\'s product unless its shop is selling', () => {
   const text = src('src/app/api/follows/products/route.ts')
-  assert.match(text, /toCard\(row, \{ marketplace: true, tracked: true, platformShopIds: scope\.platformShopIds \}\)/)
+  assert.match(text, /toCard\(row, \{ marketplace: true, tracked: true, platformShopIds: scope\.platformShopIds, orderableShopIds: scope\.sellingShopIds \}\)/)
 })

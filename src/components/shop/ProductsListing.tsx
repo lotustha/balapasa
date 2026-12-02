@@ -87,7 +87,7 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
     // whether stock is tracked, as before.
     const select = PUBLIC_CARD_SELECT
     // With the marketplace on each card also carries its shop, and whether it can be ordered.
-    const card = (row: CardRow) => toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds })
+    const card = (row: CardRow) => toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds })
 
     // The marketplace's own order: ranked, when no other sort was asked for. Everything
     // below this block is the single-seller listing, untouched.

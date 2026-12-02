@@ -129,7 +129,7 @@ test('with listings not live the house shop at its limit has no block and a sell
   assert.equal(orderRefusal(blockFor(scope, 'v1'), 'Seller'), ITEM_UNAVAILABLE)
 })
 
-test('with listings live the house shop at its limit is refused by name and a seller product is not open', () => {
+test('with listings live the house shop at its limit is refused by name and a seller product is not open while checkout is not live', () => {
   const scope = scopeOf([house({ dailyOrderLimit: 1, ordersToday: 1 }), seller()], true)
   assert.equal(orderRefusal(blockFor(scope, 'house'), 'TrendWave'), 'TrendWave is not taking orders right now. Please remove its items and try again.')
   assert.equal(blockFor(scope, null), 'closed')
@@ -160,4 +160,37 @@ test('in legacy mode the scope is the same whatever today\'s counts are, with th
 test('with listings live the counts decide: the same shop is open at zero and closed at its limit', () => {
   assert.deepEqual(scopeOf([house({ dailyOrderLimit: 1, ordersToday: 0 })], true).orderShopIds, ['house'])
   assert.deepEqual(scopeOf([house({ dailyOrderLimit: 1, ordersToday: 1 })], true).orderShopIds, [])
+})
+
+// ── The second switch (piece 4) ──────────────────────────────────────────────
+
+test('a busy shop gives the cart the right-now sentence, not the tomorrow one', () => {
+  const sellingShop = { ...seller(), facts: facts({ selling: true, creditShort: true }) }
+  const scope = buildScope([house(), sellingShop], { live: true, now, checkout: true })
+  const block = blockFor(scope, 'v1')
+  assert.equal(block, 'closed')
+  const flag = cartFlagBlock(block, 'SEED Gadget House', scope.closed.v1)
+  assert.deepEqual(flag, { reason: 'busy', shopName: 'SEED Gadget House' })
+  assert.equal(cartNotice(flag), 'SEED Gadget House is not taking orders right now. Remove its items to check out the rest, or try again later.')
+  assert.equal(cartNotice({ reason: 'busy' }), 'This shop is not taking orders right now. Remove its items to check out the rest, or try again later.')
+  // Any other closed reason keeps the tomorrow sentence, and no reason passed is piece 3 exactly.
+  assert.deepEqual(cartFlagBlock('closed', 'TrendWave', 'limit'), { reason: 'closed', shopName: 'TrendWave' })
+  assert.deepEqual(cartFlagBlock('closed', 'TrendWave', undefined), cartFlagBlock('closed', 'TrendWave'))
+  assert.deepEqual(cartFlagBlock('not-open', 'Seller', 'busy'), { reason: 'not-open', shopName: 'Seller' })
+  // The order route's refusal is already neutral.
+  assert.equal(orderRefusal(block, 'SEED Gadget House'), 'SEED Gadget House is not taking orders right now. Please remove its items and try again.')
+})
+
+test("the product page has buy buttons for a selling shop and not for another seller's", () => {
+  const sellingShop = { ...seller(), facts: facts({ selling: true }) }
+  const other = { id: 'v2', slug: 'other', catalogBackfilledAt: null, facts: facts() }
+  const busy = { id: 'v3', slug: 'busy', catalogBackfilledAt: null, facts: facts({ selling: true, backlogFull: true }) }
+  const on = buildScope([house(), sellingShop, other, busy], { live: true, now, checkout: true })
+  assert.equal(orderingFor(blockFor(on, 'v1')), 'open')
+  assert.equal(orderingFor(blockFor(on, 'v2')), 'not-open')
+  // A busy selling shop varies by the hour: it is baked as open and its notice is a live fetch.
+  assert.equal(orderingFor(blockFor(on, 'v3')), 'open')
+  // With checkout off the selling shop is a seller's product like any other.
+  const off = buildScope([house(), sellingShop, other, busy], { live: true, now })
+  for (const id of ['v1', 'v2', 'v3']) assert.equal(orderingFor(blockFor(off, id)), 'not-open', id)
 })

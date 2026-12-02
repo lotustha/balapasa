@@ -6,6 +6,8 @@ import {
   parseShopCatalogPatch, buildScope, blockFor, canOpen, shopTaking,
   buyerKeyOf, countsOnShopDay,
 } from './shop-state.ts'
+import * as shopStateModule from './shop-state.ts'
+const { CHECKOUT_KEY, SELLING_STALE_HOURS, whySelling } = shopStateModule
 
 test('one buyer is one key, however the phone number is typed', () => {
   assert.equal(buyerKeyOf(null, '+977 9812345678'), 'phone:9812345678')
@@ -165,7 +167,7 @@ test('a paused and stale shop reports paused', () => {
 
 // ── What may be ordered ──────────────────────────────────────────────────────
 
-test('a vendor product cannot be ordered even when its shop is open and listings are live', () => {
+test('a vendor product cannot be ordered even when its shop is open and listings are live, while checkout is not live', () => {
   assert.equal(state(vendorShop(), true).state, 'open')
   assert.equal(orderBlock(vendorShop(), true, now), 'not-open')
   // A closed vendor shop is still "not open for orders yet", not "closed today".
@@ -479,7 +481,7 @@ test('a hidden shop has no public state; an open platform shop takes orders', ()
   assert.deepEqual(shopTaking(scope, 'house'), { takingOrders: true, reason: null })
 })
 
-test('an open shop of an outside seller is not taking orders for the reason not-open', () => {
+test('an open shop of an outside seller is not taking orders for the reason not-open while checkout is not live', () => {
   const scope = buildScope([house(), seller('v1')], { live: true, now })
   assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'not-open' })
 })
@@ -578,4 +580,223 @@ test('a product with no blockedAt key opens exactly as before', () => {
     assert.equal(canOpen(s, { shopId, isActive, blockedAt: null }), expected, `${shopId} ${isActive}`)
     assert.equal(canOpen(s, { shopId, isActive }), expected, `${shopId} ${isActive} without the key`)
   }
+})
+
+// ── The second switch (piece 4) ──────────────────────────────────────────────
+// Every case below is an added one, taken only while checkout is live.
+
+const NEW_FACTS = [
+  {}, { selling: true }, { selling: true, creditShort: true }, { selling: true, backlogFull: true },
+  { selling: false, creditShort: true, backlogFull: true }, { selling: true, creditShort: true, backlogFull: true },
+]
+const selling = (id, factsOver = {}) => seller(id, { selling: true, ...factsOver })
+
+test('with checkout off every answer of shopState, orderBlock and blockFor is what it was', () => {
+  const table = []
+  for (const make of [vendorShop, platformShop]) {
+    for (const status of ['ACTIVE', 'PAUSED', 'ARCHIVED']) {
+      for (const listed of [true, false]) {
+        for (const limit of [[null, 0], [10, 10], [1, 0]]) {
+          for (const catalogSyncedAt of [null, daysAgo(10), daysAgo(1.6), daysAgo(1 / 24)]) {
+            table.push(make({ status, listed, dailyOrderLimit: limit[0], ordersToday: limit[1], catalogSyncedAt }))
+          }
+        }
+      }
+    }
+  }
+  for (const f of table) {
+    for (const live of [false, true]) {
+      const before = { state: shopState(f, live, now), block: orderBlock(f, live, now) }
+      for (const extra of NEW_FACTS) {
+        const g = { ...f, ...extra }
+        for (const checkout of [undefined, false]) {
+          assert.deepEqual(shopState(g, live, now, checkout), before.state, JSON.stringify({ g, live }))
+          assert.equal(orderBlock(g, live, now, checkout), before.block, JSON.stringify({ g, live }))
+        }
+      }
+    }
+  }
+  const shops = [house(), second({ dailyOrderLimit: 1, ordersToday: 3 }), seller('v1'), seller('v2', { status: 'PAUSED' }), seller('v3', { catalogSyncedAt: daysAgo(1.6) })]
+  for (const live of [false, true]) {
+    const plain = buildScope(shops, { live, now })
+    for (const extra of NEW_FACTS) {
+      const withFacts = shops.map(s => ({ ...s, facts: { ...s.facts, ...(s.facts.isPlatform ? {} : extra) } }))
+      for (const checkout of [undefined, false]) {
+        const scope = buildScope(withFacts, { live, now, checkout })
+        for (const s of shops) {
+          assert.equal(blockFor(scope, s.id), blockFor(plain, s.id), `${s.id} live=${live}`)
+          assert.deepEqual(shopTaking(scope, s.id), shopTaking(plain, s.id), `${s.id} live=${live}`)
+        }
+        assert.deepEqual([scope.pageShopIds, scope.listShopIds, scope.orderShopIds, scope.closed], [plain.pageShopIds, plain.listShopIds, plain.orderShopIds, plain.closed])
+        assert.equal(scope.checkout, false)
+        assert.deepEqual([scope.sellingShopIds, scope.vendorOrderShopIds], [[], []])
+      }
+    }
+  }
+})
+
+test('a selling shop with credit is open and may be ordered from when checkout is live', () => {
+  const f = vendorShop({ selling: true, creditShort: false, backlogFull: false })
+  assert.deepEqual(shopState(f, true, now, true), { state: 'open', reason: null })
+  assert.equal(orderBlock(f, true, now, true), null)
+  const scope = buildScope([house(), selling('v1')], { live: true, now, checkout: true })
+  assert.equal(scope.checkout, true)
+  assert.deepEqual(scope.sellingShopIds, ['v1'])
+  assert.deepEqual(scope.vendorOrderShopIds, ['v1'])
+  assert.equal(blockFor(scope, 'v1'), null)
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: true, reason: null })
+})
+
+test('a seller shop that has not started selling stays not-open when checkout is live', () => {
+  for (const f of [vendorShop(), vendorShop({ selling: false })]) {
+    assert.deepEqual(shopState(f, true, now, true), { state: 'open', reason: null })
+    assert.equal(orderBlock(f, true, now, true), 'not-open')
+  }
+  // Not selling, short of credit: still not-open, never busy.
+  assert.deepEqual(shopState(vendorShop({ creditShort: true }), true, now, true), { state: 'open', reason: null })
+  const scope = buildScope([house(), seller('v1'), seller('v2', { creditShort: true })], { live: true, now, checkout: true })
+  assert.deepEqual(scope.sellingShopIds, [])
+  assert.equal(blockFor(scope, 'v1'), 'not-open')
+  assert.deepEqual(shopTaking(scope, 'v2'), { takingOrders: false, reason: 'not-open' })
+})
+
+test('a selling shop short of credit is closed as busy', () => {
+  const f = vendorShop({ selling: true, creditShort: true })
+  assert.deepEqual(shopState(f, true, now, true), { state: 'closed', reason: 'busy' })
+  assert.equal(orderBlock(f, true, now, true), 'closed')
+  const scope = buildScope([house(), selling('v1', { creditShort: true })], { live: true, now, checkout: true })
+  assert.deepEqual(scope.sellingShopIds, ['v1'])
+  assert.deepEqual(scope.vendorOrderShopIds, [])
+  assert.deepEqual(scope.listShopIds, ['house'])
+  assert.deepEqual(scope.closed, { v1: 'busy' })
+  assert.equal(blockFor(scope, 'v1'), 'closed')
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'busy' })
+})
+
+test('a selling shop with a full backlog is closed as busy', () => {
+  assert.deepEqual(shopState(vendorShop({ selling: true, backlogFull: true }), true, now, true), { state: 'closed', reason: 'busy' })
+  assert.equal(orderBlock(vendorShop({ selling: true, backlogFull: true }), true, now, true), 'closed')
+})
+
+test('a shop at its limit and short of credit reports limit', () => {
+  const f = vendorShop({ selling: true, creditShort: true, backlogFull: true, dailyOrderLimit: 10, ordersToday: 10 })
+  assert.deepEqual(shopState(f, true, now, true), { state: 'closed', reason: 'limit' })
+  // The order of reasons is limit, paused, stale, busy.
+  assert.deepEqual(shopState({ ...f, dailyOrderLimit: null }, true, now, true), { state: 'closed', reason: 'busy' })
+  assert.deepEqual(shopState({ ...f, dailyOrderLimit: null, status: 'PAUSED' }, true, now, true), { state: 'closed', reason: 'paused' })
+  assert.deepEqual(shopState({ ...f, dailyOrderLimit: null, catalogSyncedAt: daysAgo(2) }, true, now, true), { state: 'closed', reason: 'stale' })
+})
+
+test('the platform shop is never busy', () => {
+  for (const over of [{ selling: true, creditShort: true }, { selling: true, backlogFull: true }, { creditShort: true, backlogFull: true }]) {
+    assert.deepEqual(shopState(platformShop(over), true, now, true), { state: 'open', reason: null })
+    assert.equal(orderBlock(platformShop(over), true, now, true), null)
+  }
+  const scope = buildScope([house({ selling: true, creditShort: true })], { live: true, now, checkout: true })
+  assert.deepEqual(scope.orderShopIds, ['house'])
+  assert.deepEqual(scope.sellingShopIds, [])
+  assert.equal(blockFor(scope, 'house'), null)
+  assert.equal(blockFor(scope, null), null)
+})
+
+test('checkout live without listings live changes nothing', () => {
+  const shops = [house(), selling('v1'), selling('v2', { creditShort: true })]
+  const off = buildScope(shops, { live: false, now })
+  const on = buildScope(shops, { live: false, now, checkout: true })
+  assert.equal(on.checkout, false)
+  assert.deepEqual(on, off)
+  assert.deepEqual([on.sellingShopIds, on.vendorOrderShopIds], [[], []])
+  for (const s of shops) {
+    assert.deepEqual(shopState(s.facts, false, now, true), shopState(s.facts, false, now))
+    assert.equal(orderBlock(s.facts, false, now, true), orderBlock(s.facts, false, now))
+  }
+})
+
+test('legacy mode ignores the checkout switch', () => {
+  const shops = [house({}, { catalogBackfilledAt: null }), selling('v1')]
+  const scope = buildScope(shops, { live: true, now, checkout: true, forceLive: true })
+  assert.equal(scope.legacy, true)
+  assert.equal(scope.checkout, false)
+  assert.deepEqual([scope.sellingShopIds, scope.vendorOrderShopIds], [[], []])
+  assert.equal(blockFor(scope, 'v1'), 'hidden')
+  const none = buildScope([selling('v1')], { live: true, now, checkout: true })
+  assert.equal(none.checkout, false)
+  assert.deepEqual(none.sellingShopIds, [])
+})
+
+test('orderShopIds holds platform shops only, whatever the switches', () => {
+  const shops = [house(), second(), selling('v1'), selling('v2', { creditShort: true }), seller('v3')]
+  for (const live of [false, true]) {
+    for (const checkout of [undefined, false, true]) {
+      const scope = buildScope(shops, { live, now, checkout })
+      for (const id of scope.orderShopIds) assert.ok(scope.platformShopIds.includes(id), `${id} live=${live} checkout=${checkout}`)
+    }
+  }
+  assert.deepEqual(buildScope(shops, { live: true, now, checkout: true }).orderShopIds.sort(), ['bala', 'house'])
+})
+
+test('a preview shop is in neither selling list', () => {
+  const shops = [house(), selling('v1'), selling('v2', { listed: false })]
+  const scope = buildScope(shops, { live: true, now, checkout: true, forceLive: true, alsoVisible: ['v2'] })
+  assert.ok(scope.pageShopIds.includes('v2'))
+  assert.deepEqual(scope.sellingShopIds, ['v1'])
+  assert.deepEqual(scope.vendorOrderShopIds, ['v1'])
+  assert.equal(blockFor(scope, 'v2'), 'not-open')
+  assert.deepEqual(shopTaking(scope, 'v2'), { takingOrders: false, reason: 'not-open' })
+})
+
+test("the scope's answer for each shop agrees with orderBlock, with checkout on", () => {
+  const shops = [
+    house(), second({ dailyOrderLimit: 1, ordersToday: 3 }), { ...second({ selling: true, creditShort: true }), id: 'h2', slug: 'h2' },
+    seller('v1'), selling('v2'), selling('v3', { creditShort: true }), selling('v4', { backlogFull: true }),
+    selling('v5', { status: 'PAUSED' }), selling('v6', { catalogSyncedAt: daysAgo(2) }), selling('v7', { listed: false }),
+    selling('v8', { dailyOrderLimit: 2, ordersToday: 2 }), selling('v9', { banned: true }), seller('v10', { creditShort: true }),
+  ]
+  for (const live of [false, true]) {
+    const scope = buildScope(shops, { live, now, checkout: true })
+    for (const s of shops) {
+      assert.equal(blockFor(scope, s.id), orderBlock(s.facts, live, now, live), `${s.id} live=${live}`)
+      const taking = shopTaking(scope, s.id)
+      assert.equal(taking === null, blockFor(scope, s.id) === 'hidden', `${s.id} live=${live}`)
+      if (taking) assert.equal(taking.takingOrders, blockFor(scope, s.id) === null, `${s.id} live=${live}`)
+    }
+  }
+})
+
+test('whySelling names credit before backlog', () => {
+  assert.equal(whySelling(vendorShop({ selling: true, creditShort: true, backlogFull: true })), 'credit')
+  assert.equal(whySelling(vendorShop({ selling: true, creditShort: true })), 'credit')
+  assert.equal(whySelling(vendorShop({ selling: true, backlogFull: true })), 'backlog')
+  assert.equal(whySelling(vendorShop({ selling: true })), null)
+  assert.equal(whySelling(vendorShop()), null)
+})
+
+test('a selling shop copied 37 hours ago is stale when checkout is live and not when it is off', () => {
+  assert.equal(SELLING_STALE_HOURS, 36)
+  const f = vendorShop({ selling: true, catalogSyncedAt: new Date(now.getTime() - 37 * 3_600_000) })
+  assert.deepEqual(shopState(f, true, now, true), { state: 'closed', reason: 'stale' })
+  assert.equal(orderBlock(f, true, now, true), 'closed')
+  assert.deepEqual(shopState(f, true, now, false), { state: 'open', reason: null })
+  assert.deepEqual(shopState(f, true, now), { state: 'open', reason: null })
+  // 35 hours is fresh either way.
+  const fresh = { ...f, catalogSyncedAt: new Date(now.getTime() - 35 * 3_600_000) }
+  assert.deepEqual(shopState(fresh, true, now, true), { state: 'open', reason: null })
+})
+
+test("a seller shop that is not selling keeps piece 3's three days", () => {
+  const f = vendorShop({ catalogSyncedAt: daysAgo(2) })
+  assert.deepEqual(shopState(f, true, now, true), { state: 'open', reason: null })
+  assert.deepEqual(shopState({ ...f, catalogSyncedAt: daysAgo(4) }, true, now, true), { state: 'closed', reason: 'stale' })
+})
+
+test('a platform shop with no credit facts is never short', () => {
+  assert.deepEqual(shopState(platformShop(), true, now, true), { state: 'open', reason: null })
+  assert.equal(orderBlock(platformShop(), true, now, true), null)
+  assert.equal(whySelling(platformShop()), null)
+  // And never stale by the 36 hours: it is not a selling shop.
+  assert.deepEqual(shopState(platformShop({ selling: true, catalogSyncedAt: daysAgo(10) }), true, now, true), { state: 'open', reason: null })
+})
+
+test('the second switch has its exact name', () => {
+  assert.equal(CHECKOUT_KEY, 'VENDOR_CHECKOUT_LIVE')
 })

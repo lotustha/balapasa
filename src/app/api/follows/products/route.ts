@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
       where: { id: { in: ids }, isActive: true, AND: listWhere(scope) },
       select: PUBLIC_CARD_SELECT,
     })
-    const products = inOrderOf(ids, rows).map(row => toCard(row, { marketplace: true, tracked: true, platformShopIds: scope.platformShopIds }))
+    const products = inOrderOf(ids, rows).map(row => toCard(row, { marketplace: true, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds }))
     return Response.json({ products }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch {
     return Response.json({ error: 'Could not read products from your followed shops' }, { status: 500 })

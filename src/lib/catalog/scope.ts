@@ -5,9 +5,10 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import {
-  LIVE_KEY, buildScope, canOpen, nepalDay,
+  CHECKOUT_KEY, LIVE_KEY, buildScope, canOpen, nepalDay,
   type ScopeShop, type ShopFacts, type ShopScope,
 } from '@/lib/catalog/shop-state'
+import { SELLING_KEYS, parseSellingSettings } from '@/lib/vendor-orders/selling-settings'
 
 // The per-request scope: which shops are visible, listable and orderable right now, and
 // the filter every public product query takes from it. The rules are in shop-state.ts;
@@ -29,6 +30,8 @@ interface ShopRow {
   banned: boolean
 }
 
+interface SellingRow { shop_id: string; selling: boolean; credit_short: boolean; backlog_full: boolean }
+
 /**
  * Loads the scope, uncached. Two queries: every shop that can matter with its vendor, and
  * the setting; and a third, today's counts, only when listings are live (or the preview
@@ -37,6 +40,11 @@ interface ShopRow {
  * switch off does not depend on the day table at all. When the counts are needed and cannot
  * be read, the error propagates like any other here. The admin preview passes `forceLive`
  * and `alsoVisible`; everything public uses getShopScope().
+ *
+ * The second switch is read in the same query as the first, with the credit floor. Only when
+ * both switches are on does one more query run: the selling facts of the sellers' shops. With
+ * checkout off, or listings off (the preview's forced listings included), not one extra query
+ * runs and no selling fact is set, so every answer is piece 3's.
  */
 export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: string[] } = {}): Promise<ShopScope> {
   const now = new Date()
@@ -56,10 +64,15 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
        WHERE s.status <> 'ARCHIVED' OR s.slug = 'trendwave' OR v.is_platform
        ORDER BY s.created_at, s.id
     `,
-    prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${LIVE_KEY}`,
+    prisma.$queryRaw<{ key: string; value: string }[]>`
+      SELECT key, value FROM app_settings WHERE key IN (${LIVE_KEY}, ${CHECKOUT_KEY}, ${SELLING_KEYS.floorRs})
+    `,
   ])
 
-  const live = setting[0]?.value === 'true'
+  const settings: Record<string, string> = {}
+  for (const s of setting) settings[s.key] = s.value
+  const live = settings[LIVE_KEY] === 'true'
+  const checkout = live && settings[CHECKOUT_KEY] === 'true'
   const today = new Map<string, number>()
   if (live || opts.forceLive === true) {
     const counts = await prisma.$queryRaw<{ shop_id: string; orders: number }[]>`
@@ -69,6 +82,28 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
        GROUP BY shop_id
     `
     for (const c of counts) today.set(c.shop_id, Number(c.orders) || 0)
+  }
+
+  // Only with both switches on: whether each seller's shop is selling, whether its vendor's
+  // available credit is at or below the floor (no account row is short), and whether its
+  // unaccepted orders have reached its daily limit (no limit: never full).
+  const sellingFacts = new Map<string, Pick<ShopFacts, 'selling' | 'creditShort' | 'backlogFull'>>()
+  if (checkout) {
+    const floorPaisa = parseSellingSettings({ [SELLING_KEYS.floorRs]: settings[SELLING_KEYS.floorRs] }).floorRs * 100
+    const selling = await prisma.$queryRaw<SellingRow[]>`
+      SELECT s.id AS shop_id,
+             (s.selling_since IS NOT NULL) AS selling,
+             (COALESCE(a.balance_paisa - a.held_paisa, 0) <= ${floorPaisa}) AS credit_short,
+             (s.selling_since IS NOT NULL AND s.daily_order_limit IS NOT NULL
+               AND (SELECT COUNT(*) FROM orders o WHERE o.shop_id = s.id AND o.status = 'PENDING') >= s.daily_order_limit) AS backlog_full
+        FROM shops s
+        JOIN vendors v ON v.id = s.vendor_id
+        LEFT JOIN vendor_credit_accounts a ON a.vendor_id = v.id
+       WHERE NOT v.is_platform AND s.status <> 'ARCHIVED'
+    `
+    for (const r of selling) {
+      sellingFacts.set(r.shop_id, { selling: r.selling === true, creditShort: r.credit_short === true, backlogFull: r.backlog_full === true })
+    }
   }
 
   const shops: ScopeShop[] = rows.map(r => ({
@@ -84,12 +119,14 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
       ordersToday: today.get(r.id) ?? 0,
       catalogSyncedAt: r.catalog_synced_at,
       banned: r.banned,
+      ...sellingFacts.get(r.id),
     },
   }))
 
   return buildScope(shops, {
     live,
     now,
+    checkout,
     forceLive: opts.forceLive,
     alsoVisible: opts.alsoVisible,
   })

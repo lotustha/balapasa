@@ -5,7 +5,7 @@
 // ── The closed notice ────────────────────────────────────────────────────────
 
 /** Why the buy buttons are not there. `preview` is the admin's preview, which never sells. */
-export type NotTakingReason = 'limit' | 'paused' | 'stale' | 'not-open' | 'preview'
+export type NotTakingReason = 'limit' | 'paused' | 'stale' | 'busy' | 'not-open' | 'preview'
 
 export const NOT_TAKING_TITLE = 'Not taking orders right now'
 /** The tag on a saved product whose shop is closed (the wishlist). */
@@ -19,6 +19,8 @@ export function notTakingLine(reason: NotTakingReason, shopName: string | null |
     case 'limit':   return `${shopLabel(shopName)} has reached today's order limit. It opens again tomorrow.`
     case 'paused':  return 'This shop is taking a break.'
     case 'stale':   return "This shop's listings are being updated."
+    // Never "out of credit" or "too many orders": the public is not told which.
+    case 'busy':    return `${shopLabel(shopName)} is not taking orders right now.`
     case 'preview': return 'Ordering is switched off in preview.'
     default:        return 'Ordering from this shop has not opened yet.'
   }
@@ -33,7 +35,7 @@ export interface ShopLive {
   following: boolean | null
 }
 
-const KNOWN_REASONS = ['limit', 'paused', 'stale', 'not-open'] as const
+const KNOWN_REASONS = ['limit', 'paused', 'stale', 'busy', 'not-open'] as const
 
 /** The state route's answer, or null for anything that is not one (an error body, a 404). */
 export function readShopLive(raw: unknown): ShopLive | null {

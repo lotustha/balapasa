@@ -3,6 +3,8 @@
 // passed in, so node --test can run it and the legacy mode is tested like the rest.
 
 export const LIVE_KEY = 'VENDOR_LISTINGS_LIVE'
+/** The second switch (piece 4): selling shops take orders. Dead while listings are not live. */
+export const CHECKOUT_KEY = 'VENDOR_CHECKOUT_LIVE'
 
 /** The platform vendor's shop that owns the website's own catalog (and every product with no shop). */
 const HOUSE_SHOP_SLUG = 'trendwave'
@@ -14,11 +16,13 @@ export const TIER_LABELS: Record<ShopTier, string> = {
 }
 
 export type ShopState = 'open' | 'closed' | 'hidden'
-export type ClosedReason = 'limit' | 'paused' | 'stale'
+export type ClosedReason = 'limit' | 'paused' | 'stale' | 'busy'
 export type OrderBlock = 'hidden' | 'not-open' | 'closed'
 
 /** A vendor shop whose last good catalog copy is older than this is closed as `stale`. */
 export const STALE_AFTER_DAYS = 3
+/** A selling shop's copy goes stale sooner, while checkout is live: the shop answers for what it sells. */
+export const SELLING_STALE_HOURS = 36
 /** One buyer counts at most this many times per shop per day. */
 export const BUYER_DAILY_CAP = 2
 
@@ -33,6 +37,13 @@ export interface ShopFacts {
   catalogSyncedAt: Date | null
   /** The shop or its seller is banned by the admin (shops.banned_at or vendors.banned_at). Missing is not banned. */
   banned?: boolean
+  // Piece 4. Loaded only for a vendor shop and only while checkout is live; missing is false.
+  /** The owner pressed "Start selling" (shops.selling_since is set). */
+  selling?: boolean
+  /** The vendor's available credit is not above the floor (no account is short). */
+  creditShort?: boolean
+  /** The shop's unaccepted orders have reached its daily limit. */
+  backlogFull?: boolean
 }
 
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60_000
@@ -48,19 +59,40 @@ export function isOverLimit(limit: number | null, ordersToday: number): boolean 
   return limit !== null && ordersToday >= limit
 }
 
-/** Never for a platform shop. Otherwise: no good copy yet, or one older than STALE_AFTER_DAYS. */
-export function isStale(shop: ShopFacts, now: Date): boolean {
+/** A seller's shop that takes orders: checkout is live and its owner started selling. Never a platform shop. */
+function isSelling(shop: ShopFacts, checkout: boolean | undefined): boolean {
+  return checkout === true && !shop.isPlatform && shop.selling === true
+}
+
+/**
+ * Never for a platform shop. Otherwise: no good copy yet, or one older than STALE_AFTER_DAYS;
+ * for a selling shop while checkout is live, older than SELLING_STALE_HOURS.
+ */
+export function isStale(shop: ShopFacts, now: Date, checkout?: boolean): boolean {
   if (shop.isPlatform) return false
   if (!shop.catalogSyncedAt) return true
-  return now.getTime() - shop.catalogSyncedAt.getTime() > STALE_AFTER_DAYS * DAY_MS
+  const limit = isSelling(shop, checkout) ? SELLING_STALE_HOURS * 3_600_000 : STALE_AFTER_DAYS * DAY_MS
+  return now.getTime() - shop.catalogSyncedAt.getTime() > limit
+}
+
+/**
+ * Why a selling shop is closed as `busy`, for the vendor panel and the admin only: the
+ * public never learns which. Credit comes first. Null for any shop that is not selling.
+ */
+export function whySelling(facts: ShopFacts): 'credit' | 'backlog' | null {
+  if (facts.isPlatform || facts.selling !== true) return null
+  if (facts.creditShort === true) return 'credit'
+  if (facts.backlogFull === true) return 'backlog'
+  return null
 }
 
 /**
  * The one rule for a shop's public state. `closed` is returned only while listings are
  * live: the platform's own shop is not closed by its limit before other sellers are
- * visible, and every other shop is hidden until then.
+ * visible, and every other shop is hidden until then. `checkout` adds the selling cases
+ * (the 36 hours, `busy`); without it every answer is piece 3's.
  */
-export function shopState(shop: ShopFacts, live: boolean, now: Date): { state: ShopState; reason: ClosedReason | null } {
+export function shopState(shop: ShopFacts, live: boolean, now: Date, checkout?: boolean): { state: ShopState; reason: ClosedReason | null } {
   if (shop.banned) return { state: 'hidden', reason: null }
   if (shop.status === 'ARCHIVED' || shop.vendorStatus !== 'ACTIVE' || !shop.listed || (!shop.isPlatform && !live)) {
     return { state: 'hidden', reason: null }
@@ -68,15 +100,19 @@ export function shopState(shop: ShopFacts, live: boolean, now: Date): { state: S
   if (shop.isPlatform && !live) return { state: 'open', reason: null }
   if (isOverLimit(shop.dailyOrderLimit, shop.ordersToday)) return { state: 'closed', reason: 'limit' }
   if (shop.status === 'PAUSED' && !shop.isPlatform) return { state: 'closed', reason: 'paused' }
-  if (isStale(shop, now)) return { state: 'closed', reason: 'stale' }
+  if (isStale(shop, now, checkout)) return { state: 'closed', reason: 'stale' }
+  if (isSelling(shop, checkout) && (shop.creditShort === true || shop.backlogFull === true)) return { state: 'closed', reason: 'busy' }
   return { state: 'open', reason: null }
 }
 
-/** Why a product of this shop may not be ordered, or null when it may. Piece 4 changes this one rule. */
-export function orderBlock(shop: ShopFacts, live: boolean, now: Date): OrderBlock | null {
-  const { state } = shopState(shop, live, now)
+/**
+ * Why a product of this shop may not be ordered, or null when it may. A seller's shop may be
+ * ordered from only while checkout is live and it is selling; until then it is `not-open`.
+ */
+export function orderBlock(shop: ShopFacts, live: boolean, now: Date, checkout?: boolean): OrderBlock | null {
+  const { state } = shopState(shop, live, now, checkout)
   if (state === 'hidden') return 'hidden'
-  if (!shop.isPlatform) return 'not-open'
+  if (!shop.isPlatform && !isSelling(shop, checkout)) return 'not-open'
   if (state === 'closed') return 'closed'
   return null
 }
@@ -287,9 +323,15 @@ export interface ShopScope {
   pageShopIds: string[]
   /** Open only. */
   listShopIds: string[]
-  /** Platform shops that are open. */
+  /** Platform shops that are open. Never a seller's, whatever the switches: the feed and the staff tools read it. */
   orderShopIds: string[]
   platformShopIds: string[]
+  /** The second switch, and always false in legacy mode or while listings are not live. */
+  checkout: boolean
+  /** Visible sellers' shops that are selling, open or closed; empty while checkout is not live. */
+  sellingShopIds: string[]
+  /** Those of sellingShopIds that are open: a seller order may be placed with them. */
+  vendorOrderShopIds: string[]
   /** What a product with no shop gets: the house shop's answers; all true in legacy mode. */
   noShop: { visible: boolean; listable: boolean; orderable: boolean }
   closed: Record<string, ClosedReason>
@@ -303,7 +345,7 @@ export interface ShopScope {
  */
 export function buildScope(
   shops: ScopeShop[],
-  opts: { live: boolean; now: Date; forceLive?: boolean; alsoVisible?: string[] },
+  opts: { live: boolean; now: Date; checkout?: boolean; forceLive?: boolean; alsoVisible?: string[] },
 ): ShopScope {
   const house = shops.find(s => s.slug === HOUSE_SHOP_SLUG && s.facts.isPlatform) ?? null
   const platformShopIds = shops.filter(s => s.facts.isPlatform).map(s => s.id)
@@ -320,6 +362,9 @@ export function buildScope(
       listShopIds: [...only],
       orderShopIds: [...only],
       platformShopIds,
+      checkout: false,
+      sellingShopIds: [],
+      vendorOrderShopIds: [],
       noShop: { visible: true, listable: true, orderable: true },
       closed: {},
       facts,
@@ -327,23 +372,29 @@ export function buildScope(
   }
 
   const marketplace = opts.live || opts.forceLive === true
+  const checkout = opts.checkout === true && marketplace
   const pageShopIds: string[] = []
   const listShopIds: string[] = []
   const orderShopIds: string[] = []
+  const sellingShopIds: string[] = []
+  const vendorOrderShopIds: string[] = []
   const closed: Record<string, ClosedReason> = {}
   let houseState: ShopState = 'hidden'
 
   for (const s of shops) {
-    const { state, reason } = shopState(s.facts, marketplace, opts.now)
+    const { state, reason } = shopState(s.facts, marketplace, opts.now, checkout)
     if (s.id === house.id) houseState = state
     if (state === 'hidden') continue
     pageShopIds.push(s.id)
+    const selling = isSelling(s.facts, checkout)
+    if (selling) sellingShopIds.push(s.id)
     if (state === 'closed') {
       if (reason) closed[s.id] = reason
       continue
     }
     listShopIds.push(s.id)
     if (s.facts.isPlatform) orderShopIds.push(s.id)
+    else if (selling) vendorOrderShopIds.push(s.id)
   }
 
   // The admin preview may open one shop that is not public yet. It is added to the visible
@@ -361,6 +412,9 @@ export function buildScope(
     listShopIds,
     orderShopIds,
     platformShopIds,
+    checkout,
+    sellingShopIds,
+    vendorOrderShopIds,
     noShop: { visible: houseState !== 'hidden', listable: houseState === 'open', orderable: houseState === 'open' },
     closed,
     facts,
@@ -378,7 +432,11 @@ export function blockFor(scope: ShopScope, shopId: string | null): OrderBlock | 
     return null
   }
   if (!scope.pageShopIds.includes(shopId)) return 'hidden'
-  if (!scope.platformShopIds.includes(shopId)) return 'not-open'
+  if (!scope.platformShopIds.includes(shopId)) {
+    // A seller's shop: only a selling one, while checkout is live (the list is empty otherwise).
+    if (!scope.sellingShopIds.includes(shopId)) return 'not-open'
+    return scope.closed[shopId] ? 'closed' : null
+  }
   if (!scope.orderShopIds.includes(shopId)) return 'closed'
   return null
 }
@@ -450,9 +508,12 @@ export function orderRefusal(block: OrderBlock | null, shopName: string | null |
 export function cartFlagBlock(
   block: OrderBlock | null,
   shopName: string | null | undefined,
-): { reason: 'not-open' | 'closed'; shopName: string } | null {
+  closedReason?: ClosedReason,
+): { reason: 'not-open' | 'closed' | 'busy'; shopName: string } | null {
   if (block !== 'closed' && block !== 'not-open') return null
-  return { reason: block, shopName: shopName && shopName.trim() ? shopName.trim() : '' }
+  // A busy shop (only while checkout is live) has no "tomorrow": it gets its own reason.
+  const reason = block === 'closed' && closedReason === 'busy' ? 'busy' : block
+  return { reason, shopName: shopName && shopName.trim() ? shopName.trim() : '' }
 }
 
 /**
@@ -464,6 +525,10 @@ export function cartNotice(v: { reason?: unknown; shopName?: unknown } | null | 
   if (v.reason === 'closed') {
     const name = typeof v.shopName === 'string' ? v.shopName : null
     return `${shopLabel(name)} is not taking orders today. Keep it in your cart for tomorrow, or remove it to check out the rest.`
+  }
+  if (v.reason === 'busy') {
+    const name = typeof v.shopName === 'string' ? v.shopName : null
+    return `${shopLabel(name)} is not taking orders right now. Remove its items to check out the rest, or try again later.`
   }
   if (v.reason === 'not-open') return ORDERING_NOT_OPEN
   return null

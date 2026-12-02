@@ -8,7 +8,8 @@ import { invalidatePaymentConfigCache } from '@/lib/payment'
 import { invalidateEnabledPaymentMethodsCache } from '@/lib/payment-methods-server'
 import { invalidateReturnWindowCache } from '@/lib/return-eligibility'
 import { invalidateFcmConfigCache } from '@/lib/push'
-import { LIVE_KEY, isLiveValue } from '@/lib/catalog/shop-state'
+import { CHECKOUT_KEY, LIVE_KEY, isLiveValue } from '@/lib/catalog/shop-state'
+import { isRefusedSettingKey } from '@/lib/vendor-orders/selling-settings'
 import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 import { themeKeysIn } from '@/lib/theme/active'
 
@@ -43,9 +44,11 @@ const PUBLIC_SITE_KEYS = new Set([
   'GA_MEASUREMENT_ID', 'CUSTOM_HEAD_CODE',
   // Other sellers' listings on or off: every list, product page and the home page follow
   LIVE_KEY,
+  // Selling shops' buy buttons on or off: the product page bakes in whether it has them
+  CHECKOUT_KEY,
 ])
 
-const ADMIN_ONLY_KEYS = ['MAINTENANCE_JSON', 'DARAZ_CONTROL_JSON', LIVE_KEY]
+const ADMIN_ONLY_KEYS = ['MAINTENANCE_JSON', 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKOUT_KEY]
 
 function mask(key: string, value: string) {
   if (!SECRET_KEYS.has(key)) return value
@@ -84,6 +87,13 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: `${themeKeys.join(', ')} is saved through /api/admin/theme` }, { status: 400 })
     }
 
+    // The selling settings (commission, credit levels, deadlines, top-up instructions, the
+    // tick's stamp) have one writer, the admin-only selling route, which validates them and
+    // keeps their history. Refused here for every role, and nothing else in the body is saved.
+    if (Object.keys(body).some(isRefusedSettingKey)) {
+      return Response.json({ error: 'Change this under Vendors.' }, { status: 400 })
+    }
+
     // Closing the store or pausing orders is an owner decision.
     if (ADMIN_ONLY_KEYS.some(k => k in body) && guard.user.role !== 'ADMIN') {
       return Response.json({ error: 'Forbidden' }, { status: 403 })
@@ -92,6 +102,9 @@ export async function POST(req: NextRequest) {
     // The live switch has two values. Anything else would read as "off" while looking saved.
     if (LIVE_KEY in body && !isLiveValue(body[LIVE_KEY])) {
       return Response.json({ error: `${LIVE_KEY} must be 'true' or 'false'` }, { status: 400 })
+    }
+    if (CHECKOUT_KEY in body && !isLiveValue(body[CHECKOUT_KEY])) {
+      return Response.json({ error: `${CHECKOUT_KEY} must be 'true' or 'false'` }, { status: 400 })
     }
 
     const entries = Object.entries(body).filter(

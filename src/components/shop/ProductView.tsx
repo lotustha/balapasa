@@ -77,12 +77,12 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
   // The arrangement the layout asks for. Read here only to know whether the Marketplace extras
   // are wanted; the JSON-LD and metadata below do not depend on it.
   const market = (await getActiveTheme()).theme.shell === 'marketplace'
-  const card = (row: CardRow) => toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds })
+  const card = (row: CardRow) => toCard(row, { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds })
 
   // The three related rows are read with the card select and sent as the slim product they
   // always were (no stock, no flags): the same nine fields.
   const slim = (rows: CardRow[]): ClientSlimProduct[] => rows.map(row => {
-    const c = toCard(row, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds })
+    const c = toCard(row, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds })
     return {
       id: c.id, name: c.name, slug: c.slug, price: c.price, salePrice: c.salePrice ?? null,
       rating: c.rating, reviewCount: c.reviewCount, images: c.images, brand: c.brand,

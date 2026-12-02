@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     // ordered (a shop closed for the day, a seller's shop): the four other keys never change type.
     const validity: Record<string, {
       active: boolean; stock: number; trackInventory: boolean; name: string
-      reason?: 'not-open' | 'closed'; shopName?: string
+      reason?: 'not-open' | 'closed' | 'busy'; shopName?: string
     }> = {}
     for (const r of rows) {
       flags[r.id]    = !!r.freeDelivery
@@ -54,7 +54,8 @@ export async function POST(req: NextRequest) {
       validity[r.id].active = false
       if (block === 'hidden') continue
       if (!names.has(r.shopId)) names.set(r.shopId, await shopNameFor(scope, r.shopId))
-      Object.assign(validity[r.id], cartFlagBlock(block, names.get(r.shopId)))
+      // A busy seller's shop (only while checkout is live) gets its own reason; nothing else changes.
+      Object.assign(validity[r.id], cartFlagBlock(block, names.get(r.shopId), r.shopId ? scope.closed[r.shopId] : undefined))
     }
     // ids the lookup couldn't find at all = deleted between add-to-cart and now
     for (const id of ids) {

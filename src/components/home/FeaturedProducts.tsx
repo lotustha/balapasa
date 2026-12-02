@@ -112,7 +112,7 @@ export default async function FeaturedProducts() {
           {products.map((p, i) => (
             <div key={p.id} className="animate-fade-in-up" style={{ animationDelay: `${Math.min(i * 0.05, 0.3)}s` }}>
               {/* As before: every card here reads as featured, and is not told whether stock is tracked. */}
-              <ProductCard product={{ ...toCard(p, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds }), isFeatured: true }} />
+              <ProductCard product={{ ...toCard(p, { marketplace: scope.marketplace, tracked: false, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds }), isFeatured: true }} />
             </div>
           ))}
         </div>

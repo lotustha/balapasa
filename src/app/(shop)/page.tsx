@@ -49,7 +49,7 @@ async function marketHomeData(settings: SiteSettings): Promise<MarketHomeData> {
   const now = new Date()
   const marketplace = scope?.marketplace === true
   const card = (row: CardRow) => toCard(row, {
-    marketplace, tracked: true, platformShopIds: scope?.platformShopIds, saleWindow: true, now,
+    marketplace, tracked: true, platformShopIds: scope?.platformShopIds, orderableShopIds: scope?.sellingShopIds, saleWindow: true, now,
   })
   const none = <T,>(fallback: T) => () => fallback
   const [top, chrome, deal, shops, flash, featured, trend, fresh, methods, freeRow] = await Promise.all([
