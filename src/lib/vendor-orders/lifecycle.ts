@@ -283,6 +283,19 @@ export function handOverBy(acceptedAt: Date, s: { handoverDays: number; holidays
 const DAY_MS = 86_400_000
 
 /**
+ * The hand-over timeout: twice the hand-over days the order was given at acceptance. Those days
+ * are read back from the stored deadline (the fewest working days from acceptance that reach it),
+ * so a later change to the setting moves neither the late flag nor the cancel. An order with no
+ * stored deadline uses the current setting.
+ */
+export function cancelBy(acceptedAt: Date, storedBy: Date | null, s: { handoverDays: number; holidays: string[] }, wt: WorkingTime): Date {
+  if (!storedBy) return wt.addWorkingDays(acceptedAt, 2 * s.handoverDays, s.holidays)
+  let days = 1
+  while (days < 60 && wt.addWorkingDays(acceptedAt, days, s.holidays).getTime() < storedBy.getTime()) days++
+  return wt.addWorkingDays(storedBy, days, s.holidays)
+}
+
+/**
  * What the clock says should happen to an order now, or null. The accept window and the hand-over
  * days are working time; the close days and the silent days are calendar days.
  */
@@ -300,8 +313,8 @@ export function due(
   }
   if (o.stage === 'ACCEPTED' || o.stage === 'PACKED') {
     if (!o.acceptedAt) return null
-    if (t >= wt.addWorkingDays(o.acceptedAt, 2 * s.handoverDays, s.holidays).getTime()) return 'handover-timeout'
     const by = o.handOverBy ?? handOverBy(o.acceptedAt, s, wt)
+    if (t >= cancelBy(o.acceptedAt, o.handOverBy, s, wt).getTime()) return 'handover-timeout'
     if (!o.late && t >= by.getTime()) return 'late'
     return null
   }

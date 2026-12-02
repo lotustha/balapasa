@@ -92,3 +92,14 @@ export function ratesAfter(rates: Rates, changes: RateChange[], vendorId: string
   }
   return out
 }
+
+/**
+ * What saving a rate or a dated setting does. A value other than the one in force is a change.
+ * The value in force, saved again while a change waits for its day, withdraws that change: it
+ * is the only way an admin takes a scheduled raise back before it applies. With nothing
+ * waiting it is no change at all.
+ */
+export function pendingDecision<T extends number | string | null>(submitted: T, inForce: T, hasPending: boolean): 'change' | 'withdraw' | 'same' {
+  if (submitted !== inForce) return 'change'
+  return hasPending ? 'withdraw' : 'same'
+}

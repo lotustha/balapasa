@@ -6,7 +6,7 @@ import { prismaDb, txDb } from '@/lib/pg-adapter'
 import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { sendRateChange, sendTopUpDecided, sendWithdrawalDecided } from '@/lib/vendor/emails'
 import { actOnVendorOrder, cancelOpenOrdersOfVendor } from './actions'
-import { parseBps } from './commission'
+import { parseBps, pendingDecision } from './commission'
 import { transition, type Action, type Stage } from './lifecycle'
 import { getSellingSettings, invalidateSellingSettings } from './settings'
 import {
@@ -393,6 +393,41 @@ async function supersede(tx: Tx, scope: Scope, scopeId: string | null): Promise<
   await tx.commissionChange.deleteMany({ where: { scope, scopeId, appliedAt: null } })
 }
 
+const NOTHING_WAITING = 'No change is waiting any more: it may have taken effect already. Reload to see the figure in force.'
+
+/** True when a change of this scope is waiting for its day. */
+async function hasPending(scope: Scope, scopeId: string | null): Promise<boolean> {
+  return (await prisma.commissionChange.count({ where: { scope, scopeId, appliedAt: null } })) > 0
+}
+
+/**
+ * Takes back the change of one scope still waiting for its day: the value in force stays. The
+ * waiting change it took back (for the mail), or null when the tick wrote it first.
+ */
+async function withdrawPending(scope: Scope, scopeId: string | null): Promise<{ newBps: number | null; newValue: string | null; effectiveAt: Date } | null> {
+  return prisma.$transaction(async tx => {
+    const rows = await tx.commissionChange.findMany({ where: { scope, scopeId, appliedAt: null }, orderBy: { effectiveAt: 'desc' }, take: 1, select: { newBps: true, newValue: true, effectiveAt: true } })
+    const gone = await tx.commissionChange.deleteMany({ where: { scope, scopeId, appliedAt: null } })
+    return gone.count > 0 && rows[0] ? rows[0] : null
+  }, TX_OPTIONS)
+}
+
+/** One sentence for a withdrawn change, for the mail to the sellers who were told it was coming. */
+function withdrawnText(kind: 'default' | 'vendor' | 'category' | 'floor', m: {
+  to: number | null; stays: number | null; defaultBps: number; category?: string; effectiveAt: Date
+}): string {
+  const on = `planned for ${nepalDate(m.effectiveAt)}`
+  if (kind === 'floor') return `The change of the credit level at which shops stop taking orders to ${rs((m.to ?? 0) * 100)}, ${on}, is withdrawn. It stays at ${rs((m.stays ?? 0) * 100)}.`
+  if (kind === 'vendor') {
+    const stays = m.stays == null ? 'The standard rates still apply.' : `Your own rate stays at ${pct(m.stays)}.`
+    return `The change of your commission rate ${on} is withdrawn. ${stays}`
+  }
+  const to = pct(m.to ?? m.defaultBps)
+  const stays = pct(m.stays ?? m.defaultBps)
+  if (kind === 'category') return `The change of the commission rate for ${m.category} to ${to}, ${on}, is withdrawn. It stays at ${stays}.`
+  return `The change of your commission rate to ${to}, ${on}, is withdrawn. It stays at ${stays}.`
+}
+
 async function writeSetting(tx: Tx, key: string, value: string): Promise<void> {
   await tx.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } })
 }
@@ -455,8 +490,8 @@ async function vendorsWithoutOverride(): Promise<string[]> {
  * A vendor's own rate (a percent; null or '' takes it away). Effective today, or on a later day
  * when one is given. Null for a vendor that does not exist or is the platform's.
  */
-export async function setVendorRate(vendorId: string, raw: unknown, adminId: string, effectiveOn?: string):
-  Promise<{ ok: true; effectiveAt: Date } | { error: string } | null> {
+export async function setVendorRate(vendorId: string, raw: unknown, adminId: string, effectiveOn?: string, opts: { withdrawOnly?: boolean } = {}):
+  Promise<{ ok: true; effectiveAt: Date; withdrawn?: true } | { error: string } | null> {
   const vendor = await prisma.vendor.findUnique({ where: { id: vendorId }, select: { isPlatform: true, commissionBps: true } })
   if (!vendor || vendor.isPlatform) return null
   let newBps: number | null = null
@@ -465,7 +500,17 @@ export async function setVendorRate(vendorId: string, raw: unknown, adminId: str
     if ('error' in p) return { error: p.error }
     newBps = p.bps
   }
-  if (newBps === vendor.commissionBps) return { error: 'That is already its rate.' }
+  const decision = pendingDecision(newBps, vendor.commissionBps, await hasPending('VENDOR', vendorId))
+  if (decision === 'withdraw') {
+    const gone = await withdrawPending('VENDOR', vendorId)
+    if (gone) {
+      const defaultBps = (await getSellingSettings()).commissionBps
+      void mailMany([vendorId], withdrawnText('vendor', { to: gone.newBps, stays: vendor.commissionBps, defaultBps, effectiveAt: gone.effectiveAt }))
+      return { ok: true, effectiveAt: new Date(), withdrawn: true }
+    }
+  }
+  if (opts.withdrawOnly) return { error: NOTHING_WAITING }
+  if (decision !== 'change') return { error: 'That is already its rate.' }
   const now = new Date()
   const when = effectiveAtFor(effectiveOn, now)
   if ('error' in when) return when
@@ -478,8 +523,8 @@ export async function setVendorRate(vendorId: string, raw: unknown, adminId: str
 }
 
 /** A category's rate (a percent; null or '' takes it away). Null for a category that does not exist. */
-export async function setCategoryRate(categoryId: string, raw: unknown, adminId: string, effectiveOn?: string):
-  Promise<{ ok: true; effectiveAt: Date } | { error: string } | null> {
+export async function setCategoryRate(categoryId: string, raw: unknown, adminId: string, effectiveOn?: string, opts: { withdrawOnly?: boolean } = {}):
+  Promise<{ ok: true; effectiveAt: Date; withdrawn?: true } | { error: string } | null> {
   const category = await prisma.category.findUnique({ where: { id: categoryId }, select: { name: true } })
   if (!category) return null
   const current = await prisma.categoryCommission.findUnique({ where: { categoryId }, select: { bps: true } })
@@ -490,15 +535,27 @@ export async function setCategoryRate(categoryId: string, raw: unknown, adminId:
     newBps = p.bps
   }
   const oldBps = current?.bps ?? null
-  if (newBps === oldBps) return { error: 'That is already its rate.' }
+  const affectedVendors = () => prisma.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT v.id FROM vendors v JOIN shops s ON s.vendor_id = v.id JOIN products p ON p.shop_id = s.id
+     WHERE NOT v.is_platform AND v.commission_bps IS NULL AND p.category_id = ${categoryId}`
+  const decision = pendingDecision(newBps, oldBps, await hasPending('CATEGORY', categoryId))
+  if (decision === 'withdraw') {
+    const gone = await withdrawPending('CATEGORY', categoryId)
+    if (gone) {
+      const defaultBps = (await getSellingSettings()).commissionBps
+      const text = withdrawnText('category', { to: gone.newBps, stays: oldBps, defaultBps, category: category.name, effectiveAt: gone.effectiveAt })
+      void affectedVendors().then(rows => mailMany(rows.map(a => a.id), text)).catch(e => console.warn('[vendor-admin] rate mail failed (non-fatal):', e))
+      return { ok: true, effectiveAt: new Date(), withdrawn: true }
+    }
+  }
+  if (opts.withdrawOnly) return { error: NOTHING_WAITING }
+  if (decision !== 'change') return { error: 'That is already its rate.' }
   const now = new Date()
   const when = effectiveAtFor(effectiveOn, now)
   if ('error' in when) return when
   await prisma.$transaction(tx => record(tx, { scope: 'CATEGORY', scopeId: categoryId, oldBps, newBps, effectiveAt: when.at, now: when.now, actorId: adminId }), TX_OPTIONS)
   const defaultBps = (await getSellingSettings()).commissionBps
-  const affected = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT DISTINCT v.id FROM vendors v JOIN shops s ON s.vendor_id = v.id JOIN products p ON p.shop_id = s.id
-     WHERE NOT v.is_platform AND v.commission_bps IS NULL AND p.category_id = ${categoryId}`
+  const affected = await affectedVendors()
   void mailMany(affected.map(a => a.id), changeText('category', { from: oldBps, to: newBps, defaultBps, category: category.name, effectiveAt: when.at, ahead: !when.now }))
   return { ok: true, effectiveAt: when.at }
 }
@@ -523,7 +580,7 @@ function currentValues(stored: Record<string, string>): Record<string, string> {
  * commission_changes row with the admin. The default rate and the floor take the "takes effect
  * on" day (a day ahead is only recorded; the tick writes it); every other setting applies now.
  */
-export async function saveSellingSettings(raw: unknown, adminId: string, effectiveOn?: string): Promise<{ ok: true; changed: number } | { error: string }> {
+export async function saveSellingSettings(raw: unknown, adminId: string, effectiveOn?: string, opts: { withdrawOnly?: boolean } = {}): Promise<{ ok: true; changed: number } | { error: string }> {
   const stored = await storedSettings()
   const current = parseSellingSettings(stored)
   const checked = validateSellingPatch(raw, current)
@@ -532,10 +589,38 @@ export async function saveSellingSettings(raw: unknown, adminId: string, effecti
   const datable = new Set([SELLING_KEYS.commissionBps, SELLING_KEYS.floorRs])
   const before = currentValues(stored)
   const changed = Object.entries(checked.values).filter(([key, value]) => before[key] !== value)
-  if (!changed.length) return { ok: true, changed: 0 }
+  // The default rate or the floor sent at its value in force while a change of it waits for its
+  // day: that change is taken back, and the sellers who were told of it are told it is withdrawn.
+  const withdrawing: string[] = []
+  for (const key of datable) {
+    if (!(key in checked.values)) continue
+    const scope: Scope = key === SELLING_KEYS.commissionBps ? 'DEFAULT' : 'SETTING'
+    const scopeId = scope === 'DEFAULT' ? null : key
+    if (pendingDecision(checked.values[key], before[key], await hasPending(scope, scopeId)) === 'withdraw') withdrawing.push(key)
+  }
+  // A withdraw button never changes a value: if the waiting change has already been written, it says so.
+  if (opts.withdrawOnly && (changed.length || !withdrawing.length)) return { error: NOTHING_WAITING }
+  if (!changed.length && !withdrawing.length) return { ok: true, changed: 0 }
   const when = effectiveAtFor(effectiveOn, now)
   if ('error' in when && changed.some(([k]) => datable.has(k))) return when
   const dated = 'error' in when ? { at: now, now: true } : when
+
+  let withdrawn = 0
+  for (const key of withdrawing) {
+    const isRate = key === SELLING_KEYS.commissionBps
+    const gone = await withdrawPending(isRate ? 'DEFAULT' : 'SETTING', isRate ? null : key)
+    if (!gone) continue
+    withdrawn++
+    if (isRate) {
+      const text = withdrawnText('default', { to: gone.newBps, stays: current.commissionBps, defaultBps: current.commissionBps, effectiveAt: gone.effectiveAt })
+      void vendorsWithoutOverride().then(ids => mailMany(ids, text)).catch(e => console.warn('[vendor-admin] rate mail failed (non-fatal):', e))
+    } else {
+      const text = withdrawnText('floor', { to: gone.newValue == null ? null : Number(gone.newValue), stays: current.floorRs, defaultBps: current.commissionBps, effectiveAt: gone.effectiveAt })
+      void prisma.$queryRaw<{ id: string }[]>(SELLING_VENDOR_SQL).then(rows => mailMany(rows.map(r => r.id), text)).catch(e => console.warn('[vendor-admin] rate mail failed (non-fatal):', e))
+    }
+  }
+  if (opts.withdrawOnly && !withdrawn) return { error: NOTHING_WAITING }
+  if (!changed.length) return { ok: true, changed: withdrawn }
 
   await prisma.$transaction(async tx => {
     for (const [key, value] of changed) {
@@ -561,7 +646,7 @@ export async function saveSellingSettings(raw: unknown, adminId: string, effecti
     const text = changeText('floor', { from: current.floorRs, to: Number(checked.values[SELLING_KEYS.floorRs]), defaultBps: current.commissionBps, effectiveAt: dated.at, ahead: !dated.now })
     void prisma.$queryRaw<{ id: string }[]>(SELLING_VENDOR_SQL).then(rows => mailMany(rows.map(r => r.id), text))
   }
-  return { ok: true, changed: changed.length }
+  return { ok: true, changed: changed.length + withdrawn }
 }
 
 /** Writes every recorded change whose day has come, oldest first, each in its own transaction. */

@@ -37,12 +37,14 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'n
 
 export default function SellingSettings() {
   const { data, error, reload, setData } = useLoad<View>('/api/admin/vendors/selling')
+  // The note of the last save: the form remounts when the history changes, so it is kept here.
+  const [saved, setSaved] = useState<string | null>(null)
   if (error) return <ErrorNote onRetry={reload}>{error}</ErrorNote>
   if (!data) return <Loading rows={2} />
-  return <Form key={data.history[0]?.id ?? 'none'} view={data} onSaved={setData} />
+  return <Form key={data.history[0]?.id ?? 'none'} view={data} saved={saved} onSaved={(v, message) => { setSaved(message); setData(v) }} />
 }
 
-function Form({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
+function Form({ view, saved, onSaved }: { view: View; saved: string | null; onSaved: (v: View, message: string) => void }) {
   const [rate, setRate] = useState(pct(view.numbers.commissionBps))
   const [nums, setNums] = useState<Record<string, string>>(Object.fromEntries(NUMBER_FIELDS.map(f => [f.field, String(view.numbers[f.field])])))
   const [topupText, setTopupText] = useState(view.texts.topupText)
@@ -54,7 +56,7 @@ function Form({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const [done, setDone] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(saved)
   const file = useRef<HTMLInputElement>(null)
 
   const parsedRate = parseBps(rate)
@@ -97,8 +99,9 @@ function Form({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
     try {
       const r = await api<{ changed: number; view: View }>('/api/admin/vendors/selling', { method: 'POST', body: p })
       const later = (rateChanged || floorChanged) && effectiveDay !== view.today
-      setDone(later ? `Saved. The ${rateChanged ? 'rate' : 'floor'} change takes effect on ${day(`${effectiveDay}T06:00:00Z`)}; sellers have been told.` : `Saved ${r.changed} change${r.changed === 1 ? '' : 's'}.`)
-      onSaved(r.view)
+      const message = later ? `Saved. The ${rateChanged ? 'rate' : 'floor'} change takes effect on ${day(`${effectiveDay}T06:00:00Z`)}; sellers have been told.` : `Saved ${r.changed} change${r.changed === 1 ? '' : 's'}.`
+      setDone(message)
+      onSaved(r.view, message)
     } catch (e) {
       setFailed((e as Error).message)
     } finally {
@@ -125,6 +128,24 @@ function Form({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
 
   const pending = view.pending.filter(p => p.field === 'commissionBps' || p.field === 'floorRs')
 
+  // Takes a waiting change back: that one field is sent at its value in force, and nothing else
+  // from the form, so unsaved edits elsewhere are not saved with it.
+  async function withdraw(p: View['pending'][number]) {
+    setFailed(null); setDone(null); setBusy(true)
+    try {
+      const r = await api<{ changed: number; view: View }>('/api/admin/vendors/selling', {
+        method: 'POST', body: { [p.field]: p.field === 'commissionBps' ? view.numbers.commissionBps : view.numbers.floorRs, withdrawOnly: true },
+      })
+      const message = 'Withdrawn. Sellers have been told it will not happen.'
+      setDone(message)
+      onSaved(r.view, message)
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <section className={`${card} p-5 space-y-6`} aria-labelledby="selling-h">
       <div>
@@ -135,8 +156,10 @@ function Form({ view, onSaved }: { view: View; onSaved: (v: View) => void }) {
       {pending.length > 0 && (
         <ul className="space-y-1.5">
           {pending.map(p => (
-            <li key={p.field} className="px-3.5 py-2.5 rounded-xl bg-amber-50 text-sm text-amber-900">
-              {p.field === 'commissionBps' ? `The default commission becomes ${pct(Number(p.value))}%` : `The credit floor becomes Rs ${Number(p.value).toLocaleString('en-IN')}`} on {day(p.effectiveAt)}.
+            <li key={p.field} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 rounded-xl bg-amber-50 text-sm text-amber-900">
+              <span className="py-1">{p.field === 'commissionBps' ? `The default commission becomes ${pct(Number(p.value))}%` : `The credit floor becomes Rs ${Number(p.value).toLocaleString('en-IN')}`} on {day(p.effectiveAt)}.</span>
+              <Button variant="quiet" busy={busy} onClick={() => void withdraw(p)}
+                aria-label={p.field === 'commissionBps' ? 'Withdraw the default commission change' : 'Withdraw the credit floor change'}>Withdraw</Button>
             </li>
           ))}
         </ul>

@@ -248,6 +248,25 @@ test('an accepted order three working days old is late and six working days old 
   assert.equal(due({ ...a, late: true, stage: 'PACKED' }, npt('2026-12-14T10:01'), S, wt), 'handover-timeout')
 })
 
+test('a change to the hand-over days after acceptance moves neither the late flag nor the timeout', () => {
+  const acceptedAt = npt('2026-12-07T10:00')
+  const hob = handOverBy(acceptedAt, { handoverDays: 3, holidays: [] }, wt)
+  const a = { ...base, stage: 'ACCEPTED', acceptedAt, handOverBy: hob }
+  // Lowered to 1 the next day: the seller still has until Thursday, and it times out on the same Monday.
+  const lower = { ...S, handoverDays: 1 }
+  assert.equal(due(a, npt('2026-12-09T10:01'), lower, wt), null, 'not cancelled before the deadline the seller was given')
+  assert.equal(due(a, npt('2026-12-10T10:01'), lower, wt), 'late')
+  assert.equal(due({ ...a, late: true }, npt('2026-12-14T09:59'), lower, wt), null)
+  assert.equal(due({ ...a, late: true }, npt('2026-12-14T10:01'), lower, wt), 'handover-timeout')
+  // Raised to 7: the timeout stays at twice the stored days.
+  const higher = { ...S, handoverDays: 7 }
+  assert.equal(due({ ...a, late: true }, npt('2026-12-14T09:59'), higher, wt), null)
+  assert.equal(due({ ...a, late: true }, npt('2026-12-14T10:01'), higher, wt), 'handover-timeout')
+  // An order with no stored deadline falls back to the current settings.
+  const old = { ...a, handOverBy: null, late: true }
+  assert.equal(due(old, npt('2026-12-09T10:01'), lower, wt), 'handover-timeout')
+})
+
 test('a reminder is due once, when a quarter of the accept window is left', () => {
   assert.equal(due(base, npt('2026-12-08T03:59'), S, wt), null)
   assert.equal(due(base, npt('2026-12-08T04:00'), S, wt), 'remind')

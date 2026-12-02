@@ -150,6 +150,15 @@ function RateForm({ rate, onRate }: { rate: RateInfo; onRate: (body: Record<stri
         {rate.commissionBps === null ? `Standard: category rates, else the default ${pct(rate.defaultBps)}%.` : `Its own rate, ${pct(rate.commissionBps)}%, on every line.`}
         {rate.pendingRate && ` Becomes ${rate.pendingRate.bps === null ? 'the standard rates' : `${pct(rate.pendingRate.bps)}%`} on ${day(rate.pendingRate.effectiveAt)}.`}
       </p>
+      {rate.pendingRate && (
+        // The rate in force sent again, and the server refuses anything but a withdrawal.
+        <Button variant="quiet" busy={busy} aria-label="Withdraw the rate change"
+          onClick={async () => {
+            setBusy(true)
+            await onRate({ commissionBps: rate.commissionBps === null ? null : pct(rate.commissionBps), withdrawOnly: true }, 'The rate change is withdrawn. The seller has been emailed.')
+            setBusy(false)
+          }}>Withdraw</Button>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field id="own-rate" label="Its own rate (%)" inputMode="decimal" value={text} onChange={e => setText(e.target.value)} placeholder="Standard rates"
           error={newBps === undefined ? 'A percent from 0 to 50, with at most one decimal.' : null} hint="Leave it empty for the standard rates." />

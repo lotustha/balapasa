@@ -187,7 +187,12 @@ test('a seller order is answered to a stranger without its id, its customer or i
 test('the success page sends a stranger away from a seller order', () => {
   const text = src('src/app/(shop)/checkout/success/[orderId]/page.tsx')
   assert.match(text, /shopId/)
-  assert.match(text, /notFound\(\)|redirect\(/)
+  assert.match(text, /notFound\(\)/)
+  // An order id must never lead to the checkout key: seller staff hold order ids, and the placed
+  // page trusts its key alone (review, "the success page hands out the checkout id").
+  assert.doesNotMatch(text, /\bredirect\s*\(/, 'no redirect from the success page')
+  assert.doesNotMatch(text, /checkout\/placed/, 'the success page never names the placed page')
+  assert.doesNotMatch(text, /order\.checkoutId/, 'the success page never reads the checkout key')
 })
 
 test('the house filter, the SQL and the refusal', async () => {

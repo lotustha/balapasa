@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import { CheckCircle, ArrowRight, Package, ShieldCheck, Truck, Mail, Sparkles, KeyRound } from 'lucide-react'
 import type { Metadata } from 'next'
 import { prisma } from '@/lib/prisma'
@@ -42,15 +42,14 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
   const order = await fetchOrder(orderId)
   if (!order) notFound()
   // A seller's order shows its customer's name, address and email to the signed-in owner only.
-  // Anyone else is sent to the placed page of its checkout, which names no customer.
-  // A house order is not touched: the session is read only for an order with a shop.
+  // Anyone else gets "not found". They are never sent on to the checkout's placed page: seller
+  // staff hold order ids, and the placed page trusts its key alone. The browser that placed the
+  // checkout goes to the placed page directly. A house order is not touched: the session is
+  // read only for an order with a shop.
   let packageLine: string | null = null
   if (order.shopId != null) {
     const viewer = await getCurrentUser()
-    if (!viewer || !order.userId || viewer.sub !== order.userId) {
-      if (!order.checkoutId) notFound()
-      redirect(`/checkout/placed/${encodeURIComponent(order.checkoutId)}${sp.claim ? `?claim=${encodeURIComponent(sp.claim)}` : ''}`)
-    }
+    if (!viewer || !order.userId || viewer.sub !== order.userId) notFound()
     const shop = await prisma.shop.findUnique({ where: { id: order.shopId }, select: { name: true } }).catch(() => null)
     packageLine = `Package ${order.packageNo ?? 1} of ${order.packageCount ?? 1} · Sold by ${shop?.name ?? 'the seller'}`
   }

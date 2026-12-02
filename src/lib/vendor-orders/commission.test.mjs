@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BPS_MAX, parseBps, rateFor, lineCommission, orderCommission, dueChanges, ratesAfter } from './commission.ts'
+import { BPS_MAX, parseBps, rateFor, lineCommission, orderCommission, dueChanges, ratesAfter, pendingDecision } from './commission.ts'
 
 const rates = (over = {}) => ({ defaultBps: 500, vendorBps: null, categoryBps: { 'cat-800': 800 }, ...over })
 const order = [
@@ -95,4 +95,18 @@ test('an increase with a future date does not apply to an order placed today', (
   assert.deepEqual(ratesAfter(stored, [{ scope: 'CATEGORY', scopeId: 'cat-800', newBps: null }], 'v1').categoryBps, {})
   assert.equal(ratesAfter(stored, [{ scope: 'VENDOR', scopeId: 'v1', newBps: 300 }], 'v1').vendorBps, 300)
   assert.equal(ratesAfter(stored, [{ scope: 'VENDOR', scopeId: 'v2', newBps: 300 }], 'v1').vendorBps, null)
+})
+
+test('saving the value in force withdraws a change still waiting for its day', () => {
+  // The default is 5%; 8% is waiting. Saving 5% again takes the 8% back.
+  assert.equal(pendingDecision(500, 500, true), 'withdraw')
+  assert.equal(pendingDecision(500, 500, false), 'same')
+  assert.equal(pendingDecision(800, 500, true), 'change')
+  assert.equal(pendingDecision(800, 500, false), 'change')
+  // A vendor's or a category's own rate taken away: null is a value like any other.
+  assert.equal(pendingDecision(null, null, true), 'withdraw')
+  assert.equal(pendingDecision(null, null, false), 'same')
+  assert.equal(pendingDecision(null, 300, false), 'change')
+  // The floor and the other settings are compared as stored text.
+  assert.equal(pendingDecision('500', '500', true), 'withdraw')
 })

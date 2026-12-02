@@ -23,6 +23,25 @@ export default function RatesBoard() {
   const [editing, setEditing] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
   const shown = data?.categories.filter(c => c.name.toLowerCase().includes(q.trim().toLowerCase())) ?? []
+  const [withdrawing, setWithdrawing] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+
+  // Takes a waiting change back: the rate in force is sent again, and the server refuses anything
+  // but a withdrawal.
+  async function withdraw(c: Category) {
+    setWithdrawing(c.id); setDone(null); setFailed(null)
+    try {
+      const r = await api<{ view: View }>('/api/admin/vendors/category-rates', {
+        method: 'POST', body: { categoryId: c.id, rate: c.bps === null ? null : pct(c.bps), withdrawOnly: true },
+      })
+      setData(r.view)
+      setDone(`${c.name}: the change is withdrawn. Sellers in it have been told.`)
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setWithdrawing(null)
+    }
+  }
 
   return (
     <div className="p-4 md:p-8 max-w-4xl space-y-6">
@@ -34,6 +53,7 @@ export default function RatesBoard() {
       {error && <ErrorNote onRetry={reload}>{error}</ErrorNote>}
       {!data && !error && <Loading />}
       {done && <OkNote>{done}</OkNote>}
+      {failed && <ErrorNote>{failed}</ErrorNote>}
       {data && (
         <>
           <div className="relative">
@@ -56,7 +76,13 @@ export default function RatesBoard() {
                         {c.pending && <span className="text-amber-800">{`. Becomes ${c.pending.bps === null ? 'the default' : `${pct(c.pending.bps)}%`} on ${day(c.pending.effectiveAt)}`}</span>}
                       </p>
                     </div>
-                    <Button variant="quiet" onClick={() => { setEditing(c.id); setDone(null) }}>Change</Button>
+                    <div className="flex flex-wrap gap-2">
+                      {c.pending && (
+                        <Button variant="quiet" busy={withdrawing === c.id} aria-label={`Withdraw the change for ${c.name}`}
+                          onClick={() => void withdraw(c)}>Withdraw</Button>
+                      )}
+                      <Button variant="quiet" onClick={() => { setEditing(c.id); setDone(null) }}>Change</Button>
+                    </div>
                   </div>
                 )}
               </li>

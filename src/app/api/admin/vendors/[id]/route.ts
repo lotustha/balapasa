@@ -145,7 +145,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 //                                                                        the shop's place on the storefront
 //   { shopId, deleteCatalog: true, confirm }                             delete a removed shop's products; answers { deleted }
 //   { shopId, appearance: 'remove-logo' | 'remove-banner' | 'reset-look' } take down a picture, or reset template and colour
-//   { commissionBps: percent | null, effectiveOn? }                      the vendor's own rate; null takes it away
+//   { commissionBps: percent | null, effectiveOn?, withdrawOnly? }       the vendor's own rate; null takes it away; the rate in force
+//                                                                        again withdraws a change waiting for its day
 //   { shopId, pin: boolean }                                             keep (or free) a hand-set tier and limit from the score job
 //   { shopId, writeback: boolean }                                       the shop's Daraz stock write-back (does nothing until the job runs)
 // Suspending also cancels the vendor's website orders that are not with a courier yet: { suspended: { cancelled, left } }.
@@ -184,7 +185,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       return Response.json({ ...(await load(id)), suspended })
     }
   } else if (Object.hasOwn(input, 'commissionBps')) {
-    const r = await setVendorRate(id, input.commissionBps, guard.user.sub, typeof input.effectiveOn === 'string' ? input.effectiveOn : undefined)
+    const r = await setVendorRate(id, input.commissionBps, guard.user.sub, typeof input.effectiveOn === 'string' ? input.effectiveOn : undefined, { withdrawOnly: input.withdrawOnly === true })
     if (!r) return Response.json({ error: "The website's own shops pay no commission." }, { status: 400 })
     if ('error' in r) return Response.json({ error: r.error }, { status: 400 })
   } else if (typeof input.notes === 'string') {
