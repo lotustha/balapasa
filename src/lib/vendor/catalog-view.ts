@@ -19,6 +19,8 @@ export interface CatalogShop {
   websiteOrdersToday: number
   pricePercent: number
   isHouse: boolean
+  /** When the shop started selling on the website; null or absent while it has not. */
+  sellingSince?: string | null
   abilities: { priceRule: boolean }
 }
 
@@ -134,10 +136,43 @@ export function tierLine(shop: Pick<CatalogShop, 'tier' | 'dailyOrderLimit'>): s
   return name ? `${name}, ${limit}` : limit[0].toUpperCase() + limit.slice(1)
 }
 
-/** A seller cannot sell on the website yet; the platform's shops show today's count. */
-export function websiteOrdersLine(shop: Pick<CatalogShop, 'websiteOrdersToday' | 'dailyOrderLimit'>, isPlatform: boolean): string {
-  if (!isPlatform) return NOT_OPEN_YET
+/**
+ * The platform's shops show today's count (that line is piece 3's, unchanged). A seller's shop
+ * that has not started selling is told it has not opened; a selling one shows today's website
+ * orders against its limit.
+ */
+export function websiteOrdersLine(shop: Pick<CatalogShop, 'websiteOrdersToday' | 'dailyOrderLimit'>, isPlatform: boolean, selling?: boolean): string {
+  if (!isPlatform) {
+    if (!selling) return NOT_OPEN_YET
+    return shop.dailyOrderLimit === null ? `${shop.websiteOrdersToday} today, no daily limit` : `${shop.websiteOrdersToday} of ${shop.dailyOrderLimit} today`
+  }
   return shop.dailyOrderLimit === null ? `${shop.websiteOrdersToday} today` : `${shop.websiteOrdersToday} of ${shop.dailyOrderLimit} today`
+}
+
+/** Mirrors shop-state.ts SELLING_STALE_HOURS (this file imports nothing). */
+const SELLING_STALE_HOURS = 36
+
+/**
+ * Why a selling shop is not taking website orders right now, for its own people: the shop's
+ * state (piece 3's reasons, and `busy`) with which kind of busy it is. A manager is not sent to
+ * the Credit page, which is the owner's. Null when the shop is taking orders.
+ */
+export function sellingClosedLine(
+  closed: 'limit' | 'paused' | 'stale' | 'busy' | 'hidden' | null,
+  busy: 'credit' | 'backlog' | null,
+  owner: boolean,
+): string | null {
+  const lead = 'Not taking website orders: '
+  switch (closed) {
+    case 'limit': return `${lead}today's limit of website orders is reached. Orders open again tomorrow.`
+    case 'paused': return `${lead}the shop is paused. Resume it to take orders again.`
+    case 'stale': return `${lead}the last good catalog copy from Daraz is more than ${SELLING_STALE_HOURS} hours old. Orders open again after the next good copy.`
+    case 'hidden': return `${lead}the shop is not listed on the store.`
+    case 'busy':
+      if (busy === 'backlog') return `${lead}too many new orders are waiting. Accept or reject them to take new orders again.`
+      return `${lead}available credit has reached the credit floor. ${owner ? 'Top up to take orders again.' : 'Ask the owner to top up.'}`
+    default: return null
+  }
 }
 
 // ── Products the copy left out ───────────────────────────────────────────────
@@ -176,7 +211,11 @@ export const PRODUCT_STATES: readonly { value: '' | 'visible' | 'hidden' | 'sold
   { value: 'blocked', label: 'Blocked' },
 ]
 
-export function stockText(p: { trackInventory: boolean; stock: number }): string {
+/** In place of the stock of a product the seller switched off for the website. */
+export const SOLD_OUT_HERE = 'Sold out on the website (your switch)'
+
+export function stockText(p: { trackInventory: boolean; stock: number; soldOutHereAt?: string | null }): string {
+  if (p.soldOutHereAt) return SOLD_OUT_HERE
   if (!p.trackInventory) return 'Always available'
   return p.stock > 0 ? `${p.stock} in stock` : 'Sold out'
 }

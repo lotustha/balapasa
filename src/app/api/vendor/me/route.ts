@@ -33,6 +33,8 @@ export async function GET() {
       manageSiteOrders: !access.isPlatform && access.can('siteorders.manage'),
       money: !access.isPlatform && access.can('money.view'),
       credit: !access.isPlatform && access.can('credit.view'),
+      // Top up: off for a suspended or banned seller's owner, who keeps reading the credit page.
+      creditTopup: !access.isPlatform && access.can('credit.topup'),
       promote: !access.isPlatform && access.can('promo.manage'),
     },
     // Low credit: the figure for owners only; null for the platform vendor before anything is read.

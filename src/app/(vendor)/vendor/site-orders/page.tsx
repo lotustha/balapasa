@@ -3,7 +3,8 @@
 import { use, useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
-import { card, ErrorNote, inputClass, Loading, PageHeader, useLoad, when } from '@/components/vendor/ui'
+import { card, ErrorNote, inputClass, Loading, NotInPanel, PageHeader, useLoad, when } from '@/components/vendor/ui'
+import { useVendor } from '@/components/vendor/VendorShell'
 import PrintBar, { type Ticks } from '@/components/vendor/PrintBar'
 import PrintedMarks from '@/components/vendor/PrintedMarks'
 import SiteOrderCard, { StagePill, type SiteRow } from '@/components/vendor/SiteOrderCard'
@@ -39,7 +40,15 @@ function acceptLeft(acceptBy: string, now: number): { text: string; urgent: bool
   return { text: `Accept within ${left}`, urgent: mins < 60 }
 }
 
-export default function SiteOrdersPage({ searchParams }: { searchParams: Promise<{ shopId?: string; tab?: string }> }) {
+type PageProps = { searchParams: Promise<{ shopId?: string; tab?: string }> }
+
+/** Not part of the platform vendor's panel (its website orders are in the admin), nor of a member without the ability. */
+export default function SiteOrdersPage(props: PageProps) {
+  const { can } = useVendor()
+  return can.siteOrders ? <SiteOrdersBoard {...props} /> : <NotInPanel />
+}
+
+function SiteOrdersBoard({ searchParams }: PageProps) {
   const initial = use(searchParams)
   const [shopId, setShopId] = useState(initial.shopId ?? '')
   const [tab, setTab] = useState<Tab>(TABS.some(t => t[0] === initial.tab) ? initial.tab as Tab : 'new')

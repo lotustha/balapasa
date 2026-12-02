@@ -9,10 +9,10 @@ import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
 import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
 import { revalidatePath } from 'next/cache'
-import { isStale, whySelling } from '@/lib/catalog/shop-state'
+import { isStale, shopState, whySelling, type ClosedReason } from '@/lib/catalog/shop-state'
 import { NEPAL_PROVINCES } from '@/data/nepal-addresses'
 import { parseTerms } from '@/lib/vendor-orders/delivery-terms'
-import { getSellingSettings } from '@/lib/vendor-orders/settings'
+import { getSellingSettings, loadRates } from '@/lib/vendor-orders/settings'
 import { openOrderCount } from '@/lib/vendor-orders/actions'
 import { OPEN_ORDERS_FIRST, PICKUP_NEEDED, PLATFORM_SELLS_ITSELF, readyToSell } from '@/lib/vendor/topup-rules'
 import { getCredit } from '@/lib/vendor/credit'
@@ -388,7 +388,12 @@ export interface SellingSetup {
   ready: { ready: boolean; missing: string[] }
   /** Why a selling shop is closed as busy, for the vendor only: the public never learns which. */
   busy: 'credit' | 'backlog' | null
+  /** A selling shop's own state as the store would read it with both switches on: why it is not taking orders, or null. */
+  closed: ClosedReason | 'hidden' | null
   canStart: boolean
+  /** For Start selling's confirmation (owners only; null for a manager): today's rate and the accept window. */
+  rateBps: number | null
+  acceptHours: number
   deliveryMaxRs: number
   districts: string[]
 }
@@ -399,21 +404,28 @@ export async function getSelling(access: VendorAccess, shopId: string): Promise<
   if (access.isPlatform || !(access.can('shop.edit', shopId) || (access.isOwner && access.shopIds.includes(shopId)))) return null
   const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' } }, select: sellingSelect })
   if (!shop) return null
-  const [settings, credit, pending] = await Promise.all([
+  const now = new Date()
+  const canStart = access.can('shops.manage') && !shop.bannedAt
+  const [settings, credit, pending, today, rates] = await Promise.all([
     getSellingSettings(),
     // The credit figure is the owner's; a manager gets readiness without it.
     accountFacts(access.vendorId),
     shop.dailyOrderLimit != null ? prisma.vendorOrder.count({ where: { shopId, stage: 'NEW' } }) : Promise.resolve(0),
+    shop.sellingSince ? websiteOrdersTodayByShop([shopId], now) : Promise.resolve({} as Record<string, number>),
+    canStart ? loadRates(access.vendorId) : Promise.resolve(null),
   ])
-  const now = new Date()
   const creditFacts = credit ? { availablePaisa: credit.availablePaisa, floorPaisa: settings.floorRs * 100 } : null
-  const busy = whySelling({
+  const facts = {
     status: shop.status, listed: shop.listed, vendorStatus: access.vendorStatus, isPlatform: false,
     dailyOrderLimit: shop.dailyOrderLimit, ordersToday: 0, catalogSyncedAt: shop.catalogSyncedAt, banned: !!shop.bannedAt,
     selling: !!shop.sellingSince,
     creditShort: !creditFacts || creditFacts.availablePaisa <= creditFacts.floorPaisa,
     backlogFull: shop.dailyOrderLimit != null && pending >= shop.dailyOrderLimit,
-  })
+  }
+  const busy = whySelling(facts)
+  // Piece 3's rule with both switches on: the shop's own reasons, whatever the store's switches say.
+  const state = shop.sellingSince ? shopState({ ...facts, ordersToday: today[shopId] ?? 0 }, true, now, true) : null
+  const closed = !state || state.state === 'open' ? null : state.state === 'hidden' ? 'hidden' : state.reason
   return {
     shopId: shop.id, shopName: shop.name,
     pickupAddress: shop.pickupAddress, phone: shop.phone, pickupDistrict: shop.pickupDistrict,
@@ -422,7 +434,10 @@ export async function getSelling(access: VendorAccess, shopId: string): Promise<
     sellingSince: shop.sellingSince,
     ready: readyToSell({ ...shop, isPlatform: false }, creditFacts, now),
     busy,
-    canStart: access.can('shops.manage') && !shop.bannedAt,
+    closed,
+    canStart,
+    rateBps: rates ? rates.vendorBps ?? rates.defaultBps : null,
+    acceptHours: settings.acceptHours,
     deliveryMaxRs: settings.deliveryMaxRs,
     districts: DISTRICTS,
   }
@@ -498,7 +513,7 @@ export async function startSelling(access: VendorAccess, shopId: string): Promis
   if (!shop) return null
   const [settings, credit] = await Promise.all([getSellingSettings(), getCredit(access)])
   const ready = readyToSell({ ...shop, isPlatform: false }, credit ? { availablePaisa: credit.availablePaisa, floorPaisa: settings.floorRs * 100 } : null, new Date())
-  if (!ready.ready) return { error: `Not ready to sell yet. Still needed: ${ready.missing.join(' ')}` }
+  if (!ready.ready) return { error: `Not ready to sell yet. ${ready.missing.join(' ')}` }
   const now = new Date()
   const { count } = await prisma.shop.updateMany({
     where: { id: shopId, vendorId: access.vendorId, status: 'ACTIVE', bannedAt: null, sellingSince: null, vendor: { isPlatform: false, bannedAt: null } },
@@ -527,6 +542,8 @@ export interface VendorProduct {
   id: string; name: string; slug: string; image: string | null; sku: string | null
   price: number; salePrice: number | null; stock: number; trackInventory: boolean; isActive: boolean
   variants: number; updatedAt: Date; shopId: string
+  /** "Sold out on the website": the seller's own switch (setSoldOutHere). */
+  soldOutHereAt: Date | null
   /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
   blocked: VendorProductBlock | null
 }
@@ -539,7 +556,7 @@ export interface ProductFilters { shopId?: string | null; q?: string | null; sta
 
 const vendorProductSelect = {
   id: true, name: true, slug: true, images: true, sku: true, price: true, salePrice: true, stock: true,
-  trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, _count: { select: { variants: true } },
+  trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, soldOutHereAt: true, _count: { select: { variants: true } },
 } satisfies Prisma.ProductSelect
 
 /**

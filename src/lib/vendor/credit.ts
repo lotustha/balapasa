@@ -289,6 +289,17 @@ export async function requestWithdrawal(access: VendorAccess, input: unknown): P
   }
 }
 
+/**
+ * Whether asking for credit back would be refused right now (withdrawalRefusal's sentence), so the
+ * page can disable the button before the owner fills the form. requestWithdrawal checks again.
+ */
+export async function withdrawalBlock(access: VendorAccess): Promise<string | null> {
+  if (noCredit(access) || !access.can('credit.view')) return null
+  const openOrders = await prisma.vendorOrder.count({ where: { vendorId: access.vendorId, stage: { in: OPEN_STAGES } } })
+  // Sponsored bookings arrive with Task 30; until then nothing runs.
+  return withdrawalRefusal({ openOrders, runningBookings: 0 })
+}
+
 /** One conditional statement, like cancelTopUp: never a read before it. */
 export async function cancelWithdrawal(access: VendorAccess, id: string): Promise<'cancelled' | 'already-decided' | null> {
   if (noCredit(access) || !access.can('credit.view')) return null

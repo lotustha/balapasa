@@ -794,7 +794,9 @@ test('requireVendor lets a banned suspended vendor in', () => {
   assert.match(context, /bannedAt: true/, 'accessForProfile does not read banned_at')
   assert.match(src('src/lib/vendor/access.ts'), /const active = vendorMayEnter\(vendor\)/)
   const shell = src('src/components/vendor/VendorShell.tsx')
-  assert.match(shell, /if \(\(vendor\.status === 'SUSPENDED' && !me\.vendorBanned\) \|\| !me\.can\)/)
+  // Vendor selling (Task 13): a suspended seller's owner keeps the Credit page alone; the ban rule is unchanged.
+  assert.match(shell, /if \(!creditOnly && \(\(vendor\.status === 'SUSPENDED' && !me\.vendorBanned\) \|\| !me\.can\)\)/)
+  assert.match(shell, /const creditOnly = vendor\.status === 'SUSPENDED' && !me\.vendorBanned && Boolean\(me\.isOwner\) && me\.can\?\.credit === true/)
   assert.match(src('src/app/api/vendor/me/route.ts'), /vendorBanned: access\.vendorBanned/)
 })
 

@@ -66,7 +66,7 @@ export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform
           <Row label="Listed on the store">{listedLine(shop)}</Row>
           <Row label="Tier">{tierLine(shop)}</Row>
           {/* Read with its label: "Website orders: selling on the website has not opened yet." */}
-          <Row label="Website orders"><span className="block tabular-nums first-letter:uppercase">{websiteOrdersLine(shop, isPlatform)}</span></Row>
+          <Row label="Website orders"><span className="block tabular-nums first-letter:uppercase">{websiteOrdersLine(shop, isPlatform, Boolean(shop.sellingSince))}</span></Row>
         </dl>
       </div>
 

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  referenceKey, parseTopUp, parseWithdrawal, withdrawalRefusal, proofRefusal, readyToSell, MAX_PROOF_BYTES, MAX_TOPUP_PAISA,
+  referenceKey, parseTopUp, parseWithdrawal, withdrawalRefusal, proofRefusal, readyToSell, MAX_PROOF_BYTES, MAX_TOPUP_PAISA, formatPaisa,
 } from './topup-rules.ts'
 import { SELLING_STALE_HOURS } from '../catalog/shop-state.ts'
-import { MAX_BALANCE_PAISA } from '../../../scripts/vendor/credit-rules.mjs'
+import { MAX_BALANCE_PAISA, formatRs } from '../../../scripts/vendor/credit-rules.mjs'
 
 const good = { method: 'BANK', amount: 1000, reference: 'TXN-0001' }
 
@@ -132,4 +132,21 @@ test('a withdrawal is refused while an order is open or an advertisement runs', 
 
 test("the top-up cap is the ledger's balance cap", () => {
   assert.equal(MAX_TOPUP_PAISA, MAX_BALANCE_PAISA)
+})
+
+// -- The selling setup and credit page say what to do (vendor selling, Task 13) --
+
+test('each missing thing of the selling setup is said as what to do', () => {
+  const r = readyToSell({ ...READY_SHOP, pickupDistrict: null }, CREDIT, NOW)
+  assert.deepEqual(r.missing, ['Add your pickup district.'])
+  const all = readyToSell({ ...READY_SHOP, pickupAddress: null, pickupDistrict: null, phone: null, deliversTo: null, deliveryLocal: null, status: 'PAUSED', catalogSyncedAt: null }, null, NOW)
+  for (const m of all.missing) assert.match(m, /^(Add|Choose|Resume|Wait|Top up)\b/, m)
+})
+
+test('paisa read as rupees, with the sign and two decimals only when there are paisa', () => {
+  assert.equal(formatPaisa(0), 'Rs 0')
+  assert.equal(formatPaisa(50000), 'Rs 500')
+  assert.equal(formatPaisa(-2250), '-Rs 22.50')
+  assert.equal(formatPaisa(12345678), 'Rs 1,23,456.78')
+  for (const p of [0, 1, -1, 99, 100, 2250, -2250, 150000, 123456789]) assert.equal(formatPaisa(p), formatRs(p), String(p))
 })

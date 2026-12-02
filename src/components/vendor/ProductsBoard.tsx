@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Eye, EyeOff, ImageOff, MessageSquareReply, Package, Search, ShieldAlert } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import CatalogSummary, { type SummaryShop } from '@/components/vendor/CatalogSummary'
-import { Button, card, ErrorNote, inputClass, Loading, OkNote, PageHeader, Pill, Select, useLoad } from '@/components/vendor/ui'
+import { api, Button, card, ErrorNote, inputClass, Loading, OkNote, PageHeader, Pill, Select, Switch, useLoad } from '@/components/vendor/ui'
 import BlacklistCard, { AskReviewDialog, type CardEntry } from '@/components/vendor/BlacklistCard'
 import { REVIEW_BATCH_MAX } from '@/lib/catalog/blacklist'
 import { useVendor } from '@/components/vendor/VendorShell'
@@ -14,6 +14,8 @@ interface Shop extends SummaryShop { abilities: { products: boolean; priceRule: 
 interface Product {
   id: string; name: string; image: string | null; sku: string | null; price: number; salePrice: number | null
   stock: number; trackInventory: boolean; isActive: boolean; variants: number
+  /** The seller's own "Sold out on the website" switch, when on. */
+  soldOutHereAt?: string | null
   /** The block that hides it, as the seller may read it. */
   blocked: (CardEntry & { blockId: string; since: string }) | null
 }
@@ -26,7 +28,11 @@ const pageButton = 'inline-flex items-center gap-1 min-h-11 px-3 rounded-xl text
 
 /** The vendor's Products screen. `initialShopId` is the shop named in the address, or empty. */
 export default function ProductsBoard({ initialShopId }: { initialShopId: string }) {
-  const { vendor, isOwner } = useVendor()
+  const { vendor, isOwner, can } = useVendor()
+  // "Sold out on the website": owners and managers of a seller's shop. Never the platform vendor.
+  const canSoldOut = !vendor.isPlatform && can.manageSiteOrders === true
+  const [switching, setSwitching] = useState<string | null>(null)
+  const [switchError, setSwitchError] = useState<string | null>(null)
   // Blocked rows ticked to ask for one review together (block ids).
   const [ticked, setTicked] = useState<string[]>([])
   const [asking, setAsking] = useState(false)
@@ -54,7 +60,16 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
   if (state) params.set('state', state)
   if (query) params.set('q', query)
   params.set('page', String(page))
-  const { data, error, reload } = useLoad<Page>(shop ? `/api/vendor/products?${params}` : null)
+  const { data, error, reload, setData } = useLoad<Page>(shop ? `/api/vendor/products?${params}` : null)
+
+  async function setSoldOut(id: string, soldOut: boolean) {
+    setSwitching(id); setSwitchError(null)
+    try {
+      await api(`/api/vendor/products/${id}/sold-out`, { method: 'PUT', body: { soldOut } })
+      // Switching on also sets the stock to 0; switching off leaves it there until the next copy.
+      setData(prev => prev && { ...prev, products: prev.products.map(p => p.id !== id ? p : { ...p, soldOutHereAt: soldOut ? new Date().toISOString() : null, stock: soldOut ? 0 : p.stock }) })
+    } catch (e) { setSwitchError((e as Error).message) } finally { setSwitching(null) }
+  }
 
   function pickShop(id: string) {
     setPicked(id); setPage(1); setTicked([])
@@ -113,6 +128,7 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
           onSent={m => { setAsking(false); setTicked([]); setSent(m); reload() }} />
       )}
 
+      {switchError && <ErrorNote>{switchError}</ErrorNote>}
       {shop && error && <ErrorNote onRetry={reload}>{error}</ErrorNote>}
       {shop && !data && !error && <Loading rows={5} />}
 
@@ -161,11 +177,18 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                             </span>
                           )}
                         </p>
-                        <p className={`text-sm tabular-nums ${stock === 'Sold out' ? 'font-bold text-red-700' : 'text-slate-700'}`}>{stock}</p>
+                        <p className={`text-sm tabular-nums ${stock === 'Sold out' || p.soldOutHereAt ? 'font-bold text-red-700' : 'text-slate-700'}`}>{stock}</p>
                         <p className="sm:justify-self-end">
                           {block ? null : p.isActive ? <Pill tone="ok" icon={Eye}>Visible</Pill> : <Pill tone="muted" icon={EyeOff}>Hidden</Pill>}
                         </p>
                       </div>
+                      {canSoldOut && !block && (
+                        <div className="mt-1 sm:mt-0 sm:col-span-4">
+                          <Switch label="Sold out on the website" checked={Boolean(p.soldOutHereAt)} busy={switching === p.id}
+                            hint={p.soldOutHereAt ? 'Customers cannot order it here. Turning this off brings the stock back with the next copy from Daraz.' : undefined}
+                            onChange={next => setSoldOut(p.id, next)} />
+                        </div>
+                      )}
                       {block && (
                         <div className="mt-2 sm:mt-0 sm:col-span-4">
                           <Pill tone="danger" icon={ShieldAlert}>Blocked by Bala Pasa</Pill>

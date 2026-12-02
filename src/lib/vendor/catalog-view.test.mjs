@@ -5,6 +5,7 @@ import { NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE } from '../catalog/blacklist.t
 import {
   HELD_BACK, HOUSE_PRICES, NOT_COPIED_TO_SITE, NOT_OPEN_YET, PAUSE_PLATFORM, PAUSE_VENDOR, PRODUCT_STATES, RULE_APPLIES, RULE_ERROR,
   NOT_COPIED_REASONS, blockedLine, copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, readPercent, ruleExample, ruleText, shownPrice, stockText, tierLine, websiteOrdersLine,
+  SOLD_OUT_HERE, sellingClosedLine,
 } from './catalog-view.ts'
 
 // Invented fixtures only.
@@ -213,4 +214,49 @@ test('the not-copied reasons agree with blacklist.ts', () => {
     { blocked: new Set(['DZ-1']), lookalike: new Set(['DZ-2']) },
   )
   assert.deepEqual(notCopied(lines.join('\n')).map(g => [g.reason, g.names]), [[NOT_COPIED_BLOCKED, ['Seed lamp']], [NOT_COPIED_LOOKALIKE, ['Seed mug']]])
+})
+
+// -- Selling on the website (vendor selling, Task 13) --
+
+test('a selling shop shows its website orders of the day against its limit', () => {
+  assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 3, dailyOrderLimit: 10 }), false, true), '3 of 10 today')
+  assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 0, dailyOrderLimit: 10 }), false, true), '0 of 10 today')
+  assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 4, dailyOrderLimit: null }), false, true), '4 today, no daily limit')
+})
+
+test('a seller shop that has not started selling keeps the not-opened sentence', () => {
+  assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 3 }), false), NOT_OPEN_YET)
+  assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 3 }), false, false), NOT_OPEN_YET)
+  assert.equal(NOT_OPEN_YET, 'selling on the website has not opened yet.')
+})
+
+test("a platform shop's line is what it was: N today, or N of M today", () => {
+  for (const selling of [undefined, false, true]) {
+    assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 3, dailyOrderLimit: null }), true, selling), '3 today')
+    assert.equal(websiteOrdersLine(shop({ websiteOrdersToday: 3, dailyOrderLimit: 10 }), true, selling), '3 of 10 today')
+  }
+})
+
+test('a selling shop that is closed is told the true reason, in words', () => {
+  assert.equal(sellingClosedLine(null, null, true), null)
+  assert.match(sellingClosedLine('limit', null, true), /limit/)
+  assert.match(sellingClosedLine('paused', null, true), /paused/)
+  assert.match(sellingClosedLine('stale', null, true), /36 hours/)
+  assert.match(sellingClosedLine('busy', 'credit', true), /Top up/)
+  // A manager is told without being sent to a page they cannot open.
+  assert.match(sellingClosedLine('busy', 'credit', false), /Ask the owner to top up/)
+  assert.doesNotMatch(sellingClosedLine('busy', 'credit', false), /Top up to/)
+  assert.match(sellingClosedLine('busy', 'backlog', true), /Accept or reject/)
+  assert.match(sellingClosedLine('hidden', null, true), /not listed/)
+  for (const r of ['limit', 'paused', 'stale', 'hidden']) assert.match(sellingClosedLine(r, null, true), /^Not taking website orders: /)
+})
+
+test('a product the seller marked sold out on the website says so in place of its stock', () => {
+  assert.equal(SOLD_OUT_HERE, 'Sold out on the website (your switch)')
+  assert.equal(stockText({ trackInventory: true, stock: 0, soldOutHereAt: '2026-12-01T10:00:00Z' }), SOLD_OUT_HERE)
+  assert.equal(stockText({ trackInventory: false, stock: 0, soldOutHereAt: '2026-12-01T10:00:00Z' }), SOLD_OUT_HERE)
+  // Unmarked (and every house product): what it was.
+  assert.equal(stockText({ trackInventory: true, stock: 4, soldOutHereAt: null }), '4 in stock')
+  assert.equal(stockText({ trackInventory: true, stock: 0 }), 'Sold out')
+  assert.equal(stockText({ trackInventory: false, stock: 0 }), 'Always available')
 })

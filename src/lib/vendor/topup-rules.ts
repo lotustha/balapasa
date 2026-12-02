@@ -36,11 +36,15 @@ function rupeesToPaisa(v: unknown): number | null {
   return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'))
 }
 
-const rs = (paisa: number) => {
-  const rupees = Math.floor(paisa / 100).toLocaleString('en-IN')
-  const rest = paisa % 100
-  return `Rs ${rupees}${rest ? '.' + String(rest).padStart(2, '0') : ''}`
+/** "Rs 500", "-Rs 22.50": the ledger's own wording (credit-rules.mjs formatRs; a test holds the two equal). */
+export function formatPaisa(paisa: number): string {
+  const sign = paisa < 0 ? '-' : ''
+  const abs = Math.abs(paisa)
+  const rupees = Math.floor(abs / 100).toLocaleString('en-IN')
+  const rest = abs % 100
+  return `${sign}Rs ${rupees}${rest ? '.' + String(rest).padStart(2, '0') : ''}`
 }
+const rs = formatPaisa
 
 export function parseTopUp(raw: unknown, minRs: number):
   { method: 'BANK' | 'WALLET_QR'; amountPaisa: number; reference: string; referenceKey: string } | { error: string } {
@@ -106,17 +110,17 @@ const filled = (v: string | null | undefined) => typeof v === 'string' && v.trim
 export function readyToSell(shop: SellingShop, credit: { availablePaisa: number; floorPaisa: number } | null, now: Date): { ready: boolean; missing: string[] } {
   if (shop.isPlatform) return { ready: false, missing: [PLATFORM_SELLS_ITSELF] }
   const missing: string[] = []
-  if (shop.status !== 'ACTIVE') missing.push('The shop must be active, not paused.')
+  if (shop.status !== 'ACTIVE') missing.push('Resume the shop: it must be active, not paused.')
   if (!shop.catalogSyncedAt || now.getTime() - shop.catalogSyncedAt.getTime() > SELLING_STALE_HOURS * 3_600_000) {
-    missing.push(`A catalog copy from Daraz in the last ${SELLING_STALE_HOURS} hours.`)
+    missing.push(`Wait for a catalog copy from Daraz: the last good one must be under ${SELLING_STALE_HOURS} hours old.`)
   }
-  if (!filled(shop.pickupAddress)) missing.push('The pickup address.')
-  if (!filled(shop.pickupDistrict)) missing.push('The pickup district.')
-  if (!filled(shop.phone)) missing.push("The shop's phone number.")
+  if (!filled(shop.pickupAddress)) missing.push('Add your pickup address.')
+  if (!filled(shop.pickupDistrict)) missing.push('Add your pickup district.')
+  if (!filled(shop.phone)) missing.push("Add the shop's phone number.")
   const area = shop.deliversTo === 'NEPAL' || shop.deliversTo === 'LOCAL' ? shop.deliversTo : null
-  if (!area) missing.push('Where the shop delivers.')
-  if (shop.deliveryLocal == null) missing.push('The local delivery charge.')
-  if (area === 'NEPAL' && shop.deliveryElsewhere == null) missing.push('The delivery charge for the rest of Nepal.')
-  if (!credit || credit.availablePaisa <= credit.floorPaisa) missing.push('Available credit above the credit floor. Top up first.')
+  if (!area) missing.push('Choose where the shop delivers.')
+  if (shop.deliveryLocal == null) missing.push('Add the local delivery charge.')
+  if (area === 'NEPAL' && shop.deliveryElsewhere == null) missing.push('Add the delivery charge for the rest of Nepal.')
+  if (!credit || credit.availablePaisa <= credit.floorPaisa) missing.push('Top up: available credit must be above the credit floor.')
   return { ready: missing.length === 0, missing }
 }

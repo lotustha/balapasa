@@ -224,3 +224,16 @@ export function Dialog({ title, open, onClose, children }: { title: string; open
     </div>
   )
 }
+
+/** What the panel shows for an area this member does not have: no hint of what would be there. */
+export function NotInPanel({ title = 'Page not found', children }: { title?: string; children?: ReactNode }) {
+  return (
+    <div className="p-4 md:p-8 max-w-xl">
+      <div className={`${card} p-6`}>
+        <span className="flex w-12 h-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-600"><CircleSlash size={22} aria-hidden="true" /></span>
+        <h1 className="mt-5 font-heading font-extrabold text-xl text-slate-900">{title}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-700">{children ?? 'This page is not part of your seller panel.'}</p>
+      </div>
+    </div>
+  )
+}

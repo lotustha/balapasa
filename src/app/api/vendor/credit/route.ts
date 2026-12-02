@@ -1,6 +1,6 @@
 import { requireVendorOwnerForCredit } from '@/lib/vendor/context'
 import { notFound } from '@/lib/vendor/http'
-import { getCredit, listTopUps, listWithdrawals, rateNotices, topUpInfo } from '@/lib/vendor/credit'
+import { getCredit, listTopUps, listWithdrawals, rateNotices, topUpInfo, withdrawalBlock } from '@/lib/vendor/credit'
 import { CREDIT_BACK } from '@/lib/vendor/topup-rules'
 
 export const dynamic = 'force-dynamic'
@@ -14,8 +14,8 @@ export async function GET() {
   const credit = await getCredit(access)
   if (!credit) return notFound()
   // The top-up requests ride along, so a suspended owner (whom the top-ups route refuses) still sees them.
-  const [topUp, notices, withdrawals, topUps] = await Promise.all([
-    topUpInfo(), rateNotices(access, new Date()), listWithdrawals(access), listTopUps(access),
+  const [topUp, notices, withdrawals, topUps, withdrawalRefusal] = await Promise.all([
+    topUpInfo(), rateNotices(access, new Date()), listWithdrawals(access), listTopUps(access), withdrawalBlock(access),
   ])
-  return Response.json({ ...credit, topUp, creditBack: CREDIT_BACK, rateNotices: notices, withdrawals: withdrawals ?? [], topUps: topUps ?? [] })
+  return Response.json({ ...credit, topUp, creditBack: CREDIT_BACK, rateNotices: notices, withdrawals: withdrawals ?? [], topUps: topUps ?? [], withdrawalRefusal })
 }

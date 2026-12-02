@@ -9,6 +9,7 @@ import DarazConnection from '@/components/vendor/DarazConnection'
 import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, useLoad, type ConnectionView } from '@/components/vendor/ui'
 import { useVendor } from '@/components/vendor/VendorShell'
 import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard'
+import SellingSetup from '@/components/vendor/SellingSetup'
 import { pauseSentence } from '@/lib/vendor/catalog-view'
 
 export interface ShopFull {
@@ -82,7 +83,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
             <h2 id="details-h" className="font-heading font-bold text-slate-900">Shop details</h2>
             <div className="mt-4">
               {!shop.ban && (shop.abilities.edit
-                ? <ShopForm<ShopFull> key={shop.id} shop={shop} onSaved={saved => { setData(saved); setFailed(null); setDone('Saved.') }} />
+                ? <ShopForm<ShopFull> key={`${shop.id}:${shop.phone}:${shop.pickupAddress}`} shop={shop} onSaved={saved => { setData(saved); setFailed(null); setDone('Saved.') }} />
                 : null)}
               {(shop.ban || !shop.abilities.edit) && (
                 <dl className="grid gap-4 sm:grid-cols-2 text-sm">
@@ -92,6 +93,11 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
               )}
             </div>
           </section>
+
+          {/* Selling on the website: never for the platform vendor, whose shops sell through the store itself. */}
+          {!vendor.isPlatform && (shop.abilities.edit || isOwner) && (
+            <SellingSetup key={`${shop.id}:${shop.phone}:${shop.pickupAddress}`} shopId={shop.id} canEdit={shop.abilities.edit && !shop.ban} isOwner={Boolean(isOwner)} onChanged={reload} />
+          )}
 
           {/* A banned shop is read-only: no appearance, pause or remove. */}
           {!shop.ban && (shop.abilities.edit && (
