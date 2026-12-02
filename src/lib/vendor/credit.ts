@@ -67,6 +67,10 @@ export async function creditBanner(access: VendorAccess): Promise<{ level: 'low'
   if (noCredit(access)) return null
   const owner = access.can('credit.view')
   if (!owner && !access.can('money.view')) return null
+  // "Top up to keep taking orders" means nothing to a seller that does not sell on the website:
+  // with no selling shop there is no banner (the selling setup names the credit it needs).
+  const selling = await prisma.shop.count({ where: { vendorId: access.vendorId, sellingSince: { not: null }, status: { not: 'ARCHIVED' } } })
+  if (selling === 0) return null
   const [settings, account] = await Promise.all([getSellingSettings(), readAccountTyped(prismaDb, access.vendorId)])
   const a = account ?? { balancePaisa: 0, heldPaisa: 0 }
   const l = levelOf(a, { floorPaisa: settings.floorRs * 100, warnPaisa: settings.warnRs * 100 })
