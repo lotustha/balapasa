@@ -60,6 +60,7 @@ import {
   shapeFault, shopPrivateIn, storedFault, tierNameIn,
 } from './isolation-rules.mjs'
 import { park, quietRefusal, restore } from './quiet.mjs'
+import { BUYER, sellingChecks } from './isolation-selling.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -164,14 +165,39 @@ async function cleanup() {
   const vendors = (await q(`SELECT id FROM vendors WHERE name LIKE 'ISO %' AND email LIKE '${TAG}-%'`)).map(v => v.id)
   const shops = (await q('SELECT id FROM shops WHERE vendor_id = ANY($1::text[])', [vendors])).map(s => s.id)
   const people = (await q(`SELECT id::text AS id FROM profiles WHERE email LIKE '${TAG}-%'`)).map(p => p.id)
-  // Test orders first: their day rows, logs and lines, then the orders.
-  const orders = (await q('SELECT id FROM orders WHERE name = $1', [GUEST])).map(o => o.id)
+  // Test orders first: their day rows, logs, lines, parcels and vendor rows, then the orders. The
+  // selling sections' orders are found by shop, by checkout (the house half of a mixed cart), by
+  // buyer name and by the isocheck customers who placed them.
+  const orders = (await q(
+    `SELECT id FROM orders WHERE name = ANY($1::text[]) OR name LIKE 'ISO Buyer %' OR shop_id = ANY($2::text[])
+        OR checkout_id IN (SELECT checkout_id FROM orders WHERE shop_id = ANY($2::text[]) AND checkout_id IS NOT NULL)
+        OR user_id = ANY($3::text[]) OR email LIKE '${TAG}-%'`, [[GUEST, BUYER.name], shops, people])).map(o => o.id)
   await db.query(`DELETE FROM shop_day_orders WHERE order_id = ANY($1::text[]) OR order_id LIKE '${TAG}-%' OR shop_id = ANY($2::text[])`, [orders, shops])
   await db.query('DELETE FROM notification_logs WHERE order_id = ANY($1::text[])', [orders])
   await db.query('DELETE FROM order_status_logs WHERE order_id = ANY($1::text[])', [orders])
   await db.query('DELETE FROM inventory_logs WHERE reference_id = ANY($1::text[])', [orders])
   await db.query('DELETE FROM order_items WHERE order_id = ANY($1::text[])', [orders])
+  await db.query('DELETE FROM shipments WHERE order_id = ANY($1::text[]) OR shop_id = ANY($2::text[])', [orders, shops])
+  await db.query('DELETE FROM vendor_orders WHERE order_id = ANY($1::text[]) OR shop_id = ANY($2::text[])', [orders, shops])
   await db.query('DELETE FROM orders WHERE id = ANY($1::text[])', [orders])
+  // The ISO vendors' money: ledger entries (append-only: deleted only inside a transaction that
+  // says it is a cleanup), top-ups and their slips, withdrawals, rate history, accounts.
+  await db.query('BEGIN')
+  try {
+    await db.query("SET LOCAL balapasa.ledger_cleanup = 'on'")
+    await db.query('DELETE FROM vendor_credit_entries WHERE vendor_id = ANY($1::text[])', [vendors])
+    await db.query('COMMIT')
+  } catch (err) {
+    await db.query('ROLLBACK')
+    throw err
+  }
+  const slips = (await q('SELECT proof_file FROM vendor_top_ups WHERE vendor_id = ANY($1::text[]) AND proof_file IS NOT NULL', [vendors])).map(r => r.proof_file)
+  for (const name of slips) await unlink(join(process.cwd(), 'private-uploads', 'vendor-topups', name)).catch(() => {})
+  await db.query('DELETE FROM vendor_top_ups WHERE vendor_id = ANY($1::text[])', [vendors])
+  await db.query('DELETE FROM vendor_withdrawals WHERE vendor_id = ANY($1::text[])', [vendors])
+  await db.query(`DELETE FROM commission_changes WHERE scope = 'VENDOR' AND scope_id = ANY($1::text[])`, [vendors])
+  await db.query('DELETE FROM vendor_credit_accounts WHERE vendor_id = ANY($1::text[])', [vendors])
+  await db.query('DELETE FROM addresses WHERE user_id = ANY($1::text[])', [people])
   await db.query(`DELETE FROM order_code_counters WHERE prefix LIKE '%ISO-${ISO_SKU}%'`)
   // Products before shops: a shop that still owns a product cannot be deleted.
   const products = (await q(`SELECT id FROM products WHERE shop_id = ANY($1::text[]) OR slug LIKE '${TAG}-%'`, [shops])).map(p => p.id)
@@ -211,18 +237,25 @@ const setLive = on => putSetting(LIVE_KEY, on ? 'true' : 'false')
 /** Writes down the switch, the tick's stamp (a step that needs checkout live calls the tick) and the house shop as they are. A note left by a killed run is kept: it holds the real state. */
 async function saveState() {
   if (await setting(SAVED_KEY) !== null) return
-  await putSetting(SAVED_KEY, JSON.stringify({ live: await setting(LIVE_KEY), tick: await setting(TICK_KEY), house: await one(HOUSE) }))
+  // Every VENDOR_ setting as it is (the two switches, the tick's stamp, the selling settings): the selling sections change them.
+  const selling = Object.fromEntries((await q(`SELECT key, value FROM app_settings WHERE key LIKE 'VENDOR\\_%'`)).map(r => [r.key, r.value]))
+  await putSetting(SAVED_KEY, JSON.stringify({ live: await setting(LIVE_KEY), tick: await setting(TICK_KEY), house: await one(HOUSE), selling }))
 }
 /** Puts back the switch, the house shop and the set-aside settings, then forgets the note. Safe to call twice. */
 async function restoreState() {
   await restore(db)
   const note = await setting(SAVED_KEY)
   if (note === null) return
-  const { live, tick, house } = JSON.parse(note)
+  const { live, tick, house, selling } = JSON.parse(note)
   if (live === null) await db.query('DELETE FROM app_settings WHERE key = $1', [LIVE_KEY])
   else await putSetting(LIVE_KEY, live)
   if (tick === null) await db.query('DELETE FROM app_settings WHERE key = $1', [TICK_KEY])
   else if (tick !== undefined) await putSetting(TICK_KEY, tick)
+  // A note written before the selling sections existed has no `selling`: then only the two above are put back.
+  if (selling) {
+    await db.query(`DELETE FROM app_settings WHERE key LIKE 'VENDOR\\_%' AND NOT (key = ANY($1::text[]))`, [Object.keys(selling)])
+    for (const [key, value] of Object.entries(selling)) await putSetting(key, value)
+  }
   if (house) {
     await db.query(
       `UPDATE shops SET listed = $2, tier = $3::"ShopTier", daily_order_limit = $4, catalog_backfilled_at = $5::timestamp, catalog_synced_at = $6::timestamp
@@ -257,7 +290,7 @@ process.on('uncaughtException', err => { console.error(err); void finish(1) })
 process.on('unhandledRejection', err => { console.error(err); void finish(1) })
 
 async function profile(name, { verified = true, role = 'CUSTOMER' } = {}) {
-  if (role !== 'CUSTOMER' && role !== 'MANAGER') throw new Error(`the check does not seed a ${role}`)
+  if (role !== 'CUSTOMER' && role !== 'MANAGER' && role !== 'STAFF') throw new Error(`the check does not seed a ${role}`)
   return one(
     `INSERT INTO profiles (id, email, name, role, email_verified_at, created_at, updated_at)
      VALUES (gen_random_uuid(), $1, $2, '${role}', $3, now(), now()) RETURNING id, email, name, role`,
@@ -1447,13 +1480,28 @@ try {
   await db.query('DELETE FROM product_blocks WHERE id = ANY($1::text[])', [[...aBlocks, bBlock]])
   await db.query(`UPDATE products SET blocked_at = NULL WHERE id = ANY($1::text[])`, [[a11, a12, a21, a22, a13, a14, b11].map(p => p.id)])
 
+  // ══ Vendor selling (isolation-selling.mjs) ══════════════════════════════════
+  // Website orders, credit, rates, the selling setup, the admin's doors, top-ups and withdrawals,
+  // the platform vendor, checkout off with orders open, the house path with the switches off, an
+  // old app, the staff side, customer details, overdraw, a repeat, saved guests, suspension.
+  let sellingReaders = [] // who may read B1's pickup details: its customer, on a delivered order's invoice
+  if (noOrders !== null) {
+    notes.push('the selling sections were not run: a setting that could send a message is still live (see "test orders can be placed")')
+  } else {
+    sellingReaders = await sellingChecks({
+      db, q, one, call, send, browse, check, notes, bodies, admin, TAG, mail, BASE, profile, member, vendor, setting, putSetting, setLive,
+      house, houseItem, category, A, B, A1, A2, B1, aOwner, aManager, aPacker: aPacker2, bOwner, bManager, outsider, pManager, a12, a21, b11, PICKUP, PICKUP_PHONE,
+    })
+  }
+
   // ── 31. Nothing private left the server ───────────────────────────────────
   // The sellers' products carry a cost price, a barcode and a supplier; B carries an admin note and a pickup address.
   const since = bodies.slice(privateFrom)
   const staff = [admin.id, pManager.id], bPeople = [bOwner.id, bManager.id]
   const costs = since.filter(b => !staff.includes(b.who) && (/"costPrice":\s*[0-9]/.test(b.text) || /"(supplierId|barcode)":\s*"/.test(b.text) || b.text.includes(SUPPLIER) || b.text.includes('ISOBAR')))
   check('no public or vendor response holds a cost price, a supplier or a barcode', since.length > 100 && costs.length === 0, costs.map(l => l.path.slice(0, 70)).join(', '))
-  const told = since.filter(b => b.who !== admin.id && (b.text.includes(NOTE) || (!bPeople.includes(b.who) && (b.text.includes(PICKUP) || b.text.includes(PICKUP_PHONE)))))
+  // B1's own customer reads B1's pickup address and phone on the invoice of a delivered order (the selling sections).
+  const told = since.filter(b => b.who !== admin.id && (b.text.includes(NOTE) || (![...bPeople, ...sellingReaders].includes(b.who) && (b.text.includes(PICKUP) || b.text.includes(PICKUP_PHONE)))))
   check('no response holds another vendor\'s pickup address or phone, or the admin\'s note', told.length === 0, told.map(l => l.path.slice(0, 70)).join(', '))
   const rules = bodies.filter(b => !b.url.startsWith('/api/vendor') && !b.url.startsWith('/api/admin') && /pricePercent|dailyOrderLimit|price_percent/.test(b.text))
   check('no public response holds a shop\'s price rule or daily limit', rules.length === 0, rules.map(l => l.path.slice(0, 70)).join(', '))

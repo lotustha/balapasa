@@ -76,6 +76,8 @@ export const ANY = {
   'src/app/api/orders/track/route.ts': 'public tracking, with the public rules: projectVendorOrderPublic, exact code and whole phone',
   'src/app/(shop)/checkout/success/[orderId]/page.tsx': "the owner's own order; a stranger never sees a seller order's customer",
   'scripts/vendor/isolation-check.mjs': 'local check: writes and removes its own orders',
+  'scripts/vendor/isolation-selling.mjs': "local check: places its own seller and house orders and reads them back; isolation-check.mjs removes them",
+  'scripts/vendor/seed-selling.mjs': 'local seed: writes and removes its own SEED seller orders, found by shop',
   'scripts/vendor/checkout-characterization.mjs': 'local check: reads the house orders it places',
   'scripts/vendor/credit-race.mjs': 'local proof: writes and removes its own race orders',
   'src/lib/vendor-orders/admin.ts': "the admin's vendor-order tools: every query is narrowed to orders that have a vendor_orders row",

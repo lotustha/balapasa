@@ -529,6 +529,7 @@ const INSERT_ALLOWED = {
   'scripts/seed-products.mjs': 'seed script for an empty development database',
   'scripts/look/seed-look.mjs': 'the look plan\'s invented SEED products, removed by its own --remove',
   'scripts/vendor/isolation-check.mjs': 'an admin command-line check that creates and removes its own seed rows',
+  'scripts/vendor/isolation-selling.mjs': "the isolation check's selling sections: one invented sized product, removed with the check's other seed rows",
   'scripts/vendor/seed-catalog.mjs': 'invented seed rows for the vendor catalog checks, removed by its own --remove',
 }
 

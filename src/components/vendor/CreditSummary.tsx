@@ -219,7 +219,8 @@ function Board() {
             <CreditBack availablePaisa={credit.availablePaisa} refusal={credit.withdrawalRefusal} onSent={reload} />
             {credit.withdrawals.length > 0 && (
               <div className="mt-4">
-                <Requests rows={credit.withdrawals} empty="" canCancel={active} onChanged={reload}
+                {/* Whoever may ask for credit back (a suspended owner too) may take the request back. */}
+                <Requests rows={credit.withdrawals} empty="" canCancel onChanged={reload}
                   cancelPath={id => `/api/vendor/credit/withdrawals/${id}`}
                   line={w => (
                     <>

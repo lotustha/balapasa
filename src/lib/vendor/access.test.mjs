@@ -333,6 +333,7 @@ test('the suspended-owner gate is used by the credit and withdrawal routes and b
     'src/app/api/vendor/credit/route.ts',
     'src/app/api/vendor/credit/entries/route.ts',
     'src/app/api/vendor/credit/withdrawals/route.ts',
+    'src/app/api/vendor/credit/withdrawals/[id]/route.ts',
   ]
   const users = walk('src/app').filter(f => /requireVendorOwnerForCredit/.test(read(f))).sort()
   assert.deepEqual(users, [...allowed].sort())

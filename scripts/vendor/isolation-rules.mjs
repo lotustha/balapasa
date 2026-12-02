@@ -171,3 +171,101 @@ export function shapeFault(product, { short = false } = {}) {
   if (!Array.isArray(product.tags) || !product.tags.every(isText)) return say('tags is not a list of text')
   return null
 }
+
+// ── Vendor selling ──────────────────────────────────────────────────────────
+
+/** What a packer is never sent: commission, settlement, credit and money totals. */
+export const PACKER_FORBIDDEN_KEYS = ['commissionPaisa', 'subtotal', 'settlement', 'balancePaisa', 'heldPaisa']
+
+/** The first key of PACKER_FORBIDDEN_KEYS anywhere in a parsed JSON body, at any depth, or null. */
+export function packerKeyIn(body) {
+  if (!body || typeof body !== 'object') return null
+  for (const [key, value] of Object.entries(body)) {
+    if (PACKER_FORBIDDEN_KEYS.includes(key)) return key
+    const below = packerKeyIn(value)
+    if (below) return below
+  }
+  return null
+}
+
+const SEALED_COLUMNS = ['credentialsEnc', 'credentials_enc', 'webhookSecretEnc', 'webhook_secret_enc']
+
+/** A sealed courier column named in a body, under either spelling, or null. */
+export function sealedColumnIn(text) {
+  return SEALED_COLUMNS.find(key => text.includes(key)) ?? null
+}
+
+/** The statuses an order of the customer apps can have (the OrderStatus enum). */
+export const ORDER_STATUSES = ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED']
+
+const isNumber = value => typeof value === 'number' && Number.isFinite(value)
+
+/**
+ * What is wrong with one order of GET /api/orders for an app that knows nothing of sellers, or
+ * null: the figures are numbers, the items have an id, a name, a price and a whole quantity, the
+ * status is one of the six, and nothing says what the seller pays or where the order stands for it.
+ */
+export function appOrderFault(order) {
+  if (!order || typeof order !== 'object') return 'not an object'
+  const say = what => `${order.id ?? '(no id)'}: ${what}`
+  for (const key of Object.keys(order)) {
+    if (/^commission/.test(key) || key === 'settlement' || key === 'stage') return say(`carries ${key}`)
+  }
+  for (const key of ['subtotal', 'deliveryCharge', 'total']) if (!isNumber(order[key])) return say(`${key} is ${JSON.stringify(order[key])}`)
+  if (!ORDER_STATUSES.includes(order.status)) return say(`status is ${JSON.stringify(order.status)}`)
+  if (!Array.isArray(order.items) || !order.items.length) return say('items is not a list')
+  for (const item of order.items) {
+    if (typeof item?.id !== 'string') return say('an item has no id')
+    if (typeof item.name !== 'string') return say('an item has no name')
+    if (!isNumber(item.price)) return say(`an item's price is ${JSON.stringify(item.price)}`)
+    if (!isWhole(item.quantity)) return say(`an item's quantity is ${JSON.stringify(item.quantity)}`)
+  }
+  return null
+}
+
+/** The first marker a body carries as typed, JSON-escaped or URL-encoded, or null. */
+export function markerIn(text, markers) {
+  for (const m of markers) {
+    if (typeof m !== 'string' || m === '') continue
+    if (text.includes(m) || text.includes(JSON.stringify(m).slice(1, -1)) || text.includes(encodeURIComponent(m))) return m
+  }
+  return null
+}
+
+const PUBLIC_ORDER_KEYS = ['id', 'customerName', 'address', 'phone', 'email']
+
+/** The keys of a parsed public answer, at any depth, that name a vendor order's row or its customer. */
+export function publicOrderKeysIn(body, found = new Set()) {
+  if (body && typeof body === 'object') {
+    for (const [key, value] of Object.entries(body)) {
+      if (!Array.isArray(body) && PUBLIC_ORDER_KEYS.includes(key)) found.add(key)
+      publicOrderKeysIn(value, found)
+    }
+  }
+  return [...found]
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+const crc32 = buf => { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+
+/**
+ * A valid one-pixel PNG of one colour (an invented payment slip), built here so no binary file
+ * sits in the repository. `deflate` is node:zlib's deflateSync, handed in so this file imports nothing.
+ */
+export function pngPixel([r, g, b], deflate) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const sum = Buffer.alloc(4); sum.writeUInt32BE(crc32(body))
+    return Buffer.concat([len, body, sum])
+  }
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]) // 1 by 1, 8-bit RGB
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr), chunk('IDAT', deflate(Buffer.from([0, r, g, b]))), chunk('IEND', Buffer.alloc(0)),
+  ])
+}

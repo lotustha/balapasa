@@ -70,8 +70,9 @@ export async function requireVendor(ability?: Ability, shopId?: string):
 /**
  * The credit page's gate: requireVendor's checks, except that a SUSPENDED vendor's OWNER passes,
  * so the only page that shows their money (and lets them ask for it back) stays open to them.
- * Used by exactly GET /api/vendor/credit, GET /api/vendor/credit/entries and GET / POST
- * /api/vendor/credit/withdrawals (access.test.mjs fails when any other route names it).
+ * Used by exactly GET /api/vendor/credit, GET /api/vendor/credit/entries, GET / POST
+ * /api/vendor/credit/withdrawals and DELETE /api/vendor/credit/withdrawals/[id] (access.test.mjs
+ * fails when any other route names it).
  * The caller must hold credit.view: an owner only, never a manager or a packer.
  */
 export async function requireVendorOwnerForCredit():

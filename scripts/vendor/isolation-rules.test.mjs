@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { deflateSync } from 'node:zlib'
 import {
   PARK_KEYS, PARKED_PREFIX, TIER_WORDS, UPLOAD_SENTENCES, addedFiles, asksAgain, filesOf, inStockBelow, lookFieldIn, pairFault,
   quietRefusal, shapeFault, shopPrivateIn, storedFault, tierNameIn,
+  ORDER_STATUSES, PACKER_FORBIDDEN_KEYS, appOrderFault, markerIn, packerKeyIn, pngPixel, publicOrderKeysIn, sealedColumnIn,
 } from './isolation-rules.mjs'
 
 const good = { id: 'p1', price: 450, stock: 3, reviewCount: 0, images: ['/a.png'], tags: [] }
@@ -192,4 +194,65 @@ test('two uploads at the same moment: one accepted, the other busy or accepted a
   assert.match(pairFault(busy, busy), /neither/)
   assert.match(pairFault(ok, { status: 429, error: UPLOAD_SENTENCES.tooMany }), /429/)
   assert.match(pairFault(ok, { status: 500, error: null }), /500/)
+})
+
+// ── Vendor selling ──────────────────────────────────────────────────────────
+
+test('a packer\'s body with commissionPaisa nested three levels down is caught', () => {
+  const body = { orders: [{ id: 'o1', items: [{ name: 'x', money: { commissionPaisa: 500 } }] }] }
+  assert.equal(packerKeyIn(body), 'commissionPaisa')
+  for (const key of PACKER_FORBIDDEN_KEYS) assert.equal(packerKeyIn({ a: { b: { c: { [key]: 1 } } } }), key, key)
+})
+
+test('a packer\'s body with the customer\'s name, phone and address and no money passes', () => {
+  assert.equal(packerKeyIn({ orders: [{ id: 'o1', name: 'Buyer', phone: '9800000001', address: 'Street', items: [{ price: 450, quantity: 1 }] }] }), null)
+  assert.equal(packerKeyIn(null), null)
+  assert.equal(packerKeyIn('text'), null)
+})
+
+test('a body with a sealed courier column is caught under either spelling', () => {
+  for (const key of ['credentialsEnc', 'credentials_enc', 'webhookSecretEnc', 'webhook_secret_enc']) {
+    assert.equal(sealedColumnIn(`{"account":{"${key}":"v1.x"}}`), key, key)
+    assert.equal(sealedColumnIn(`<script>self.__next_f.push([1,"{\\"${key}\\":null}"])</script>`), key, `${key} escaped`)
+  }
+  assert.equal(sealedColumnIn('{"credentials":"set","webhook":"on"}'), null)
+})
+
+test('an order row with the six known statuses passes and one with RETURNED fails', () => {
+  const row = status => ({ id: 'o1', subtotal: 450, deliveryCharge: 100, total: 550, status, items: [{ id: 'i1', name: 'x', price: 450, quantity: 1 }] })
+  assert.deepEqual(ORDER_STATUSES, ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'])
+  for (const status of ORDER_STATUSES) assert.equal(appOrderFault(row(status)), null, status)
+  assert.match(appOrderFault(row('RETURNED')), /status/)
+})
+
+test('an order row the app cannot parse, or one that says what the seller pays, is named', () => {
+  const good = { id: 'o1', subtotal: 450, deliveryCharge: 100, total: 550, status: 'PENDING', items: [{ id: 'i1', name: 'x', price: 450, quantity: 1 }] }
+  assert.match(appOrderFault({ ...good, total: '550' }), /total/)
+  assert.match(appOrderFault({ ...good, items: [{ ...good.items[0], quantity: 1.5 }] }), /quantity/)
+  assert.match(appOrderFault({ ...good, items: [{ ...good.items[0], id: undefined }] }), /id/)
+  assert.match(appOrderFault({ ...good, commissionPaisa: 0 }), /commissionPaisa/)
+  assert.match(appOrderFault({ ...good, settlement: 'HELD' }), /settlement/)
+  assert.match(appOrderFault({ ...good, stage: 'NEW' }), /stage/)
+})
+
+test('a marker is found in a body as typed, JSON-escaped or URL-encoded', () => {
+  assert.equal(markerIn('{"address":"isocheck-buyer-leak"}', ['isocheck-buyer-leak', 'Isocheck Buyername']), 'isocheck-buyer-leak')
+  assert.equal(markerIn('name=Isocheck%20Buyername', ['Isocheck Buyername']), 'Isocheck Buyername')
+  assert.equal(markerIn('nothing here', ['Isocheck Buyername', '', null]), null)
+})
+
+test('the keys of a public answer about a vendor order that name the customer or the row are found at any depth', () => {
+  assert.deepEqual(publicOrderKeysIn({ order: { orderCode: 'BPS-1', timeline: [{ status: 'NEW' }] } }), [])
+  assert.deepEqual(publicOrderKeysIn({ order: { id: 'o1', orderCode: 'BPS-1', customer: { customerName: 'x', phone: '1' } } }).sort(), ['customerName', 'id', 'phone'])
+  assert.deepEqual(publicOrderKeysIn([{ address: 'x', email: 'y' }]).sort(), ['address', 'email'])
+})
+
+test('a one-pixel PNG is a real PNG, and two colours give two different files', () => {
+  const a = pngPixel([255, 255, 255], deflateSync), b = pngPixel([0, 0, 0], deflateSync)
+  assert.deepEqual([...a.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  assert.equal(a.subarray(12, 16).toString('ascii'), 'IHDR')
+  assert.equal(a.readUInt32BE(16), 1)
+  assert.equal(a.readUInt32BE(20), 1)
+  assert.equal(a.subarray(-8, -4).toString('ascii'), 'IEND')
+  assert.notDeepEqual(a, b)
 })
