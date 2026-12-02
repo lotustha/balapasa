@@ -15,9 +15,11 @@ const DEFAULT_COLOR = '#16A34A'
 const PALETTE = ['#EC4899', '#F59E0B', '#8B5CF6', '#0EA5E9', '#EF4444', '#14B8A6', '#6366F1', '#F97316', '#10B981', '#D946EF']
 
 // A category's picture comes from a product the public can see: one of a listed shop of the platform, or of
-// any listed shop once other sellers' listings are live. A product with no shop is the platform's.
+// any listed shop once other sellers' listings are live. A product with no shop is the platform's. Never a
+// blacklisted product, nor one of a banned shop or seller.
 const VISIBLE_PRODUCT_SQL = `${LISTED_SHOP_SQL}
-            AND (p.shop_id IS NULL OR (s.status <> 'ARCHIVED' AND v.status = 'ACTIVE' AND (v.is_platform OR $2::boolean)))`
+            AND (p.shop_id IS NULL OR (s.status <> 'ARCHIVED' AND v.status = 'ACTIVE' AND (v.is_platform OR $2::boolean)))
+            AND p.blocked_at IS NULL AND (p.shop_id IS NULL OR (s.banned_at IS NULL AND v.banned_at IS NULL))`
 
 export async function refreshCategoryArt(db) {
   const cats = (await db.query(`SELECT id, slug, color, icon, image FROM categories ORDER BY name`)).rows

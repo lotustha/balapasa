@@ -348,7 +348,10 @@ function unfilteredProductQueries(file) {
   for (const l of lexed.literals) {
     if (!l.top) continue
     const sql = lexed.text.slice(l.start, l.end)
-    if (!/\b(FROM|JOIN)\s+products\b/.test(sql) || carriesFilter(lexed, sql)) continue
+    // Only the ${...} parts of a statement are code. Its SQL words (products, rows, p) are not looked up as
+    // names, or a table called products would borrow the filter of some unrelated `const products`.
+    const code = [...sql.matchAll(/\$\{([^}]*)\}/g)].map(m => m[1]).join('\n')
+    if (!/\b(FROM|JOIN)\s+products\b/.test(sql) || FILTER.test(sql) || carriesFilter(lexed, code)) continue
     found.push(sql.split('\n').find(s => /\b(FROM|JOIN)\s+products\b/.test(s)).trim())
   }
   return found
@@ -420,10 +423,7 @@ const ALLOWED = {
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
   'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
-  'scripts/daraz/catalog-lib.mjs': { unfiltered: 5, reason: 'until Task 5, which adds the predicate and keeps an entry for its own sync reads' },
-  'scripts/catalog/rank-refresh-lib.mjs': { unfiltered: 2, reason: 'until Task 5, which adds the predicate and removes this entry' },
-  'scripts/daraz/reviews-sync.mjs': { unfiltered: 1, reason: 'until Task 5, which adds the predicate and removes this entry' },
-  'scripts/daraz/category-art.mjs': { unfiltered: 1, reason: 'until Task 5, which adds the predicate and removes this entry' },
+  'scripts/daraz/catalog-lib.mjs': { unfiltered: 4, reason: "the sync's own reads (existing rows and SKU owners): a blocked row still follows Daraz and stays hidden" },
   // One-off import, seed or check tools run by staff, never serving customers.
   'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },
   'scripts/seed-products.mjs': { unfiltered: 1, reason: 'seed script for an empty development database' },
@@ -460,7 +460,6 @@ test('every read of products through a relation is filtered or counted', () => {
 
 // Files that insert products without applyBlocks, each with its reason.
 const INSERT_ALLOWED = {
-  'scripts/daraz/store.mjs': 'the Daraz copy: until Task 5, which adds applyBlocks to insertProduct and removes this entry',
   'scripts/import-daraz-products.mjs': 'one-off import tool run by staff before the catalog sync existed; never serves customers',
   'scripts/import-sastogadgets.mjs': 'one-off import tool run by staff; never serves customers',
   'scripts/seed-products.mjs': 'seed script for an empty development database',
@@ -538,4 +537,57 @@ test('the lexer and the walk see what they must', () => {
   assert.equal(calls.length, 1)
   assert.match(calls[0].text, /^prisma\.product\.findMany\(\{ where: \{ isActive: true \} \}\)$/)
   assert.equal(lexed.literals.filter(l => l.top && /FROM products/.test(sample.slice(l.start, l.end))).length, 1)
+})
+
+// ── The Daraz jobs (Task 5) ──────────────────────────────────────────────────
+
+/** The text of a non-exported function, from `function name` to its closing brace. */
+function inner(text, name) {
+  const start = text.search(new RegExp(`\\n(async )?function ${name}\\b`))
+  assert.ok(start >= 0, `no function ${name}`)
+  return text.slice(start, text.indexOf('\n}', start + 1) + 2)
+}
+
+test('refreshFlags, the rank job, the reviews job and category art leave out blocked products', () => {
+  assert.match(inner(src('scripts/daraz/catalog-lib.mjs'), 'refreshFlags'), /FROM products WHERE \$\{scope\.sql\('', 1\)\} AND is_active AND blocked_at IS NULL`/)
+  const rank = src('scripts/catalog/rank-refresh-lib.mjs')
+  assert.match(rank, /LEFT JOIN vendors vn ON vn\.id = s\.vendor_id\n\s+WHERE p\.is_active AND p\.blocked_at IS NULL`/, 'the score input counts blocked products')
+  assert.match(rank, /LEFT JOIN products p ON p\.is_active AND p\.blocked_at IS NULL AND COALESCE\(p\.shop_id, \$1::text\) = s\.id/, 'the shop counts count blocked products')
+  assert.match(src('scripts/daraz/reviews-sync.mjs'), /WHERE p\.sku ~ '\^DZ-\[0-9\]\+\$' AND p\.is_active AND p\.blocked_at IS NULL AND \$\{LISTED_SHOP_SQL\}/)
+  const art = src('scripts/daraz/category-art.mjs')
+  const visible = /const VISIBLE_PRODUCT_SQL = `([^`]*)`/.exec(art)?.[1] ?? ''
+  assert.ok(visible.includes('AND p.blocked_at IS NULL AND (p.shop_id IS NULL OR (s.banned_at IS NULL AND v.banned_at IS NULL))'), 'category art can take a blocked or banned picture')
+})
+
+test('the catalog run reconciles and never adds blocked skus to skip', () => {
+  const lib = src('scripts/daraz/catalog-lib.mjs')
+  const run = lib.slice(lib.indexOf('export async function syncShopCatalog'))
+  const skipLine = run.split('\n').find(l => /const skip = new Set\(/.test(l))
+  assert.ok(skipLine, 'no skip set')
+  assert.doesNotMatch(skipLine, /blocked|lookalike/i)
+  assert.equal([...run.matchAll(/await loadActiveBlocks\(db\)/g)].length, 1, 'the blocks are read once')
+  assert.match(run, /blockedSkus\(all, blocks, itemOfSku, sellerSkusOfRaw\(raw\), shop\.vendorId \?\? null\)/)
+  // itemOfSku is built once, above the skip line, and the write branch uses that one.
+  assert.equal([...run.matchAll(/const itemOfSku = /g)].length, 1)
+  assert.ok(run.indexOf('const itemOfSku = ') < run.indexOf('const skip = new Set('))
+  // Outside a dry run: the fills, then the reconcile, after the write transaction and before the stock.
+  const after = run.slice(run.lastIndexOf("await db.query('COMMIT')"))
+  assert.match(after, /if \(!dryRun\) \{\n\s+await fillSellerSkus\(db, match\.fills\)\n\s+await reconcileBlocked\(db, \{ sql: scope\.sql\('p\.', 1\), params: scope\.params \}\)\n\s+const stockChanges = await syncStock\(/)
+  // planShop is given the skip set unchanged; the blocked are dropped from create only.
+  assert.match(run, /planShop\(raw, existing, shop, controls, \{ applyHeld, now, skip \}\)/)
+  assert.match(run, /withoutBlocked\(plan\.create, match\)/)
+  // The owners lookup reads the ban, so splitConflicts can refuse to move out of a banned shop.
+  assert.match(inner(lib, 'loadOwners'), /s\.banned_at IS NOT NULL AS shop_banned/)
+  assert.match(inner(lib, 'loadOwners'), /shopBanned: Boolean\(r\.shop_banned\)/)
+  assert.match(src('scripts/daraz/catalog-rules.mjs'), /&& !from\.shopBanned\b/)
+})
+
+test('the Daraz copy applies the blocks to every product it inserts', () => {
+  const store = src('scripts/daraz/store.mjs')
+  const fn = body(store, 'insertProduct')
+  // After the variants, so a block that matches through a variant's item id is applied too.
+  assert.ok(fn.lastIndexOf('await insertVariant(') < fn.indexOf('await applyBlocks(db, [productId])'))
+  assert.match(store, /import \{ applyBlocks \} from '\.\/blocks\.mjs'/)
+  // The admin routes use the same statement.
+  assert.match(src('src/lib/catalog/blacklist-store.ts'), /\$executeRawUnsafe\(APPLY_BLOCKS_SQL, productIds\)/)
 })

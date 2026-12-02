@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { typedNameMatches } from '@/lib/catalog/shop-state'
 import {
-  BLACKLIST_PAGE_SIZE, LIFT_SELLER_BAN_FIRST, RECONCILE_BLOCKED_SQL, REVIEW_BATCH_MAX, REVIEW_MAX, REVIEW_VENDOR_DAILY_MAX,
+  APPLY_BLOCKS_SQL, BLACKLIST_PAGE_SIZE, LIFT_SELLER_BAN_FIRST, RECONCILE_BLOCKED_SQL, REVIEW_BATCH_MAX, REVIEW_MAX, REVIEW_VENDOR_DAILY_MAX,
   banRefusal, identitiesOf, identityHit, liftPlan, reviewOpen, reviewRefusal, sellerBanRefusal,
   type BlacklistKind, type BlockInput, type IdentityKind,
 } from '@/lib/catalog/blacklist'
@@ -38,7 +38,7 @@ async function reconcile(tx: Tx): Promise<void> {
  */
 export async function applyBlocks(tx: Tx, productIds: string[]): Promise<void> {
   if (productIds.length === 0) return
-  await tx.$executeRawUnsafe(`${RECONCILE_BLOCKED_SQL[0]} AND p.id = ANY($1::text[])`, productIds)
+  await tx.$executeRawUnsafe(APPLY_BLOCKS_SQL, productIds)
 }
 
 /** Clears a category picture taken from a blocked product (or a banned shop's), so category-art picks again. */

@@ -71,7 +71,7 @@ export const SQL = {
     FROM products p
     LEFT JOIN shops s ON s.id = COALESCE(p.shop_id, $1::text)
     LEFT JOIN vendors vn ON vn.id = s.vendor_id
-   WHERE p.is_active`,
+   WHERE p.is_active AND p.blocked_at IS NULL`,
 
   // Distinct delivered orders, not units: one order of 50 is one, and an order nobody accepted at
   // the door is none. (/api/products/trending is not a model: it counts every order row.)
@@ -94,7 +94,7 @@ export const SQL = {
          COUNT(p.id)::int AS products, COALESCE(SUM(p.review_count), 0)::int AS reviews,
          COALESCE(SUM(p.rating * p.review_count) / NULLIF(SUM(p.review_count), 0), 0)::float8 AS rating
     FROM shops s
-    LEFT JOIN products p ON p.is_active AND COALESCE(p.shop_id, $1::text) = s.id
+    LEFT JOIN products p ON p.is_active AND p.blocked_at IS NULL AND COALESCE(p.shop_id, $1::text) = s.id
    GROUP BY s.id`,
 
   writeShops: `

@@ -14,7 +14,10 @@
 import { readFileSync } from 'node:fs'
 import { createId } from '@paralleldrive/cuid2'
 import { chooseFlags } from './flags.mjs'
-import { catalogGuard, contentHash, darazIds, mapShop, planContent, planShop, shopControls, splitConflicts } from './catalog-rules.mjs'
+import {
+  blockedSkus, catalogGuard, contentHash, darazIds, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls, splitConflicts, withoutBlocked,
+} from './catalog-rules.mjs'
+import { fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
 import { cleanHtml } from './clean-html.mjs'
 import { ensureSupplier, insertOptions, insertProduct, insertVariant, slugify } from './store.mjs'
 
@@ -80,18 +83,21 @@ async function loadExisting(db, scope) {
 }
 
 // Who already holds the SKUs of this Daraz answer, in any shop. A product with no shop is the house shop's.
+// A banned shop's rows are never moved out of it (splitConflicts reads shopBanned).
 async function loadOwners(db, mapped) {
   const skus = [...new Set(mapped.flatMap(m => [m.sku, ...(m.variants ?? []).map(v => v.sku)]))]
   const owners = new Map()
   if (skus.length === 0) return owners
   const products = (await db.query(
-    `SELECT p.id, p.sku, p.shop_id, s.vendor_id, s.name AS shop_name, s.status AS shop_status, c.status AS connection_status, c.seller_id
+    `SELECT p.id, p.sku, p.shop_id, s.vendor_id, s.name AS shop_name, s.status AS shop_status, c.status AS connection_status, c.seller_id,
+            s.banned_at IS NOT NULL AS shop_banned
        FROM products p
        LEFT JOIN shops s ON s.id = p.shop_id
        LEFT JOIN daraz_connections c ON c.shop_id = s.id
       WHERE p.sku = ANY($1)`, [skus])).rows
   const variants = (await db.query(
-    `SELECT p.id, v.sku, p.shop_id, s.vendor_id, s.name AS shop_name, s.status AS shop_status, c.status AS connection_status, c.seller_id
+    `SELECT p.id, v.sku, p.shop_id, s.vendor_id, s.name AS shop_name, s.status AS shop_status, c.status AS connection_status, c.seller_id,
+            s.banned_at IS NOT NULL AS shop_banned
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
        LEFT JOIN shops s ON s.id = p.shop_id
@@ -101,6 +107,7 @@ async function loadOwners(db, mapped) {
     owners.set(r.sku, {
       productId: r.id, shopId: r.shop_id ?? null, vendorId: r.vendor_id ?? null, shopName: r.shop_name ?? null,
       shopStatus: r.shop_status ?? null, connectionStatus: r.connection_status ?? null, sellerId: r.seller_id ?? null,
+      shopBanned: Boolean(r.shop_banned),
     })
   }
   return owners
@@ -144,7 +151,7 @@ async function refreshFlags(db, scope, mapped) {
   const rows = (await db.query(
     `SELECT id, sku, category_id AS "categoryId", price, sale_price AS "salePrice", view_count AS "viewCount", stock,
             is_new AS "isNew", is_featured AS "isFeatured", created_at AS "createdAt"
-       FROM products WHERE ${scope.sql('', 1)} AND is_active`, scope.params)).rows
+       FROM products WHERE ${scope.sql('', 1)} AND is_active AND blocked_at IS NULL`, scope.params)).rows
   let redated = 0
   for (const r of rows) {
     const d = listedAt.get(r.sku)
@@ -270,6 +277,11 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     moved++
     moveLines.push(`  MOVED  ${mv.name.slice(0, 70)}: from ${from}`)
   }
+  // The admin blacklist. Only creation is skipped: a blocked product is not added to skip, so a row already on
+  // the site follows Daraz as any other and stays hidden by blocked_at.
+  const itemOfSku = new Map(darazIds(raw, all).variants.map(v => [v.sku, v.itemId]))
+  const blocks = await loadActiveBlocks(db)
+  const match = blockedSkus(all, blocks, itemOfSku, sellerSkusOfRaw(raw), shop.vendorId ?? null)
   const skip = new Set([...split.conflicts.map(c => c.sku), ...(dryRun ? split.move.map(m => m.sku) : [])])
 
   const existing = await loadExisting(db, scope)
@@ -283,9 +295,11 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
 
   const { mapped, plan, off } = planShop(raw, existing, shop, controls, { applyHeld, now, skip })
 
+  // A blacklisted product with no row on the site is never created again, for every shop, the house shop too.
+  const unblocked = withoutBlocked(plan.create, match)
   // A vendor's new product that the apps could not show is left out and named. The house shop's are inserted as ever.
-  const bad = isHouse ? [] : plan.create.filter(notCopyable)
-  const create = bad.length ? plan.create.filter(m => !bad.includes(m)) : plan.create
+  const bad = isHouse ? [] : unblocked.create.filter(notCopyable)
+  const create = bad.length ? unblocked.create.filter(m => !bad.includes(m)) : unblocked.create
   const content = isHouse ? [] : planContent(mapped, existing)
 
   const applied = plan.priceChanges.filter(c => !c.held)
@@ -312,6 +326,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     ...moveLines,
     ...split.conflicts.map(c => `  NOT COPIED  ${c.name.slice(0, 70)}: already listed by another shop`),
     ...bad.map(m => `  NOT COPIED  ${m.name.slice(0, 70)}: bad price, stock or picture`),
+    ...unblocked.lines,
   ]
 
   if (off.length) lines.push(`switched off in settings, not done: ${off.join(', ')}`)
@@ -324,7 +339,6 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     for (const m of create) {
       if (!newCategoryIds.has(m.darazCategoryId)) newCategoryIds.set(m.darazCategoryId, await categoryFor(db, m.darazCategoryId, fetchPaths, cache))
     }
-    const itemOfSku = new Map(darazIds(raw, mapped).variants.map(v => [v.sku, v.itemId]))
     // A variant only moves between products of this shop (store.mjs). With no house shop row there are no shops at all.
     const variantShop = { shopId, orUnowned: isHouse }
 
@@ -376,6 +390,9 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   }
 
   if (!dryRun) {
+    await fillSellerSkus(db, match.fills)
+    // Like every statement here, the reconcile names the shop: this run keeps its own rows in step.
+    await reconcileBlocked(db, { sql: scope.sql('p.', 1), params: scope.params })
     const stockChanges = await syncStock(db, scope, mapped, switches.websiteStock)
     if (stockChanges) lines.push(switches.websiteStock ? `stock updated on ${stockChanges} products and variants` : `stock tracking switched off on ${stockChanges} products`)
     const flags = switches.homepageFlags ? await refreshFlags(db, scope, mapped) : { changed: 0, redated: 0 }

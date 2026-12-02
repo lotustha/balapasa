@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
                  ORDER BY (NOT p.track_inventory OR p.stock > 0) DESC, p.rank_score DESC, p.created_at DESC, p.id
                ) AS place
           FROM products p
-         WHERE p.is_active AND ${shopKey} IN (${Prisma.join(shopIds)})
+         WHERE p.is_active AND p.blocked_at IS NULL AND ${shopKey} IN (${Prisma.join(shopIds)})
       ) ranked
       WHERE place <= ${take}`
 

@@ -4,14 +4,19 @@
 import { createId } from '@paralleldrive/cuid2'
 import { seal, open } from './secretbox.mjs'
 
-/** Whether the orders job should work on a shop. */
-export function syncable({ connectionStatus, shopStatus, vendorStatus }) {
-  return connectionStatus === 'CONNECTED' && shopStatus === 'ACTIVE' && vendorStatus === 'ACTIVE'
+/** Whether the orders job should work on a shop. A banned shop, or a shop of a banned seller, is not worked on
+ *  (a missing ban flag counts as not banned). */
+export function syncable({ connectionStatus, shopStatus, vendorStatus, shopBanned = false, vendorBanned = false }) {
+  return connectionStatus === 'CONNECTED' && shopStatus === 'ACTIVE' && vendorStatus === 'ACTIVE' && !shopBanned && !vendorBanned
 }
+
+// The admin blacklist: a shop that is banned, or whose seller is, is neither synced nor reported.
+const NOT_BANNED = 'AND s.banned_at IS NULL AND v.banned_at IS NULL'
 
 const SELECT = `
   SELECT c.id, c.shop_id, c.seller_id, c.status, c.tokens_enc, c.orders_cursor, c.orders_from,
-         s.slug, s.name, s.status AS shop_status, v.status AS vendor_status, v.is_platform
+         s.slug, s.name, s.status AS shop_status, v.status AS vendor_status, v.is_platform,
+         s.banned_at IS NOT NULL AS shop_banned, v.banned_at IS NOT NULL AS vendor_banned
     FROM shops s
     JOIN vendors v ON v.id = s.vendor_id
     LEFT JOIN daraz_connections c ON c.shop_id = s.id`
@@ -26,7 +31,7 @@ export async function loadConnection(db, { shopId, slug }) {
   if (!row || !row.id) return null
   return {
     id: row.id, shopId: row.shop_id, slug: row.slug, name: row.name, sellerId: row.seller_id, status: row.status,
-    isPlatform: row.is_platform,
+    isPlatform: row.is_platform, shopBanned: Boolean(row.shop_banned), vendorBanned: Boolean(row.vendor_banned),
     tokens: row.tokens_enc ? JSON.parse(open(row.tokens_enc)) : null,
     ordersCursor: row.orders_cursor, ordersFrom: row.orders_from,
   }
@@ -54,26 +59,30 @@ export async function saveOrdersCursor(db, shopId, date) {
 }
 
 /** Live shops whose connection needs the seller to authorize again. They are not synced, only reported. */
+export const REAUTH_SHOPS_SQL = `
+  SELECT s.id AS shop_id, s.slug, s.name, v.is_platform
+    FROM shops s
+    JOIN vendors v ON v.id = s.vendor_id
+    JOIN daraz_connections c ON c.shop_id = s.id
+   WHERE c.status = 'REAUTH_NEEDED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE' ${NOT_BANNED}
+   ORDER BY s.slug`
+
 export async function listReauthShops(db) {
-  const rows = (await db.query(
-    `SELECT s.id AS shop_id, s.slug, s.name, v.is_platform
-       FROM shops s
-       JOIN vendors v ON v.id = s.vendor_id
-       JOIN daraz_connections c ON c.shop_id = s.id
-      WHERE c.status = 'REAUTH_NEEDED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE'
-      ORDER BY s.slug`)).rows
+  const rows = (await db.query(REAUTH_SHOPS_SQL)).rows
   return rows.map(r => ({ shopId: r.shop_id, slug: r.slug, name: r.name, isPlatform: r.is_platform }))
 }
 
-/** Shops the orders job works on: connected, not paused or archived, vendor active. */
+/** Shops the orders job works on: connected, not paused or archived, vendor active, neither banned. */
+export const SYNCABLE_SHOPS_SQL = `
+  SELECT s.id AS shop_id, s.slug, s.name, v.is_platform
+    FROM shops s
+    JOIN vendors v ON v.id = s.vendor_id
+    JOIN daraz_connections c ON c.shop_id = s.id
+   WHERE c.status = 'CONNECTED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE' ${NOT_BANNED}
+   ORDER BY s.slug`
+
 export async function listSyncableShops(db) {
-  const rows = (await db.query(
-    `SELECT s.id AS shop_id, s.slug, s.name, v.is_platform
-       FROM shops s
-       JOIN vendors v ON v.id = s.vendor_id
-       JOIN daraz_connections c ON c.shop_id = s.id
-      WHERE c.status = 'CONNECTED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE'
-      ORDER BY s.slug`)).rows
+  const rows = (await db.query(SYNCABLE_SHOPS_SQL)).rows
   return rows.map(r => ({ shopId: r.shop_id, slug: r.slug, name: r.name, isPlatform: r.is_platform }))
 }
 
@@ -81,8 +90,8 @@ export async function listSyncableShops(db) {
 // The house shop is the platform vendor's shop with the slug 'trendwave' (HOUSE_SHOP_SLUG in catalog-rules.mjs).
 
 /** Whether catalog-sync.mjs should copy a shop's Daraz catalog. The house shop is daily-sync.mjs's. */
-export function catalogCopyable({ connectionStatus, shopStatus, vendorStatus, catalogSync, isHouse }) {
-  return syncable({ connectionStatus, shopStatus, vendorStatus }) && Boolean(catalogSync) && !isHouse
+export function catalogCopyable({ connectionStatus, shopStatus, vendorStatus, shopBanned, vendorBanned, catalogSync, isHouse }) {
+  return syncable({ connectionStatus, shopStatus, vendorStatus, shopBanned, vendorBanned }) && Boolean(catalogSync) && !isHouse
 }
 
 /** Found by vendor and slug alone: a paused or never-connected TrendWave is still copied to the website. */
@@ -112,7 +121,7 @@ export const CATALOG_SHOPS_SQL = `
     FROM shops s
     JOIN vendors v ON v.id = s.vendor_id
     JOIN daraz_connections c ON c.shop_id = s.id
-   WHERE c.status = 'CONNECTED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE'
+   WHERE c.status = 'CONNECTED' AND s.status = 'ACTIVE' AND v.status = 'ACTIVE' ${NOT_BANNED}
      AND NOT (s.slug = 'trendwave' AND v.is_platform)
    ORDER BY s.slug`
 
@@ -121,7 +130,7 @@ export const CATALOG_SHOP_BY_SLUG_SQL = `
   SELECT ${CATALOG_COLUMNS}, NULL AS seller_id
     FROM shops s
     JOIN vendors v ON v.id = s.vendor_id
-   WHERE s.slug = $1 AND s.status <> 'ARCHIVED'
+   WHERE s.slug = $1 AND s.status <> 'ARCHIVED' ${NOT_BANNED}
      AND NOT (s.slug = 'trendwave' AND v.is_platform)`
 
 const catalogShop = r => ({

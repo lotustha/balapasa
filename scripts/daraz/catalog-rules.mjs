@@ -100,8 +100,8 @@ export function catalogGuard(mappedCount, activeOnSite, { isHouse, acceptShrink 
  *  - own: nothing of it is held by another shop.
  *  - move: everything held of it is held by one other shop of the same vendor, on the same Daraz seller account,
  *    that is archived or no longer connected. One entry per product row to move.
- *  - conflicts: everything else. Nothing moves between vendors, away from a connected shop, or into or out of
- *    the house shop. */
+ *  - conflicts: everything else. Nothing moves between vendors, away from a connected shop, out of a banned
+ *    shop (owner.shopBanned), or into or out of the house shop. */
 export function splitConflicts(mapped, owners, shop) {
   const house = shop.houseShopId ?? null
   const me = shop.shopId ?? null
@@ -123,6 +123,7 @@ export function splitConflicts(mapped, owners, shop) {
       && Boolean(from.vendorId) && from.vendorId === shop.vendorId
       && Boolean(from.sellerId) && String(from.sellerId) === String(shop.sellerId ?? '')
       && (from.shopStatus === 'ARCHIVED' || from.connectionStatus !== 'CONNECTED')
+      && !from.shopBanned
 
     if (!movable) { conflicts.push({ sku: m.sku, name: m.name, ownerShopId: from.shopId }); continue }
     for (const productId of new Set(others.map(o => o.productId))) {
@@ -204,4 +205,82 @@ export function darazIds(raw, mapped) {
     }
   }
   return { products, variants }
+}
+
+// ── The admin blacklist ──────────────────────────────────────────────────────
+// Copies of src/lib/catalog/blacklist.ts's wording; catalog-rules.test.mjs holds them equal.
+
+export const NOT_COPIED_BLOCKED = 'blocked by Bala Pasa'
+export const NOT_COPIED_LOOKALIKE = 'looks like a blocked item'
+
+const fold = s => String(s ?? '').trim().toLowerCase()
+
+/** raw → (m) → the case-folded SellerSku values of the raw item(s) behind mapped product m: its own item
+ *  (from its sku) and, for a merged family, the item each variant came from (from the variant's SkuId). */
+export function sellerSkusOfRaw(raw) {
+  const byItem = new Map(), itemOfSkuId = new Map()
+  for (const item of raw) {
+    byItem.set(String(item.item_id), item)
+    for (const s of item.skus ?? []) if (s.SkuId != null && s.SkuId !== '') itemOfSkuId.set(String(s.SkuId), String(item.item_id))
+  }
+  return m => {
+    const items = new Set([m.sku.replace(/\D/g, '')])
+    for (const v of m.variants ?? []) {
+      const item = itemOfSkuId.get(String(v.sku).replace(/\D/g, ''))
+      if (item) items.add(item)
+    }
+    const out = new Set()
+    for (const id of items) for (const s of byItem.get(id)?.skus ?? []) if (fold(s.SellerSku)) out.add(fold(s.SellerSku))
+    return [...out]
+  }
+}
+
+/**
+ * Which mapped products the admin blacklist covers. The mapped objects carry no item ids: a product's is
+ * its sku's digits, a variant's is itemOfSku.get(v.sku).
+ *   blocked    its sku or a variant's is a block's sku, or one of its item ids is in a block's darazItemIds,
+ *              or a SellerSku 'TW-<SkuId>' names 'DZ-<SkuId>' that is a block's sku (a mirror copy synced back)
+ *   lookalike  not blocked, and a SellerSku is in the sellerSkus of a block of the same vendor (a relist)
+ *   fills      for each block matched by sku or item id that has no sellerSkus yet: the item's SellerSku values
+ * Only creation is skipped for these: a row already on the site is synced as any other and stays hidden.
+ */
+export function blockedSkus(mapped, blocks, itemOfSku, sellerSkusOf, vendorId) {
+  const bySku = new Map(), byItem = new Map()
+  for (const b of blocks) {
+    if (b.sku) bySku.set(b.sku, b)
+    for (const id of b.darazItemIds ?? []) byItem.set(String(id), b)
+  }
+  const blocked = new Set(), lookalike = new Set()
+  const fills = new Map()
+  for (const m of mapped) {
+    const variants = m.variants ?? []
+    const skus = [m.sku, ...variants.map(v => v.sku)]
+    const items = [m.sku.replace(/\D/g, ''), ...variants.map(v => itemOfSku.get(v.sku)).filter(Boolean).map(String)]
+    const direct = new Set([...skus.map(s => bySku.get(s)), ...items.map(i => byItem.get(i))].filter(Boolean))
+    const sellerSkus = sellerSkusOf(m)
+    const copied = sellerSkus.some(s => /^tw-\d+$/.test(s) && bySku.has(`DZ-${s.slice(3)}`))
+    if (direct.size || copied) {
+      blocked.add(m.sku)
+      for (const b of direct) {
+        if ((b.sellerSkus ?? []).length || !sellerSkus.length) continue
+        fills.set(b.id, [...new Set([...(fills.get(b.id) ?? []), ...sellerSkus])])
+      }
+      continue
+    }
+    if (!vendorId) continue
+    const same = blocks.filter(b => b.vendorId === vendorId)
+    if (sellerSkus.some(s => same.some(b => (b.sellerSkus ?? []).map(fold).includes(s)))) lookalike.add(m.sku)
+  }
+  return { blocked, lookalike, fills: [...fills].map(([blockId, sellerSkus]) => ({ blockId, sellerSkus })) }
+}
+
+/** The plan's create list without what blockedSkus matched, and one report line for each product left out. */
+export function withoutBlocked(create, { blocked, lookalike }) {
+  const kept = [], lines = []
+  for (const m of create) {
+    const why = blocked.has(m.sku) ? NOT_COPIED_BLOCKED : lookalike.has(m.sku) ? NOT_COPIED_LOOKALIKE : null
+    if (why) lines.push(`  NOT COPIED  ${m.name.slice(0, 70)}: ${why}`)
+    else kept.push(m)
+  }
+  return { create: kept, lines }
 }

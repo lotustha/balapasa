@@ -463,3 +463,119 @@ test('a vendor shop at minus five percent plans the same products at 95% of the 
   const still = planShop(raw, [], { ...VENDOR, pricePercent: -5 }, off, { now: NOW })
   assert.deepEqual([still.off, still.plan.create.length], [[], 21])
 })
+
+// ── The blacklist ────────────────────────────────────────────────────────────
+// Fixtures are raw Daraz items run through mapShop and darazIds, never hand-made mapped objects.
+
+import { blockedSkus, sellerSkusOfRaw, withoutBlocked, NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE } from './catalog-rules.mjs'
+import * as blocksCopy from './blocks.mjs'
+import * as website from '../../src/lib/catalog/blacklist.ts'
+
+const block = (over = {}) => ({ id: 'block-1', sku: null, darazItemIds: [], sellerSkus: [], vendorId: 'vendor-1', ...over })
+const itemsOf = ids => raw.filter(p => ids.includes(p.item_id))
+// A raw item copied under a new item id and SkuId, as Daraz would answer for a relisted or copied listing.
+const relisted = (from, itemId, skuId, sellerSku) => {
+  const p = structuredClone(raw.find(x => x.item_id === from))
+  p.item_id = itemId
+  p.skus = [{ ...p.skus[0], SkuId: skuId, SellerSku: sellerSku }]
+  return p
+}
+const matchOf = (items, shop, blocks, vendorId = 'vendor-1') => {
+  const mapped = mapShop(items, shop, NOW)
+  const itemOfSku = new Map(darazIds(items, mapped).variants.map(v => [v.sku, v.itemId]))
+  return { mapped, ...blockedSkus(mapped, blocks, itemOfSku, sellerSkusOfRaw(items), vendorId) }
+}
+
+test('a blocked row still takes Daraz content and stays blocked', () => {
+  const items = itemsOf([9900000001])
+  const blocks = [block({ sku: 'DZ-9900000001', darazItemIds: ['9900000001'] })]
+  const { mapped, blocked, lookalike } = matchOf(items, VENDOR, blocks)
+  assert.deepEqual([...blocked], ['DZ-9900000001'])
+  assert.deepEqual([...lookalike], [])
+  // The site row has an old hash: the content refresh still plans Daraz's new name for it.
+  const site = [{ ...existing.find(e => e.sku === 'DZ-9900000001'), name: 'An old name', contentHash: 'old' }]
+  assert.deepEqual(planContent(mapped, site).map(c => [c.id, c.name]), [['site-p01', mapped[0].name]])
+  // And it is planned like any other row: never created again, never set aside.
+  const out = planShop(items, site, VENDOR, CONTROL_DEFAULTS, { now: NOW })
+  assert.deepEqual(out.plan.create, [])
+  const kept = withoutBlocked(out.plan.create, { blocked, lookalike })
+  assert.deepEqual([kept.create, kept.lines], [[], []])
+})
+
+test('a merged family is caught when any of its Daraz items is blocked', () => {
+  const items = itemsOf([9900000009, 9900000010, 9900000011])
+  const { mapped, blocked } = matchOf(items, HOUSE, [block({ sku: 'DZ-9900000099', darazItemIds: ['9900000010'] })])
+  assert.deepEqual(mapped.map(m => m.sku), ['DZ-9900000009'], 'the three items are one house product')
+  assert.deepEqual([...blocked], ['DZ-9900000009'])
+  // A variant's own sku is caught too.
+  assert.deepEqual([...matchOf(items, HOUSE, [block({ sku: 'DZ-9900010017' })]).blocked], ['DZ-9900000009'])
+  // And a block of an unrelated item catches nothing.
+  assert.deepEqual([...matchOf(items, HOUSE, [block({ sku: 'DZ-9900000001', darazItemIds: ['9900000001'] })]).blocked], [])
+})
+
+test('a product re-created under its old sku is not created', () => {
+  const items = itemsOf([9900000001, 9900000002])
+  const { blocked, lookalike } = matchOf(items, VENDOR, [block({ sku: 'DZ-9900000002', darazItemIds: ['9900000002'] })])
+  // The row was deleted while blocked: the plan would create it again.
+  const out = planShop(items, [], VENDOR, CONTROL_DEFAULTS, { now: NOW })
+  assert.deepEqual(out.plan.create.map(m => m.sku), ['DZ-9900000001', 'DZ-9900000002'])
+  const kept = withoutBlocked(out.plan.create, { blocked, lookalike })
+  assert.deepEqual(kept.create.map(m => m.sku), ['DZ-9900000001'])
+  assert.deepEqual(kept.lines, [`  NOT COPIED  ${out.plan.create[1].name.slice(0, 70)}: blocked by Bala Pasa`])
+})
+
+test('a relisted item with the same SellerSku is reported as a lookalike', () => {
+  const items = [relisted(9900000001, 9900000777, 9900077701, 'Seller-Sku-1')]
+  const blocks = [block({ sku: 'DZ-9900000001', darazItemIds: ['9900000001'], sellerSkus: ['seller-sku-1'] })]
+  const same = matchOf(items, VENDOR, blocks, 'vendor-1')
+  assert.deepEqual([[...same.blocked], [...same.lookalike]], [[], ['DZ-9900000777']])
+  const kept = withoutBlocked(same.mapped, same)
+  assert.deepEqual(kept.create, [])
+  assert.deepEqual(kept.lines, [`  NOT COPIED  ${same.mapped[0].name.slice(0, 70)}: looks like a blocked item`])
+  // Another vendor's listing with the same SellerSku is its own.
+  const other = matchOf(items, VENDOR, blocks, 'vendor-2')
+  assert.deepEqual([[...other.blocked], [...other.lookalike]], [[], []])
+  // Two unknown vendors are never the same vendor.
+  const unknown = matchOf(items, VENDOR, [{ ...blocks[0], vendorId: null }], null)
+  assert.deepEqual([...unknown.lookalike], [])
+})
+
+test('a mirror copy synced back is caught', () => {
+  const items = [relisted(9900000001, 9900000888, 9900088801, 'TW-555')]
+  const { blocked, fills } = matchOf(items, VENDOR, [block({ sku: 'DZ-555' })])
+  assert.deepEqual([...blocked], ['DZ-9900000888'])
+  assert.deepEqual(fills, [], "the copy's own SellerSku never fills the block")
+  // A SellerSku that only looks similar is not a copy.
+  assert.deepEqual([...matchOf([relisted(9900000001, 9900000888, 9900088801, 'TW-5556')], VENDOR, [block({ sku: 'DZ-555' })]).blocked], [])
+})
+
+test('a block without seller skus is filled from the raw answer', () => {
+  const single = matchOf(itemsOf([9900000001]), VENDOR, [block({ sku: 'DZ-9900000001' })])
+  assert.deepEqual(single.fills, [{ blockId: 'block-1', sellerSkus: ['seller-sku-1'] }])
+  // A merged family fills with the SellerSku of every item behind it, once per block.
+  const family = matchOf(itemsOf([9900000009, 9900000010, 9900000011]), HOUSE, [block({ id: 'block-2', darazItemIds: ['9900000011'] })])
+  assert.deepEqual(family.fills, [{ blockId: 'block-2', sellerSkus: ['seller-sku-15', 'seller-sku-16', 'seller-sku-17'] }])
+  // A block that already has seller skus is left alone.
+  assert.deepEqual(matchOf(itemsOf([9900000001]), VENDOR, [block({ sku: 'DZ-9900000001', sellerSkus: ['x'] })]).fills, [])
+  // The values come case-folded from the raw item.
+  assert.deepEqual(sellerSkusOfRaw([relisted(9900000001, 9900000777, 9900077701, ' Mixed-Case ')])(mapShop([relisted(9900000001, 9900000777, 9900077701, ' Mixed-Case ')], VENDOR, NOW)[0]), ['mixed-case'])
+})
+
+test('rows are never moved out of a banned shop', () => {
+  const owners = new Map([[product().sku, owner({ shopBanned: true })]])
+  const out = splitConflicts([product()], owners, ME)
+  assert.deepEqual(out.move, [])
+  assert.deepEqual(out.conflicts, [{ sku: product().sku, name: 'Invented Kettle', ownerShopId: 'shop-old' }])
+  // Without the ban the same owner is moved, as today.
+  assert.equal(splitConflicts([product()], new Map([[product().sku, owner({ shopBanned: false })]]), ME).move.length, 1)
+})
+
+test('the reconcile statements agree with the website copy', () => {
+  assert.deepEqual([...blocksCopy.RECONCILE_BLOCKED_SQL], [...website.RECONCILE_BLOCKED_SQL])
+  assert.equal(blocksCopy.APPLY_BLOCKS_SQL, website.APPLY_BLOCKS_SQL)
+  assert.match(blocksCopy.APPLY_BLOCKS_SQL, /AND p\.id = ANY\(\$1::text\[\]\)$/)
+})
+
+test('the not-copied wording agrees with the website copy', () => {
+  assert.deepEqual([NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE], [website.NOT_COPIED_BLOCKED, website.NOT_COPIED_LOOKALIKE])
+})

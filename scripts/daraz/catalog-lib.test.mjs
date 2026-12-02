@@ -61,7 +61,8 @@ const IS = {
   flags: sql => /view_count AS/.test(sql),
   write: sql => /^\s*(INSERT|UPDATE|DELETE|BEGIN|COMMIT)\b/.test(sql),
   onProducts: sql => /\b(products|product_variants)\b/.test(sql),
-  byRow: sql => /WHERE id = \$|product_id = \$/.test(sql),
+  // applyBlocks (blocks.mjs) names the rows just inserted by id: p.id = ANY($1::text[]).
+  byRow: sql => /WHERE id = \$|product_id = \$|AND p\.id = ANY\(\$1::text\[\]\)$/.test(sql),
   insertProduct: sql => /^\s*INSERT INTO products\b/.test(sql),
   move: sql => /UPDATE products SET shop_id[\s\S]*WHERE id = \$/.test(sql),
 }

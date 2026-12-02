@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = name => readFileSync(new URL(name, import.meta.url), 'utf8')
-const CATALOG_FILES = ['./catalog-lib.mjs', './catalog-sync.mjs', './catalog-rules.mjs', './daily-sync.mjs']
+const CATALOG_FILES = ['./catalog-lib.mjs', './catalog-sync.mjs', './catalog-rules.mjs', './daily-sync.mjs', './blocks.mjs']
 const ENTRY_POINTS = ['./daily-sync.mjs', './catalog-sync.mjs']
 const NETWORK = ['fetchProducts', 'fetchCategoryPaths', 'getAccessToken', 'getAccessTokenForShop']
 

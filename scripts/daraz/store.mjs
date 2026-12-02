@@ -1,5 +1,6 @@
 // SQL writes shared by the bulk import and the daily sync. `db` is a connected pg client inside a transaction.
 import { createId } from '@paralleldrive/cuid2'
+import { applyBlocks } from './blocks.mjs'
 
 export const SUPPLIER_NAME = 'Daraz TrendWave'
 export const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
@@ -59,5 +60,7 @@ export async function insertProduct(db, m, categoryId, supplierId, extra = {}) {
   for (const v of m.variants) {
     await insertVariant(db, productId, v, { shopId: extra.shopId, orUnowned: extra.orUnowned, itemId: extra.itemIdOf?.(v.sku) ?? darazId(m.sku) })
   }
+  // A blacklisted item deleted and copied again comes back blocked. After the variants: a block can match through them.
+  await applyBlocks(db, [productId])
   return productId
 }

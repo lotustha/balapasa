@@ -435,3 +435,6 @@ export const RECONCILE_BLOCKED_SQL: readonly [string, string] = [
   'UPDATE products p SET blocked_at = NULL WHERE p.blocked_at IS NOT NULL' +
   ` AND NOT EXISTS (SELECT 1 FROM product_blocks b WHERE b.lifted_at IS NULL AND ${BLOCK_MATCH_SQL})`,
 ]
+
+/** The set statement for freshly inserted products only ($1: their ids). Run in each insert's transaction. */
+export const APPLY_BLOCKS_SQL = `${RECONCILE_BLOCKED_SQL[0]} AND p.id = ANY($1::text[])`

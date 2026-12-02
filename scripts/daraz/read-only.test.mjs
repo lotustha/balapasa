@@ -57,3 +57,10 @@ test('the still-to-go words are written in one place', () => {
   assert.ok(text.includes('DONE_WORDS'), 'queries.ts does not use DONE_WORDS')
   for (const word of ["'shipped'", "'deliver'"]) assert.ok(!text.includes(word), `queries.ts spells out ${word}`)
 })
+
+test('the blacklist helper of the Daraz jobs writes to the website only', () => {
+  const text = source('./blocks.mjs')
+  for (const word of ['darazPost', 'tokens.mjs', 'api.mjs', '/auth/', 'DARAZ_TOKEN_RENEW', 'DARAZ_TOKEN_FORCE_RENEW', 'push-price', 'mirror-', 'fetch(', 'import ']) {
+    assert.ok(!text.includes(word), `blocks.mjs contains ${word}`)
+  }
+})

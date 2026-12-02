@@ -56,3 +56,32 @@ test('the catalog shop list leaves the house shop out and a fixture shop needs n
   assert.ok(!CATALOG_SHOP_BY_SLUG_SQL.includes('daraz_connections'))
   assert.ok(CATALOG_SHOP_BY_SLUG_SQL.includes("s.status <> 'ARCHIVED'") && CATALOG_SHOP_BY_SLUG_SQL.includes("NOT (s.slug = 'trendwave' AND v.is_platform)"))
 })
+
+// ── The blacklist ────────────────────────────────────────────────────────────
+
+import { SYNCABLE_SHOPS_SQL, REAUTH_SHOPS_SQL } from './connections.mjs'
+import { readFileSync as readSource } from 'node:fs'
+
+test('a banned shop or a banned seller is neither syncable nor copyable', () => {
+  for (const ban of [{ shopBanned: true }, { vendorBanned: true }, { shopBanned: true, vendorBanned: true }]) {
+    assert.equal(syncable({ ...ok, ...ban }), false, JSON.stringify(ban))
+    assert.equal(catalogCopyable({ ...copyable, ...ban }), false, JSON.stringify(ban))
+  }
+  // Not banned, or the flags missing: as today.
+  assert.equal(syncable({ ...ok, shopBanned: false, vendorBanned: false }), true)
+  assert.equal(syncable(ok), true)
+  assert.equal(catalogCopyable({ ...copyable, shopBanned: false, vendorBanned: false }), true)
+  assert.equal(catalogCopyable(copyable), true)
+})
+
+test('the four shop SQLs carry the ban condition and the house SQL does not', () => {
+  for (const [name, sql] of Object.entries({ CATALOG_SHOPS_SQL, CATALOG_SHOP_BY_SLUG_SQL, SYNCABLE_SHOPS_SQL, REAUTH_SHOPS_SQL })) {
+    assert.ok(sql.includes('AND s.banned_at IS NULL AND v.banned_at IS NULL'), `${name} does not leave out banned shops`)
+  }
+  assert.ok(!HOUSE_SHOP_SQL.includes('banned_at'), 'the house shop query reads the ban')
+  assert.ok(SYNCABLE_SHOPS_SQL.includes("c.status = 'CONNECTED'") && REAUTH_SHOPS_SQL.includes("c.status = 'REAUTH_NEEDED'"))
+  // The shared SELECT behind loadConnection names both bans, and loadConnection maps them.
+  const text = readSource(new URL('./connections.mjs', import.meta.url), 'utf8')
+  assert.match(text, /s\.banned_at IS NOT NULL AS shop_banned, v\.banned_at IS NOT NULL AS vendor_banned/)
+  assert.match(text, /shopBanned: Boolean\(row\.shop_banned\), vendorBanned: Boolean\(row\.vendor_banned\)/)
+})

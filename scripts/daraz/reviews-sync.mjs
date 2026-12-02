@@ -51,7 +51,7 @@ async function reviewPage(itemId, pageNo) {
 const products = orderReviewQueue((await db.query(
   `SELECT p.id, p.sku, p.reviews_checked_at AS "reviewsCheckedAt"
      FROM products p LEFT JOIN shops s ON s.id = p.shop_id
-    WHERE p.sku ~ '^DZ-[0-9]+$' AND p.is_active AND ${LISTED_SHOP_SQL}`)).rows)
+    WHERE p.sku ~ '^DZ-[0-9]+$' AND p.is_active AND p.blocked_at IS NULL AND ${LISTED_SHOP_SQL}`)).rows)
 
 let checked = 0, stored = 0, withReviews = 0, stopped = ''
 for (const p of products) {
