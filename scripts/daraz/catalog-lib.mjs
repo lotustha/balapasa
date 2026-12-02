@@ -20,6 +20,7 @@ import {
 import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
 import { cleanHtml } from './clean-html.mjs'
 import { ensureSupplier, insertOptions, insertProduct, insertVariant, slugify } from './store.mjs'
+import { SELLING_SCHEMA_SQL, vendorStockSql } from './stock-plan.mjs'
 
 // ── The lock ─────────────────────────────────────────────────────────────────
 
@@ -177,7 +178,10 @@ async function refreshFlags(db, scope, mapped) {
 // Website stock follows Daraz: products and variants take the Daraz quantity and become tracked, so
 // what is sold out there is sold out here. Switched off, imported products go back to untracked
 // (always orderable) rather than being left blocked by a stale figure.
-async function syncStock(db, scope, mapped, follow) {
+// A vendor shop (reserve) writes Daraz's figure minus what was sold here and Daraz does not know about yet,
+// and 0 for a product its seller marked sold out on the website (stock-plan.mjs), once the selling schema
+// is pushed. The house shop's two statements below are the ones it always had.
+async function syncStock(db, scope, mapped, follow, { reserve = false } = {}) {
   if (!follow) {
     return (await db.query(`UPDATE products SET track_inventory = false, updated_at = now() WHERE ${scope.sql('', 1)} AND track_inventory`, scope.params)).rowCount
   }
@@ -186,11 +190,12 @@ async function syncStock(db, scope, mapped, follow) {
     skus.push(m.sku); qty.push(Math.max(0, Math.trunc(m.stock) || 0))
     for (const v of m.variants ?? []) { vSkus.push(v.sku); vQty.push(Math.max(0, Math.trunc(v.stock) || 0)) }
   }
-  const products = await db.query(
+  const vendor = reserve && (await db.query(SELLING_SCHEMA_SQL)).rows[0]?.ok ? vendorStockSql(scope.sql('p.', 3), 3) : null
+  const products = await db.query(vendor ? vendor.products :
     `UPDATE products p SET stock = d.stock, track_inventory = true, updated_at = now()
        FROM unnest($1::text[], $2::int[]) AS d(sku, stock)
       WHERE p.sku = d.sku AND ${scope.sql('p.', 3)} AND (p.stock <> d.stock OR NOT p.track_inventory)`, [skus, qty, ...scope.params])
-  const variants = await db.query(
+  const variants = await db.query(vendor ? vendor.variants :
     `UPDATE product_variants v SET stock = d.stock
        FROM unnest($1::text[], $2::int[]) AS d(sku, stock), products p
       WHERE v.sku = d.sku AND p.id = v.product_id AND ${scope.sql('p.', 3)} AND v.stock <> d.stock`, [vSkus, vQty, ...scope.params])
@@ -235,6 +240,30 @@ export async function recordShopResult(db, shopId, { status, note }) {
   } else {
     await db.query(`UPDATE shops SET catalog_status = $2, catalog_note = $3 WHERE id = $1`, [shopId, status, text])
   }
+}
+
+// ── A stock-only run ─────────────────────────────────────────────────────────
+
+/**
+ * Only the two stock statements, for a shop whose catalog is otherwise copied each morning: no product is
+ * created, renamed, repriced, hidden or shown, and the shop's "last copied" time is left alone. Call it holding
+ * the shop's lock (withShopLock). Same reads as syncShopCatalog. → { status: 'OK', changed, lines }.
+ */
+export async function syncShopStock(db, shop, { controls, dryRun = false, fetchRaw, now = new Date() }) {
+  const scope = scopeOf(shop)
+  const switches = shopControls(controls, shop)
+  const stamp = `${dryRun ? '(dry run) ' : ''}${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  const lines = [`Daraz stock ${shop.slug} ${stamp}`]
+  if (!switches.websiteStock) {
+    lines.push('website stock is switched off for this shop: nothing done')
+    return { status: 'OK', changed: 0, lines }
+  }
+  const mapped = mapShop(await fetchRaw(shop), shop, now)
+  lines.push(`Daraz: ${mapped.length} sellable products`)
+  if (dryRun) return { status: 'OK', changed: 0, lines }
+  const changed = await syncStock(db, scope, mapped, true, { reserve: !shop.isHouse })
+  lines.push(`stock updated on ${changed} products and variants`)
+  return { status: 'OK', changed, lines }
 }
 
 // ── The run ──────────────────────────────────────────────────────────────────
@@ -394,7 +423,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     await addMirrorItemIds(db, match.mirrors)
     // Like every statement here, the reconcile names the shop: this run keeps its own rows in step.
     await reconcileBlocked(db, { sql: scope.sql('p.', 1), params: scope.params })
-    const stockChanges = await syncStock(db, scope, mapped, switches.websiteStock)
+    const stockChanges = await syncStock(db, scope, mapped, switches.websiteStock, { reserve: !isHouse })
     if (stockChanges) lines.push(switches.websiteStock ? `stock updated on ${stockChanges} products and variants` : `stock tracking switched off on ${stockChanges} products`)
     const flags = switches.homepageFlags ? await refreshFlags(db, scope, mapped) : { changed: 0, redated: 0 }
     if (flags.changed || flags.redated) lines.push(`homepage flags updated on ${flags.changed} products, listing dates aligned on ${flags.redated}`)

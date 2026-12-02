@@ -78,6 +78,7 @@ export const ANY = {
   'scripts/vendor/checkout-characterization.mjs': 'local check: reads the house orders it places',
   'scripts/vendor/credit-race.mjs': 'local proof: writes and removes its own race orders',
   'scripts/vendor/credit-sql.mjs': 'the ledger reconciles vendor orders against their holds',
+  'scripts/daraz/stock-plan.mjs': "a vendor shop's units in its own open vendor orders, subtracted by the catalog copy",
   'scripts/look/seed-look.mjs': 'local seed: writes and removes its own SEED orders',
   'src/lib/vendor-orders/place.ts': "places a checkout's seller packages; reads a checkout's own orders and a buyer's delivered orders of any shop",
   'src/lib/vendor-orders/actions.ts': "every stage change of a vendor order; it acts only on orders that have a vendor_orders row",

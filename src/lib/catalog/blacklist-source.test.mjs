@@ -483,6 +483,7 @@ const ALLOWED = {
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
   'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
   'scripts/daraz/catalog-lib.mjs': { unfiltered: 4, reason: "the sync's own reads (existing rows and SKU owners): a blocked row still follows Daraz and stays hidden" },
+  'scripts/daraz/stock-plan.mjs': { unfiltered: 2, reason: "a vendor shop's two stock statements over the sync's own rows: a blocked row still follows Daraz and stays hidden" },
   // One-off import, seed or check tools run by staff, never serving customers.
   'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },
   'scripts/seed-products.mjs': { unfiltered: 1, reason: 'seed script for an empty development database' },
