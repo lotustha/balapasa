@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { txDb } from '@/lib/pg-adapter'
 import { recordShopOrder, releaseShopOrder } from '@/lib/catalog/shop-day'
-import { getSellingSettings, getSellingTexts } from './settings'
+import { getSellingSettings, getSellingTexts, getWorkingHolidays } from './settings'
 import {
   transition, statusFor, due, handOverBy, needsCourierCancel, checkShipment, TIMELINE_TEXT, WITH_COURIER, REASON_TEXT,
   type Action, type Actor, type Stage,
@@ -162,7 +162,7 @@ export async function actOnVendorOrder(orderId: string, action: Action, by: ActB
     }
   }
 
-  const [settings, texts] = await Promise.all([getSellingSettings(), getSellingTexts()])
+  const [settings, texts, holidays] = await Promise.all([getSellingSettings(), getSellingTexts(), getWorkingHolidays()])
   const floorPaisa = settings.floorRs * 100
   let adminName: string | null = null
   if (by.actor === 'admin' && by.note && by.profileId) {
@@ -203,7 +203,7 @@ export async function actOnVendorOrder(orderId: string, action: Action, by: ActB
       if (moved) {
         if (t.stage === 'ACCEPTED') {
           data.acceptedAt = at
-          data.handOverBy = handOverBy(at, { handoverDays: settings.handoverDays, holidays: texts.holidays }, wt)
+          data.handOverBy = handOverBy(at, { handoverDays: settings.handoverDays, holidays }, wt)
         }
         if (t.stage === 'PACKED') data.packedAt = at
         if (t.stage === 'HANDED_OVER') data.handedOverAt = at
@@ -323,12 +323,12 @@ export async function applyDue(orderId: string, now: Date = new Date()): Promise
      WHERE vo.order_id = ${orderId}`
   const r = rows[0]
   if (!r || !OPEN.includes(r.stage)) return null
-  const [settings, texts] = await Promise.all([getSellingSettings(), getSellingTexts()])
+  const [settings, holidays] = await Promise.all([getSellingSettings(), getWorkingHolidays()])
   const what = due({
     stage: r.stage, settlement: r.settlement, reviewReason: r.review_reason, acceptBy: r.accept_by, remindedAt: r.reminded_at,
     placedAt: r.created_at, acceptedAt: r.accepted_at, handOverBy: r.hand_over_by, handedOverAt: r.handed_over_at,
     lastCourierEventAt: r.last_event_at, evidence: r.evidence, late: r.late,
-  }, now, { ...settings, holidays: texts.holidays }, wt)
+  }, now, { ...settings, holidays }, wt)
   if (!what) return null
   if (what === 'remind') {
     const n = await prisma.$executeRaw`

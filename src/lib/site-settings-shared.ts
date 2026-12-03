@@ -77,12 +77,26 @@ export interface StorePopup {
 
 // Maintenance switches. `closed` shows a maintenance screen instead of the storefront (staff still see
 // the site); `ordersPaused` keeps the storefront open but refuses new orders. Closed implies paused.
+// Every time and day here is Nepal time (UTC+5:45), whatever the host's zone. What is in effect at
+// a given moment is decided by effectiveSiteMode (src/lib/site-mode.ts), never by these raw switches.
+export interface SiteHoliday {
+  startsOn:   string                  // 'YYYY-MM-DD', from 00:00
+  endsOn:     string                  // 'YYYY-MM-DD', to 24:00 (inclusive)
+  orders:     'paused' | 'accepted'   // accepted: orders are taken and sent from endsOn + 1
+  title:      string                  // e.g. 'Dashain'
+  message:    string
+  noticeDays: number                  // 0 to 14: the strip announces the holiday this many days ahead
+}
+
 export interface Maintenance {
   closed:       boolean
   ordersPaused: boolean
   title:        string
   message:      string
   backBy:       string   // optional 'YYYY-MM-DDTHH:mm' shown to customers as the expected return time
+  startsAt:     string   // '' = from the moment a switch is on; else 'YYYY-MM-DDTHH:mm'
+  endsAt:       string   // '' = until switched off; else 'YYYY-MM-DDTHH:mm'
+  holiday:      SiteHoliday | null
 }
 
 export interface SiteSettings {
@@ -266,7 +280,7 @@ export const BANNER_DEFAULTS: StoreBanner = {
 }
 
 export const MAINTENANCE_DEFAULTS: Maintenance = {
-  closed: false, ordersPaused: false, title: '', message: '', backBy: '',
+  closed: false, ordersPaused: false, title: '', message: '', backBy: '', startsAt: '', endsAt: '', holiday: null,
 }
 
 export const MAINTENANCE_FALLBACK_TITLE = "We'll be back soon"
@@ -283,8 +297,33 @@ export function parseMaintenance(json?: string | null): Maintenance {
       title:        typeof o.title   === 'string' ? o.title   : '',
       message:      typeof o.message === 'string' ? o.message : '',
       backBy:       typeof o.backBy  === 'string' ? o.backBy  : '',
+      startsAt:     typeof o.startsAt === 'string' ? o.startsAt : '',
+      endsAt:       typeof o.endsAt   === 'string' ? o.endsAt   : '',
+      holiday:      parseSiteHoliday(o.holiday),
     }
   } catch { return MAINTENANCE_DEFAULTS }
+}
+
+const isNepalDay = (v: unknown): v is string => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const d = new Date(`${v}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
+}
+
+// A holiday is kept only when both days are real 'YYYY-MM-DD' dates; anything else is dropped, never thrown.
+function parseSiteHoliday(v: unknown): SiteHoliday | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const h = v as Record<string, unknown>
+  if (!isNepalDay(h.startsOn) || !isNepalDay(h.endsOn)) return null
+  const notice = typeof h.noticeDays === 'number' && Number.isFinite(h.noticeDays) ? Math.floor(h.noticeDays) : 3
+  return {
+    startsOn:   h.startsOn,
+    endsOn:     h.endsOn,
+    orders:     h.orders === 'accepted' ? 'accepted' : 'paused',
+    title:      typeof h.title   === 'string' ? h.title   : '',
+    message:    typeof h.message === 'string' ? h.message : '',
+    noticeDays: Math.min(14, Math.max(0, notice)),
+  }
 }
 
 export const ordersBlocked = (m: Maintenance) => m.closed || m.ordersPaused

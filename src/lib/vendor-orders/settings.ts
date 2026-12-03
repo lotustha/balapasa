@@ -3,6 +3,8 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { prismaDb } from '@/lib/pg-adapter'
 import type { Rates } from './commission'
+import { getSiteSettings } from '@/lib/site-settings'
+import { workingHolidays } from '@/lib/site-mode'
 import {
   SELLING_DEFAULTS, SELLING_KEYS, SELLING_TEXT_KEYS,
   parseSellingSettings, parseSellingTexts, type SellingSettings, type SellingTexts,
@@ -58,6 +60,15 @@ export async function getSellingTexts(): Promise<SellingTexts & { topupChangedAt
     console.error('[selling-settings] text read failed, using empty texts', err)
     return { ...parseSellingTexts({}), topupChangedAt: null }
   }
+}
+
+/**
+ * The days seller deadlines skip: the listed public holidays plus every day of the site holiday
+ * (whether it pauses orders or takes them: it is the platform's festival break).
+ */
+export async function getWorkingHolidays(): Promise<string[]> {
+  const [texts, site] = await Promise.all([getSellingTexts(), getSiteSettings()])
+  return workingHolidays(texts.holidays, site.maintenance)
 }
 
 /** Called by every writer of a selling setting (the admin's selling route and the tick). */

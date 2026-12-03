@@ -7,7 +7,7 @@ import { prismaDb, txDb } from '@/lib/pg-adapter'
 import { buyerKeyOf, type ShopScope } from '@/lib/catalog/shop-state'
 import type { PricedLine } from '@/lib/order-pricing'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
-import { getSellingSettings, getSellingTexts, loadRates } from './settings'
+import { getSellingSettings, getWorkingHolidays, loadRates } from './settings'
 import { orderCommission, type CommissionDetail } from './commission'
 import {
   planSplit, numbered, samePackages, validCheckoutKey, vendorOrderPrefix, vendorOrderCode, vendorOrderId,
@@ -233,7 +233,7 @@ export async function prepareVendorPackages(i: {
     },
   })
   const byId = new Map(shops.map(s => [s.id, s]))
-  const [settings, texts] = await Promise.all([getSellingSettings(), getSellingTexts()])
+  const [settings, holidays] = await Promise.all([getSellingSettings(), getWorkingHolidays()])
 
   const contact: OrderContact = {
     name: typeof body.name === 'string' ? body.name : '',
@@ -324,7 +324,7 @@ export async function prepareVendorPackages(i: {
       userId: i.userId,
       contact,
       floorPaisa: settings.floorRs * 100,
-      acceptBy: addWorkingHours(i.now, settings.acceptHours, texts.holidays),
+      acceptBy: addWorkingHours(i.now, settings.acceptHours, holidays),
     },
   }
 }
