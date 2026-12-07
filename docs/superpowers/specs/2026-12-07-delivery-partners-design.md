@@ -169,6 +169,23 @@ API from the owner's PDF "Hello Service Nepal Pvt Ltd. API Reference". Base
 
 It has no price quote, no cancel and no webhook signature.
 
+**Checked against the live API on 2026-12-07 (read-only calls with the owner's keys).** The
+live answers differ from the PDF examples; the live ones win:
+
+- Parcel types: 21 of them (1 Clothing, 10 Electronics & Gadgets, 18 Other Items - Specify
+  in Note, 21 Art & Craft, and so on), not the PDF's three. The default parcel type is a
+  setting; the list is fetched live.
+- Statuses: 27, not six (listed under Status below).
+- Shops: `GET /shops` answers **404 "Contact Hello Service Support"** for this merchant
+  (ID 665670). Booking needs a `shop_id`, so the owner must ask Hello Service to enable a
+  shop for the API. The settings panel also accepts a shop ID typed by hand. Until a shop ID
+  exists, Hello Service can quote but its "Book" button is disabled with that explanation.
+- Cities: 571, and they are **areas, not districts**. Kathmandu Valley appears as area names
+  (`KALANKI`, `BANESHWOR`, and so on); searching "lalitpur" or "bhaktapur" finds nothing and
+  "kathmandu" finds only `KATHMANDU OUTSIDE`. `search` matches the name only, not
+  `nearby_locations`. The full list is saved as the fixture
+  `scripts/vendor/fixtures/courier/hsn-cities.json`.
+
 - **Client** `src/lib/helloservice.ts`, one function per call, 15 s timeout, throws
   `Error("HSN <call> <status>: <message>")`.
 - **Settings**: `LogisticsSettings` row `provider='HELLOSERVICE'` using `apiKey`, `apiSecret`,
@@ -181,9 +198,13 @@ It has no price quote, no cancel and no webhook signature.
   and `outsideRate` (default 150). There is no per-city price table.
 - **Cities**: still needed, because booking requires their `city_id`. "Sync cities" in the
   settings panel pages through the cities call and upserts `HsnCity` (never deletes; missing
-  ones are set inactive). `inValley` is set at sync time from the shared Kathmandu Valley
-  list (city name or nearby locations in Kathmandu, Lalitpur or Bhaktapur district) and can
-  be corrected by hand in a small searchable list.
+  ones are set inactive). `inValley` cannot come from district names, because their
+  cities are areas. At sync time a city is tagged in-valley when its name matches an area of
+  a Pick & Drop branch that is itself in the valley, or a valley municipality or known
+  valley place name; everything else is tagged outside. The settings panel lists the cities
+  tagged in-valley and has a search to move any city in or out; a manual tag is never
+  overwritten by a later sync (`inValleyManual Boolean @default(false)` on `HsnCity`). The
+  resolver matches address text against both `name` and `nearby_locations` locally.
 - **Quote**: the resolved city's `inValley` picks the rate. No resolved city means no Hello
   Service option. The price is never marked estimated; the charge returned at booking is
   still saved and a difference is flagged. ETA text is a setting (default "2-4 days").
@@ -196,9 +217,17 @@ It has no price quote, no cancel and no webhook signature.
 - **Status**: webhook `POST /api/webhooks/helloservice/[secret]`; a wrong secret gets 404.
   On `parcel.status.updated` the handler calls bulk-status for that tracking ID and applies
   what bulk-status says, not what the post says. `parcel.comment.added` is stored as an
-  `OrderStatusLog` comment. Mapping: `pending`, `assigned-for-pickup` → no change;
-  `picked_up`, `dispatched` → SHIPPED; `delivered` → DELIVERED and COD marked paid;
-  `returned` → logged, order flagged for staff, no automatic cancel or stock change.
+  `OrderStatusLog` comment. Mapping of the 27 live statuses:
+  - no change: `pending`, `assigned-for-pickup`, `pickup_rescheduled`, `unhold`, `unknown`
+  - SHIPPED: `picked_up`, `received_warehouse`, `dispatched`, `in-transit`, `at-central-hub`,
+    `in-destination-hub`, `rescheduled_delivery`
+  - DELIVERED and COD marked paid: `delivered`
+  - logged and flagged for staff, with no automatic status, payment or stock change:
+    `partial_delivered`, `hold`, `damaged`, `exchanged`, `exchange_requested`, `cancel`,
+    `return-requested`, `follow-up-for-return`, `confirm-for-return`, `in-return-process`,
+    `return-to-hub`, `return-processed`, `returned`, `return-received-by-merchant`
+  - any status not listed: logged and flagged, never guessed.
+
   Forward-only, through the existing `canAdvanceStatus`. The cron in fix 6 polls bulk-status too.
 - **Cancel**: posts the comment "Merchant requests cancellation" and returns
   `manualStep: "Call Hello Service or cancel in their panel"`, which the admin page shows.
