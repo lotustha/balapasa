@@ -203,7 +203,10 @@ live answers differ from the PDF examples; the live ones win:
 - Statuses: 27, not six (listed under Status below).
 - Shops: `GET /shops` answers **404 "Contact Hello Service Support"** for this merchant
   (ID 665670). Booking needs a `shop_id`, so the owner must ask Hello Service to enable a
-  shop for the API. The settings panel also accepts a shop ID typed by hand. Until a shop ID
+  shop for the API. The settings panel also accepts a shop ID typed by hand.
+  The owner says (2026-12-07) the shop ID is the merchant ID, **665670**; that is the value
+  to type in. It is unverified, because the only call that would prove it creates a real
+  parcel; the first real booking is the check. Until a shop ID
   exists, Hello Service can quote but its "Book" button is disabled with that explanation.
 - Cities: 571, and they are **areas, not districts**. Kathmandu Valley appears as area names
   (`KALANKI`, `BANESHWOR`, and so on); searching "lalitpur" or "bhaktapur" finds nothing and
