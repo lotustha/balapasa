@@ -16,6 +16,8 @@ import {
   DEFAULT_PKG, pndRateCacheKey, pndBranchCacheKey, livePndOption, fallbackPndOption, type PndServiceOption,
 } from '@/lib/pickndrop-rates'
 
+import { branchCacheUsable, branchCacheAfterFetch, BRANCH_FETCH_TIMEOUT_MS, type BranchCacheEntry } from '@/lib/pnd-branch-cache'
+
 export { legacyPndOption, type PndServiceOption } from '@/lib/pickndrop-rates'
 
 function authHeader(apiKey: string, apiSecret: string) { return `token ${apiKey}:${apiSecret}` }
@@ -31,23 +33,38 @@ export interface PndBranch {
   branch_type: string
 }
 
-const branchCache = new Map<string, { at: number; branches: PndBranch[] }>()
+const branchCache = new Map<string, BranchCacheEntry<PndBranch>>()
 
+// The list is kept an hour in memory (pnd-branch-cache.ts). A stalled, non-OK or empty answer
+// is never stored as the list: the last good one keeps answering and the next try waits a
+// minute. The request itself is bounded, since the checkout quote waits on it.
 export async function getBranches(force = false, shopId?: string | null): Promise<PndBranch[]> {
   let key: string | null = null
   try {
     const cfg = await getPicknDropConfig(shopId ?? null)
     key = pndBranchCacheKey(cfg.accountKey, cfg.baseUrl)
     const hit = branchCache.get(key)
-    if (!force && hit && Date.now() - hit.at < 3_600_000) return hit.branches
-    const res = await fetch(`${cfg.baseUrl}/api/method/logi360.api.get_branches`, {
-      headers: { Authorization: authHeader(cfg.apiKey, cfg.apiSecret), 'Content-Type': 'application/json' },
-      next: { revalidate: 3600 },
-    })
-    const json = await res.json()
-    const branches: PndBranch[] = json?.message?.data?.branches ?? []
-    branchCache.set(key, { at: Date.now(), branches })
-    return branches
+    if (!force && hit && branchCacheUsable(hit, Date.now())) return hit.branches
+    let fetched: PndBranch[] | null = null
+    try {
+      const res = await fetch(`${cfg.baseUrl}/api/method/logi360.api.get_branches`, {
+        headers: { Authorization: authHeader(cfg.apiKey, cfg.apiSecret), 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(BRANCH_FETCH_TIMEOUT_MS),
+      })
+      if (res.ok) {
+        const json = await res.json()
+        const list = json?.message?.data?.branches
+        if (Array.isArray(list)) fetched = list
+      } else {
+        console.warn('[pnd] branch list', res.status)
+      }
+    } catch (e) {
+      console.warn('[pnd] branch list failed', e instanceof Error ? e.message : String(e))
+    }
+    const next = branchCacheAfterFetch(hit, fetched, Date.now())
+    branchCache.set(key, next)
+    return next.branches
   } catch {
     return (key && branchCache.get(key)?.branches) || []
   }

@@ -39,12 +39,14 @@ function cacheSet(key: string, value: unknown) {
 // Rate limit: 1 request per second sustained (Nominatim policy). We queue
 // outgoing requests with a simple last-call timestamp.
 let lastCallMs = 0
+const FETCH_TIMEOUT_MS = 5000
 async function rateLimitedFetch(url: string): Promise<Response> {
   const now = Date.now()
   const gap = now - lastCallMs
   if (gap < 1000) await new Promise(r => setTimeout(r, 1000 - gap))
   lastCallMs = Date.now()
-  return fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en' } })
+  // Bounded: the checkout quote waits on the reverse lookup, and a stalled Nominatim must not hold it.
+  return fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'en' }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
 }
 
 export interface GeoSearchResult {
