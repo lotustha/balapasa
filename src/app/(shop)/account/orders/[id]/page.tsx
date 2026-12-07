@@ -10,6 +10,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { isOrderReturnable } from '@/lib/return-eligibility'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
+import { customerLogComment } from '@/lib/delivery/status-log-text'
 import { getActiveTheme } from '@/lib/theme/server'
 import AccountOrderDetail from '@/components/market/AccountOrderDetail'
 import PackageLine from '@/components/shop/PackageLine'
@@ -59,11 +60,13 @@ export default async function OrderDetailPage({ params }: PageProps) {
   })
   if (!order || order.userId !== user.sub) notFound()
 
-  const timeline = await prisma.orderStatusLog.findMany({
+  // A staff row shows only its fixed wording here: what staff typed, and the details before a
+  // correction, are for the admin page.
+  const timeline = (await prisma.orderStatusLog.findMany({
     where:   { orderId: order.id },
     orderBy: { createdAt: 'asc' },
     select:  { id: true, source: true, rawStatus: true, mappedStatus: true, comment: true, createdAt: true },
-  })
+  })).map(l => ({ ...l, comment: customerLogComment(l, false) }))
 
   const code     = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
   const status   = STATUS_META[order.status]        ?? { label: order.status,        cls: 'bg-slate-100 text-slate-600 border-slate-200' }

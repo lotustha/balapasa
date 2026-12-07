@@ -6,8 +6,9 @@ import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { orderCity } from '@/lib/delivery/order-quote'
+import { ADDRESS_CORRECTED_COMMENT } from '@/lib/delivery/status-log-text'
 import {
-  addressCorrectionComment, canCorrectAddress, correctionRefusal, parseAddressCorrection,
+  canCorrectAddress, correctionRefusal, parseAddressCorrection,
 } from '@/lib/delivery/address-correction'
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -40,10 +41,6 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     if (!can.ok) return Response.json({ error: correctionRefusal(can.reason) }, { status: 409 })
 
     const resolved = await resolveAddress(v.address, v.pin, v.pick)
-    const comment = addressCorrectionComment(
-      { name: order.name, phone: order.phone, address: order.address },
-      auth.user.name ?? auth.user.email ?? null,
-    )
 
     const [updated] = await prisma.$transaction([
       prisma.order.update({
@@ -66,8 +63,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
           orderId:   id,
           source:    'ADMIN',
           rawStatus: 'delivery_address_corrected',
-          comment,
+          // Fixed wording: the customer and the public track page read this. The details stay in the payload.
+          comment:   ADDRESS_CORRECTED_COMMENT,
           payload: {
+            by: auth.user.name ?? auth.user.email ?? null,
             before: { name: order.name, phone: order.phone, address: order.address, city: order.city, lat: order.lat, lng: order.lng, email: order.email },
             after:  { name: v.name, phone: v.phone, address: v.address, lat: v.pin?.lat ?? null, lng: v.pin?.lng ?? null },
           },

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   codToCollect, isNewFormatBody, asDestination, pndBookingBranch, pndVendorRef, pndParcelFields,
   pickPathaoOption, positiveCharge, bookedWith, bookingTrackingId, bookingColumns, toOrderForBooking,
-  parseChargeChange, chargeChangeComment,
+  parseChargeChange,
 } from './booking-rules.ts'
 
 // An order row as Prisma returns it, with only the fields the rules read.
@@ -150,9 +150,6 @@ test('a change to the customer charge needs a number of 0 or more and a reason',
     { deliveryCharge: Infinity, reason: 'x' }, { deliveryCharge: 200 }, { deliveryCharge: 200, reason: '  ' }, null]) {
     assert.ok('error' in parseChargeChange(bad), JSON.stringify(bad))
   }
-  assert.equal(chargeChangeComment(150, 200, 'Customer asked', 'FAKE Staff'),
-    "Customer's delivery charge changed from Rs 150 to Rs 200 by FAKE Staff: Customer asked")
-  assert.equal(chargeChangeComment(150, 0, 'Free', null), "Customer's delivery charge changed from Rs 150 to Rs 0: Free")
 })
 
 test('a second Hello Service booking of an order gets the -2 suffix', async () => {

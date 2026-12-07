@@ -85,10 +85,6 @@ export function parseAddressCorrection(
   return { ok: true, value: { name, phone, address, email, pin, pick } }
 }
 
-/** The status-log line: what the details were before, and who changed them. */
-export function addressCorrectionComment(
-  before: { name: string; phone: string; address: string },
-  by: string | null,
-): string {
-  return `Delivery details corrected${by ? ` by ${by}` : ''}. Before: name "${before.name}", phone "${before.phone}", address "${before.address}"`
-}
+// The status-log line is a fixed sentence (ADDRESS_CORRECTED_COMMENT in status-log-text.ts): the
+// customer and the public track page read it, so the old details and who changed them stay in
+// the row's payload.

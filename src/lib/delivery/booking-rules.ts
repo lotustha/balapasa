@@ -248,7 +248,5 @@ export function parseChargeChange(body: unknown): { deliveryCharge: number; reas
   return { deliveryCharge: charge, reason }
 }
 
-/** The status-log line for a change to the customer's delivery charge. */
-export function chargeChangeComment(from: number, to: number, reason: string, by: string | null): string {
-  return `Customer's delivery charge changed from Rs ${from} to Rs ${to}${by ? ` by ${by}` : ''}: ${reason}`
-}
+// The status-log line for a charge change is a fixed sentence (CHARGE_CHANGED_COMMENT in
+// status-log-text.ts): the amounts, the reason and who changed it stay in the row's payload.

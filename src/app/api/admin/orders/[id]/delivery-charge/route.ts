@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { computeOrderTotal } from '@/lib/order-total'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
-import { codToCollect, chargeChangeComment, parseChargeChange } from '@/lib/delivery/booking-rules'
+import { codToCollect, parseChargeChange } from '@/lib/delivery/booking-rules'
+import { CHARGE_CHANGED_COMMENT } from '@/lib/delivery/status-log-text'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -29,7 +30,6 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
     const total = await computeOrderTotal(order, parsed.deliveryCharge)
     const codAmount = order.paymentMethod === 'PARTIAL_COD' ? codToCollect(order, total) : order.codAmount
-    const comment = chargeChangeComment(order.deliveryCharge, parsed.deliveryCharge, parsed.reason, auth.user.name ?? auth.user.email ?? null)
 
     const [updated] = await prisma.$transaction([
       prisma.order.update({
@@ -43,8 +43,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           orderId:   id,
           source:    'ADMIN',
           rawStatus: 'delivery_charge_changed',
-          comment,
-          payload:   { from: order.deliveryCharge, to: parsed.deliveryCharge, reason: parsed.reason, totalFrom: order.total, totalTo: total },
+          // Fixed wording: the customer and the public track page read this. The reason and who stay in the payload.
+          comment:   CHARGE_CHANGED_COMMENT,
+          payload:   { by: auth.user.name ?? auth.user.email ?? null, from: order.deliveryCharge, to: parsed.deliveryCharge, reason: parsed.reason, totalFrom: order.total, totalTo: total },
         },
       }),
     ])

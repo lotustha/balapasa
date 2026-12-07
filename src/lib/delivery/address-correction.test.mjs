@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canCorrectAddress, parseAddressCorrection as parse, addressCorrectionComment } from './address-correction.ts'
+import { canCorrectAddress, parseAddressCorrection as parse } from './address-correction.ts'
 import { normaliseNepalMobile } from './phone.ts'
 import { normaliseEmail } from '../normalise-email.ts'
 
@@ -54,13 +54,4 @@ test('parseAddressCorrection: says what is wrong', () => {
   assert.match(err({ ...good, email: 'not-an-email' }), /email/i)
   assert.match(err({ ...good, lat: 27.7, lng: undefined }), /pin/i)
   assert.match(err({ ...good, lat: 200, lng: 85 }), /pin/i)
-})
-
-test('addressCorrectionComment keeps the previous name, phone and address and who changed it', () => {
-  const c = addressCorrectionComment({ name: 'Old Name', phone: '9800000001', address: 'Old street' }, 'Ram Staff')
-  assert.match(c, /Old Name/)
-  assert.match(c, /9800000001/)
-  assert.match(c, /Old street/)
-  assert.match(c, /by Ram Staff/)
-  assert.doesNotMatch(addressCorrectionComment({ name: 'a', phone: 'b', address: 'c' }, null), / by /)
 })

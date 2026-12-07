@@ -13,6 +13,7 @@ import { rewardReferralForOrder } from '@/lib/referral'
 import { requireRole } from '@/lib/auth'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
+import { staffLogDetail } from '@/lib/delivery/status-log-text'
 
 // A seller's order is neither read nor moved here: every handler refuses an order with a shop
 // (vendor orders are read under Vendors, Orders, which is ADMIN only).
@@ -206,13 +207,17 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
     const timeline = await prisma.orderStatusLog.findMany({
       where:   { orderId: id },
       orderBy: { createdAt: 'asc' },
-      select:  { id: true, source: true, rawStatus: true, mappedStatus: true, comment: true, createdAt: true },
+      select:  { id: true, source: true, rawStatus: true, mappedStatus: true, comment: true, payload: true, createdAt: true },
     })
     return Response.json({
       ...order,
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
-      timeline:  timeline.map(t => ({ ...t, createdAt: t.createdAt.toISOString() })),
+      // Staff actions keep their detail (before values, reason, who) in the payload, never in the
+      // comment the customer can read: it is put into words here, for staff only.
+      timeline:  timeline.map(({ payload, ...t }) => ({
+        ...t, comment: staffLogDetail(t.rawStatus, payload) ?? t.comment, createdAt: t.createdAt.toISOString(),
+      })),
     })
   } catch {
     return Response.json({ error: 'Failed' }, { status: 500 })

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
+import { customerLogComment } from '@/lib/delivery/status-log-text'
 import { customerMayCancel, type Stage } from '@/lib/vendor-orders/lifecycle'
 
 // Public tracking endpoint. Two query shapes:
@@ -193,7 +194,8 @@ export async function projectOrderDetail(orderId: string) {
       source:       l.source,
       rawStatus:    l.rawStatus,
       mappedStatus: l.mappedStatus,
-      comment:      l.comment,
+      // No login here: a staff row shows only its fixed wording, and no row quotes the full address.
+      comment:      customerLogComment(l, true),
       epodUrl:      l.epodUrl,
       createdAt:    l.createdAt.toISOString(),
     })),
