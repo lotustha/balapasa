@@ -2,12 +2,15 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { getDarazControls } from '@/lib/daraz-admin'
+import { productUnderMargin } from '@/lib/daraz-price'
 import { isSaleLive } from '@/lib/sale-status'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isHouseProduct, NOT_HOUSE_DARAZ } from '@/lib/catalog/shop-state'
 import { darazItemId, pushPriceToDaraz } from '../../../../../../scripts/daraz/push-price.mjs'
 
 export const dynamic = 'force-dynamic'
+
+const UNDER_MARGIN = 'This product follows a margin over Daraz. Set its rule to Same as Daraz or Manual to push the website price.'
 
 // The Daraz scripts talk to the database through pg's query(); this gives them the same over Prisma.
 const db = {
@@ -39,6 +42,7 @@ export async function POST(req: NextRequest) {
     where: { id: body.productId },
     select: {
       name: true, sku: true, shopId: true, price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
+      priceRule: true, priceRuleValue: true,
       variants: { where: { isActive: true, price: { not: null } }, select: { sku: true, price: true } },
     },
   })
@@ -50,6 +54,8 @@ export async function POST(req: NextRequest) {
   }
   const itemId = darazItemId(product.sku)
   if (!itemId) return Response.json({ error: 'This product did not come from Daraz, so there is no listing to update' }, { status: 400 })
+  // Its website price is Daraz's plus a margin: putting it on Daraz would raise Daraz and the margin with it.
+  if (await productUnderMargin(product)) return Response.json({ error: UNDER_MARGIN }, { status: 409 })
 
   // A sale that has ended is not sent; one that starts later is sent with its start date.
   const ended = product.salePriceExpiresAt != null && product.salePriceExpiresAt <= new Date()
