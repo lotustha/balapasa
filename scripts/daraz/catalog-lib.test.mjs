@@ -428,6 +428,81 @@ test('a house run moves nothing', async () => {
   assert.equal(inserts(db).length, golden.plans.default.plan.create.length - 1)
 })
 
+// ── The margin over Daraz (house shop only) ──────────────────────────────────
+
+const IS_FIGURES = {
+  products: sql => /UPDATE products p SET daraz_price = /.test(sql),
+  variants: sql => /UPDATE product_variants v SET daraz_price = /.test(sql),
+  reads: sql => /price_rule|daraz_price/.test(sql) && /^\s*SELECT/.test(sql),
+}
+const paidOf = m => (m.salePrice != null && m.salePrice < m.price ? m.salePrice : m.price)
+
+test('a house run stores Daraz\'s own prices after the plan commits, scoped like every other statement', async () => {
+  for (const shop of [HOUSE, NO_HOUSE_SHOP]) {
+    const db = houseDb()
+    await run(db, shop)
+    const [products] = pick(db, IS_FIGURES.products), [variants] = pick(db, IS_FIGURES.variants)
+    assert.ok(products && variants, 'one statement per table')
+    assert.equal(pick(db, IS_FIGURES.products).length + pick(db, IS_FIGURES.variants).length, 2)
+    const commit = db.calls.findIndex(c => c.sql === 'COMMIT')
+    assert.ok(commit >= 0 && db.calls.indexOf(products) > commit && db.calls.indexOf(variants) > commit, 'after the plan\'s transaction')
+    assert.match(products.sql, /daraz_price_at = now\(\)/)
+    for (const c of [products, variants]) {
+      assert.ok(c.sql.includes("LIKE 'DZ-%'") && c.sql.includes('shop_id IS NULL'), c.sql)
+      if (shop === HOUSE) assert.ok(c.params.includes('shop-house'))
+      else assert.ok(!/shop_id = \$/.test(c.sql))
+    }
+    // Every mapped product, at the Daraz price (the golden mapping), and every mapped variant.
+    assert.deepEqual(products.params[0], golden.mapped.map(m => m.sku))
+    assert.deepEqual(products.params[1], golden.mapped.map(m => m.price))
+    assert.deepEqual(products.params[2], golden.mapped.map(m => m.salePrice))
+    const vs = golden.mapped.flatMap(m => m.variants.map(v => [v.sku, v.price ?? paidOf(m)]))
+    assert.deepEqual(variants.params[0], vs.map(v => v[0]))
+    assert.deepEqual(variants.params[1], vs.map(v => v[1]))
+    // The rules and stored figures are read with the same scope.
+    const reads = pick(db, IS_FIGURES.reads)
+    assert.equal(reads.length, 2)
+    for (const c of reads) assert.ok(c.sql.includes("LIKE 'DZ-%'") && c.sql.includes('shop_id IS NULL'), c.sql)
+  }
+})
+
+test('a vendor run reads no rule and stores no Daraz price; a dry run stores nothing', async () => {
+  const vendor = fakeDb()
+  await run(vendor, VENDOR)
+  assert.equal(vendor.calls.filter(c => /price_rule|daraz_price/.test(c.sql)).length, 0)
+  const dry = houseDb()
+  await run(dry, HOUSE, { dryRun: true })
+  assert.equal(pick(dry, IS_FIGURES.products).length + pick(dry, IS_FIGURES.variants).length, 0)
+})
+
+test('with no margin the house run says nothing about one; with a default it prices new products over Daraz and says so', async () => {
+  const plain = await run(houseDb(), HOUSE)
+  assert.ok(!plain.lines.some(l => l.startsWith('margin:')))
+
+  const db = houseDb()
+  const out = await run(db, HOUSE, { controls: { ...CONTROL_DEFAULTS, marginMode: 'PERCENT', marginValue: 10 } })
+  assert.ok(out.lines.includes('margin: default +10% | 0 with own rule | 0 manual'), out.lines.join('\n'))
+  const create = golden.plans.default.plan.create
+  assert.ok(create.length > 0)
+  assert.deepEqual(inserts(db).map(c => c.params[P.price]), create.map(m => Math.max(1, Math.round(m.price * 1.1))))
+  // What is stored as the Daraz price is still Daraz's own.
+  assert.deepEqual(pick(db, IS_FIGURES.products)[0].params[1], golden.mapped.map(m => m.price))
+})
+
+test('a stored MANUAL rule keeps the site price through a house run', async () => {
+  const target = houseSite.find(p => p.isActive && golden.plans.default.plan.priceChanges.some(c => c.sku === p.sku && !c.held))
+  assert.ok(target, 'the fixture has an applied price change')
+  const rules = [[/^\s*SELECT sku, price_rule/, () => [{
+    sku: target.sku, priceRule: 'MANUAL', priceRuleValue: null, darazPrice: null, darazSalePrice: null,
+    price: target.price, salePrice: target.salePrice, salePriceStartsAt: null, salePriceExpiresAt: target.salePriceExpiresAt,
+  }]]]
+  const db = houseDb(rules)
+  await run(db, HOUSE)
+  const writes = db.calls.filter(c => /^\s*UPDATE products SET price = \$1/.test(c.sql))
+  assert.ok(writes.length > 0)
+  assert.ok(!writes.some(c => c.params.includes(target.id)), 'the manual product is not repriced')
+})
+
 test('claimUnowned takes only DZ- products that have no shop', async () => {
   const db = fakeDb()
   await claimUnowned(db, 'shop-house')

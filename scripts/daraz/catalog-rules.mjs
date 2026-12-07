@@ -7,14 +7,15 @@ import { mergeFamilies } from './families.mjs'
 import { mapProduct } from './map.mjs'
 import { planSync } from './plan-sync.mjs'
 import { limitSitePlan } from './controls.mjs'
+import { PERCENT_MIN, PERCENT_MAX, applyMargin, defaultText, effectiveRule, ruleOfRow, underMargin, visible } from './margin.mjs'
 
 /** The platform vendor's own shop. A product with no shop is treated everywhere as this shop's. */
 export const HOUSE_SHOP_SLUG = 'trendwave'
 
 // ── The price rule ───────────────────────────────────────────────────────────
 
-export const PERCENT_MIN = -50
-export const PERCENT_MAX = 100
+// One source for the bounds: margin.mjs, which the browser bundles too.
+export { PERCENT_MIN, PERCENT_MAX }
 const PERCENT_ERROR = `Enter a percentage between ${PERCENT_MIN} and ${PERCENT_MAX}`
 
 /** What a vendor typed → { percent } with one decimal place, or { error }. */
@@ -184,13 +185,116 @@ export function mapShop(raw, shop, now) {
 
 /** Map, set aside what `skip` names (conflicts; in a dry run also what would be moved), plan, trim by the
  *  shop's switches. A skipped SKU is left alone on both sides, so a product of this shop that is in conflict
- *  is not hidden as "gone from Daraz". With an empty `skip` and the house shop this is today's daily-sync. */
-export function planShop(raw, existing, shop, controls, { applyHeld = false, now, skip = new Set() } = {}) {
-  const all = mapShop(raw, shop, now)
+ *  is not hidden as "gone from Daraz". With an empty `skip` and the house shop this is today's daily-sync.
+ *  reprice(m, existingRow | undefined) → m': applied to every mapped product (the house shop's margin over
+ *  Daraz, housePricing). noHold: product SKUs planSync never holds for size. Both absent = today. */
+export function planShop(raw, existing, shop, controls, { applyHeld = false, now, skip = new Set(), reprice, noHold } = {}) {
+  let all = mapShop(raw, shop, now)
+  if (reprice) {
+    const rowOf = new Map(existing.filter(e => e.sku).map(e => [e.sku, e]))
+    all = all.map(m => reprice(m, rowOf.get(m.sku)))
+  }
   const mapped = skip.size ? all.filter(m => !skip.has(m.sku)) : all
   const site = skip.size ? existing.filter(e => !skip.has(e.sku)) : existing
-  const { plan, off } = limitSitePlan(planSync(mapped, site, planOptions(controls, shop, { applyHeld })), shopControls(controls, shop))
+  const options = planOptions(controls, shop, { applyHeld })
+  const { plan, off } = limitSitePlan(planSync(mapped, site, noHold ? { ...options, noHold } : options), shopControls(controls, shop))
   return { mapped, plan, off }
+}
+
+// ── The house shop's margin over Daraz ───────────────────────────────────────
+
+const sameMoney = (a, b) => (a == null || b == null ? a == null && b == null : Math.abs(Number(a) - Number(b)) < 0.005)
+const money = x => (x == null ? null : Number(x))
+
+/** What the shopper pays for a mapped variant on Daraz: its own price, or the product's when it has none. */
+export const darazVariantPrice = (m, v) => v.price ?? visible(m)
+
+/**
+ * The house shop's margin for one run. Pure.
+ *   all          mapShop's output: Daraz's own figures, before any rule
+ *   pricing      { products: [{ sku, priceRule, priceRuleValue, darazPrice, darazSalePrice, price, salePrice,
+ *                  salePriceStartsAt, salePriceExpiresAt }], variants: [{ sku, productSku, price, darazPrice }] },
+ *                the stored rows of this shop
+ *   shopDefault  { mode, value } from the controls (marginMode, marginValue)
+ * → { reprice, noHold, summary }
+ *   reprice  SAME: the product itself. AMOUNT/PERCENT: applyMargin. MANUAL: the site row's prices, sale dates and
+ *            variant prices (a variant with no row of this product keeps Daraz's).
+ *   noHold   products under a rule (their own, or a default margin) whose stored Daraz figures (the product's,
+ *            and every variant's that has one) equal this run's: the move then comes from the rule, not Daraz.
+ *            With no default and no product rules it is empty, so the price hold is today's.
+ *   summary  the run summary line, or null when no default and no product rule exist.
+ */
+export function housePricing(all, pricing, shopDefault) {
+  const rows = new Map(pricing.products.map(r => [r.sku, r]))
+  const variantRows = new Map(pricing.variants.map(v => [v.sku, v]))
+  const ruleOf = sku => { const r = rows.get(sku); return r ? ruleOfRow(r.priceRule, r.priceRuleValue) : null }
+
+  const reprice = m => {
+    const effective = effectiveRule(ruleOf(m.sku), shopDefault)
+    if (effective.mode === 'MANUAL') {
+      const r = rows.get(m.sku)
+      if (!r) return m
+      return {
+        ...m,
+        price: money(r.price),
+        salePrice: money(r.salePrice),
+        salePriceStartsAt: r.salePriceStartsAt ?? null,
+        salePriceExpiresAt: r.salePriceExpiresAt ?? null,
+        variants: (m.variants ?? []).map(v => {
+          const h = variantRows.get(v.sku)
+          return h && h.productSku === m.sku ? { ...v, price: money(h.price) } : v
+        }),
+      }
+    }
+    return applyMargin(m, effective)
+  }
+
+  const noHold = new Set()
+  for (const m of all) {
+    const r = rows.get(m.sku)
+    if (!r || r.darazPrice == null) continue
+    const rule = ruleOf(m.sku)
+    if (!rule && !underMargin(effectiveRule(null, shopDefault))) continue
+    if (!sameMoney(r.darazPrice, m.price) || !sameMoney(r.darazSalePrice, m.salePrice)) continue
+    const moved = (m.variants ?? []).some(v => {
+      const h = variantRows.get(v.sku)
+      return h && h.darazPrice != null && !sameMoney(h.darazPrice, darazVariantPrice(m, v))
+    })
+    if (!moved) noHold.add(m.sku)
+  }
+
+  const rules = pricing.products.map(r => ruleOfRow(r.priceRule, r.priceRuleValue)).filter(Boolean)
+  const manual = rules.filter(r => r.mode === 'MANUAL').length
+  const hasDefault = underMargin(effectiveRule(null, shopDefault))
+  const summary = hasDefault || rules.length
+    ? `margin: default ${defaultText(shopDefault)} | ${rules.length - manual} with own rule | ${manual} manual`
+    : null
+  return { reprice, noHold, summary }
+}
+
+/**
+ * The Daraz figures to store after a run: Daraz's own prices (from `all`, never the repriced products) for every
+ * product planned (`planned`) and its variants. A product whose move is held this run and that already has stored
+ * figures keeps them, so the next run still sees Daraz's move and holds it again instead of releasing it as a
+ * rule move. One with nothing stored yet stores them: a rule saved before the first run waits one run at most.
+ * → { products: [{ sku, price, salePrice }], variants: [{ sku, price }] }
+ */
+export function darazFigures(all, planned, plan, pricing) {
+  const held = new Set([
+    ...plan.priceChanges.filter(c => c.held).map(c => c.sku),
+    ...plan.variantChanges.filter(vc => vc.priceUpdates.some(u => u.held)).map(vc => vc.productSku),
+  ])
+  const storedOf = new Map(pricing.products.map(r => [r.sku, r.darazPrice]))
+  const daraz = new Map(all.map(m => [m.sku, m]))
+  const products = [], variants = []
+  for (const p of planned) {
+    const m = daraz.get(p.sku)
+    if (!m) continue
+    if (held.has(m.sku) && storedOf.get(m.sku) != null) continue
+    products.push({ sku: m.sku, price: m.price, salePrice: m.salePrice ?? null })
+    for (const v of m.variants ?? []) variants.push({ sku: v.sku, price: darazVariantPrice(m, v) })
+  }
+  return { products, variants }
 }
 
 /** Daraz's own ids for the rows of this answer. Products from the mapped list; variants from the raw answer,

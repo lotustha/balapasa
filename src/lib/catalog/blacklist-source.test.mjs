@@ -486,7 +486,7 @@ const ALLOWED = {
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
   'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
-  'scripts/daraz/catalog-lib.mjs': { unfiltered: 4, reason: "the sync's own reads (existing rows and SKU owners): a blocked row still follows Daraz and stays hidden" },
+  'scripts/daraz/catalog-lib.mjs': { unfiltered: 6, reason: "the sync's own reads (existing rows, SKU owners, and the house shop's price rules and stored Daraz prices): a blocked row still follows Daraz and stays hidden" },
   'scripts/daraz/stock-plan.mjs': { unfiltered: 2, reason: "a vendor shop's two stock statements over the sync's own rows: a blocked row still follows Daraz and stays hidden" },
   // One-off import, seed or check tools run by staff, never serving customers.
   'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },
@@ -663,7 +663,9 @@ test('the catalog run reconciles and never adds blocked skus to skip', () => {
   const after = run.slice(run.lastIndexOf("await db.query('COMMIT')"))
   assert.match(after, /if \(!dryRun\) \{\n\s+await fillSellerSkus\(db, match\.fills\)\n\s+await addMirrorItemIds\(db, match\.mirrors\)\n\s+await reconcileBlocked\(db, \{ sql: scope\.sql\('p\.', 1\), params: scope\.params \}\)\n\s+const stockChanges = await syncStock\(/)
   // planShop is given the skip set unchanged; the blocked are dropped from create only.
-  assert.match(run, /planShop\(raw, existing, shop, controls, \{ applyHeld, now, skip \}\)/)
+  // (marginOptions: the house shop's margin over Daraz, reprice and noHold; it touches no SKU set.)
+  assert.match(run, /planShop\(raw, existing, shop, controls, \{ applyHeld, now, skip, \.\.\.marginOptions \}\)/)
+  assert.match(run, /const marginOptions = margin \? \{ reprice: margin\.reprice, noHold: margin\.noHold \} : \{\}/)
   assert.match(run, /withoutBlocked\(plan\.create, match\)/)
   // The owners lookup reads the ban, so splitConflicts can refuse to move out of a banned shop.
   assert.match(inner(lib, 'loadOwners'), /s\.banned_at IS NOT NULL AS shop_banned/)

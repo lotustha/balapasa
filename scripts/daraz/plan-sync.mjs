@@ -5,13 +5,15 @@ const sameTime = (a, b) => (a == null || b == null ? a == null && b == null : ne
 const paid = p => (p.salePrice != null && p.salePrice < p.price ? Number(p.salePrice) : Number(p.price))
 const round1 = n => Math.round(n * 10) / 10
 
-export function planSync(mapped, existing, { holdOver = 0.2, applyHeld = false } = {}) {
+// noHold: product SKUs whose moves are never held for size, product and variants alike (the move comes from a
+// margin rule over an unchanged Daraz price, catalog-rules.mjs housePricing). Empty by default.
+export function planSync(mapped, existing, { holdOver = 0.2, applyHeld = false, noHold = new Set() } = {}) {
   const plan = { create: [], priceChanges: [], deactivate: [], reactivate: [], variantChanges: [] }
   const bySku = new Map(existing.filter(e => e.sku?.startsWith('DZ-')).map(e => [e.sku, e]))
   const seen = new Set()
 
   // A move is held when it is larger than the threshold, or when it is not a number at all (never released).
-  const tooBig = change => !Number.isFinite(change) || (!applyHeld && Math.abs(change) > holdOver + 1e-9)
+  const tooBig = (change, sku) => !Number.isFinite(change) || (!applyHeld && !noHold.has(sku) && Math.abs(change) > holdOver + 1e-9)
 
   for (const m of mapped) {
     const e = bySku.get(m.sku)
@@ -25,7 +27,7 @@ export function planSync(mapped, existing, { holdOver = 0.2, applyHeld = false }
     if (priceChanged || windowChanged) {
       const before = paid(e), after = paid(m)
       const change = before > 0 ? (after - before) / before : 0
-      productHeld = priceChanged && tooBig(change)
+      productHeld = priceChanged && tooBig(change, m.sku)
       plan.priceChanges.push({
         ...ref,
         old: { price: Number(e.price), salePrice: e.salePrice == null ? null : Number(e.salePrice) },
@@ -49,7 +51,7 @@ export function planSync(mapped, existing, { holdOver = 0.2, applyHeld = false }
       if (!same(h.price, v.price)) {
         const old = h.price == null ? null : Number(h.price)
         const move = old != null && v.price != null && old > 0 ? (v.price - old) / old : 0
-        vc.priceUpdates.push({ id: h.id, sku, old, new: v.price, held: productHeld || tooBig(move) })
+        vc.priceUpdates.push({ id: h.id, sku, old, new: v.price, held: productHeld || tooBig(move, m.sku) })
       }
     }
     for (const [sku, h] of have) if (!want.has(sku) && h.isActive) vc.deactivate.push({ id: h.id, sku })

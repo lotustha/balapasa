@@ -132,6 +132,13 @@ model Product {
   blockedAt            DateTime?   @map("blocked_at")
   // The seller marked it sold out on the website: the catalog job keeps its stock at zero until cleared.
   soldOutHereAt        DateTime?   @map("sold_out_here_at")
+  // The house shop's margin over Daraz (scripts/daraz/margin.mjs). Daraz's own prices as the last sync or
+  // "Check now" read them, and the product's rule: null = the shop default, else SAME / AMOUNT / PERCENT / MANUAL.
+  darazPrice           Float?      @map("daraz_price")
+  darazSalePrice       Float?      @map("daraz_sale_price")
+  darazPriceAt         DateTime?   @map("daraz_price_at")
+  priceRule            String?     @map("price_rule")
+  priceRuleValue       Float?      @map("price_rule_value")
   createdAt            DateTime    @default(now()) @map("created_at")
   updatedAt            DateTime    @updatedAt @map("updated_at")
 
@@ -232,6 +239,8 @@ model ProductVariant {
   // Daraz's own ids for a copied variant: its SKU id, and the item it belongs to on Daraz.
   darazSkuId  String? @map("daraz_sku_id")
   darazItemId String? @map("daraz_item_id")
+  // What the shopper pays for this variant on Daraz, as the last sync read it (margin over Daraz).
+  darazPrice  Float?  @map("daraz_price")
   createdAt DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)

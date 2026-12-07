@@ -9,7 +9,9 @@ import {
   HOUSE_SHOP_SLUG, PERCENT_MIN, PERCENT_MAX, SMALL_SHOP,
   parsePercent, applyPriceRule, shopControls, planOptions, catalogGuard, splitConflicts,
   contentHash, planContent, pickCatalogShops, mapShop, planShop, darazIds, orderReviewQueue,
+  housePricing, darazFigures,
 } from './catalog-rules.mjs'
+import { applyMargin } from './margin.mjs'
 
 const NOW = new Date('2026-12-01T00:00:00Z')
 const read = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
@@ -616,4 +618,134 @@ test('the reconcile statements agree with the website copy', () => {
 
 test('the not-copied wording agrees with the website copy', () => {
   assert.deepEqual([NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE], [website.NOT_COPIED_BLOCKED, website.NOT_COPIED_LOOKALIKE])
+})
+
+// ── The house shop's margin over Daraz ───────────────────────────────────────
+
+// Item 1 of the fixture at Daraz 1000, on the site at 1000.
+const kettleRaw = () => {
+  const item = plain(raw.find(p => p.item_id === 9900000001))
+  item.skus[0].price = 1000
+  return [item]
+}
+const kettleRow = { id: 'site-p01', sku: 'DZ-9900000001', name: 'Steel Water Bottle 750ml', price: 1000, salePrice: null, salePriceExpiresAt: null, isActive: true, variants: [] }
+
+test('planShop with no reprice plans exactly as before; with +10% a product at Daraz 1000 plans 1100', () => {
+  const today = planShop(kettleRaw(), [kettleRow], HOUSE, CONTROL_DEFAULTS, { now: NOW })
+  assert.deepEqual(today.plan.priceChanges, [])
+  assert.deepEqual(planShop(kettleRaw(), [kettleRow], HOUSE, CONTROL_DEFAULTS, { now: NOW, reprice: undefined, noHold: undefined }), today)
+
+  const seen = []
+  const reprice = (m, row) => { seen.push([m.sku, row?.id]); return applyMargin(m, { mode: 'PERCENT', value: 10, own: false }) }
+  const out = planShop(kettleRaw(), [kettleRow], HOUSE, CONTROL_DEFAULTS, { now: NOW, reprice })
+  assert.deepEqual(seen, [['DZ-9900000001', 'site-p01']], 'reprice gets each mapped product and its site row')
+  assert.equal(out.mapped[0].price, 1100)
+  assert.deepEqual(out.plan.priceChanges.map(c => [c.new.price, c.held, c.changePercent]), [[1100, false, 10]])
+  // A new product (no site row) is repriced too, and reprice is told there is no row.
+  seen.length = 0
+  assert.equal(planShop(kettleRaw(), [], HOUSE, CONTROL_DEFAULTS, { now: NOW, reprice }).plan.create[0].price, 1100)
+  assert.deepEqual(seen, [['DZ-9900000001', undefined]])
+})
+
+test('planShop passes noHold to the plan: a 50% rule move is held without it and applied with it', () => {
+  const reprice = m => applyMargin(m, { mode: 'PERCENT', value: 50, own: false })
+  assert.equal(planShop(kettleRaw(), [kettleRow], HOUSE, CONTROL_DEFAULTS, { now: NOW, reprice }).plan.priceChanges[0].held, true)
+  const free = planShop(kettleRaw(), [kettleRow], HOUSE, CONTROL_DEFAULTS, { now: NOW, reprice, noHold: new Set(['DZ-9900000001']) })
+  assert.deepEqual(free.plan.priceChanges.map(c => [c.new.price, c.held]), [[1500, false]])
+})
+
+// Mapped products as map.mjs makes them, and the stored rows housePricing reads.
+const dz = (over = {}) => product({ sku: 'DZ-9900000701', price: 1000, salePrice: 800, ...over })
+const dzVariants = () => [{ sku: 'DZ-71', title: 'Red', price: 800, stock: 1 }, { sku: 'DZ-72', title: 'Blue', price: 950, stock: 1 }]
+const stored = (over = {}) => ({
+  sku: 'DZ-9900000701', priceRule: null, priceRuleValue: null, darazPrice: 1000, darazSalePrice: 800,
+  price: 1000, salePrice: 800, salePriceStartsAt: null, salePriceExpiresAt: null, ...over,
+})
+const NONE = { mode: 'NONE', value: 0 }
+
+test('housePricing with no default and no rules changes nothing and holds as today', () => {
+  const all = [dz(), dz({ sku: 'DZ-9900000702' })]
+  const hp = housePricing(all, { products: [stored(), stored({ sku: 'DZ-9900000702' })], variants: [] }, NONE)
+  for (const m of all) assert.equal(hp.reprice(m), m)
+  assert.deepEqual([...hp.noHold], [], 'stored figures equal to Daraz release nothing while no rule is in play')
+  assert.equal(hp.summary, null)
+})
+
+test('housePricing: the default applies to products with no rule; own rules replace it', () => {
+  const rows = [
+    stored(),
+    stored({ sku: 'DZ-9900000702', priceRule: 'AMOUNT', priceRuleValue: 50 }),
+    stored({ sku: 'DZ-9900000703', priceRule: 'SAME', priceRuleValue: 0 }),
+  ]
+  const hp = housePricing([], { products: rows, variants: [] }, { mode: 'PERCENT', value: 10 })
+  assert.deepEqual([hp.reprice(dz()).price, hp.reprice(dz()).salePrice], [1100, 880])
+  assert.deepEqual([hp.reprice(dz({ sku: 'DZ-9900000702' })).price, hp.reprice(dz({ sku: 'DZ-9900000702' })).salePrice], [1050, 850])
+  const same = dz({ sku: 'DZ-9900000703' })
+  assert.equal(hp.reprice(same), same)
+  // A product with no row yet (new on Daraz) follows the default.
+  assert.equal(hp.reprice(dz({ sku: 'DZ-9900000799' })).price, 1100)
+  assert.equal(hp.summary, 'margin: default +10% | 2 with own rule | 0 manual')
+})
+
+test('housePricing: MANUAL keeps the site\'s prices, sale dates and variant prices; a new variant keeps Daraz\'s', () => {
+  const starts = new Date('2026-11-01T00:00:00Z'), ends = new Date('2026-12-30T00:00:00Z')
+  const rows = [stored({ priceRule: 'MANUAL', price: 1500, salePrice: 1299, salePriceStartsAt: starts, salePriceExpiresAt: ends })]
+  const variants = [{ sku: 'DZ-71', productSku: 'DZ-9900000701', price: 1299, darazPrice: 800 }]
+  const hp = housePricing([], { products: rows, variants }, { mode: 'PERCENT', value: 10 })
+  const out = hp.reprice(dz({ variants: [...dzVariants(), { sku: 'DZ-73', price: 990, stock: 1 }] }))
+  assert.deepEqual([out.price, out.salePrice, out.salePriceStartsAt, out.salePriceExpiresAt], [1500, 1299, starts, ends])
+  assert.deepEqual(out.variants.map(v => [v.sku, v.price]), [['DZ-71', 1299], ['DZ-72', 950], ['DZ-73', 990]])
+  assert.equal(hp.summary, 'margin: default +10% | 0 with own rule | 1 manual')
+})
+
+test('housePricing: noHold names ruled products whose stored Daraz figures equal this run\'s', () => {
+  const variants = [{ sku: 'DZ-71', productSku: 'DZ-9900000701', price: null, darazPrice: 800 }, { sku: 'DZ-72', productSku: 'DZ-9900000701', price: null, darazPrice: 950 }]
+  const all = [dz({ variants: dzVariants() })]
+  const of = (rows, vs = variants, d = { mode: 'PERCENT', value: 10 }) => [...housePricing(all, { products: rows, variants: vs }, d).noHold]
+  assert.deepEqual(of([stored()]), ['DZ-9900000701'])
+  // Own rule, even SAME, with no default.
+  assert.deepEqual(of([stored({ priceRule: 'SAME' })], variants, NONE), ['DZ-9900000701'])
+  // Not stored yet, or Daraz moved since: held as today.
+  assert.deepEqual(of([stored({ darazPrice: null, darazSalePrice: null })]), [])
+  assert.deepEqual(of([stored({ darazPrice: 1100 })]), [])
+  assert.deepEqual(of([stored({ darazSalePrice: null })]), [])
+  assert.deepEqual(of([stored()], [{ ...variants[0] }, { ...variants[1], darazPrice: 900 }]), [])
+  // A variant with no stored figure (new since the last run) does not stop it.
+  assert.deepEqual(of([stored()], [variants[0], { ...variants[1], darazPrice: null }]), ['DZ-9900000701'])
+  assert.deepEqual(of([stored()], [variants[0]]), ['DZ-9900000701'])
+  // No row at all: a new product, nothing to release.
+  assert.deepEqual(of([]), [])
+})
+
+test('housePricing: a variant\'s Daraz price is its own or the product\'s visible price', () => {
+  const all = [dz({ variants: dzVariants().map(v => ({ ...v, price: null })) })]
+  const variants = [{ sku: 'DZ-71', productSku: 'DZ-9900000701', price: null, darazPrice: 800 }, { sku: 'DZ-72', productSku: 'DZ-9900000701', price: null, darazPrice: 800 }]
+  assert.deepEqual([...housePricing(all, { products: [stored()], variants }, { mode: 'PERCENT', value: 10 }).noHold], ['DZ-9900000701'])
+})
+
+test('darazFigures: this run\'s Daraz prices for the planned products, except a held move of a product already stored', () => {
+  const all = [
+    dz({ variants: dzVariants() }),
+    dz({ sku: 'DZ-9900000702', price: 500, salePrice: null, variants: [{ sku: 'DZ-81', price: null }] }),
+    dz({ sku: 'DZ-9900000703', price: 700, salePrice: null }),
+    dz({ sku: 'DZ-9900000704', price: 900, salePrice: null }),
+  ]
+  const planned = all.slice(0, 3).map(m => ({ ...m, price: m.price * 2 })) // repriced: never what is stored
+  const plan = {
+    priceChanges: [{ sku: 'DZ-9900000702', held: true }, { sku: 'DZ-9900000703', held: true }],
+    variantChanges: [],
+  }
+  const rows = [stored({ sku: 'DZ-9900000702', darazPrice: 450 }), stored({ sku: 'DZ-9900000703', darazPrice: null })]
+  const out = darazFigures(all, planned, plan, { products: rows, variants: [] })
+  assert.deepEqual(out.products, [
+    { sku: 'DZ-9900000701', price: 1000, salePrice: 800 },
+    { sku: 'DZ-9900000703', price: 700, salePrice: null },
+  ])
+  assert.deepEqual(out.variants, [{ sku: 'DZ-71', price: 800 }, { sku: 'DZ-72', price: 950 }])
+  // A held variant move counts as held for its product.
+  const vplan = { priceChanges: [], variantChanges: [{ productSku: 'DZ-9900000701', priceUpdates: [{ sku: 'DZ-72', held: true }] }] }
+  const vout = darazFigures(all, planned, vplan, { products: [stored()], variants: [] })
+  assert.equal(vout.products.some(p => p.sku === 'DZ-9900000701'), false)
+  assert.equal(vout.variants.some(v => v.sku === 'DZ-71'), false)
+  assert.deepEqual(vout.variants, [{ sku: 'DZ-81', price: 500 }])
 })
