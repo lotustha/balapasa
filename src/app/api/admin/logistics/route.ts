@@ -8,12 +8,13 @@ import {
   fetchBranchesWithCreds,
   parseVendorAddress,
 } from '@/lib/pickndrop'
+import { maskLogisticsRow, stripMaskedSecrets } from '@/lib/mask-secret'
 
 export async function GET() {
   await seedDefaultsIfMissing()
   try {
     const rows = await prisma.logisticsSettings.findMany({ orderBy: { provider: 'asc' } })
-    return Response.json({ settings: rows })
+    return Response.json({ settings: rows.map(maskLogisticsRow) })
   } catch {
     return Response.json({ error: 'DB unavailable' }, { status: 503 })
   }
@@ -21,7 +22,11 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { provider, ...data } = await req.json()
+    const { provider, ...body } = await req.json()
+    // A secret that still carries the mask means "unchanged"; the webhook-receipt fields are
+    // written by the webhook route only, so a stale admin panel never overwrites them.
+    const data = stripMaskedSecrets(body) as Record<string, any>
+    for (const f of ['lastWebhookSigned', 'lastWebhookHeader', 'lastWebhookAt']) delete data[f]
     if (!provider) return Response.json({ error: 'provider required' }, { status: 400 })
 
     // Snapshot the previous row so we can detect credential changes for PnD.
@@ -87,7 +92,7 @@ export async function PATCH(req: NextRequest) {
       }
     }
 
-    return Response.json({ setting: row, vendorSync })
+    return Response.json({ setting: maskLogisticsRow(row), vendorSync })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
   }

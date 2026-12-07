@@ -4,40 +4,51 @@ import { prisma } from '@/lib/prisma'
 import { processPndWebhookEvent, type PndWebhookEvent } from '@/lib/pickndrop-webhook'
 
 // Pick & Drop pushes events here. Returns 200 even on "no match" so PnD
-// doesn't retry forever for stale tracking numbers. Returns 401 only when an
-// HMAC signature was provided AND failed validation — never blocks on
-// missing signature (some PnD environments send unsigned events).
+// doesn't retry forever for stale tracking numbers. A signature that is present
+// but wrong is always 401. An unsigned post is accepted unless the admin has
+// switched on "Require signed webhooks" (it is not known whether live PnD signs).
+// Every post records on the settings row whether it was signed and with which
+// header, so the owner can see a signed post arrive before turning the switch on.
+
+const SIGNATURE_HEADERS = ['x-webhook-signature', 'x-pickndrop-signature', 'x-signature'] as const
 
 export async function POST(req: NextRequest) {
   // Read raw body once — needed for HMAC validation.
   const raw = await req.text()
 
-  // Validate HMAC signature when present. We accept several common header
-  // names since the PnD docs don't pin one down; expand if needed.
-  const signature =
-    req.headers.get('x-webhook-signature') ??
-    req.headers.get('x-pickndrop-signature') ??
-    req.headers.get('x-signature') ??
-    null
+  let signature: string | null = null
+  let header: string | null = null
+  for (const name of SIGNATURE_HEADERS) {
+    const v = req.headers.get(name)
+    if (v) { signature = v; header = name; break }
+  }
+
+  const row = await prisma.logisticsSettings.findUnique({
+    where: { provider: 'PICKNDROP' },
+    select: { webhookSecret: true, requireSignedWebhook: true },
+  }).catch(() => null)
+
+  // Record what this post looked like, whatever we decide next. Never blocks the reply.
+  await prisma.logisticsSettings.updateMany({
+    where: { provider: 'PICKNDROP' },
+    data: { lastWebhookSigned: signature !== null, lastWebhookHeader: header, lastWebhookAt: new Date() },
+  }).catch(() => null)
 
   if (signature) {
-    const row = await prisma.logisticsSettings.findUnique({
-      where: { provider: 'PICKNDROP' },
-      select: { webhookSecret: true },
-    }).catch(() => null)
-
     const secret = row?.webhookSecret?.trim()
     if (!secret) {
       console.warn('[webhooks/pickndrop] signature present but no webhookSecret configured')
       return Response.json({ error: 'Webhook not configured' }, { status: 401 })
     }
-
     if (!verifySignature(raw, signature, secret)) {
-      console.warn('[webhooks/pickndrop] invalid signature header=', signature.slice(0, 16))
+      console.warn('[webhooks/pickndrop] invalid signature header=', header)
       return Response.json({ error: 'Invalid signature' }, { status: 401 })
     }
+  } else if (row?.requireSignedWebhook) {
+    console.warn('[webhooks/pickndrop] unsigned post rejected (signed webhooks required)')
+    return Response.json({ error: 'Signature required' }, { status: 401 })
   } else {
-    console.warn('[webhooks/pickndrop] no signature header — accepting (PnD may send unsigned)')
+    console.warn('[webhooks/pickndrop] no signature header — accepting (signed webhooks not required)')
   }
 
   let event: PndWebhookEvent

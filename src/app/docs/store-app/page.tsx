@@ -633,32 +633,6 @@ export default function StoreAppPage() {
 
         <EndpointCard
           method="POST"
-          path="/api/admin/orders/[id]/dispatch-retry"
-          auth="role === 'ADMIN'"
-          title="Retry a failed Pick & Drop dispatch"
-        >
-          <p className="mb-3">
-            Re-runs the Pick &amp; Drop <code>create_order</code> call for an
-            order whose first dispatch failed (a{' '}
-            <code className="font-[family-name:var(--font-jetbrains)] text-slate-200">
-              PND_DISPATCH_FAILED:
-            </code>{' '}
-            sentinel lives in the order notes). On success it stores{' '}
-            <code>pndOrderId</code> + <code>trackingUrl</code>, clears the
-            sentinel, and emails the dispatch notice. Rejects orders that are not
-            Pick &amp; Drop (400) or already have a tracking ID (400); a still-failing
-            carrier call returns 502 with the error. This route requires the
-            ADMIN role.
-          </p>
-          <ParamTable
-            rows={[
-              { name: 'destinationBranch', type: 'string', desc: 'Optional manual branch override when auto-resolution fails (a 400 response lists candidates).' },
-            ]}
-          />
-        </EndpointCard>
-
-        <EndpointCard
-          method="POST"
           path="/api/admin/orders/[id]/cancel-delivery"
           auth="Admin (by convention)"
           title="Cancel delivery"

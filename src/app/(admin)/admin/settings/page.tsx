@@ -577,6 +577,8 @@ interface ProviderRow {
   storeLat?: number | null; storeLng?: number | null; baseUrl?: string; notes?: string
   pickupBranch?: string; pickupArea?: string; pickupLocation?: string
   maxWeightKg?: number | null; maxLengthCm?: number | null; maxWidthCm?: number | null; maxHeightCm?: number | null
+  requireSignedWebhook?: boolean
+  lastWebhookSigned?: boolean | null; lastWebhookHeader?: string | null; lastWebhookAt?: string | null
 }
 
 const PATHAO_DEFAULTS: ProviderRow = {
@@ -901,6 +903,12 @@ function DeliverySettingsPanel() {
             <div><Label>API Key</Label><input value={pnd.apiKey ?? ''} onChange={e => setPnd(p => ({ ...p, apiKey: e.target.value }))} className={fieldCls} /></div>
             <div><Label>API Secret</Label><input type="password" value={pnd.apiSecret ?? ''} onChange={e => setPnd(p => ({ ...p, apiSecret: e.target.value }))} className={fieldCls} /></div>
             <div className="sm:col-span-2"><Label>Base URL</Label><input value={pnd.baseUrl ?? ''} onChange={e => setPnd(p => ({ ...p, baseUrl: e.target.value }))} className={fieldCls} /></div>
+            {/^https?:\/\/app-t\./i.test((pnd.baseUrl ?? '').trim()) && (
+              <p className="sm:col-span-2 flex items-start gap-2 p-2.5 rounded-lg text-[11px] bg-amber-50 border border-amber-100 text-amber-700">
+                <AlertCircle size={12} className="mt-0.5 shrink-0" />
+                <span>Pick &amp; Drop is pointed at the TEST server. Parcels booked here will not be collected.</span>
+              </p>
+            )}
           </div>
 
           {pndVendor && (pndVendor.vendorAddress || pndVendor.error) && (
@@ -937,7 +945,18 @@ function DeliverySettingsPanel() {
 
           {limitsGroup(pnd, setPnd)}
 
-          <PndWebhookSection />
+          <PndWebhookSection
+            requireSigned={!!pnd.requireSignedWebhook}
+            lastSigned={pnd.lastWebhookSigned ?? null}
+            lastHeader={pnd.lastWebhookHeader ?? null}
+            lastAt={pnd.lastWebhookAt ?? null}
+            saving={saving === 'PICKNDROP'}
+            onToggleRequireSigned={() => {
+              const next = { ...pnd, requireSignedWebhook: !pnd.requireSignedWebhook }
+              setPnd(next)
+              saveProvider(next)
+            }}
+          />
 
           <div className="flex justify-end pt-2 border-t border-slate-50"><ProviderSaveBtn provider="PICKNDROP" /></div>
         </div>
@@ -957,7 +976,16 @@ interface PndWebhookState {
   pndActive:      boolean
 }
 
-function PndWebhookSection() {
+interface PndWebhookSectionProps {
+  requireSigned: boolean
+  lastSigned:    boolean | null
+  lastHeader:    string | null
+  lastAt:        string | null
+  saving:        boolean
+  onToggleRequireSigned: () => void
+}
+
+function PndWebhookSection({ requireSigned, lastSigned, lastHeader, lastAt, saving, onToggleRequireSigned }: PndWebhookSectionProps) {
   const [state, setState] = useState<PndWebhookState | null>(null)
   const [registering, setRegistering] = useState(false)
   const [error, setError]   = useState<string | null>(null)
@@ -1059,6 +1087,21 @@ function PndWebhookSection() {
           </div>
           <p className="text-[10px] text-slate-400 mt-1">
             Paste the copied token into PnD&apos;s dashboard under Integration → Webhook Integration. Used to validate incoming webhook payloads (HMAC-SHA256).
+          </p>
+        </div>
+
+        <div>
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" role="switch" checked={requireSigned} disabled={saving} onChange={onToggleRequireSigned} />
+            Require signed webhooks
+          </label>
+          <p className="text-[10px] text-slate-400 mt-1">
+            Off by default. A post with a wrong signature is always refused; with this on, an unsigned post is refused too. Turn it on only after you have seen a signed post arrive.
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {lastAt
+              ? <>Last webhook: {lastSigned ? `signed with ${lastHeader ?? 'unknown header'}` : 'unsigned'}, {new Date(lastAt).toLocaleString('en-NP', { dateStyle: 'medium', timeStyle: 'short' })}</>
+              : <>Last webhook: none received yet</>}
           </p>
         </div>
 

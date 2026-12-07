@@ -61,7 +61,7 @@ export default function LogisticsPage() {
 
   async function updateStatus(orderId: string, status: string) {
     setUpdatingId(orderId)
-    await fetch(`/api/admin/orders/${orderId}/status`, {
+    await fetch(`/api/admin/orders/${orderId}`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     })

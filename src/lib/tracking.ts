@@ -2,40 +2,9 @@ import 'server-only'
 import { getParcel as getPathaoParcel } from '@/lib/pathao'
 import { getPndOrderStatus } from '@/lib/pickndrop'
 import type { CarrierStatus } from '@/lib/tracking-shared'
+import { STAGE, mapPathaoStatus, mapPndStatus } from '@/lib/tracking-map'
 export { ACTIVE_STATES } from '@/lib/tracking-shared'
 export type { CarrierStatus, TrackingEvent } from '@/lib/tracking-shared'
-
-const STAGE = {
-  PLACED:     0,
-  CONFIRMED:  1,
-  PROCESSING: 2,
-  SHIPPED:    3,
-  DELIVERED:  4,
-} as const
-
-// Map carrier-specific status strings to our 0..4 internal stage.
-// The carrier strings vary by provider and even by environment (mock vs live).
-function mapPathaoStatus(raw: string): number {
-  const s = raw.toLowerCase()
-  if (s.includes('deliver'))                      return STAGE.DELIVERED
-  if (s.includes('out for delivery') || s.includes('out_for_delivery')) return STAGE.SHIPPED
-  if (s.includes('transit') || s.includes('in_transit'))                return STAGE.SHIPPED
-  if (s.includes('pickup') && (s.includes('done') || s.includes('completed') || s.includes('picked'))) return STAGE.PROCESSING
-  if (s.includes('pickup_requested') || s.includes('assigned'))         return STAGE.CONFIRMED
-  if (s.includes('cancel'))                       return -1
-  return STAGE.CONFIRMED
-}
-
-function mapPndStatus(raw: string): number {
-  const s = raw.toLowerCase()
-  if (s.includes('deliver'))                      return STAGE.DELIVERED
-  if (s.includes('out for delivery'))             return STAGE.SHIPPED
-  if (s.includes('transit'))                      return STAGE.SHIPPED
-  if (s.includes('picked'))                       return STAGE.PROCESSING
-  if (s.includes('confirmed') || s.includes('accepted')) return STAGE.CONFIRMED
-  if (s.includes('cancel'))                       return -1
-  return STAGE.CONFIRMED
-}
 
 // ── In-memory cache (60s) — avoids hammering carrier APIs on auto-refresh ──
 const cache = new Map<string, { at: number; data: CarrierStatus }>()

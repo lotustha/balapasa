@@ -741,10 +741,6 @@ export default function ReferencePage() {
           <CodeBlock title="POST 200 OK" language="json" code={`{ "ok": true, "order": { "id": "clx0…", "status": "CONFIRMED", "trackingUrl": "…", "pathaoOrderId": "4LHV8CX" }, "pathao": { "order_id": "4LHV8CX", "hashed_id": "…" } }`} />
         </EndpointCard>
 
-        <EndpointCard method="POST" path="/api/admin/orders/[id]/dispatch-retry" auth="STAFF (intended)" title="Retry a failed PnD dispatch">
-          <p>Re-attempts the carrier hand-off for an order whose initial auto-dispatch failed.</p>
-        </EndpointCard>
-
         <EndpointCard method="POST" path="/api/admin/orders/[id]/cancel-delivery" auth="STAFF (intended)" title="Cancel a dispatched delivery">
           <p>Calls the carrier cancel API (using the stored hash) and clears the tracking fields.</p>
         </EndpointCard>

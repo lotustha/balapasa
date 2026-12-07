@@ -13,6 +13,7 @@ import { awardLoyaltyForOrder } from '@/lib/loyalty'
 import { rewardReferralForOrder } from '@/lib/referral'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
+import { parsePndTimestamp } from '@/lib/pnd-time'
 import type { DeliveryExceptionKind } from '@/lib/emails/types'
 
 // ── PnD event shape ─────────────────────────────────────────────────────────
@@ -131,7 +132,7 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
   // Normalize the status key so casing/spacing variants ("Delivered",
   // "out for delivery") still map to our snake_case keys.
   const mapping = PND_STATUS_MAP[normalizeStatus(event.status)] ?? { mappedStatus: null }
-  const isoTs   = parsePndTimestamp(event.timestamp)
+  const isoTs   = parsePndTimestamp(event.timestamp)?.toISOString() ?? null
 
   if (await alreadyLogged(order.id, event.status, isoTs)) {
     return result
@@ -245,19 +246,6 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
 // (e.g. "Delivered", "Out For Delivery", "out-for-delivery") from any environment.
 function normalizeStatus(s: string): string {
   return s.trim().toLowerCase().replace(/[\s-]+/g, '_')
-}
-
-function parsePndTimestamp(s: string | null | undefined): string | null {
-  if (!s) return null
-  // PnD format example: "02-16-2026 14:19:53" — MM-DD-YYYY HH:mm:ss
-  const m = s.match(/^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/)
-  if (!m) {
-    // Fall back: try native Date parse
-    const d = new Date(s)
-    return isNaN(d.getTime()) ? null : d.toISOString()
-  }
-  const [, mm, dd, yyyy, hh, mi, ss] = m
-  return new Date(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}Z`).toISOString()
 }
 
 // ── Side-effects helpers (kept local so processPndWebhookEvent is concise) ──
