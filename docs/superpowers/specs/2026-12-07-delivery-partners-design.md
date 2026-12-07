@@ -218,8 +218,10 @@ live answers differ from the PDF examples; the live ones win:
 - Shops: `GET /shops` answers **404 "Contact Hello Service Support"** for this merchant
   (ID 665670). Booking needs a `shop_id`, so the owner must ask Hello Service to enable a
   shop for the API. The settings panel also accepts a shop ID typed by hand.
-  The owner says (2026-12-07) the shop ID is the merchant ID, **665670**; that is the value
-  to type in. It is unverified, because the only call that would prove it creates a real
+  The merchant panel (read 2026-12-07 with the owner signed in) lists one pickup point,
+  "Bala Pasa", Sitapaila, with ID **279**; the panel's own forms send it as `shop_id`. That
+  is the value to type in, not the merchant login ID 665670 the owner first gave. It is
+  unverified against the API, because the only call that would prove it creates a real
   parcel; the first real booking is the check. Until a shop ID
   exists, Hello Service can quote but its "Book" button is disabled with that explanation.
 - Cities: 571, and they are **areas, not districts**. Kathmandu Valley appears as area names
@@ -237,7 +239,7 @@ the platform as a whole.
   apiSecret, baseUrl String?, extra Json?, isActive Boolean @default(false), webhookSecret
   String?, createdAt, updatedAt, @@unique([shopId, provider]) }`.
 - The house side (orders with `shopId` null, the owner's own shops) uses the
-  `LogisticsSettings` row `provider='HELLOSERVICE'`: merchant 665670, shop ID 665670.
+  `LogisticsSettings` row `provider='HELLOSERVICE'`: merchant 665670, shop ID 279.
 - `getHelloServiceConfig(shopId: string | null)` returns the shop's own account when the
   order belongs to a vendor shop that has an active one, the house account when `shopId` is
   null, and "not available" for a vendor shop without an account. A vendor shop never ships
@@ -260,12 +262,23 @@ the platform as a whole.
 - **Rates** (owner, 2026-12-07): Hello Service charges a flat **Rs 100 inside Kathmandu
   Valley and Rs 150 outside**. These are two editable settings, `valleyRate` (default 100)
   and `outsideRate` (default 150). There is no per-city price table.
+  **What the panel's price calculator actually charges the merchant** (read 2026-12-07):
+  base price 75 for the 30 priced areas in Kathmandu, Lalitpur and Bhaktapur districts (and,
+  oddly, Dullu in Dailekh), 150 for the other 539; two valley areas (Bagbazar, Baluwatar)
+  have no price. The base covers up to 2 kg; above that the charge is base x kg / 2 (3 kg =
+  1.5x, 5 kg = 2.5x), up to 25 kg. Packaging adds 0 to 40. So the owner's 100 / 150 is what
+  the customer is charged, not what Hello Service bills; a heavy parcel costs more than the
+  flat rate. Whether the customer price should follow weight is an open owner decision; until
+  answered the flat rates stand, and the booking's real charge is saved and compared as
+  below. The per-area data is saved in `scripts/delivery/hsn-rates.snapshot.json`.
 - **Cities**: still needed, because booking requires their `city_id`. "Sync cities" in the
   settings panel pages through the cities call and upserts `HsnCity` (never deletes; missing
-  ones are set inactive). `inValley` cannot come from district names, because their
-  cities are areas. At sync time a city is tagged in-valley when its name matches an area of
-  a Pick & Drop branch that is itself in the valley, or a valley municipality or known
-  valley place name; everything else is tagged outside. The settings panel lists the cities
+  ones are set inactive). The API gives no district, but the panel does: the snapshot
+  `scripts/delivery/hsn-rates.snapshot.json` maps every one of the 571 city ids (same ids as
+  the API) to a province and district. At sync time a city whose id is in the snapshot is
+  tagged in-valley exactly when its district is Kathmandu, Lalitpur or Bhaktapur (31
+  cities). A city not in the snapshot (added by them later) falls back to the name match:
+  an area of a valley Pick & Drop branch, or a valley municipality; otherwise outside. The settings panel lists the cities
   tagged in-valley and has a search to move any city in or out; a manual tag is never
   overwritten by a later sync (`inValleyManual Boolean @default(false)` on `HsnCity`). The
   resolver matches address text against both `name` and `nearby_locations` locally.

@@ -1,0 +1,4003 @@
+{
+ "source": "Hello Service merchant panel price calculator (State / District / Branch list and get-shipping-type), read 2026-12-07",
+ "rule": "charge = basePrice for up to 2 kg; above 2 kg, basePrice * kg / 2 (panel: 3 kg = 1.5x, 5 kg = 2.5x, 10 kg = 5x); max 25 kg",
+ "cities": [
+  {
+   "id": 893,
+   "name": "AARUGHAT",
+   "state": "GANDAKI",
+   "district": "GORKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 894,
+   "name": "AMARGADHI",
+   "state": "SUDURPASCHIM",
+   "district": "DADELDHURA",
+   "basePrice": 150
+  },
+  {
+   "id": 895,
+   "name": "AMARDAHA",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 896,
+   "name": "AMARAI ARGHAKHANCHI",
+   "state": "LUMBINI",
+   "district": "ARGHAKHANCHI",
+   "basePrice": 150
+  },
+  {
+   "id": 897,
+   "name": "AMLEKHGUNJ",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 898,
+   "name": "AMUWA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 899,
+   "name": "ANBUKHAIRENI",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 900,
+   "name": "ARJUNCHAUPARI SYNGJA",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 901,
+   "name": "ARNAHA",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 902,
+   "name": "ARUNKHOLA",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 903,
+   "name": "ARYA BHANJYANG",
+   "state": "LUMBINI",
+   "district": "PALPA",
+   "basePrice": 150
+  },
+  {
+   "id": 904,
+   "name": "ATTARIYA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 905,
+   "name": "AURAHI",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 906,
+   "name": "AURAIYA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 907,
+   "name": "AURABANI",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 908,
+   "name": "AURAHI DHANUSHA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 909,
+   "name": "BADIGAD",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 910,
+   "name": "BADNIHAR",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 911,
+   "name": "BAGLUNG BAZAR",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 912,
+   "name": "BAGMARA",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 913,
+   "name": "BAGTHALA",
+   "state": "SUDURPASCHIM",
+   "district": "BAJHANG",
+   "basePrice": 150
+  },
+  {
+   "id": 914,
+   "name": "BAHAURI PIDARI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 915,
+   "name": "BAHRABISE",
+   "state": "BAGMATI",
+   "district": "SINDHUPALCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 916,
+   "name": "BAHUNDANGI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 917,
+   "name": "BAHUNI",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 918,
+   "name": "BAIDAULI",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 919,
+   "name": "BAISJANGAR TANAHUN",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 920,
+   "name": "BALAWA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 921,
+   "name": "BALARA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 922,
+   "name": "BALETAXAR",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 923,
+   "name": "BAMKA",
+   "state": "SUDURPASCHIM",
+   "district": "BAJURA",
+   "basePrice": 150
+  },
+  {
+   "id": 924,
+   "name": "BANDIPUR",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 925,
+   "name": "BANEPA",
+   "state": "BAGMATI",
+   "district": "KAVREPALANCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 926,
+   "name": "BANGALACHULI",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 927,
+   "name": "BANI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 928,
+   "name": "BANIYANI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 929,
+   "name": "BANKUL",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 930,
+   "name": "BANSGADHI",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 931,
+   "name": "BANSBARI MORANG",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 932,
+   "name": "BARAHATHAWA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 933,
+   "name": "BARAGADHI",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 934,
+   "name": "BARDIBAS",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 935,
+   "name": "BARDAGHAT",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 936,
+   "name": "BARIYARPATTI",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 937,
+   "name": "BARIYARPUR",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 938,
+   "name": "BARJU",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 939,
+   "name": "BARPAK",
+   "state": "GANDAKI",
+   "district": "GORKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 940,
+   "name": "BASANTAPUR BAZAR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 941,
+   "name": "BASABASAHI",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 942,
+   "name": "BASTIPUR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 943,
+   "name": "BASTIPUR MAKAWANPUR",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 944,
+   "name": "BASUNDHARA",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 945,
+   "name": "BATESHWOR",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 946,
+   "name": "BAUNIYA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 947,
+   "name": "BAYALBAS",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 948,
+   "name": "BAYARGHARI",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 949,
+   "name": "BELAKA RAMPUR",
+   "state": "KOSHI",
+   "district": "UDAYAPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 950,
+   "name": "BELAURI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 951,
+   "name": "BELATARI",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 952,
+   "name": "BELA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 953,
+   "name": "BELBARI",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 954,
+   "name": "BELDANGI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 955,
+   "name": "BELHI CHAPENA",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 956,
+   "name": "BELSOT",
+   "state": "KOSHI",
+   "district": "UDAYAPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 957,
+   "name": "BELTAR BASAHA",
+   "state": "KOSHI",
+   "district": "UDAYAPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 958,
+   "name": "BENI",
+   "state": "GANDAKI",
+   "district": "MYAGDI",
+   "basePrice": 150
+  },
+  {
+   "id": 959,
+   "name": "BESISAHAR",
+   "state": "GANDAKI",
+   "district": "LAMJUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 960,
+   "name": "BHADRAPUR",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 961,
+   "name": "BHAGWANPUR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 962,
+   "name": "BHAIRAHAWA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 963,
+   "name": "BHAJANI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 964,
+   "name": "BHAKUNDEBESI",
+   "state": "BAGMATI",
+   "district": "KAVREPALANCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 965,
+   "name": "BHALUWANG",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 966,
+   "name": "BHANDARA",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 967,
+   "name": "BHANGAHA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 968,
+   "name": "BHAWANIPUR",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 969,
+   "name": "BHEDETAR",
+   "state": "KOSHI",
+   "district": "DHANKUTA",
+   "basePrice": 150
+  },
+  {
+   "id": 970,
+   "name": "BHIMAD",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 971,
+   "name": "BHIMPHEDI",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 972,
+   "name": "BHIMAN",
+   "state": "BAGMATI",
+   "district": "SINDHULI",
+   "basePrice": 150
+  },
+  {
+   "id": 973,
+   "name": "BHINGRI",
+   "state": "LUMBINI",
+   "district": "PYUTHAN",
+   "basePrice": 150
+  },
+  {
+   "id": 974,
+   "name": "BHISAWA SHIKTA",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 975,
+   "name": "BHOJPUR",
+   "state": "KOSHI",
+   "district": "BHOJPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 976,
+   "name": "BHOKRAHA",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 977,
+   "name": "BHURIGAUN",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 978,
+   "name": "BHURANG TATOPANI",
+   "state": "GANDAKI",
+   "district": "MYAGDI",
+   "basePrice": 150
+  },
+  {
+   "id": 979,
+   "name": "BIBLATE BAZAR",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 980,
+   "name": "BIJUWAR",
+   "state": "LUMBINI",
+   "district": "PYUTHAN",
+   "basePrice": 150
+  },
+  {
+   "id": 981,
+   "name": "BINDABASINI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 982,
+   "name": "BIRATNAGAR",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 983,
+   "name": "BIRATCHOWK",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 984,
+   "name": "BIRBAS",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 985,
+   "name": "BIRENDRA BAZAR",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 986,
+   "name": "BIRGUNJ",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 987,
+   "name": "BIRTAMOD",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 988,
+   "name": "BIRUWA",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 989,
+   "name": "BISHNUPUR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 990,
+   "name": "BISHNUPUR SAPTARI",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 991,
+   "name": "BISHRAMPUR",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 992,
+   "name": "BISHNUPUR SARLAHI",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 993,
+   "name": "BITTHAD",
+   "state": "SUDURPASCHIM",
+   "district": "BAJHANG",
+   "basePrice": 150
+  },
+  {
+   "id": 994,
+   "name": "BODEBARSAIN",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 995,
+   "name": "BRAHMADEV",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 996,
+   "name": "BRAHAMPURI",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 997,
+   "name": "BRINDABAN",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 998,
+   "name": "BUDAR",
+   "state": "SUDURPASCHIM",
+   "district": "DOTI",
+   "basePrice": 150
+  },
+  {
+   "id": 999,
+   "name": "BUDHABARE",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1000,
+   "name": "BUDHANILKANTHA",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1001,
+   "name": "BULINGTAR",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1002,
+   "name": "BURTIBANG",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1003,
+   "name": "BUTTABARI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1004,
+   "name": "BUTWAL",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1005,
+   "name": "CHABAHIL",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1006,
+   "name": "CHAINPUR BAJHANG",
+   "state": "SUDURPASCHIM",
+   "district": "BAJHANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1007,
+   "name": "CHAINPUR SANKHUWASAB",
+   "state": "KOSHI",
+   "district": "SANKHUWASABHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1008,
+   "name": "CHAKARGHATTI SUNSARI",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1009,
+   "name": "CHAKRAGHATTA SARLAHI",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1010,
+   "name": "CHAKCHAKE",
+   "state": "LUMBINI",
+   "district": "PYUTHAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1011,
+   "name": "CHAME",
+   "state": "GANDAKI",
+   "district": "MANANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1012,
+   "name": "CHANDRANIGAHAPUR",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1013,
+   "name": "CHANDRAUTA",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1014,
+   "name": "CHANAULI",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1015,
+   "name": "CHANHI BAZAR",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1016,
+   "name": "CHAPAKOT",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1017,
+   "name": "CHAPAGAUN",
+   "state": "BAGMATI",
+   "district": "LALITPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1018,
+   "name": "CHARIKOT",
+   "state": "BAGMATI",
+   "district": "DOLAKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1019,
+   "name": "CHARAALI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1020,
+   "name": "CHARAUDI",
+   "state": "BAGMATI",
+   "district": "DHADING",
+   "basePrice": 150
+  },
+  {
+   "id": 1021,
+   "name": "CHATARA",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1022,
+   "name": "CHAURJAHARI",
+   "state": "KARNALI",
+   "district": "RUKUM WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 1023,
+   "name": "CHAUTARA",
+   "state": "BAGMATI",
+   "district": "SINDHUPALCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 1024,
+   "name": "CHAUMALA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1025,
+   "name": "CHAUGHADA BAZAR",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1026,
+   "name": "CHAWANNI BELDANDI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1027,
+   "name": "CHIDIKA",
+   "state": "LUMBINI",
+   "district": "ARGHAKHANCHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1028,
+   "name": "CHINCHU",
+   "state": "KARNALI",
+   "district": "SURKHET",
+   "basePrice": 150
+  },
+  {
+   "id": 1029,
+   "name": "CHISAPANI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1030,
+   "name": "CHORMARA",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1031,
+   "name": "CHYAMA",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1032,
+   "name": "DAIJEE",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1033,
+   "name": "DAILEKH BAZAAR",
+   "state": "KARNALI",
+   "district": "DAILEKH",
+   "basePrice": 150
+  },
+  {
+   "id": 1034,
+   "name": "DALDALE",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1035,
+   "name": "DAMAK",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1036,
+   "name": "DAMAN",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1037,
+   "name": "DAMAULI",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 1038,
+   "name": "DAMAR CHOWK",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1039,
+   "name": "DAMRABHITTA",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1040,
+   "name": "DANABARI",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1041,
+   "name": "DANDA BAZAR",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1042,
+   "name": "DARBANG MYAGDI",
+   "state": "GANDAKI",
+   "district": "MYAGDI",
+   "basePrice": 150
+  },
+  {
+   "id": 1043,
+   "name": "DARCHULA KHALANGA",
+   "state": "SUDURPASCHIM",
+   "district": "DARCHULA",
+   "basePrice": 150
+  },
+  {
+   "id": 1044,
+   "name": "DARVAN PYUTHAN",
+   "state": "LUMBINI",
+   "district": "PYUTHAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1045,
+   "name": "DEDGAUN",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1046,
+   "name": "DEVGHAT",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 1047,
+   "name": "DEVTAL BENAULI",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1048,
+   "name": "DEWAHI GONAHI",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1049,
+   "name": "DEWANGANJ",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1050,
+   "name": "DHADING BESI",
+   "state": "BAGMATI",
+   "district": "DHADING",
+   "basePrice": 150
+  },
+  {
+   "id": 1051,
+   "name": "DHAKDAI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1052,
+   "name": "DHALKEBAR",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1053,
+   "name": "DHANGADHI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1054,
+   "name": "DHANKUTA BAZAAR",
+   "state": "KOSHI",
+   "district": "DHANKUTA",
+   "basePrice": 150
+  },
+  {
+   "id": 1055,
+   "name": "DHANUSADHAM",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1056,
+   "name": "DHANGADHIMAI",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1057,
+   "name": "DHANKAUL",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1058,
+   "name": "DHANAUJI",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1059,
+   "name": "DHARAN",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1060,
+   "name": "DHARKE",
+   "state": "BAGMATI",
+   "district": "DHADING",
+   "basePrice": 150
+  },
+  {
+   "id": 1061,
+   "name": "DHAUBINI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1062,
+   "name": "LIKHU DHOBI",
+   "state": "BAGMATI",
+   "district": "RAMECHHAP",
+   "basePrice": 150
+  },
+  {
+   "id": 1063,
+   "name": "DHULIKHEL",
+   "state": "BAGMATI",
+   "district": "KAVREPALANCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 1064,
+   "name": "DHULABARI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1065,
+   "name": "DHUNCHE",
+   "state": "BAGMATI",
+   "district": "RASUWA",
+   "basePrice": 150
+  },
+  {
+   "id": 1066,
+   "name": "DIKTEL",
+   "state": "KOSHI",
+   "district": "KHOTANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1067,
+   "name": "DIMAN",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1068,
+   "name": "DINGLA",
+   "state": "KOSHI",
+   "district": "BHOJPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1069,
+   "name": "DIPAYAL",
+   "state": "SUDURPASCHIM",
+   "district": "DOTI",
+   "basePrice": 150
+  },
+  {
+   "id": 1070,
+   "name": "DODHARA CHADANI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1071,
+   "name": "DUDHAULI",
+   "state": "BAGMATI",
+   "district": "SINDHULI",
+   "basePrice": 150
+  },
+  {
+   "id": 1072,
+   "name": "DUDUWA",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1073,
+   "name": "DUHABI",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1074,
+   "name": "DUIPIPLE",
+   "state": "GANDAKI",
+   "district": "LAMJUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1075,
+   "name": "DULEGAUDA",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 1076,
+   "name": "DULLU",
+   "state": "KARNALI",
+   "district": "DAILEKH",
+   "basePrice": 75
+  },
+  {
+   "id": 1077,
+   "name": "DUMARI KALYANPUR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1078,
+   "name": "DUMKIBAS",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1079,
+   "name": "DUMRE",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 1080,
+   "name": "DUNAI",
+   "state": "KARNALI",
+   "district": "DOLPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1081,
+   "name": "DURGAULI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1082,
+   "name": "EKADARA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1083,
+   "name": "FATTEPUR",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1084,
+   "name": "FATUWA HARSAHA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1085,
+   "name": "FIKKAL",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1086,
+   "name": "GADDA CHAUKI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1087,
+   "name": "GADHAWA",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1088,
+   "name": "GAIDAKOT",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1089,
+   "name": "GAIGHAT",
+   "state": "KOSHI",
+   "district": "UDAYAPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1090,
+   "name": "GAIR BAZAR",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1091,
+   "name": "GAJURI",
+   "state": "BAGMATI",
+   "district": "DHADING",
+   "basePrice": 150
+  },
+  {
+   "id": 1092,
+   "name": "GALCHI",
+   "state": "BAGMATI",
+   "district": "DHADING",
+   "basePrice": 150
+  },
+  {
+   "id": 1093,
+   "name": "GALKOT",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1094,
+   "name": "GALYANG",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1095,
+   "name": "GAMGADHI",
+   "state": "KARNALI",
+   "district": "MUGU",
+   "basePrice": 150
+  },
+  {
+   "id": 1096,
+   "name": "GANESHPUR SIRAHA",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1097,
+   "name": "GANESHPUR KAPILBASTU",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1098,
+   "name": "GARUDA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1099,
+   "name": "GAUR",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1100,
+   "name": "GAURADAHA",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1101,
+   "name": "GAURIGANJ",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1102,
+   "name": "GAUSHALA MAHOTTARI",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1103,
+   "name": "GERUWA",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 1104,
+   "name": "GETA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1105,
+   "name": "GHACHOK",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1106,
+   "name": "GHARTIGAAUN",
+   "state": "LUMBINI",
+   "district": "ROLPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1107,
+   "name": "GHORAHI",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1108,
+   "name": "GODAK",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1109,
+   "name": "GODAWARI KAILALI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1110,
+   "name": "GODAWARI",
+   "state": "BAGMATI",
+   "district": "LALITPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1111,
+   "name": "GODETA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1112,
+   "name": "GOKULESHWOR",
+   "state": "SUDURPASCHIM",
+   "district": "DARCHULA",
+   "basePrice": 150
+  },
+  {
+   "id": 1113,
+   "name": "GOKULGANGA",
+   "state": "BAGMATI",
+   "district": "RAMECHHAP",
+   "basePrice": 150
+  },
+  {
+   "id": 1114,
+   "name": "GOLBAZAR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1115,
+   "name": "GOPETAR",
+   "state": "KOSHI",
+   "district": "PANCHTHAR",
+   "basePrice": 150
+  },
+  {
+   "id": 1116,
+   "name": "GOPIGUNJ JAMUNIYA",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 1117,
+   "name": "GORKHA BAZAR",
+   "state": "GANDAKI",
+   "district": "GORKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1118,
+   "name": "GORUSINGE",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1119,
+   "name": "GOTHALAPANI",
+   "state": "SUDURPASCHIM",
+   "district": "BAITADI",
+   "basePrice": 150
+  },
+  {
+   "id": 1120,
+   "name": "GULARIYA",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 1121,
+   "name": "HAKPARA",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1122,
+   "name": "HALDIBARI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1123,
+   "name": "HALESI",
+   "state": "KOSHI",
+   "district": "KHOTANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1124,
+   "name": "HANSPUR KATHPULLA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1125,
+   "name": "HANUMANNAGR",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1126,
+   "name": "HAPURE",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1127,
+   "name": "HARAIYA RUPANDEHI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1128,
+   "name": "HARIWON",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1129,
+   "name": "HARIPUR",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1130,
+   "name": "HARINAGARA",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1131,
+   "name": "HARIPURWA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1132,
+   "name": "HARINAS TANAHUN",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1133,
+   "name": "HARKAPUR 16 NO",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1134,
+   "name": "HARNAIYA",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1135,
+   "name": "HARNAIYA SIYARI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1136,
+   "name": "HARTHOK",
+   "state": "LUMBINI",
+   "district": "PALPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1137,
+   "name": "HASULIYA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1138,
+   "name": "HATEMALO CHOWK",
+   "state": "GANDAKI",
+   "district": "PARBAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1139,
+   "name": "HATIYA",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1140,
+   "name": "HEKULI",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1141,
+   "name": "HEMJA",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1142,
+   "name": "HETAUDA",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1143,
+   "name": "HILE",
+   "state": "KOSHI",
+   "district": "DHANKUTA",
+   "basePrice": 150
+  },
+  {
+   "id": 1144,
+   "name": "HOLERI",
+   "state": "LUMBINI",
+   "district": "ROLPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1145,
+   "name": "ILAM BAZAR",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1146,
+   "name": "INARUWA",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1147,
+   "name": "ITAHARI",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1148,
+   "name": "JAGATPUR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1149,
+   "name": "JAGARNATHPUR",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1150,
+   "name": "JAHADA",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1151,
+   "name": "JAJARKOT KHALANGA",
+   "state": "KARNALI",
+   "district": "JAJARKOT",
+   "basePrice": 150
+  },
+  {
+   "id": 1152,
+   "name": "JALESHWOR",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1153,
+   "name": "JANAKPUR",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1154,
+   "name": "JANGAL SAHIYA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1155,
+   "name": "JANGRAHAWA",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1156,
+   "name": "JAYANAGAR",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 1157,
+   "name": "JHALARI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1158,
+   "name": "JHAPA BAZAR",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1159,
+   "name": "JHILJHILE",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1160,
+   "name": "JHUMKA",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1161,
+   "name": "JHYALBAS",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1162,
+   "name": "JIRI",
+   "state": "BAGMATI",
+   "district": "DOLAKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1163,
+   "name": "JITPUR CHARNUMBER",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1164,
+   "name": "JIWAKHOLA",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1165,
+   "name": "JOGBUDA",
+   "state": "SUDURPASCHIM",
+   "district": "DADELDHURA",
+   "basePrice": 150
+  },
+  {
+   "id": 1166,
+   "name": "JOGIKUTI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1167,
+   "name": "JOMSOM",
+   "state": "GANDAKI",
+   "district": "MUSTANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1168,
+   "name": "JOSHIPUR",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1169,
+   "name": "JUGEDA KAILALI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1170,
+   "name": "JUGEDI CHITWAN",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1171,
+   "name": "JUGLE",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1172,
+   "name": "JUMLA",
+   "state": "KARNALI",
+   "district": "JUMLA",
+   "basePrice": 150
+  },
+  {
+   "id": 1173,
+   "name": "KADMAHA",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1174,
+   "name": "KAKARBHITTA",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1175,
+   "name": "KALANKI",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1176,
+   "name": "KALAIYA",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1177,
+   "name": "KALABANJAR",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1178,
+   "name": "KALAGAUDI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1179,
+   "name": "KALIKAMAI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1180,
+   "name": "KALYANPUR",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1181,
+   "name": "KAMAL BAZAR",
+   "state": "SUDURPASCHIM",
+   "district": "ACHHAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1182,
+   "name": "KANCHIBAJAR",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1183,
+   "name": "KANYAM",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1184,
+   "name": "KAPAN",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1185,
+   "name": "KARAIYAMAI",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1186,
+   "name": "KARSIYA",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1187,
+   "name": "KATARI",
+   "state": "KOSHI",
+   "district": "UDAYAPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1188,
+   "name": "KATAHARI MORANG",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1189,
+   "name": "KATAHARIYA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1190,
+   "name": "KAUDENA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1191,
+   "name": "KAVRESTHALI",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1192,
+   "name": "KAWASOTI",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1193,
+   "name": "KERABARI MORANG",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1194,
+   "name": "KERKHA BAZAR",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1195,
+   "name": "KHADADEVI",
+   "state": "BAGMATI",
+   "district": "RAMECHHAP",
+   "basePrice": 150
+  },
+  {
+   "id": 1196,
+   "name": "KHAIRENI RUPANDEHI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1197,
+   "name": "KHAIRAHANI",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1198,
+   "name": "KHAJURA",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1199,
+   "name": "KHAJURI CHANHA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1200,
+   "name": "KHANDBARI",
+   "state": "KOSHI",
+   "district": "SANKHUWASABHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1201,
+   "name": "KHANDANDA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1202,
+   "name": "KHAYARMARA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1203,
+   "name": "KHIMTI",
+   "state": "BAGMATI",
+   "district": "RAMECHHAP",
+   "basePrice": 150
+  },
+  {
+   "id": 1204,
+   "name": "KHUDUNABARI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1205,
+   "name": "KHUDI BAZAR",
+   "state": "GANDAKI",
+   "district": "LAMJUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1206,
+   "name": "KHURKOT",
+   "state": "BAGMATI",
+   "district": "SINDHULI",
+   "basePrice": 150
+  },
+  {
+   "id": 1207,
+   "name": "KOHALPUR",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1208,
+   "name": "KOLHABI",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1209,
+   "name": "KOLTI",
+   "state": "SUDURPASCHIM",
+   "district": "BAJURA",
+   "basePrice": 150
+  },
+  {
+   "id": 1210,
+   "name": "KOTIHAWA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1211,
+   "name": "KRISHNANAGAR",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1212,
+   "name": "KRISHNAPUR",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1213,
+   "name": "KRISHNANAGAR MADI",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1214,
+   "name": "KRISTI NACHNECHAUR",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1215,
+   "name": "KUNTABESI",
+   "state": "BAGMATI",
+   "district": "KAVREPALANCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 1216,
+   "name": "KURINTAR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1217,
+   "name": "KUSHMA",
+   "state": "GANDAKI",
+   "district": "PARBAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1218,
+   "name": "KUSHMISHERA",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1219,
+   "name": "LABANI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1220,
+   "name": "LAGMA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1221,
+   "name": "LAHAN",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1222,
+   "name": "LALBANDI",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1223,
+   "name": "LALJHADI",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1224,
+   "name": "LAMAHI",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1225,
+   "name": "LAMKI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1226,
+   "name": "LATINATH",
+   "state": "SUDURPASCHIM",
+   "district": "DARCHULA",
+   "basePrice": 150
+  },
+  {
+   "id": 1227,
+   "name": "LAUKAHI",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1228,
+   "name": "LAXMIPUR PATARI",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1229,
+   "name": "LEKHNATH",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1230,
+   "name": "LETANG",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1231,
+   "name": "LIWANG",
+   "state": "LUMBINI",
+   "district": "ROLPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1232,
+   "name": "LOHARPATTI",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1233,
+   "name": "LOKAHA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1234,
+   "name": "LOTHAR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1235,
+   "name": "LUBHU",
+   "state": "BAGMATI",
+   "district": "LALITPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1236,
+   "name": "LUHAM",
+   "state": "KARNALI",
+   "district": "SALYAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1237,
+   "name": "LUKLA",
+   "state": "KOSHI",
+   "district": "SOLUKHUMBU",
+   "basePrice": 150
+  },
+  {
+   "id": 1238,
+   "name": "LUMBINI",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1239,
+   "name": "MADHUMALLA",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1240,
+   "name": "MADHOPUR",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1241,
+   "name": "MADI PALPA",
+   "state": "LUMBINI",
+   "district": "PALPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1242,
+   "name": "MAHARAJGUNJ KAPILBAS",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1243,
+   "name": "MAHADEVA",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1244,
+   "name": "MAHASHILA LUNKHU",
+   "state": "GANDAKI",
+   "district": "PARBAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1245,
+   "name": "MAHENDRANAGAR",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1246,
+   "name": "MAHESHWORI",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1247,
+   "name": "MAHESHPUR THUTHIBARI",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 1248,
+   "name": "MAHOTTARI",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1249,
+   "name": "MAHULI",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1250,
+   "name": "MAINAPOKHARI",
+   "state": "BAGMATI",
+   "district": "DOLAKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1251,
+   "name": "MAJHGAUN KAMAHARIYA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1252,
+   "name": "MAJHAGAWA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1253,
+   "name": "MAJUWA",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 1254,
+   "name": "MAKWANPURGADHI",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1255,
+   "name": "MALANGWA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1256,
+   "name": "MALEKHU",
+   "state": "BAGMATI",
+   "district": "DHADING",
+   "basePrice": 150
+  },
+  {
+   "id": 1257,
+   "name": "MANAHARI",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1258,
+   "name": "MANAKAMANA",
+   "state": "GANDAKI",
+   "district": "GORKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1259,
+   "name": "MANARA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1260,
+   "name": "MANEBHANJYANG SANK",
+   "state": "KOSHI",
+   "district": "SANKHUWASABHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1261,
+   "name": "MANGALSEN",
+   "state": "SUDURPASCHIM",
+   "district": "ACHHAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1262,
+   "name": "MANGALBARE ILAM",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1263,
+   "name": "MANIGRAM",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1264,
+   "name": "MANJHARIYA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1265,
+   "name": "MANMA",
+   "state": "KARNALI",
+   "district": "KALIKOT",
+   "basePrice": 150
+  },
+  {
+   "id": 1266,
+   "name": "MANPUR MAINAPOKHAR",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 1267,
+   "name": "MANTHALI",
+   "state": "BAGMATI",
+   "district": "RAMECHHAP",
+   "basePrice": 150
+  },
+  {
+   "id": 1268,
+   "name": "MARPHA MUSTANG",
+   "state": "GANDAKI",
+   "district": "MUSTANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1269,
+   "name": "MARTADI",
+   "state": "SUDURPASCHIM",
+   "district": "BAJURA",
+   "basePrice": 150
+  },
+  {
+   "id": 1270,
+   "name": "MASURIYA",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1271,
+   "name": "MATIHANI",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1272,
+   "name": "MATSARI",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1273,
+   "name": "MAULAPUR",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1274,
+   "name": "MEGHAULI",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1275,
+   "name": "MEHELKUNA",
+   "state": "KARNALI",
+   "district": "SURKHET",
+   "basePrice": 150
+  },
+  {
+   "id": 1276,
+   "name": "MELAMCHI",
+   "state": "BAGMATI",
+   "district": "SINDHUPALCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 1277,
+   "name": "MIRCHAIYA",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1278,
+   "name": "MIRMIPHAT",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1279,
+   "name": "MOTIPUR",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1280,
+   "name": "MUKTINATH MUSTANG",
+   "state": "GANDAKI",
+   "district": "MUSTANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1281,
+   "name": "MUNGLING",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1282,
+   "name": "MURGIYA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1283,
+   "name": "MUSIKOT",
+   "state": "KARNALI",
+   "district": "RUKUM WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 1284,
+   "name": "MYANGLUNG",
+   "state": "KOSHI",
+   "district": "TERHATHUM",
+   "basePrice": 150
+  },
+  {
+   "id": 1285,
+   "name": "NADHIMAN",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1286,
+   "name": "NAGARAIN",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1287,
+   "name": "NAGARKOT",
+   "state": "BAGMATI",
+   "district": "BHAKTAPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1288,
+   "name": "NALAGAD KALIMATI",
+   "state": "KARNALI",
+   "district": "JAJARKOT",
+   "basePrice": 150
+  },
+  {
+   "id": 1289,
+   "name": "NAMCHE BAZAR",
+   "state": "KOSHI",
+   "district": "SOLUKHUMBU",
+   "basePrice": 150
+  },
+  {
+   "id": 1290,
+   "name": "NARAYANGHAT",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1291,
+   "name": "NARAHA",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1292,
+   "name": "NARAYANPUR DANG",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1293,
+   "name": "NARAINAPUR BANKE",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1294,
+   "name": "NAUDANDA KASKI",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1295,
+   "name": "NAWARAJPUR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1296,
+   "name": "NAYA BUSPARK",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1297,
+   "name": "NAYA THIMI",
+   "state": "BAGMATI",
+   "district": "BHAKTAPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1298,
+   "name": "NEPALGUNJ",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1299,
+   "name": "NEPALTAR ILAM",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1300,
+   "name": "NEPALTAR UDAYAPUR",
+   "state": "KOSHI",
+   "district": "UDAYAPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1301,
+   "name": "NETACHOWK",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1302,
+   "name": "NEWROAD",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1303,
+   "name": "NIJGADH",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1304,
+   "name": "ODARI",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1305,
+   "name": "OKHALDHUNGA",
+   "state": "KOSHI",
+   "district": "OKHALDHUNGA",
+   "basePrice": 150
+  },
+  {
+   "id": 1306,
+   "name": "PACHARAUTA",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1307,
+   "name": "PADAMPUR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1308,
+   "name": "PADAMPOKHARI",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1309,
+   "name": "PAHALMANPUR",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1310,
+   "name": "PAKADI",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1311,
+   "name": "PAKAHA MAINPUR",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1312,
+   "name": "PAKHRIBAS",
+   "state": "KOSHI",
+   "district": "DHANKUTA",
+   "basePrice": 150
+  },
+  {
+   "id": 1313,
+   "name": "PALUNGTAR",
+   "state": "GANDAKI",
+   "district": "GORKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1314,
+   "name": "PAME",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1315,
+   "name": "PANAUTI",
+   "state": "BAGMATI",
+   "district": "KAVREPALANCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 1316,
+   "name": "PANCHKHAL",
+   "state": "BAGMATI",
+   "district": "KAVREPALANCHOK",
+   "basePrice": 150
+  },
+  {
+   "id": 1317,
+   "name": "PANMARA",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1318,
+   "name": "PARASI",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 1319,
+   "name": "PARSA SARLAHI",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1320,
+   "name": "PARWANIPUR",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1321,
+   "name": "PASHUPATINAGAR",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1322,
+   "name": "PATAN BAITADI",
+   "state": "SUDURPASCHIM",
+   "district": "BAITADI",
+   "basePrice": 150
+  },
+  {
+   "id": 1323,
+   "name": "PATERWA SUGAULI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1324,
+   "name": "PATHARI",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1325,
+   "name": "PATICHAUR",
+   "state": "GANDAKI",
+   "district": "PARBAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1326,
+   "name": "PATO",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1327,
+   "name": "PHALEBAS",
+   "state": "GANDAKI",
+   "district": "PARBAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1328,
+   "name": "PHALEBISAUNE",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1329,
+   "name": "PHAPARBARI",
+   "state": "BAGMATI",
+   "district": "MAKWANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1330,
+   "name": "PHARPING",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1331,
+   "name": "PHARSATIKAR",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1332,
+   "name": "PHEDIKHOLA",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1333,
+   "name": "PHETA BAZAR",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1334,
+   "name": "PHIDIM",
+   "state": "KOSHI",
+   "district": "PANCHTHAR",
+   "basePrice": 150
+  },
+  {
+   "id": 1335,
+   "name": "PHULBARI KAILALI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1336,
+   "name": "PHUNGLING",
+   "state": "KOSHI",
+   "district": "TAPLEJUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1337,
+   "name": "PILUWA",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1338,
+   "name": "PIPRA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1339,
+   "name": "PIPRAHAWA",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1340,
+   "name": "POKHARA",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1341,
+   "name": "POKHARIYA",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1342,
+   "name": "PRAKASHPUR",
+   "state": "KOSHI",
+   "district": "SUNSARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1343,
+   "name": "PRASAUNI",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1344,
+   "name": "PUMDI POKHARA",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1345,
+   "name": "PUNARBAS",
+   "state": "SUDURPASCHIM",
+   "district": "KANCHANPUR",
+   "basePrice": 150
+  },
+  {
+   "id": 1346,
+   "name": "PURANCHAUR",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1347,
+   "name": "PUTALIBAZAR",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1348,
+   "name": "PUTALI CHOWK",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1349,
+   "name": "PYUTHAN KHALANGA",
+   "state": "LUMBINI",
+   "district": "PYUTHAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1350,
+   "name": "RAGAICHA",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1351,
+   "name": "RAJAPUR",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 1352,
+   "name": "RAJAHAR",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1353,
+   "name": "RAJARANI",
+   "state": "KOSHI",
+   "district": "DHANKUTA",
+   "basePrice": 150
+  },
+  {
+   "id": 1354,
+   "name": "RAJBIRAJ",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1355,
+   "name": "RAJDEVI",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1356,
+   "name": "RAJGADH",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1357,
+   "name": "RAMAILO",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1358,
+   "name": "RAMECHHAP BAZAR",
+   "state": "BAGMATI",
+   "district": "RAMECHHAP",
+   "basePrice": 150
+  },
+  {
+   "id": 1359,
+   "name": "RAMGOPALPUR",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1360,
+   "name": "RAMNAGAR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1361,
+   "name": "RAMNAGAR KHAIRAWA",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1362,
+   "name": "RAMPUR PALPA",
+   "state": "LUMBINI",
+   "district": "PALPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1363,
+   "name": "RANGELI",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1364,
+   "name": "RANKE",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1365,
+   "name": "RATANPUR",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1366,
+   "name": "RIDI",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 1367,
+   "name": "RUKUMKOT",
+   "state": "LUMBINI",
+   "district": "RUKUM EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1368,
+   "name": "RUPANI",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1369,
+   "name": "RUPNAGAR",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1370,
+   "name": "SABAILA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1371,
+   "name": "SAKHUWA PRASAUNI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1372,
+   "name": "SAKHADA CHHINNAMASTA",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1373,
+   "name": "SAKUWA MAHENDRANAGAR",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1374,
+   "name": "SALLERI",
+   "state": "KOSHI",
+   "district": "SOLUKHUMBU",
+   "basePrice": 150
+  },
+  {
+   "id": 1375,
+   "name": "SALLI BAZAR",
+   "state": "KARNALI",
+   "district": "SALYAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1376,
+   "name": "SALYAN KHALANGA",
+   "state": "KARNALI",
+   "district": "SALYAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1377,
+   "name": "SAMANPUR",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1378,
+   "name": "SAMSHERGUNJ",
+   "state": "LUMBINI",
+   "district": "BANKE",
+   "basePrice": 150
+  },
+  {
+   "id": 1379,
+   "name": "SAMSI",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1380,
+   "name": "SANDHIKHARKA",
+   "state": "LUMBINI",
+   "district": "ARGHAKHANCHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1381,
+   "name": "SANFEBAGAR",
+   "state": "SUDURPASCHIM",
+   "district": "ACHHAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1382,
+   "name": "SANGRAMPUR",
+   "state": "MADHESH",
+   "district": "SARLAHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1383,
+   "name": "SANISCHARE",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1384,
+   "name": "SANKHU",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1385,
+   "name": "SAPAHI",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1386,
+   "name": "SARANGKOT",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1387,
+   "name": "SARDI",
+   "state": "GANDAKI",
+   "district": "NAWALPARASI EAST",
+   "basePrice": 150
+  },
+  {
+   "id": 1388,
+   "name": "SARUWATHA",
+   "state": "MADHESH",
+   "district": "RAUTAHAT",
+   "basePrice": 150
+  },
+  {
+   "id": 1389,
+   "name": "SATDOBATO",
+   "state": "BAGMATI",
+   "district": "LALITPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1390,
+   "name": "SATTI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1391,
+   "name": "SAURAHA",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1392,
+   "name": "SEDHAWA",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1393,
+   "name": "SHAKTIKHOR",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1394,
+   "name": "SHANTIPUR",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 1395,
+   "name": "SHANTINAGAR JHAPA",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1396,
+   "name": "SHARANAMATI",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1397,
+   "name": "SHIVAGUNJ",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1398,
+   "name": "SHREE ANTU",
+   "state": "KOSHI",
+   "district": "ILAM",
+   "basePrice": 150
+  },
+  {
+   "id": 1399,
+   "name": "SIDHUWA",
+   "state": "KOSHI",
+   "district": "DHANKUTA",
+   "basePrice": 150
+  },
+  {
+   "id": 1400,
+   "name": "SILGADHI",
+   "state": "SUDURPASCHIM",
+   "district": "DOTI",
+   "basePrice": 150
+  },
+  {
+   "id": 1401,
+   "name": "SIMARA",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1402,
+   "name": "SIMALTARI",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 1403,
+   "name": "SIMIKOT",
+   "state": "KARNALI",
+   "district": "HUMLA",
+   "basePrice": 150
+  },
+  {
+   "id": 1404,
+   "name": "SIMRANGADH",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1405,
+   "name": "SINDHULI",
+   "state": "BAGMATI",
+   "district": "SINDHULI",
+   "basePrice": 150
+  },
+  {
+   "id": 1406,
+   "name": "SINGATI",
+   "state": "BAGMATI",
+   "district": "DOLAKHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1407,
+   "name": "SIRAHA",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1408,
+   "name": "SISANIYA",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1409,
+   "name": "SONAMA",
+   "state": "MADHESH",
+   "district": "MAHOTTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1410,
+   "name": "SUBARNA",
+   "state": "MADHESH",
+   "district": "BARA",
+   "basePrice": 150
+  },
+  {
+   "id": 1411,
+   "name": "SUKHIPUR",
+   "state": "MADHESH",
+   "district": "SIRAHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1412,
+   "name": "SUKKHAD",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1413,
+   "name": "SULICHAUR",
+   "state": "LUMBINI",
+   "district": "ROLPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1414,
+   "name": "SUNAWAL",
+   "state": "LUMBINI",
+   "district": "NAWALPARASI WEST",
+   "basePrice": 150
+  },
+  {
+   "id": 1415,
+   "name": "SUNDARBAZAR",
+   "state": "GANDAKI",
+   "district": "LAMJUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1416,
+   "name": "SUNDARIJAL",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1417,
+   "name": "SUNJHODA",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1418,
+   "name": "SURKHET",
+   "state": "KARNALI",
+   "district": "SURKHET",
+   "basePrice": 150
+  },
+  {
+   "id": 1419,
+   "name": "SURUNGA",
+   "state": "KOSHI",
+   "district": "JHAPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1420,
+   "name": "SURYABINAYAK",
+   "state": "BAGMATI",
+   "district": "BHAKTAPUR",
+   "basePrice": 75
+  },
+  {
+   "id": 1421,
+   "name": "SURYAPURA",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1422,
+   "name": "SWOYAMBHU",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1423,
+   "name": "SYAULE BAZAR KAILALI",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1424,
+   "name": "TAMGHAS",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 1425,
+   "name": "TAMNAGAR",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1426,
+   "name": "TANDI",
+   "state": "BAGMATI",
+   "district": "CHITWAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1427,
+   "name": "TANSEN",
+   "state": "LUMBINI",
+   "district": "PALPA",
+   "basePrice": 150
+  },
+  {
+   "id": 1428,
+   "name": "TARATAL",
+   "state": "LUMBINI",
+   "district": "BARDIYA",
+   "basePrice": 150
+  },
+  {
+   "id": 1429,
+   "name": "TARAKHOLA BAGLUNG",
+   "state": "GANDAKI",
+   "district": "BAGLUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1430,
+   "name": "TARAPATTI SIRSIYA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1431,
+   "name": "SINGA TATOPANI",
+   "state": "GANDAKI",
+   "district": "MYAGDI",
+   "basePrice": 150
+  },
+  {
+   "id": 1432,
+   "name": "TAULIHAWA",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1433,
+   "name": "TERHATHUM BASANTAPUR",
+   "state": "KOSHI",
+   "district": "TERHATHUM",
+   "basePrice": 150
+  },
+  {
+   "id": 1434,
+   "name": "THANKOT",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1435,
+   "name": "THARMARE",
+   "state": "KARNALI",
+   "district": "SALYAN",
+   "basePrice": 150
+  },
+  {
+   "id": 1436,
+   "name": "THARPU TANAHUN",
+   "state": "GANDAKI",
+   "district": "TANAHU",
+   "basePrice": 150
+  },
+  {
+   "id": 1437,
+   "name": "THORI",
+   "state": "MADHESH",
+   "district": "PARSA",
+   "basePrice": 150
+  },
+  {
+   "id": 1438,
+   "name": "THUTIPIPAL",
+   "state": "LUMBINI",
+   "district": "RUPANDEHI",
+   "basePrice": 150
+  },
+  {
+   "id": 1439,
+   "name": "TIGER TOP HILL",
+   "state": "GANDAKI",
+   "district": "KASKI",
+   "basePrice": 150
+  },
+  {
+   "id": 1440,
+   "name": "TIKAPUR",
+   "state": "SUDURPASCHIM",
+   "district": "KAILALI",
+   "basePrice": 150
+  },
+  {
+   "id": 1441,
+   "name": "TINKUNE",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1442,
+   "name": "TINKORIYA",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1443,
+   "name": "TINPIPLE",
+   "state": "GANDAKI",
+   "district": "LAMJUNG",
+   "basePrice": 150
+  },
+  {
+   "id": 1444,
+   "name": "TOKHA",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1445,
+   "name": "TOPA BAZAR",
+   "state": "MADHESH",
+   "district": "SAPTARI",
+   "basePrice": 150
+  },
+  {
+   "id": 1446,
+   "name": "TRISHULI",
+   "state": "BAGMATI",
+   "district": "NUWAKOT",
+   "basePrice": 150
+  },
+  {
+   "id": 1447,
+   "name": "TULSIPUR",
+   "state": "LUMBINI",
+   "district": "DANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1448,
+   "name": "TULSIYAHI",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1449,
+   "name": "TUMLINGTAR",
+   "state": "KOSHI",
+   "district": "SANKHUWASABHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1450,
+   "name": "URLABARI",
+   "state": "KOSHI",
+   "district": "MORANG",
+   "basePrice": 150
+  },
+  {
+   "id": 1451,
+   "name": "WALING",
+   "state": "GANDAKI",
+   "district": "SYANGJA",
+   "basePrice": 150
+  },
+  {
+   "id": 1452,
+   "name": "WAMITAKSAR",
+   "state": "LUMBINI",
+   "district": "GULMI",
+   "basePrice": 150
+  },
+  {
+   "id": 1453,
+   "name": "YADUKUSH",
+   "state": "MADHESH",
+   "district": "DHANUSHA",
+   "basePrice": 150
+  },
+  {
+   "id": 1454,
+   "name": "KTM",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1455,
+   "name": "BANESHWOR",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1456,
+   "name": "PEPSICOLA",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1457,
+   "name": "BAGBAZAR",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": null
+  },
+  {
+   "id": 1458,
+   "name": "THAMEL",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1459,
+   "name": "KAMALADI",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1460,
+   "name": "LAZIMPAT",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  },
+  {
+   "id": 1461,
+   "name": "BALUWATAR",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": null
+  },
+  {
+   "id": 1462,
+   "name": "BUDDHABHUMI",
+   "state": "LUMBINI",
+   "district": "KAPILBASTU",
+   "basePrice": 150
+  },
+  {
+   "id": 1484,
+   "name": "KATHMANDU OUTSIDE",
+   "state": "BAGMATI",
+   "district": "KATHMANDU",
+   "basePrice": 75
+  }
+ ]
+}
