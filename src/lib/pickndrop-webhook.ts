@@ -38,7 +38,8 @@ export interface PndWebhookEvent {
 // "Advance" means: only flip when the new status is later in our flow.
 // We never regress (e.g., once DELIVERED we don't move back to SHIPPED).
 
-export type MappedStatus = 'PENDING' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED'
+import { canAdvanceStatus, type MappedStatus } from '@/lib/delivery/status'
+export { canAdvanceStatus, type MappedStatus }
 
 interface Mapping {
   mappedStatus:       MappedStatus | null
@@ -78,20 +79,6 @@ export const PND_STATUS_MAP: Record<string, Mapping> = {
   package_returned:                                 { mappedStatus: 'CANCELLED', emailKind: 'CANCELLED' },
   package_returned_from_lastmile_sation_to_transporter: { mappedStatus: 'CANCELLED' },
   cr_package_ready_to_delivered_to_qcc:             { mappedStatus: 'CANCELLED' },
-}
-
-const STATUS_RANK: Record<MappedStatus, number> = {
-  PENDING:    0,
-  CONFIRMED:  1,
-  PROCESSING: 2,
-  SHIPPED:    3,
-  DELIVERED:  4,
-  CANCELLED:  4, // terminal; treated as same rank as DELIVERED for the "no regress" check
-}
-
-export function canAdvanceStatus(current: MappedStatus, next: MappedStatus): boolean {
-  if (current === 'DELIVERED' || current === 'CANCELLED') return false
-  return STATUS_RANK[next] >= STATUS_RANK[current]
 }
 
 // ── Idempotency helper ──────────────────────────────────────────────────────
