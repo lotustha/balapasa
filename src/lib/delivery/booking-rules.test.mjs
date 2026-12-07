@@ -154,3 +154,21 @@ test('a change to the customer charge needs a number of 0 or more and a reason',
     "Customer's delivery charge changed from Rs 150 to Rs 200 by FAKE Staff: Customer asked")
   assert.equal(chargeChangeComment(150, 0, 'Free', null), "Customer's delivery charge changed from Rs 150 to Rs 0: Free")
 })
+
+test('a second Hello Service booking of an order gets the -2 suffix', async () => {
+  const { hsnExternalOrderId } = await import('./hsn-booking.ts')
+  const pkg = { weightKg: 1, lengthCm: 0, widthCm: 0, heightCm: 0 }
+  const book = r => toOrderForBooking(r, { key: 'HELLOSERVICE', description: '', quantity: 1, pkg })
+  let order = row({ shippingProvider: 'HELLOSERVICE', hsnAttempts: 0 })
+  assert.equal(hsnExternalOrderId('BLP-FAKE-0001', book(order).attempt), 'BLP-FAKE-0001')
+  // The first booking is recorded, so the next one counts one earlier booking.
+  const cols = bookingColumns('HELLOSERVICE', { trackingId: 'FAKE-HSN-1', trackingUrl: null, charge: 100, raw: {} }, order)
+  assert.equal(cols.hsnAttempts, 1)
+  order = row({ shippingProvider: 'HELLOSERVICE', hsnAttempts: cols.hsnAttempts })
+  assert.equal(book(order).attempt, 1)
+  assert.equal(hsnExternalOrderId('BLP-FAKE-0001', book(order).attempt), 'BLP-FAKE-0001-2')
+  assert.equal(hsnExternalOrderId('BLP-FAKE-0001', book(row({ hsnAttempts: 2 })).attempt), 'BLP-FAKE-0001-3')
+  // Other partners keep their own counters.
+  assert.equal(toOrderForBooking(row({ hsnAttempts: 2 }), { key: 'PATHAO', description: '', quantity: 1, pkg }).attempt, 0)
+  assert.ok(!('hsnAttempts' in bookingColumns('PATHAO', { trackingId: 'h', trackingUrl: null, charge: null, raw: {} }, row())))
+})

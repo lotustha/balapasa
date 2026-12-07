@@ -28,6 +28,8 @@ export interface BookingOrderRow {
   deliveryNote: string | null
   deliveryDest: unknown
   pndAttempts: number | null
+  /** Earlier Hello Service bookings of this order. Optional so older callers still fit. */
+  hsnAttempts?: number | null
   shippingProvider: string | null
   shippingOption: string | null
   carrierTrackingId: string | null
@@ -169,9 +171,10 @@ export interface BookingColumns {
   pndOrderId?:       string | null
   pathaoHash?:       string | null
   pndAttempts?:      number
+  hsnAttempts?:      number
 }
 
-export function bookingColumns(key: ProviderKey, booked: BookingResult, order: Pick<BookingOrderRow, 'pndAttempts'>): BookingColumns {
+export function bookingColumns(key: ProviderKey, booked: BookingResult, order: Pick<BookingOrderRow, 'pndAttempts' | 'hsnAttempts'>): BookingColumns {
   const id = booked.trackingId || null
   const base: BookingColumns = {
     status:            'CONFIRMED',
@@ -188,6 +191,8 @@ export function bookingColumns(key: ProviderKey, booked: BookingResult, order: P
     // pndOrderId cleared: no column may point at an earlier (cancelled) Pick & Drop booking.
     return { ...base, pathaoOrderId: booked.displayId || null, pathaoHash: id, pndOrderId: null }
   }
+  // Hello Service: counts bookings so a re-booking sends "<code>-2", not the code again.
+  if (key === 'HELLOSERVICE') return { ...base, hsnAttempts: (order.hsnAttempts ?? 0) + 1 }
   return base
 }
 
@@ -216,7 +221,7 @@ export function toOrderForBooking(
     description:     extra.description,
     deliveryNote:    o.deliveryNote,
     deliveryDest:    asDestination(o.deliveryDest),
-    attempt:         extra.key === 'PICKNDROP' ? (o.pndAttempts ?? 0) : 0,
+    attempt:         extra.key === 'PICKNDROP' ? (o.pndAttempts ?? 0) : extra.key === 'HELLOSERVICE' ? (o.hsnAttempts ?? 0) : 0,
     trackingId:      bookingTrackingId(extra.key, o),
     parcel: {
       weightKg:  extra.pkg.weightKg,
