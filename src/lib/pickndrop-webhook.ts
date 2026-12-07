@@ -110,9 +110,13 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
   // order.id) — match any of them so a real delivered event is never missed.
   // House orders only: this webhook takes unsigned posts and finds an order by bare id, so it
   // must never reach a seller's order (a seller's parcel is proved by its own courier read).
+  // The bare id is known to the customer (it is in their success and track links), so it only
+  // finds an order that holds a Pick & Drop booking: a post can never move an order no parcel
+  // was booked for (a new COD order to DELIVERED and PAID).
   const tn = event.tracking_number.trim()
+  const bookedWithPnd = [{ pndOrderId: { not: null } }, { shippingProvider: 'PICKNDROP', pathaoOrderId: { not: null } }]
   const order = await prisma.order.findFirst({
-    where: { ...HOUSE_ORDER, OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn }] },
+    where: { ...HOUSE_ORDER, OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn, OR: bookedWithPnd }] },
     select: { id: true },
   })
   if (!order) return result   // matched stays false; caller returns 200 OK so PnD doesn't retry forever
