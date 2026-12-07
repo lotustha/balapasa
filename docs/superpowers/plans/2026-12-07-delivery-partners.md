@@ -251,6 +251,15 @@ src/components/admin/HelloServiceSettings.tsx
   - Saved addresses (signed-in customers), using the existing `Address` model, `/account/addresses` API and `AddressDialog`: `SavedAddressPicker` fills phone, name ("Deliver to"), address text and pin; each saved address has an "Edit" action opening `AddressDialog`, and a saved edit re-fills and re-quotes. A "Save this address" checkbox (with the existing label choices, if the model has them) saves the typed address after a successful order, storing the resolver's district and municipality when it gave them; additive columns only if the model cannot hold free address text. Guests get no account storage; do not add a new device-storage scheme if one does not exist.
   - Hand check adds: order with an email and the news box ticked creates one subscriber row and a second order does not duplicate it; save a new address, see it on `/account/addresses`, edit it from checkout.
 
+- [ ] Controller addition 2 (owner, 2026-12-07) — "Deliver to" is myself or someone else:
+  - Above the fields, a two-way choice "Deliver to: Myself / Someone else", default Myself.
+  - Myself: the three fields as designed (mobile, name, address); for a signed-in customer the name and mobile are prefilled from the account.
+  - Someone else: the fields become the recipient's ("Their mobile number", "Their name", "Their address"), nothing is prefilled from the account, and two more fields appear for the person ordering: "Your name" and "Your mobile number" (prefilled from the account when signed in; the mobile is required and validated with `normaliseNepalMobile`, so the shop can reach the buyer).
+  - The order's `name`, `phone`, `address` are always the recipient's, which is what the courier gets. The buyer is stored in two additive columns, `Order.buyerName String?` and `Order.buyerPhone String?` (`npx prisma db push`), sent as `buyerName` and `buyerPhone` and left null for Myself. `/api/orders` accepts and saves them on both the token path and the old path; nothing else about order creation changes.
+  - Order emails keep going to the email on the form (the buyer's). The admin order page shows an "Ordered by" line with the buyer's name and mobile when they are set (add it in this task; one line beside the customer block).
+  - A saved address chosen under "Someone else" fills the recipient fields; "Save this address" stores the recipient's name and mobile with it, as the address book already does per address.
+  - Hand check adds: order for someone else as a guest and as a signed-in customer; the courier request on the fake carries the recipient's name and mobile; the admin page shows "Ordered by".
+
 ### Task 14: Admin order page uses the same list
 
 **Files:** Modify `src/app/(admin)/admin/orders/[id]/page.tsx`, `assign-delivery/route.ts` (GET).

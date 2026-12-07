@@ -492,7 +492,10 @@ Webhook posts (no signature; setup sends a test post that must get a 2xx):
 
 ## Owner additions, 2026-12-07 (after the plan)
 
-- **"Deliver to":** the form's name field is the recipient and is labelled "Deliver to".
+- **"Deliver to" myself or someone else:** the form asks who receives the parcel. For
+  "Someone else" the three fields are the recipient's and the buyer adds their own name and
+  mobile, stored in the additive `Order.buyerName` / `Order.buyerPhone`. The courier always
+  gets the recipient; order emails go to the buyer; admin shows "Ordered by".
 - **Email and news:** the form has an optional email for order updates and, once an email is
   typed, an unticked "Send me news and offers" box. A tick stores the address as a
   newsletter subscriber (existing store if the repo has one, otherwise the additive
