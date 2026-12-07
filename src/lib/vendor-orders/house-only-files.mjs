@@ -28,6 +28,7 @@ export const HOUSE = [
   'src/app/api/admin/orders/[id]/assign-delivery/route.ts',
   'src/app/api/admin/orders/[id]/cancel-delivery/route.ts',
   'src/app/api/admin/orders/[id]/delivery-charge/route.ts',
+  'src/app/api/admin/orders/[id]/delivery-address/route.ts',
   'src/app/api/admin/orders/[id]/items/route.ts',
   'src/app/api/admin/orders/[id]/providers/route.ts',
   'src/app/api/admin/orders/print/route.ts',

@@ -8,9 +8,12 @@ import { notifyDeliveryDispatched } from '@/lib/notify-delivery-dispatched'
 import { computeOrderTotal } from '@/lib/order-total'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
-import { providers } from '@/lib/delivery/registry'
+import { providers, quoteAll } from '@/lib/delivery/registry'
+import { resolveAddress } from '@/lib/delivery/resolve-address-server'
+import { buildParcel } from '@/lib/delivery/parcel'
+import { customerChoiceId } from '@/lib/delivery/admin-panel'
 import {
-  asDestination, bookingColumns, isNewFormatBody, toOrderForBooking,
+  asDestination, bookingColumns, codToCollect as cashToCollect, isNewFormatBody, toOrderForBooking,
 } from '@/lib/delivery/booking-rules'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import type { BookingChoice } from '@/lib/delivery/types'
@@ -35,6 +38,10 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
     const refused = vendorOrderRefusal(order)
     if (refused) return refused
+
+    // `all=1`: every active partner's quote for the order's saved destination, the list the
+    // customer saw at checkout. The old `provider=` answers below are unchanged.
+    if (req.nextUrl.searchParams.get('all') === '1') return await quoteForOrder(order)
 
     if (provider === 'PICKNDROP') {
       const cfg = await getPicknDropConfig()
@@ -344,5 +351,45 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
       trackingUrl:   booked.trackingUrl,
       carrierCharge: booked.charge,
     },
+  })
+}
+
+// The delivery options for a house order's own destination and real parcel. The destination is the
+// one saved at checkout (`deliveryDest`); an order without one (placed before the quick form) is
+// resolved from its address text and pin, and `usedSaved` says which, so the page knows to send
+// `dest` when it books. Carries the customer's choice (`customerChoice`, an option id) and the figures the
+// page compares. Never returns tokens: staff book by option id through the POST above.
+async function quoteForOrder(order: Order) {
+  const saved = asDestination(order.deliveryDest)
+  const usable = saved && saved.text !== ''
+  let dest = usable ? saved : null
+  let needsArea: unknown[] = []
+  if (!dest) {
+    const pin = order.lat !== null && order.lng !== null ? { lat: order.lat, lng: order.lng } : undefined
+    const resolved = await resolveAddress(`${order.address}, ${order.city}`, pin)
+    dest = resolved.dest
+    needsArea = resolved.confident ? [] : resolved.candidates
+  }
+
+  const [pkg, items] = await Promise.all([
+    aggregateOrderPackage(order.id),
+    prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER }, select: { quantity: true } }),
+  ])
+  const parcel = {
+    ...buildParcel({
+      cart: pkg, quantity: items.reduce((n, i) => n + i.quantity, 0),
+      subtotal: order.subtotal, codAmount: cashToCollect(order, order.total),
+    }),
+    shopId: null,
+  }
+
+  const { options, errors } = await quoteAll(dest, parcel)
+  return Response.json({
+    resolved: dest,
+    usedSaved: !!usable,
+    needsArea,
+    options,
+    errors,
+    customerChoice: customerChoiceId(options, order),
   })
 }

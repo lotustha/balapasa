@@ -14,7 +14,7 @@ import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/N
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
 import { HelloServiceTab, HelloServiceBooked, type HsnInfo } from '@/components/admin/HelloServiceOrder'
-import DeliveryChargeEditor from '@/components/admin/DeliveryChargeEditor'
+import OrderDeliveryPanel from '@/components/admin/OrderDeliveryPanel'
 
 interface OrderItem { id: string; name: string; quantity: number; price: number; image?: string | null; productId?: string | null }
 interface Order {
@@ -311,38 +311,6 @@ export default function OrderDetailPage() {
     setSearching(false)
   }
 
-  async function quickAssignPathao() {
-    setAssigning(true); setError('')
-    await estimatePathao()
-    // estimatePathao sets `services` — auto-select cheapest after it loads
-    // We need to wait a tick for state to update, so use a small delay
-    setTimeout(() => {
-      setServices(prev => {
-        if (!prev.length) { setAssigning(false); setDeliveryTab('pathao'); setShowModifyDelivery(true); return prev }
-        const best = prev.reduce((a, b) => a.charge_after_discount <= b.charge_after_discount ? a : b)
-        setSelectedSvc(best)
-        setConfirmPayload({ payload: buildPathaoPayload(), onConfirm: () => { assignPathao(); setShowModifyDelivery(false) } })
-        setAssigning(false)
-        return prev
-      })
-    }, 800)
-  }
-
-  async function quickAssignPnd() {
-    setAssigning(true); setError('')
-    await estimatePnd()
-    setTimeout(() => {
-      setPndOptions(prev => {
-        if (!prev.length) { setAssigning(false); setDeliveryTab('pickndrop'); setShowModifyDelivery(true); return prev }
-        const best = prev.find(o => o.type === 'STANDARD') ?? prev[0]
-        setPndSelected(best)
-        setConfirmPayload({ payload: buildPndPayload(), onConfirm: () => { assignPickNDrop(); setShowModifyDelivery(false) } })
-        setAssigning(false)
-        return prev
-      })
-    }, 800)
-  }
-
   async function cancelDelivery() {
     setCancellingDelivery(true); setShowCancelConfirm(false); setError('')
     const res = await fetch(`/api/admin/orders/${id}/cancel-delivery`, { method: 'POST' })
@@ -525,9 +493,6 @@ export default function OrderDetailPage() {
   const pathaoAvailable = (providers ? providers.PATHAO.active && providers.PATHAO.withinLimits : true) && isKtmValley
   const pndAvailable    = providers ? providers.PICKNDROP.active && providers.PICKNDROP.withinLimits : true
   const hsnAvailable    = !!providers?.HELLOSERVICE?.active && providers.HELLOSERVICE.withinLimits
-  const preferredAvailable =
-    preferredProvider === 'PATHAO'    ? pathaoAvailable :
-    preferredProvider === 'PICKNDROP' ? pndAvailable    : false
 
   return (
     <div className="p-4 md:p-6 max-w-6xl relative">
@@ -1053,8 +1018,6 @@ export default function OrderDetailPage() {
                     quotedCharge={order.quotedCharge ?? providers?.HELLOSERVICE?.charge ?? null} />
                 )}
 
-                <DeliveryChargeEditor orderId={id} order={order} onSaved={o => setOrder(o as Order)} />
-
                 <div className="flex gap-2">
                   <button onClick={() => setDeliveryTab(bookedWithHsn ? 'helloservice' : 'pathao')}
                     className="flex-1 text-center text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer transition-colors py-1">
@@ -1086,76 +1049,21 @@ export default function OrderDetailPage() {
                 is true the green "Delivery Assigned" card above owns the UX —
                 including Re-assign and Cancel Delivery — so this panel would
                 be a duplicate ask. */}
+            {/* ── The same partner list the customer saw, one Book button, and the correction fields ── */}
+            <OrderDeliveryPanel
+              orderId={id}
+              order={order}
+              onOrderChange={o => setOrder(prev => (prev ? { ...prev, ...(o as Order) } : (o as Order)))}
+              onBooked={(o, msg) => { setOrder(o as Order); setDeliveryTab('view'); setShowModifyDelivery(false); showToast(msg) }}
+              onMessage={showToast}
+            />
+
             {!hasDelivery && (!showModifyDelivery ? (
-              /* ── One-click: use customer's exact selection ── */
+              /* ── Overrides: a branch, a city, the store rider, or a manual courier ── */
               <div className="space-y-3">
-                {preferredProvider && order.shippingOption && preferredAvailable ? (
-                  <>
-                    {/* Show what customer selected */}
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-2">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Customer selected</p>
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-bold text-slate-800 text-sm">{order.shippingOption}</p>
-                          {order.deliveryCharge > 0 && (
-                            <p className="text-xs text-slate-500">Agreed price: <strong>{formatPrice(order.deliveryCharge)}</strong></p>
-                          )}
-                        </div>
-                        <div className="relative shrink-0" style={{ width: preferredProvider === 'PATHAO' ? 80 : 100, height: 36 }}>
-                          <Image
-                            src={preferredProvider === 'PATHAO' ? '/pathao.webp' : '/pick_n_drop.webp'}
-                            alt={preferredProvider}
-                            fill className="object-contain object-right" sizes="100px"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* One-click assign */}
-                    <button
-                      disabled={assigning}
-                      onClick={preferredProvider === 'PATHAO' ? quickAssignPathao : quickAssignPnd}
-                      className="w-full flex items-center justify-center gap-2 py-3.5 bg-primary hover:bg-primary-dark disabled:opacity-60 text-white font-extrabold text-sm rounded-2xl cursor-pointer transition-all shadow-md shadow-primary/20">
-                      {assigning
-                        ? <><Loader2 size={16} className="animate-spin" /> Getting rates…</>
-                        : <><Truck size={16} /> Confirm &amp; Assign Delivery</>
-                      }
-                    </button>
-                  </>
-                ) : (
-                  /* No usable preference — explain why (if the customer chose a
-                     now-unavailable carrier) and prompt to pick a partner. */
-                  <>
-                    {preferredProvider === 'HELLOSERVICE' && hsnAvailable && (
-                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
-                        <span>Customer chose <strong>{order.shippingOption ?? 'Hello Service'}</strong></span>
-                        <button onClick={() => { setShowModifyDelivery(true); setDeliveryTab('helloservice') }} className="font-bold text-emerald-700 cursor-pointer">Open Hello Service →</button>
-                      </div>
-                    )}
-                    {preferredProvider && preferredProvider !== 'HELLOSERVICE' && order.shippingOption && !preferredAvailable && (
-                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-700">
-                        <AlertCircle size={12} className="mt-0.5 shrink-0" />
-                        <span>
-                          Customer chose <strong>{order.shippingOption}</strong>, but {preferredProvider === 'PATHAO' ? 'Pathao' : 'Pick & Drop'} can&apos;t take this order
-                          {preferredProvider === 'PATHAO' && !isKtmValley
-                            ? ` — ${order.city} is outside Kathmandu Valley`
-                            : providers?.[preferredProvider as 'PATHAO' | 'PICKNDROP']?.reason
-                              ? ` — ${providers[preferredProvider as 'PATHAO' | 'PICKNDROP']!.reason!.toLowerCase()}`
-                              : ''}
-                          . Pick another partner below.
-                        </span>
-                      </div>
-                    )}
-                    <button onClick={() => setShowModifyDelivery(true)}
-                      className="w-full flex items-center justify-center gap-2 py-3.5 bg-primary hover:bg-primary-dark text-white font-bold text-sm rounded-2xl cursor-pointer transition-all shadow-md shadow-primary/20">
-                      <Truck size={16} /> Choose Delivery Partner
-                    </button>
-                  </>
-                )}
-
                 <button onClick={() => setShowModifyDelivery(true)}
-                  className="w-full text-center text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer py-1 transition-colors">
-                  Use a different partner →
+                  className="w-full text-center text-[11px] text-slate-500 hover:text-slate-700 cursor-pointer py-1 transition-colors">
+                  Use a different partner or set a branch, city, rider or manual courier →
                 </button>
               </div>
             ) : (
