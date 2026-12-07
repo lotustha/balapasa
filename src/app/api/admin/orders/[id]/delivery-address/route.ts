@@ -40,7 +40,14 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     const can = canCorrectAddress(order)
     if (!can.ok) return Response.json({ error: correctionRefusal(can.reason) }, { status: 409 })
 
-    const resolved = await resolveAddress(v.address, v.pin, v.pick)
+    let resolved = await resolveAddress(v.address, v.pin, v.pick)
+    // An order placed before the quick form keeps its city in its own column: when the address
+    // text alone places nothing (only the phone was corrected, say), resolve it with that city,
+    // as the delivery panel does for an order without a saved destination.
+    const d = resolved.dest
+    if (!order.deliveryDest && order.city?.trim() && !d.district && !d.hsn && !d.pnd) {
+      resolved = await resolveAddress(`${v.address}, ${order.city.trim()}`, v.pin, v.pick)
+    }
 
     const [updated] = await prisma.$transaction([
       prisma.order.update({

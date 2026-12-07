@@ -95,6 +95,20 @@ export const REQUIRED_SCHEMA = [
   { table: 'blocked_identities' },
   // A vendor shop's own courier account (delivery-partners plan, Task 6).
   { table: 'shop_courier_accounts' },
+  // The delivery-partners plan's other columns and tables: every order query reads the orders
+  // columns, so a push that stopped part-way must fail this check.
+  { table: 'orders', column: 'hsn_attempts' },
+  { table: 'orders', column: 'carrier_tracking_id' },
+  { table: 'orders', column: 'carrier_charge' },
+  { table: 'orders', column: 'quoted_charge' },
+  { table: 'orders', column: 'delivery_dest' },
+  { table: 'orders', column: 'carrier_polled_at' },
+  { table: 'orders', column: 'buyer_name' },
+  { table: 'orders', column: 'buyer_phone' },
+  // (logistics_settings.extra is pushed with it; it has no @map, which the schema test asks of every name here.)
+  { table: 'logistics_settings', column: 'require_signed_webhook' },
+  { table: 'hsn_cities' },
+  { table: 'newsletter_subscribers' },
 ]
 
 /**

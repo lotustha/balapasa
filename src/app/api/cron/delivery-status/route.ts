@@ -69,11 +69,13 @@ async function run(house: typeof HOUSE_ORDER) {
   const candidates = await prisma.order.findMany({
     where: {
       ...house,
-      carrierTrackingId: { not: null },
+      // A Pick & Drop parcel booked before carrierTrackingId existed (or by the old booking
+      // form) has its id in pndOrderId only: it is re-checked too.
+      OR: [{ carrierTrackingId: { not: null } }, { shippingProvider: 'PICKNDROP', pndOrderId: { not: null } }],
       status:            { in: ['CONFIRMED', 'PROCESSING', 'SHIPPED'] },
       shippingProvider:  { in: ['PICKNDROP', 'HELLOSERVICE'] },
     },
-    select:  { id: true, carrierTrackingId: true, shippingProvider: true, carrierPolledAt: true, updatedAt: true },
+    select:  { id: true, carrierTrackingId: true, pndOrderId: true, shippingProvider: true, carrierPolledAt: true, updatedAt: true },
     orderBy: [{ carrierPolledAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }],
     take:    MAX_ORDERS,
   })
@@ -134,7 +136,7 @@ async function run(house: typeof HOUSE_ORDER) {
       out.pickndrop.errors.push('the house Pick & Drop account is switched off')
     } else {
       for (const o of pickPollBatch(pnd, PND_MAX)) {
-        const trackingId = o.carrierTrackingId as string
+        const trackingId = (o.carrierTrackingId ?? o.pndOrderId) as string
         // Stamped before asking, so a failed or skipped answer still moves the order back in line.
         await markPolled([o.id])
         out.pickndrop.asked++
