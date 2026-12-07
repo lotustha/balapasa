@@ -1,0 +1,7 @@
+{
+  "message": {
+    "status": "success",
+    "message": "Pickup notification created successfully.",
+    "data": "FAKE-PICKUP-0001"
+  }
+}

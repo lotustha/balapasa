@@ -19,6 +19,9 @@
  * get_order_details answers in the shape of docs/reference/pickndrop-api/get-order-details-*.md:
  * "Open" for any id, and for FAKE-PND-0002 a full record walked to "Delivered".
  *
+ * Pick & Drop's pickup_notification (POST /api/v2/method/...) answers success, except for the
+ * vendor_address "FAKE-BAD-ADDRESS", which answers 400 with message.status "error".
+ *
  * It listens on 127.0.0.1 only. For now it answers what the house path calls: Pick & Drop's branch
  * list, rate, create, cancel and order details; Pathao's token, estimate, create, cancel and parcel;
  * Hello Service's ten calls under /api/service/v1 (cities in two pages, FAKE-KALANKI 9001 then
@@ -39,6 +42,7 @@ const ROUTES = [
   ['POST', /^\/api\/method\/logi360\.api\.create_order$/, 'pnd-create'],
   ['PUT', /^\/api\/method\/logi360\.api\.cancel_order$/, 'pnd-cancel'],
   ['GET', /^\/api\/method\/logi360\.api\.get_order_details$/, 'pnd-order-details'],
+  ['POST', /^\/api\/v2\/method\/logi360\.api\.pickup_notification$/, 'pnd-pickup-notification'],
   ['POST', /^\/api\/v1\/auth\/generate-access-token$/, 'pathao-token'],
   ['POST', /^\/api\/v1\/ondemand\/parcels\/estimation$/, 'pathao-estimate'],
   ['POST', /^\/api\/v1\/ondemand\/parcels$/, 'pathao-create'],
@@ -114,10 +118,15 @@ export function startFakeCourier({ port = 4599 } = {}) {
         Object.assign(pndStatus, set)
         return send(200, '{"ok":true}')
       }
-      requests.push({ method: req.method, path, body: parse(Buffer.concat(chunks).toString('utf8')) })
+      const body = parse(Buffer.concat(chunks).toString('utf8'))
+      requests.push({ method: req.method, path, body })
       const name = fixtureFor(req.method, path, req.headers)
       if (!name) return send(404, JSON.stringify({ error: 'not in the fake courier' }))
       // Hello Service's label is an HTML page; its fixture keeps the page in "html".
+      // A pickup notice for the address "FAKE-BAD-ADDRESS" is refused with a 400, in the documented shape.
+      if (name === 'pnd-pickup-notification' && body?.vendor_address === 'FAKE-BAD-ADDRESS') {
+        return send(400, JSON.stringify({ message: { status: 'error', error_code: 'FAKE_BAD_ADDRESS', message: 'Vendor address not found' } }))
+      }
       if (name === 'hsn-label') return send(200, JSON.parse(fixture(name)).html, 'text/html; charset=utf-8')
       if (name === 'hsn-bulk-status' && Object.keys(hsnStatus).length) {
         const answer = JSON.parse(fixture(name))

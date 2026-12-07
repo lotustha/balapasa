@@ -50,6 +50,7 @@ export const HOUSE = [
 ]
 
 export const ANY = {
+  'src/lib/delivery/pickup.ts': "counts the Pick & Drop parcels waiting at one account: the house when shopId is null, else that shop's own",
   'src/app/api/orders/route.ts': "the customer's own orders, and placing them (Tasks 7 and 8 add the vendor branch)",
   'src/app/(shop)/account/page.tsx': "the signed-in customer's own orders",
   'src/app/(shop)/account/orders/[id]/page.tsx': "the signed-in customer's own order",

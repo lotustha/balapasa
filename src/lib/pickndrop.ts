@@ -18,6 +18,8 @@ import {
 
 export { legacyPndOption, type PndServiceOption } from '@/lib/pickndrop-rates'
 
+import { postPickupNotification } from '@/lib/delivery/pnd-pickup-client'
+
 function authHeader(apiKey: string, apiSecret: string) { return `token ${apiKey}:${apiSecret}` }
 
 // ── Branches ──────────────────────────────────────────────────────────────────
@@ -450,6 +452,20 @@ export async function getPndOrderDetails(orderId: string, shopId?: string | null
 // Backward-compat alias for existing tracking.ts; thin wrapper that returns
 // the same first-detail object getPndOrderDetails returns.
 export const getPndOrderStatus = getPndOrderDetails
+
+// ── Pickup request ────────────────────────────────────────────────────────────
+
+/**
+ * Tell Pick & Drop a rider should collect this account's parcels from `vendorAddress` (one of the
+ * account's business addresses). Never called on booking: only by the explicit "Request pickup"
+ * action (delivery/pickup.ts). Throws Error("PnD pickup <status>: <message>") on a refusal.
+ */
+export async function pndRequestPickup(vendorAddress: string, shopId?: string | null): Promise<{ ok: boolean; message: string }> {
+  const cfg = await getPicknDropConfig(shopId ?? null)
+  const out = await postPickupNotification(cfg, vendorAddress)
+  console.info('[pnd] pickup requested', { account: cfg.accountKey, vendorAddress })
+  return out
+}
 
 // ── Vendor business addresses (for dropdown when multiple pickup points) ─────
 

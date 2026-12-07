@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fixtureFor, startFakeCourier } from './fake-courier.mjs'
+import { postPickupNotification } from '../../src/lib/delivery/pnd-pickup-client.ts'
 import { mapPndPolledStatus, pndPolledCurrentStatus } from '../../src/lib/tracking-map.ts'
 
 test('the fake answers what the house path calls, each from its fixture', () => {
@@ -12,6 +13,7 @@ test('the fake answers what the house path calls, each from its fixture', () => 
     ['PUT', '/api/method/logi360.api.cancel_order', 'pnd-cancel'],
     ['GET', '/api/method/logi360.api.get_order_details?order_id=FAKE-PND-0001', 'pnd-order-details'],
     ['GET', '/api/method/logi360.api.get_order_details?order_id=FAKE-PND-0002', 'pnd-order-details-delivered'],
+    ['POST', '/api/v2/method/logi360.api.pickup_notification', 'pnd-pickup-notification'],
     ['POST', '/api/v1/auth/generate-access-token', 'pathao-token'],
     ['POST', '/api/v1/ondemand/parcels/estimation?lang=en', 'pathao-estimate'],
     ['POST', '/api/v1/ondemand/parcels?lang=en', 'pathao-create'],
@@ -113,6 +115,24 @@ test('Pick & Drop get_order_details answers in the documented shape, and a statu
   }
 })
 
+test('the Pick & Drop pickup client: success, and a 4xx becomes the thrown error', async () => {
+  const fake = await startFakeCourier({ port: 0 })
+  try {
+    const cfg = { baseUrl: `http://127.0.0.1:${fake.port}`, apiKey: 'FAKE-KEY', apiSecret: 'FAKE-SECRET' }
+    const ok = await postPickupNotification(cfg, 'FAKE Kupantool, Lalitpur')
+    assert.deepEqual(ok, { ok: true, message: 'Pickup notification created successfully.' })
+    await assert.rejects(postPickupNotification(cfg, 'FAKE-BAD-ADDRESS'), { message: 'PnD pickup 400: Vendor address not found' })
+    const sent = await (await fetch(`${cfg.baseUrl}/_requests`)).json()
+    assert.deepEqual(sent.map(r => [r.method, r.path, r.body]), [
+      ['POST', '/api/v2/method/logi360.api.pickup_notification', { vendor_address: 'FAKE Kupantool, Lalitpur' }],
+      ['POST', '/api/v2/method/logi360.api.pickup_notification', { vendor_address: 'FAKE-BAD-ADDRESS' }],
+    ])
+    assert.doesNotMatch(JSON.stringify(sent), /FAKE-SECRET/)
+  } finally {
+    await fake.close()
+  }
+})
+
 test('anything else is not the fake\'s: the business address too, so a settings save writes nothing back', () => {
   assert.equal(fixtureFor('GET', '/api/method/logi360.api.business_address'), null)
   assert.equal(fixtureFor('DELETE', '/api/method/logi360.api.create_order'), null)
@@ -122,7 +142,7 @@ test('anything else is not the fake\'s: the business address too, so a settings 
 test('every fixture is invented: its ids say FAKE and it names no real address or phone', () => {
   const dir = new URL('./fixtures/courier/', import.meta.url)
   const files = readdirSync(dir).filter(f => f.endsWith('.json'))
-  assert.equal(files.length, 22)
+  assert.equal(files.length, 23)
   for (const f of files) {
     const text = readFileSync(new URL(f, dir), 'utf8')
     JSON.parse(text)

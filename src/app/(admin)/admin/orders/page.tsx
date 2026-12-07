@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ShoppingBag, Search, ChevronDown, Check, Loader2, Package, Phone, MapPin, CreditCard, X, Printer, Trash2 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { useConfirm } from '@/components/ui/useConfirm'
+import RequestPickupButton from '@/components/admin/RequestPickupButton'
 
 interface OrderItem { id: string; name: string; quantity: number; price: number; image?: string }
 interface Order {
@@ -226,6 +227,7 @@ export default function OrdersPage() {
               {selected.size} selected
             </span>
           )}
+          {(role === 'MANAGER' || role === 'ADMIN') && <RequestPickupButton />}
           <div className="relative">
             <button onClick={() => setPrintMenu(m => !m)} disabled={printing}
               className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors disabled:opacity-50">
