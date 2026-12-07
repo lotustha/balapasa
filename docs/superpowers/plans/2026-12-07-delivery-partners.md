@@ -244,6 +244,13 @@ src/components/admin/HelloServiceSettings.tsx
 - [ ] `CheckoutClient.tsx`: replace the address block and the delivery-option block with the form; remove the client-side charge maths at 485-528 in favour of `option.finalCharge`; post `quoteToken` to `/api/orders`; keep sending `name`, `phone`, `address`, `lat`, `lng`, `deliveryNote`; seller-package quote call keeps its current arguments, using the resolved or chosen district. Delete the dead branch-picker state (`handleBranchPick`, `clearBranch`, `branchOpen`, unused `rankBranches` import). Same wiring in `MarketCheckout.tsx`.
 - [ ] Check by hand in `npm run dev`, both themes, phone width and desktop: valley address, outside-valley address, nonsense address, saved address, old selector link, a mixed cart with a seller item, Express. Use the `run` skill or `/browse` for screenshots. `npm run lint`. Commit.
 
+- [ ] Controller addition (owner, 2026-12-07) — recipient, email, saved addresses:
+  - The name field is labelled "Deliver to" (the person receiving the parcel; it may differ from the account holder). It still posts as `name`.
+  - An optional "Email" field below the three (prefilled from the signed-in account), helper text "For order updates". When an email is typed, a checkbox "Send me news and offers" appears, unchecked by default. Post `email` (the orders route already takes it) and `newsOptIn: boolean`.
+  - Server side of `newsOptIn`: first look for an existing newsletter or marketing opt-in store in the repo and use it; if there is none, add the additive model `NewsletterSubscriber { id String @id @default(cuid()), email String @unique, userId String?, source String, createdAt DateTime @default(now()), unsubscribedAt DateTime? }` (`@@map("newsletter_subscribers")`, `npx prisma db push`) and a pure `normaliseEmail(input): string | null` (trim, lower-case, one `@`, a dot in the domain, max 254) with tests. In `/api/orders`, after the order is created, when `newsOptIn === true` and the email normalises, upsert the subscriber with `source: 'checkout'` and clear `unsubscribedAt`; a failure here is logged and never fails the order. No newsletter is sent by this task.
+  - Saved addresses (signed-in customers), using the existing `Address` model, `/account/addresses` API and `AddressDialog`: `SavedAddressPicker` fills phone, name ("Deliver to"), address text and pin; each saved address has an "Edit" action opening `AddressDialog`, and a saved edit re-fills and re-quotes. A "Save this address" checkbox (with the existing label choices, if the model has them) saves the typed address after a successful order, storing the resolver's district and municipality when it gave them; additive columns only if the model cannot hold free address text. Guests get no account storage; do not add a new device-storage scheme if one does not exist.
+  - Hand check adds: order with an email and the news box ticked creates one subscriber row and a second order does not duplicate it; save a new address, see it on `/account/addresses`, edit it from checkout.
+
 ### Task 14: Admin order page uses the same list
 
 **Files:** Modify `src/app/(admin)/admin/orders/[id]/page.tsx`, `assign-delivery/route.ts` (GET).
@@ -251,6 +258,27 @@ src/components/admin/HelloServiceSettings.tsx
 - [ ] `GET assign-delivery?all=1` returns `quoteAll` for the order's saved `deliveryDest` (or `resolveAddress(order.address + ', ' + order.city, pin)` when none), with the real parcel.
 - [ ] Order page: a "Delivery" panel showing the phone, name, address (editable, re-resolves), the partner list with the customer's choice preselected and marked "customer chose", and one Book button calling the new-format POST. The per-partner tabs stay for overrides (branch, city, store rider, manual). Remove the `setTimeout(…, 800)` quick-assign race (~353, 368) by awaiting the quote before booking. Add the "Change customer's delivery charge" action wired to Task 4's route.
 - [ ] Hand check: order placed through the new form books Pick & Drop to the quoted branch and Hello Service to the quoted city with one click each (fake server). Commit.
+
+- [ ] Controller addition (owner, 2026-12-07) — staff can correct the delivery details:
+  - The "Delivery" panel's phone, "Deliver to" name, address, pin and customer email are editable and have a "Save corrected address" action: new route `PATCH /api/admin/orders/[id]/delivery-address` `{ name, phone, address, lat?, lng?, email?, pick? }` (same role guard as the order PATCH). It validates the phone with `normaliseNepalMobile`, re-resolves with `resolveAddress`, saves name, phone, address, pin, email and the new `deliveryDest`, and writes an `OrderStatusLog` row (source `ADMIN`, no status change) whose comment holds the previous name, phone and address and who changed it.
+  - Refused with a clear message while a parcel is booked with a partner (cancel the booking first), and for DELIVERED or CANCELLED orders.
+  - The customer's delivery charge does not change (spec §8). After saving, the panel shows the new quote list beside the charge the customer paid and, when they differ, points at the "Change customer's delivery charge" action.
+  - Keep the rule itself pure and tested: `canCorrectAddress(order: { status, carrierTrackingId, pathaoOrderId, pndOrderId }): { ok: boolean; reason?: 'booked' | 'finished' }` in `src/lib/delivery/address-correction.ts` with `address-correction.test.mjs`. The route takes an order id only and re-checks ownership the way the other admin order routes do, so the vendor panel can get the same action later (vendor-selling work).
+
+### Task 18: Request pickup for every delivery partner (owner, 2026-12-07; runs after Task 14, before Task 15)
+
+**Files:** Modify `src/lib/delivery/types.ts`, `adapters/pickndrop.ts`, `adapters/helloservice.ts`, `adapters/pathao.ts`, `src/lib/delivery/pickup.ts`, `pickup-rules.ts`, `pickup-rules.test.mjs`, `src/app/api/admin/logistics/pickup-request/route.ts`, `src/components/admin/RequestPickupButton.tsx`.
+
+**Interfaces — Produces (the WhatsApp assistant project calls `requestPickup`):**
+- `types.ts`: optional `requestPickup?(ctx: { shopId: string | null; trackingIds: string[] }): Promise<{ ok: boolean; message: string; automatic?: boolean }>` on `DeliveryProvider`.
+- `pickup.ts`: `requestPickup(v: { provider?: ProviderKey; shopId: string | null; force?: boolean; actor: string }): Promise<{ results: { provider: ProviderKey; label: string; waitingCount: number; ok: boolean; message: string; automatic: boolean; skipped?: 'nothing-waiting' | 'recently-requested' }[] }>` — without `provider` it covers every active partner that has waiting parcels; `lastPickupRequestAt` is kept per partner account. `pickupDecision` is unchanged and applied per partner.
+
+- [ ] Pick & Drop: its existing pickup-notification call moves behind the adapter's `requestPickup`.
+- [ ] Hello Service: their API has no pickup call; a created parcel is already in their pickup queue. The adapter's `requestPickup` posts the parcel comment "Ready for pickup" (`hsnAddComment`) on each waiting parcel (at most 20, the rest counted in the message) and returns `automatic: true` with a message that says so: "Hello Service collects booked parcels on its own. A note was added to N parcels."
+- [ ] Pathao: a rider is dispatched when the order is booked, so no call is made; `requestPickup` returns `automatic: true`, "Pathao sends a rider when you book."
+- [ ] Route: `GET` returns one row per active partner (`waitingCount`, `lastRequestedAt`, `automatic`); `POST { provider?, shopId?, force? }`.
+- [ ] `RequestPickupButton`: one button "Request pickup (N waiting)" opening a small panel with a row per partner: count, last request time, and either a "Request" action or the automatic explanation; "Request all" runs every partner that takes a request.
+- [ ] Tests: extend `pickup-rules.test.mjs` for the per-partner result list with a pure `summarisePickup(results)` (total waiting; all automatic; mixed); adapter behaviour against the fake courier for Pick & Drop and Hello Service (comment posted per waiting parcel, capped at 20). Full run; commit. No call to real partner servers.
 
 ### Task 15: Final pass
 

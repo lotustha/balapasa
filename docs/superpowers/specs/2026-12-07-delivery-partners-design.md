@@ -179,6 +179,10 @@ is what new code reads first.
     is never automatic on booking; it refuses when nothing is waiting and warns on a repeat
     within 30 minutes. The same function is what the WhatsApp assistant (Project B) calls
     when the owner or a shop asks for a pickup in chat. Hello Service has no pickup API.
+    **Every partner (owner, later the same day):** the button covers all delivery partners.
+    Pick & Drop takes a real pickup request. Hello Service has no pickup call (a booked
+    parcel is already in their pickup queue), so the action adds a "Ready for pickup" note to
+    the waiting parcels and says so. Pathao sends a rider at booking, so nothing is sent.
     Pick & Drop also runs an MCP server for assistants (`mcp.pickndropnepal.com`, interactive
     sign-in); the shop does not use it. Whether they sign webhooks is still unknown.
 11. Rate cache key includes `baseUrl`.
@@ -485,3 +489,17 @@ Webhook posts (no signature; setup sends a test post that must get a 2xx):
 { "event": "parcel.comment.added", "timestamp": "2026-08-21T08:00:00+00:00",
   "parcel": { "tracking_id": "HS72904279", "comment": "Out for delivery.", "commented_by": "Staff", "merchant_order_id": "HS-ORDER-100039" } }
 ```
+
+## Owner additions, 2026-12-07 (after the plan)
+
+- **"Deliver to":** the form's name field is the recipient and is labelled "Deliver to".
+- **Email and news:** the form has an optional email for order updates and, once an email is
+  typed, an unticked "Send me news and offers" box. A tick stores the address as a
+  newsletter subscriber (existing store if the repo has one, otherwise the additive
+  `NewsletterSubscriber`). Nothing is sent by this project.
+- **Saved addresses:** a signed-in customer can pick, edit and save addresses from the
+  form, on the existing `Address` model and account pages.
+- **Staff correct the address:** on the admin order page staff can fix the recipient,
+  phone, address, pin and email before a parcel is booked; the old values are kept in the
+  order log; the customer's charge does not change (section 8). The vendor panel gets the
+  same action in the vendor-selling work.
