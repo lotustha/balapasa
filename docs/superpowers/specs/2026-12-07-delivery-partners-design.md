@@ -35,7 +35,7 @@ Pathao and Pick & Drop, and Pick & Drop stops misbehaving.
 ## Goals
 
 1. One partner layer that every route uses; adding a partner means one adapter file plus settings.
-2. Hello Service Nepal: quote from two flat rates the owner sets, book, track, label.
+2. Hello Service Nepal: quote from two base rates the owner sets, scaled by weight, book, track, label.
 3. Pick & Drop: the eleven fixes listed below.
 4. A three-field delivery form with a partner price list, at checkout (both themes) and on the
    admin order page.
@@ -246,7 +246,7 @@ the platform as a whole.
   on the house account.
 - Every call (quote, book, status, label, webhook) resolves the account from the order's
   shop. Each account has its own webhook secret, so the webhook URL identifies the account.
-- The flat rates (100 / 150) and the synced city list are shared by all accounts.
+- The base rates (75 / 150) and the synced city list are shared by all accounts.
 - In this project: the model, the per-shop lookup, and an admin screen where the owner can
   enter a shop's Hello Service account. Letting a vendor enter their own account in the
   `/vendor` panel and book their own packages belongs to the vendor-selling work
@@ -259,18 +259,20 @@ the platform as a whole.
   Admin panel beside the other partners: key, secret, "Test connection", shop and parcel-type
   pickers filled from their API, service type (default 1, door to door), the two rates,
   "Register webhook" button.
-- **Rates** (owner, 2026-12-07): Hello Service charges a flat **Rs 100 inside Kathmandu
-  Valley and Rs 150 outside**. These are two editable settings, `valleyRate` (default 100)
-  and `outsideRate` (default 150). There is no per-city price table.
+- **Rates** (owner, 2026-12-07, after seeing the panel's prices): **the customer is charged
+  by weight and location, the way Hello Service bills.** Two editable settings hold the base
+  price: `valleyRate` (default 75) and `outsideRate` (default 150). The charge is
+  `hsnCharge(base, weightKg)`: kg = weight rounded up to a whole kg, minimum 1; up to 2 kg
+  the base; above 2 kg `Math.ceil(base * kg / 2)`; above 25 kg Hello Service is not offered.
+  The owner's earlier flat 100 / 150 is superseded. There is no per-city price table.
   **What the panel's price calculator actually charges the merchant** (read 2026-12-07):
   base price 75 for the 30 priced areas in Kathmandu, Lalitpur and Bhaktapur districts (and,
   oddly, Dullu in Dailekh), 150 for the other 539; two valley areas (Bagbazar, Baluwatar)
   have no price. The base covers up to 2 kg; above that the charge is base x kg / 2 (3 kg =
-  1.5x, 5 kg = 2.5x), up to 25 kg. Packaging adds 0 to 40. So the owner's 100 / 150 is what
-  the customer is charged, not what Hello Service bills; a heavy parcel costs more than the
-  flat rate. Whether the customer price should follow weight is an open owner decision; until
-  answered the flat rates stand, and the booking's real charge is saved and compared as
-  below. The per-area data is saved in `scripts/delivery/hsn-rates.snapshot.json`.
+  1.5x, 5 kg = 2.5x), up to 25 kg. Packaging adds 0 to 40 and is not charged to the customer.
+  The quote follows this rule; Dullu and the two unpriced areas are the known places where
+  the quote can differ from their bill, and the booking's real charge is saved and compared
+  as below. The per-area data is saved in `scripts/delivery/hsn-rates.snapshot.json`.
 - **Cities**: still needed, because booking requires their `city_id`. "Sync cities" in the
   settings panel pages through the cities call and upserts `HsnCity` (never deletes; missing
   ones are set inactive). The API gives no district, but the panel does: the snapshot
@@ -282,7 +284,8 @@ the platform as a whole.
   tagged in-valley and has a search to move any city in or out; a manual tag is never
   overwritten by a later sync (`inValleyManual Boolean @default(false)` on `HsnCity`). The
   resolver matches address text against both `name` and `nearby_locations` locally.
-- **Quote**: the resolved city's `inValley` picks the rate. No resolved city means no Hello
+- **Quote**: the resolved city's `inValley` picks the base rate and the parcel's weight
+  (from the cart, `aggregateOrderPackage`) scales it. No resolved city means no Hello
   Service option. The price is never marked estimated; the charge returned at booking is
   still saved and a difference is flagged. ETA text is a setting (default "2-4 days").
 - **Booking**: `external_order_id` = order code, with `-2`, `-3` on a re-book (their API
