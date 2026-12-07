@@ -13,6 +13,8 @@ import {
 import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
+import { HelloServiceTab, HelloServiceBooked, type HsnInfo } from '@/components/admin/HelloServiceOrder'
+import DeliveryChargeEditor from '@/components/admin/DeliveryChargeEditor'
 
 interface OrderItem { id: string; name: string; quantity: number; price: number; image?: string | null; productId?: string | null }
 interface Order {
@@ -25,6 +27,7 @@ interface Order {
   notes: string | null; shippingOption: string | null; shippingProvider: string | null
   expressDelivery?: boolean
   pathaoOrderId: string | null; pndOrderId: string | null; trackingUrl: string | null
+  carrierTrackingId?: string | null; carrierCharge?: number | null; quotedCharge?: number | null
   deliveryNote: string | null; deliveryMode: string | null
   orderCode: string | null
   createdAt: string; items: OrderItem[]
@@ -53,7 +56,7 @@ interface DeliveryPayload {
 interface ServiceOption { id: number; name: string; charge_after_discount: number; dropoff_eta: number }
 
 interface ProviderAvail { active: boolean; withinLimits: boolean; reason: string | null }
-interface ProvidersState { PATHAO: ProviderAvail; PICKNDROP: ProviderAvail }
+interface ProvidersState { PATHAO: ProviderAvail; PICKNDROP: ProviderAvail; HELLOSERVICE?: HsnInfo }
 
 const STATUS_FLOW = ['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED']
 const STATUS_CLS: Record<string, string> = {
@@ -128,7 +131,7 @@ export default function OrderDetailPage() {
 
   // Delivery
   const [providers,    setProviders]    = useState<ProvidersState | null>(null)
-  const [deliveryTab,  setDeliveryTab]  = useState<'view'|'pathao'|'pickndrop'|'rider'|'manual'>('view')
+  const [deliveryTab,  setDeliveryTab]  = useState<'view'|'pathao'|'pickndrop'|'helloservice'|'rider'|'manual'>('view')
   const [estimating,   setEstimating]   = useState(false)
   const [services,     setServices]     = useState<ServiceOption[]>([])
   const [pathaoSid,    setPathaoSid]    = useState('')
@@ -464,7 +467,8 @@ export default function OrderDetailPage() {
   const latestSub = order.status === 'SHIPPED' && order.timeline && order.timeline.length
     ? friendlyStatusLabel(order.timeline[order.timeline.length - 1].rawStatus)
     : null
-  const hasDelivery = !!(order.pathaoOrderId || order.trackingUrl)
+  const hasDelivery = !!(order.pathaoOrderId || order.trackingUrl || order.carrierTrackingId)
+  const bookedWithHsn = order.shippingProvider === 'HELLOSERVICE' && !!order.carrierTrackingId
 
   // Kathmandu Valley — all 3 districts (Kathmandu, Lalitpur, Bhaktapur)
   // Normalised: lowercase + no spaces for fuzzy matching
@@ -519,6 +523,7 @@ export default function OrderDetailPage() {
   // responds we fall back to the old behaviour (Pathao in-valley, PnD on).
   const pathaoAvailable = (providers ? providers.PATHAO.active && providers.PATHAO.withinLimits : true) && isKtmValley
   const pndAvailable    = providers ? providers.PICKNDROP.active && providers.PICKNDROP.withinLimits : true
+  const hsnAvailable    = !!providers?.HELLOSERVICE?.active && providers.HELLOSERVICE.withinLimits
   const preferredAvailable =
     preferredProvider === 'PATHAO'    ? pathaoAvailable :
     preferredProvider === 'PICKNDROP' ? pndAvailable    : false
@@ -582,6 +587,8 @@ export default function OrderDetailPage() {
               <p className="text-xs text-slate-500 text-center leading-relaxed mb-5">
                 {order?.shippingOption?.toLowerCase().includes('pathao')
                   ? 'This will cancel the Pathao parcel via their API and clear tracking info from this order.'
+                  : order?.shippingProvider === 'HELLOSERVICE'
+                  ? 'This will send Hello Service a cancellation request and clear tracking info from this order. They cancel by hand: call them or cancel in their panel.'
                   : 'This will clear the delivery assignment. For third-party couriers, cancel separately on their platform.'}
                 <br /><br />
                 Order status will revert to <strong>Pending</strong>.
@@ -1014,14 +1021,14 @@ export default function OrderDetailPage() {
                   )}
                 </div>
 
-                {order.pathaoOrderId && (
+                {(bookedWithHsn ? order.carrierTrackingId : order.pathaoOrderId) && (
                   <div className="flex items-center justify-between bg-white/70 rounded-xl px-3 py-2.5">
                     <div>
                       <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Tracking Number</p>
-                      <p className="font-mono font-extrabold text-slate-900 text-base">{order.pathaoOrderId}</p>
+                      <p className="font-mono font-extrabold text-slate-900 text-base">{bookedWithHsn ? order.carrierTrackingId : order.pathaoOrderId}</p>
                     </div>
                     <button
-                      onClick={() => { navigator.clipboard?.writeText(order.pathaoOrderId!); showToast('Tracking number copied!') }}
+                      onClick={() => { navigator.clipboard?.writeText((bookedWithHsn ? order.carrierTrackingId : order.pathaoOrderId)!); showToast('Tracking number copied!') }}
                       className="p-2 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer text-slate-400 hover:text-slate-700">
                       <svg viewBox="0 0 20 20" className="w-4 h-4 fill-current"><path d="M8 3a1 1 0 011-1h2a1 1 0 110 2H9a1 1 0 01-1-1z"/><path d="M6 3a2 2 0 00-2 2v11a2 2 0 002 2h8a2 2 0 002-2V5a2 2 0 00-2-2 3 3 0 01-3 3H9a3 3 0 01-3-3z"/></svg>
                     </button>
@@ -1035,8 +1042,15 @@ export default function OrderDetailPage() {
                   </a>
                 )}
 
+                {bookedWithHsn && (
+                  <HelloServiceBooked orderId={id} trackingId={order.carrierTrackingId!} carrierCharge={order.carrierCharge ?? null}
+                    quotedCharge={order.quotedCharge ?? providers?.HELLOSERVICE?.charge ?? null} />
+                )}
+
+                <DeliveryChargeEditor orderId={id} order={order} onSaved={o => setOrder(o as Order)} />
+
                 <div className="flex gap-2">
-                  <button onClick={() => setDeliveryTab('pathao')}
+                  <button onClick={() => setDeliveryTab(bookedWithHsn ? 'helloservice' : 'pathao')}
                     className="flex-1 text-center text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer transition-colors py-1">
                     Re-assign →
                   </button>
@@ -1106,7 +1120,13 @@ export default function OrderDetailPage() {
                   /* No usable preference — explain why (if the customer chose a
                      now-unavailable carrier) and prompt to pick a partner. */
                   <>
-                    {preferredProvider && order.shippingOption && !preferredAvailable && (
+                    {preferredProvider === 'HELLOSERVICE' && hsnAvailable && (
+                      <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                        <span>Customer chose <strong>{order.shippingOption ?? 'Hello Service'}</strong></span>
+                        <button onClick={() => { setShowModifyDelivery(true); setDeliveryTab('helloservice') }} className="font-bold text-emerald-700 cursor-pointer">Open Hello Service →</button>
+                      </div>
+                    )}
+                    {preferredProvider && preferredProvider !== 'HELLOSERVICE' && order.shippingOption && !preferredAvailable && (
                       <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-700">
                         <AlertCircle size={12} className="mt-0.5 shrink-0" />
                         <span>
@@ -1165,6 +1185,7 @@ export default function OrderDetailPage() {
                   {[
                     ...(pathaoAvailable ? [{ key:'pathao', label:'Pathao', sub:'On-demand, real-time', logo:'/pathao.webp', color:'bg-orange-50 border-orange-200', onClick: () => { setDeliveryTab('pathao'); estimatePathao() } }] : []),
                     ...(pndAvailable ? [{ key:'pickndrop', label:'Pick & Drop', sub:'Branch-to-branch, Nepal', logo:'/pick_n_drop.webp', color:'bg-blue-50 border-blue-200',   onClick: () => { setDeliveryTab('pickndrop'); estimatePnd() } }] : []),
+                    ...(hsnAvailable ? [{ key:'helloservice', label:'Hello Service', sub:'Door to door, by weight and city', logo:null, color:'bg-emerald-50 border-emerald-200', onClick: () => setDeliveryTab('helloservice') }] : []),
                     { key:'rider',     label:'Store Rider', sub:'Your own staff',           logo:null,               color:'bg-green-50 border-green-200', onClick: () => setDeliveryTab('rider') },
                     { key:'manual',    label:'Manual',      sub:'Any other courier',        logo:null,               color:'bg-slate-50 border-slate-200', onClick: () => setDeliveryTab('manual') },
                   ].map(p => (
@@ -1334,6 +1355,13 @@ export default function OrderDetailPage() {
                   <p className="text-center py-6 text-slate-400 text-sm">Click &quot;Get rates&quot; to load service options</p>
                 )}
               </div>
+            )}
+
+            {/* Hello Service */}
+            {deliveryTab === 'helloservice' && (
+              <HelloServiceTab orderId={id} info={providers?.HELLOSERVICE ?? null}
+                onClose={() => setDeliveryTab('view')}
+                onBooked={(o, trackingId) => { setOrder(o as Order); setDeliveryTab('view'); setShowModifyDelivery(false); showToast(`Hello Service booked — Tracking: ${trackingId ?? ''} ✓`) }} />
             )}
 
             {/* Store Rider */}

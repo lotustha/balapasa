@@ -43,6 +43,7 @@ export const HOUSE = [
   'src/lib/delivery/apply-status.ts',
   'src/app/api/webhooks/helloservice/[secret]/route.ts',
   'src/app/api/cron/delivery-status/route.ts',
+  'src/app/api/admin/orders/[id]/hello-comments/route.ts',
   'src/lib/loyalty.ts',
   'src/lib/referral.ts',
   'src/lib/notify-admin-status.ts',
