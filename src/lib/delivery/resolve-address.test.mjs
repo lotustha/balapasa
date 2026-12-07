@@ -28,7 +28,8 @@ test('a valley address resolves to its Hello Service city, district and Pick & D
   assert.equal(r.dest.inValley, true)
   assert.equal(r.dest.district, 'Kathmandu')
   assert.equal(r.dest.text, 'Kalanki, Kathmandu, near Bafal chowk')
-  assert.equal(r.dest.pnd?.branch, 'FAKE VALLEY HUB')
+  // Only the branch: an area would be sent to Pick & Drop as city_area.
+  assert.deepEqual(r.dest.pnd, { branch: 'FAKE VALLEY HUB' })
 })
 
 test('New Baneshwor resolves to BANESHWOR', () => {

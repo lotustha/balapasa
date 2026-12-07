@@ -187,14 +187,9 @@ export function resolveAddressWith(
     if (atoms.length === 0 || activeBranches.length === 0) return undefined
     const m = deps.matchBranchForAddress(activeBranches, atoms)
     if (!m || m.score < PND_MIN_SCORE) return undefined
-    const atomKeys = new Set(atoms.map(key))
-    let area: string | undefined
-    for (const a of m.branch.area ?? []) {
-      for (const piece of a.split(/[,&/]|\s{2,}/)) {
-        if (!area && piece.trim() && atomKeys.has(key(piece))) area = piece.trim()
-      }
-    }
-    return area ? { branch: m.branch.branch_name, area } : { branch: m.branch.branch_name }
+    // No `area`: the adapter would send it as city_area, and the matched token is often
+    // only a district name.
+    return { branch: m.branch.branch_name }
   }
 
   const provinceDistrictName = (d: string): string => {
