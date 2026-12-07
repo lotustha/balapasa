@@ -1,45 +1,39 @@
 import { NextRequest } from 'next/server'
-import { estimateDelivery } from '@/lib/pathao'
-import { calculatePndRates } from '@/lib/pickndrop'
+import { quoteAll } from '@/lib/delivery/registry'
+import { buildParcel } from '@/lib/delivery/parcel'
+import { cartPackage } from '@/lib/delivery/cart-parcel'
+import { toCoverageOption, type CoverageOption } from '@/lib/delivery/legacy-shapes'
+import type { Destination, ProviderKey } from '@/lib/delivery/types'
 import { isKtmValley, isInValleyCoords, expressEligibility } from '@/lib/delivery-zone'
 
-export interface CoverageOption {
-  id: string
-  provider: 'PATHAO' | 'PICKNDROP' | 'STORE_PICKUP' | 'COURIER'
-  providerLabel: string
-  name: string
-  charge: number
-  dropoff_eta: number
-  available: boolean
-  meta?: Record<string, unknown>
-}
-
-// Kathmandu receiver default coords for Pathao Nepal estimates. Used only
-// for previews when no real customer address is known. (Variable name kept
-// as DHAKA_* for back-compat with downstream references.)
-const DHAKA_LAT = 27.7172
-const DHAKA_LNG = 85.3240
+// The answer's shape is unchanged (the Flutter apps read it); it is built from
+// the delivery registry's options. Hello Service is never offered here.
+export type { CoverageOption } from '@/lib/delivery/legacy-shapes'
 
 const STORE_PICKUP_PRICE      = 50
 const FALLBACK_COURIER_PRICE  = 250
 
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
 export async function POST(req: NextRequest) {
+  const body = await req.json()
   const {
     province, district, municipality, ward, street, tole, landmark,
     subtotal = 1000,
-    // Optional: if frontend passes receiver coords (future GPS integration)
-    receiverLat, receiverLng,
     // Optional: customer-selected PnD branch (locks destination directly)
     destinationBranch,
     // Optional: cart aggregates so the rate fetch reflects the real package
     weightKg, lengthCm, widthCm, heightCm,
-  } = await req.json()
+    // Optional: the cart itself, [{ productId, quantity }]; its package wins over the aggregates
+    items,
+  } = body
+  // Optional receiver coords: `receiverLat`/`receiverLng`, or `lat`/`lng`
+  const receiverLat = num(body.receiverLat) ?? num(body.lat)
+  const receiverLng = num(body.receiverLng) ?? num(body.lng)
 
   const fullAddress = [street, municipality, district, province]
     .filter(Boolean).join(', ') || 'Customer Address'
-
-  const options: CoverageOption[] = []
-  const errors:  string[]         = []
 
   // Load partner active status from logistics settings (with env fallback)
   const { getPathaoConfig, getPicknDropConfig } = await import('@/lib/logistics-config')
@@ -54,118 +48,58 @@ export async function POST(req: NextRequest) {
   const PATHAO_SERVICEABLE = new Set(['Kathmandu', 'Lalitpur', 'Bhaktapur'])
   const pathaoCoversArea = !district || PATHAO_SERVICEABLE.has(district)
 
-  // ── 1. Pathao (only if active AND district is in service area) ────────────────
-  if (pathaoConfig.isActive && pathaoCoversArea) try {
-    const lat = receiverLat ?? DHAKA_LAT
-    const lng = receiverLng ?? DHAKA_LNG
+  // Same-day / express eligibility (inside Kathmandu Valley only). Drives the
+  // ETA label on the regular option and whether a paid Express option appears.
+  const inValley =
+    isKtmValley(district) || isKtmValley(municipality) ||
+    (receiverLat !== undefined && receiverLng !== undefined && isInValleyCoords(receiverLat, receiverLng))
+  const elig = expressEligibility(inValley)
 
-    const pathaoRes = await estimateDelivery({
-      receiverLat: lat,
-      receiverLng: lng,
-      receiverAddress: fullAddress,
-      totalValue: subtotal,
-      isCodActive: true,
-    })
+  const value  = typeof subtotal === 'number' ? subtotal : Number(subtotal) || 0
+  const cart   = await cartPackage(items).catch(() => null)
+  const parcel = buildParcel({
+    cart: cart?.pkg, given: { weightKg, lengthCm, widthCm, heightCm }, quantity: cart?.quantity,
+    subtotal: value, codAmount: value,
+  })
 
-    const serviceOptions: Array<{
-      id: number; name: string; distance: number;
-      charge: number; charge_after_discount: number; discount: number;
-      dropoff_eta: number; pickup_eta: number;
-    }> = pathaoRes?.data?.service_options ?? []
-
-    const sid = pathaoRes?.data?.sid ?? null
-
-    if (serviceOptions.length === 0 && pathaoRes?.status === false) {
-      errors.push(`Pathao: ${JSON.stringify(pathaoRes).slice(0, 120)}`)
-    }
-
-    for (const opt of serviceOptions) {
-      options.push({
-        id:           `pathao-${opt.id}`,
-        provider:     'PATHAO',
-        providerLabel:'Pathao',
-        name:          opt.name,
-        charge:        opt.charge,
-        dropoff_eta:   opt.dropoff_eta,
-        available:     true,
-        meta: {
-          sid,
-          serviceOptionId: opt.id,
-          distance:  opt.distance,
-          discount:  opt.discount,
-          chargeAfterDiscount: opt.charge_after_discount,
-          pickupEta: opt.pickup_eta,
-        },
-      })
-    }
-  } catch (e: unknown) {
-    errors.push(`Pathao: ${e instanceof Error ? e.message : String(e)}`)
+  const branch = typeof destinationBranch === 'string' && destinationBranch.trim() ? destinationBranch.trim() : undefined
+  const dest: Destination = {
+    text: fullAddress,
+    lat: receiverLat, lng: receiverLng,
+    district: str(district), municipality: str(municipality),
+    inValley,
+    pnd: branch ? { branch } : undefined,
+    parts: { province: str(province), ward: str(ward), street: str(street), tole: str(tole), landmark: str(landmark) },
   }
 
-  // ── 2. Pick & Drop (live rate API, with hand-tuned fallback inside lib) ────
-  if (pndConfig.isActive) try {
-    const fromCity = 'Kathmandu'
-    const toCity   = district ?? municipality ?? 'Kathmandu'
-    // Every customer address fragment becomes a matching atom against each
-    // branch's area[] list. Higher token overlap → that branch wins.
-    const destinationAtoms = [province, district, municipality, ward, street, tole, landmark]
-      .filter((s): s is string => typeof s === 'string' && !!s.trim())
-    const pndRates = await calculatePndRates(fromCity, toCity, {
-      destinationBranchOverride: typeof destinationBranch === 'string' && destinationBranch.trim() ? destinationBranch.trim() : undefined,
-      destinationAtoms,
-      // Per PnD spec: location = street/road, city_area = tole
-      location: typeof street === 'string' && street.trim() ? street.trim() : undefined,
-      cityArea: typeof tole   === 'string' && tole.trim()   ? tole.trim()   : undefined,
-      weightKg: typeof weightKg === 'number' && weightKg > 0 ? weightKg : undefined,
-      lengthCm: typeof lengthCm === 'number' && lengthCm > 0 ? lengthCm : undefined,
-      widthCm:  typeof widthCm  === 'number' && widthCm  > 0 ? widthCm  : undefined,
-      heightCm: typeof heightCm === 'number' && heightCm > 0 ? heightCm : undefined,
-    })
+  // ── 1. Partners (Pathao only when the district is in its service area) ──────
+  const exclude: ProviderKey[] = pathaoCoversArea ? ['HELLOSERVICE'] : ['HELLOSERVICE', 'PATHAO']
+  const quoted = await quoteAll(dest, parcel, { exclude })
+  const errors: string[] = quoted.errors
 
-    // Same-day / express eligibility (inside Kathmandu Valley only). Drives the
-    // ETA label on the regular option and whether a paid Express option appears.
-    const inValley =
-      isKtmValley(district) || isKtmValley(municipality) ||
-      (typeof receiverLat === 'number' && typeof receiverLng === 'number' && isInValleyCoords(receiverLat, receiverLng))
-    const elig = expressEligibility(inValley)
+  const options: CoverageOption[] = quoted.options.map(o => {
+    const c = toCoverageOption(o)
+    // Inside valley: regular Pick & Drop delivery is "today" only before the 8:45 window.
+    if (o.provider === 'PICKNDROP' && inValley) c.meta = { ...c.meta, etaLabel: elig.regularToday ? 'today' : 'tomorrow' }
+    return c
+  })
 
-    const pndOpts: CoverageOption[] = pndRates.map(rate => ({
-      id:           rate.id,
+  // ── 2. Paid Express same-day upgrade — inside valley, 8:45 AM–1:30 PM only ────
+  const firstPnd = options.find(o => o.provider === 'PICKNDROP')
+  if (elig.expressAvailable && firstPnd) {
+    // A flat fee, so never estimated even when the regular price is.
+    const pndMeta = { ...firstPnd.meta }
+    delete pndMeta.estimated
+    options.push({
+      id:           'pnd-express',
       provider:     'PICKNDROP',
       providerLabel:'Pick & Drop',
-      name:          rate.name,
-      charge:        rate.charge_after_discount,
-      dropoff_eta:   rate.dropoff_eta,
+      name:         'Pick & Drop — Express (Same-day)',
+      charge:        elig.expressFee,            // flat Rs 150 total
+      dropoff_eta:   6 * 3600,
       available:     true,
-      meta: {
-        zone: rate.zone, type: rate.type,
-        // Expose the matched PnD branch + base/surge breakdown so the quoted
-        // rate is auditable from the client (which branch the address resolved
-        // to and whether 150 is the branch's real base or added surge).
-        branch:     rate.meta?.destinationBranch,
-        basePrice:  rate.meta?.basePrice,
-        surgePrice: rate.meta?.surgePrice,
-        // Inside valley: regular delivery is "today" only before the 8:45 window.
-        ...(inValley ? { etaLabel: elig.regularToday ? 'today' : 'tomorrow' } : {}),
-      },
-    }))
-    options.push(...pndOpts)
-
-    // Paid Express same-day upgrade — inside valley, 8:45 AM–1:30 PM only.
-    if (elig.expressAvailable && pndOpts.length) {
-      options.push({
-        id:           'pnd-express',
-        provider:     'PICKNDROP',
-        providerLabel:'Pick & Drop',
-        name:         'Pick & Drop — Express (Same-day)',
-        charge:        elig.expressFee,            // flat Rs 150 total
-        dropoff_eta:   6 * 3600,
-        available:     true,
-        meta: { ...(pndOpts[0].meta ?? {}), express: true, etaLabel: 'today' },
-      })
-    }
-  } catch (e: unknown) {
-    errors.push(`Pick & Drop: ${e instanceof Error ? e.message : String(e)}`)
+      meta: { ...pndMeta, express: true, etaLabel: 'today' },
+    })
   }
 
   // ── 3. Check if any real delivery partner returned options ──────────────────

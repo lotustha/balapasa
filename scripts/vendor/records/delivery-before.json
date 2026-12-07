@@ -67,6 +67,22 @@
       "courier": [
         {
           "body": {
+            "city_area": "Baneshwor",
+            "destination_branch": "FAKE VALLEY HUB",
+            "location": "Sitapaila",
+            "package_height": 10,
+            "package_length": 10,
+            "package_weight": 1,
+            "package_width": 10,
+            "pickup_branch": "Kathmandu Valley",
+            "size_uom": "cm",
+            "weight_uom": "kg"
+          },
+          "method": "POST",
+          "path": "/api/method/logi360.api.get_delivery_rate"
+        },
+        {
+          "body": {
             "client_id": "<secret>",
             "client_secret": "<secret>"
           },
@@ -112,22 +128,6 @@
           },
           "method": "POST",
           "path": "/api/v1/ondemand/parcels/estimation?lang=en"
-        },
-        {
-          "body": {
-            "city_area": "Baneshwor",
-            "destination_branch": "FAKE VALLEY HUB",
-            "location": "Sitapaila",
-            "package_height": 10,
-            "package_length": 10,
-            "package_weight": 1,
-            "package_width": 10,
-            "pickup_branch": "Kathmandu Valley",
-            "size_uom": "cm",
-            "weight_uom": "kg"
-          },
-          "method": "POST",
-          "path": "/api/method/logi360.api.get_delivery_rate"
         }
       ],
       "dayRows": [],
@@ -211,7 +211,9 @@
     },
     {
       "answer": {
-        "errors": [],
+        "errors": [
+          "Pick & Drop: no branch covers \"Humla\""
+        ],
         "options": [
           {
             "available": true,
@@ -221,6 +223,7 @@
             "meta": {
               "basePrice": 250,
               "branch": "KATHMANDU VALLEY",
+              "estimated": true,
               "surgePrice": 0,
               "type": "STANDARD",
               "zone": "FAR"

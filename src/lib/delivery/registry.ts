@@ -2,11 +2,14 @@
 
 import { quoteAllWith, type QuoteAllOptions } from './quote-all'
 import type { Destination, DeliveryOption, DeliveryProvider, Parcel, ProviderKey } from './types'
+import { pathaoProvider } from './adapters/pathao'
+import { pickndropProvider } from './adapters/pickndrop'
 
 export { quoteAllWith } from './quote-all'
 export type { QuoteAllOptions } from './quote-all'
 
-export const providers: DeliveryProvider[] = []
+// Order matters for equal charges: the old routes listed Pathao first.
+export const providers: DeliveryProvider[] = [pathaoProvider, pickndropProvider]
 
 export function getProvider(key: ProviderKey): DeliveryProvider | undefined {
   return providers.find(p => p.key === key)

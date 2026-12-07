@@ -7,11 +7,11 @@
 
 import { getPicknDropConfig } from '@/lib/logistics-config'
 import { matchBranchForAddress, rankBranches, normPnd } from '@/lib/pndBranchMatch'
+import {
+  DEFAULT_PKG, pndRateCacheKey, livePndOption, fallbackPndOption, type PndServiceOption,
+} from '@/lib/pickndrop-rates'
 
-// Default package dims/weight when caller doesn't supply them. PnD rate is
-// usually weight-zone driven, so a sensible mid-sized box (10×10×10 cm @ 1 kg)
-// gives a representative estimate without under-billing tiny accessories.
-const DEFAULT_PKG = { lengthCm: 10, widthCm: 10, heightCm: 10, weightKg: 1 }
+export { legacyPndOption, type PndServiceOption } from '@/lib/pickndrop-rates'
 
 function authHeader(apiKey: string, apiSecret: string) { return `token ${apiKey}:${apiSecret}` }
 
@@ -156,11 +156,14 @@ export async function getDeliveryRate(input: PndRateInput, force = false): Promi
   const height = input.heightCm ?? DEFAULT_PKG.heightCm
   const weight = input.weightKg ?? DEFAULT_PKG.weightKg
   const dims   = `${length}x${width}x${height}@${weight}`
-  const key    = `${pickup}|${input.destinationBranch}|${input.cityArea}|${input.location ?? ''}|${dims}`
+  const key    = pndRateCacheKey({
+    pickup, destinationBranch: input.destinationBranch, cityArea: input.cityArea, location: input.location,
+    lengthCm: length, widthCm: width, heightCm: height, weightKg: weight,
+  }, cfg.baseUrl)
 
-  // `force` skips the read (admin "Get rates" always wants a live quote). Note
-  // the cache key does NOT include baseUrl, so without force a rate cached while
-  // on the demo server would survive a switch to production for up to an hour.
+  // `force` skips the read (admin "Get rates" always wants a live quote). The
+  // key includes baseUrl, so a rate cached on the demo server never answers
+  // after a switch to production.
   if (!force) {
     const hit = rateCache.get(key)
     if (hit && Date.now() - hit.at < RATE_TTL) return hit.data
@@ -213,24 +216,11 @@ export function invalidatePndRateCache() { rateCache.clear() }
 
 // ── Quote builder for the checkout UI ────────────────────────────────────────
 
-export interface PndServiceOption {
-  id: string
-  provider: 'PICKNDROP'
-  name: string
-  type: 'STANDARD'
-  charge: number
-  charge_after_discount: number
-  discount: number
-  dropoff_eta: number   // seconds
-  distance: number
-  zone: string          // branch name (replaces old SAME/NEAR/etc tier label)
-  meta: { destinationBranch: string; surgePrice: number; basePrice: number }
-}
-
 // Resolves the destination branch from the customer's address (multi-atom
 // match against each branch's area[] tokens — highest overlap wins), then
-// asks PnD for the live delivery rate. Falls back to a hand-tuned matrix if
-// the API call fails so checkout never breaks.
+// asks PnD for the live delivery rate. Falls back to the hand-tuned table when
+// no branch matches or the API call fails, so checkout never breaks; that
+// option is marked `estimated: true` and the reason is returned in `error`.
 //
 // `opts.destinationAtoms` — list of customer address fragments (province,
 //    district, municipality, ward, street, tole, landmark). Used for branch
@@ -250,19 +240,13 @@ export async function calculatePndRates(
     destinationBranchOverride?: string
     force?: boolean
   },
-): Promise<PndServiceOption[]> {
-  let branchName = ''
-  let charge     = 0
-  let basePrice  = 0
-  let surge      = 0
-  let zoneLabel  = ''
-
-  let branchAreas: string[] = []
+): Promise<{ options: PndServiceOption[]; error?: string }> {
+  let branch: PndBranch | null = null
+  let error: string
 
   try {
     const cfg    = await getPicknDropConfig()
     const isTest = /app-t\.pickndropnepal\.com/i.test(cfg.baseUrl)
-    let branch: PndBranch | null = null
 
     if (opts?.destinationBranchOverride) {
       const all = await getBranches()
@@ -280,11 +264,11 @@ export async function calculatePndRates(
 
     if (!branch) branch = await resolveBranchForArea(toCity)
 
-    if (branch) {
-      branchName  = branch.branch_name
-      branchAreas = branch.area ?? []
+    if (!branch) {
+      error = `no branch covers "${toCity}"`
+    } else {
       const rate = await getDeliveryRate({
-        destinationBranch: branchName,
+        destinationBranch: branch.branch_name,
         cityArea:  opts?.cityArea ?? toCity,
         location:  opts?.location,
         weightKg:  opts?.weightKg,
@@ -302,81 +286,19 @@ export async function calculatePndRates(
       // Customer pays the BASE rate only; Pick & Drop's peak surge is absorbed by
       // the store. surge is still reported in meta + logs for visibility, and the
       // admin can override the final charge per order.
-      charge    = base
-      basePrice = base
-      surge     = liveSurge
-      zoneLabel = branchName
+      if (base) {
+        // ETA bands come from the branch name, its area[] list and the typed
+        // city: real branch names don't always contain the city ("Capital").
+        return { options: [livePndOption({ branchName: branch.branch_name, branchAreas: branch.area ?? [], toCity, charge: base, surge: liveSurge })] }
+      }
+      error = `no price in the rate answer for branch "${branch.branch_name}"`
     }
-  } catch {
-    // fall through to fallback below
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e)
   }
 
-  // Fallback: hand-tuned matrix when API/branch lookup fails
-  if (!charge) {
-    const fb = fallbackRate(toCity)
-    charge     = fb.charge
-    basePrice  = fb.charge
-    zoneLabel  = fb.zone
-    branchName = fb.branchHint
-  }
-
-  // ETA bands (seconds) — PnD doesn't return ETA from rate endpoint; we infer
-  // from branch (KTM Valley = same-day, Terai/Mid = 1-2d, Far = 3d).
-  // Real PnD branch names don't always contain the city (e.g. "Capital" covers
-  // Kathmandu via its area[] list), so we feed both name and areas + the
-  // customer's typed city into the matcher.
-  const eta = etaFor(zoneLabel, branchAreas, toCity)
-
-  return [{
-    id: `pnd-standard-${norm(zoneLabel)}`,
-    provider: 'PICKNDROP',
-    name: 'Pick & Drop',
-    type: 'STANDARD',
-    charge,
-    charge_after_discount: charge,
-    discount: 0,
-    dropoff_eta: eta,
-    distance: 0,
-    zone: zoneLabel,
-    meta: { destinationBranch: branchName, surgePrice: surge, basePrice },
-  }]
-}
-
-// ── Fallback pricing (used only when live API unavailable) ────────────────────
-// Hand-tuned tiers verified against owner-provided lane prices. Kept as a
-// safety net so checkout works in dev without credentials.
-
-type Zone = 'SAME' | 'NEAR' | 'TERAI' | 'MID' | 'FAR'
-const STANDARD_RATE: Record<Zone, number> = { SAME: 100, NEAR: 150, TERAI: 170, MID: 200, FAR: 250 }
-const ETA_SECS:      Record<Zone, number> = { SAME: 28800, NEAR: 86400, TERAI: 172800, MID: 172800, FAR: 259200 }
-
-const TERAI_HINT = new Set([
-  'morang','biratnagar','sunsari','itahari','dharan','inaruwa','jhapa','birtamod','damak','mechinagar',
-  'parsa','birgunj','bara','kalaiya','rupandehi','bhairahawa','siddharthanagar','butwal',
-])
-const KTM_VALLEY = new Set(['kathmandu','lalitpur','bhaktapur'])
-const MID_HINT   = new Set(['pokhara','kaski','chitwan','bharatpur'])
-
-function fallbackRate(toCity: string): { charge: number; zone: string; branchHint: string } {
-  const c = toCity.toLowerCase().replace(/\s+/g, '')
-  let zone: Zone = 'FAR'
-  let hint = 'KATHMANDU VALLEY'
-  if (KTM_VALLEY.has(c))      { zone = 'SAME';  hint = 'KATHMANDU VALLEY' }
-  else if (TERAI_HINT.has(c)) { zone = 'TERAI'; hint = 'BIRATNAGAR' }
-  else if (MID_HINT.has(c))   { zone = 'MID';   hint = 'POKHARA' }
-  return { charge: STANDARD_RATE[zone], zone, branchHint: hint }
-}
-
-function etaFor(branchOrZone: string, branchAreas: string[] = [], cityArea = ''): number {
-  // Combine every signal we have about the destination — branch name plus its
-  // coverage area list plus the customer's typed city — so a branch named
-  // "Capital" with area ["Kathmandu", "Lalitpur"] still resolves to SAME.
-  const haystack = [branchOrZone, ...branchAreas, cityArea].join(' ').toLowerCase()
-  const compact  = haystack.replace(/\s+/g, '')
-  if (/kathmandu|lalitpur|bhaktapur|kavre|sindhupalchok|nuwakot|kirtipur|gokarneshwar|budhanilkantha/.test(haystack)) return ETA_SECS.SAME
-  if (/pokhara|chitwan|kaski|bharatpur/.test(haystack))                                                                return ETA_SECS.MID
-  for (const t of TERAI_HINT) if (compact.includes(t))                                                                 return ETA_SECS.TERAI
-  return ETA_SECS.FAR
+  console.warn('[pnd] rate fallback', { toCity, error })
+  return { options: [fallbackPndOption(toCity, branch?.area ?? [])], error }
 }
 
 // ── Order creation ────────────────────────────────────────────────────────────

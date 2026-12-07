@@ -14,6 +14,12 @@ export interface Destination {
   inValley: boolean
   pnd?: { branch: string; area?: string }
   hsn?: { cityId: number; cityName: string }
+  /**
+   * The old dropdown form's other fragments, sent by /api/shipping/coverage so
+   * Pick & Drop matches the branch and fills location/city_area exactly as before.
+   * When absent, Pick & Drop matches on the pieces of `text`.
+   */
+  parts?: { province?: string; ward?: string; street?: string; tole?: string; landmark?: string }
 }
 
 export interface Parcel {

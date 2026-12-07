@@ -1,19 +1,13 @@
 import { NextRequest } from 'next/server'
-import { estimateDelivery } from '@/lib/pathao'
-import { calculatePndRates, type PndServiceOption } from '@/lib/pickndrop'
+import { providers, quoteAllWith } from '@/lib/delivery/registry'
+import { buildParcel } from '@/lib/delivery/parcel'
+import { toEstimateOption } from '@/lib/delivery/legacy-shapes'
+import type { DeliveryProvider, Destination } from '@/lib/delivery/types'
+import { isKtmValley } from '@/lib/delivery-zone'
 
-export interface UnifiedShippingOption {
-  id: string
-  provider: 'PATHAO' | 'PICKNDROP'
-  providerLabel: string
-  name: string
-  charge: number
-  charge_after_discount: number
-  discount: number
-  dropoff_eta: number
-  distance: number
-  meta?: Record<string, unknown>   // pathao sid, pnd zone, etc.
-}
+// The answer's shape is unchanged (the Flutter apps read it); it is built from
+// the delivery registry's options. Hello Service is never offered here.
+export type { UnifiedShippingOption } from '@/lib/delivery/legacy-shapes'
 
 const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   Kathmandu:  { lat: 27.7172, lng: 85.3240 },
@@ -29,59 +23,23 @@ export async function POST(req: NextRequest) {
   const { address, city, subtotal, isCodActive } = await req.json()
 
   const coords = CITY_COORDS[city] ?? CITY_COORDS.Kathmandu
-  const originCity = 'Kathmandu' // store pickup location
+  const value  = typeof subtotal === 'number' ? subtotal : Number(subtotal) || 0
 
-  // Fetch Pathao + Pick & Drop in parallel
-  const [pathaoResult, pndOptions] = await Promise.allSettled([
-    estimateDelivery({
-      receiverLat:     coords.lat,
-      receiverLng:     coords.lng,
-      receiverAddress: `${address}, ${city}`,
-      totalValue:      subtotal,
-      isCodActive,
-    }),
-    calculatePndRates(originCity, city),
-  ])
-
-  const options: UnifiedShippingOption[] = []
-
-  // Pathao options
-  if (pathaoResult.status === 'fulfilled') {
-    const data = pathaoResult.value?.data
-    const sid  = data?.sid ?? null
-    for (const opt of (data?.service_options ?? [])) {
-      options.push({
-        id:                   `pathao-${opt.id}`,
-        provider:             'PATHAO',
-        providerLabel:        'Pathao',
-        name:                 opt.name,
-        charge:               opt.charge,
-        charge_after_discount: opt.charge_after_discount,
-        discount:             opt.discount,
-        dropoff_eta:          opt.dropoff_eta,
-        distance:             opt.distance,
-        meta:                 { sid, serviceOptionId: opt.id },
-      })
-    }
+  const dest: Destination = {
+    text: `${address}, ${city}`,
+    lat: coords.lat, lng: coords.lng,
+    district: typeof city === 'string' ? city : undefined,
+    inValley: isKtmValley(city),
+    parts: {},   // no address fragments: Pick & Drop finds the branch from the city alone, as before
   }
+  const parcel = buildParcel({ subtotal: value, codAmount: isCodActive === false ? 0 : value })
 
-  // Pick & Drop options
-  if (pndOptions.status === 'fulfilled') {
-    for (const opt of (pndOptions.value as PndServiceOption[])) {
-      options.push({
-        id:                   opt.id,
-        provider:             'PICKNDROP',
-        providerLabel:        'Pick & Drop',
-        name:                 opt.name,
-        charge:               opt.charge,
-        charge_after_discount: opt.charge_after_discount,
-        discount:             opt.discount,
-        dropoff_eta:          opt.dropoff_eta,
-        distance:             opt.distance,
-        meta:                 { zone: opt.zone, type: opt.type },
-      })
-    }
-  }
+  // This route has always quoted Pick & Drop without checking whether it is
+  // switched on (Pathao refuses by itself when it is off).
+  const list: DeliveryProvider[] = providers.map(p => (p.key === 'PICKNDROP' ? { ...p, isActive: async () => true } : p))
+  const quoted = await quoteAllWith(list, dest, parcel, { exclude: ['HELLOSERVICE'] })
+
+  const options = quoted.options.map(toEstimateOption)
 
   // Sort by price
   options.sort((a, b) => a.charge_after_discount - b.charge_after_discount)

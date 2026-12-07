@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { estimateDelivery, createParcel } from '@/lib/pathao'
-import { calculatePndRates, createPndOrder, cancelPndOrder, resolveBranchForAddress, addressAtoms, cityToDistrict } from '@/lib/pickndrop'
+import { calculatePndRates, legacyPndOption, createPndOrder, cancelPndOrder, resolveBranchForAddress, addressAtoms, cityToDistrict } from '@/lib/pickndrop'
 import { getPicknDropConfig } from '@/lib/logistics-config'
 import { aggregateOrderPackage } from '@/lib/order-package'
 import { notifyDeliveryDispatched } from '@/lib/notify-delivery-dispatched'
@@ -38,12 +38,12 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       // (admin override); `fresh=1` bypasses the 1h rate cache.
       const branchOverride = req.nextUrl.searchParams.get('branch')?.trim() || undefined
       const fresh          = req.nextUrl.searchParams.get('fresh') === '1'
-      const options = await calculatePndRates('Kathmandu', cityToDistrict(order.city), {
+      const { options } = await calculatePndRates('Kathmandu', cityToDistrict(order.city), {
         destinationAtoms:          addressAtoms(order.address, order.city),
         destinationBranchOverride: branchOverride,
         force:                     fresh,
       })
-      return Response.json({ provider: 'PICKNDROP', options, pickupBranch: cfg.pickupBranch })
+      return Response.json({ provider: 'PICKNDROP', options: options.map(legacyPndOption), pickupBranch: cfg.pickupBranch })
     }
 
     // Pathao Nepal: use Kathmandu receiver coordinates as default fallback.
