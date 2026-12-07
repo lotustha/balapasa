@@ -4,7 +4,7 @@
  *
  *   node scripts/vendor/fake-courier.mjs                               (in another terminal)
  *   npx next dev --webpack                                              (in another terminal)
- *   node scripts/vendor/checkout-characterization.mjs --base http://localhost:3000 --out <file> [--like <before>] [--life | --delivery | --helloservice] [--port 4599]
+ *   node scripts/vendor/checkout-characterization.mjs --base http://localhost:3000 --out <file> [--like <before>] [--life | --delivery | --helloservice | --quote] [--port 4599]
  *   node scripts/vendor/checkout-characterization.mjs --compare <before> <after>
  *
  * --out records the checkout scenarios (or, with --life, the life of a house order) to <file>.
@@ -19,6 +19,12 @@
  * repoints the platform's Hello Service row (FAKE keys, a webhook secret made for the run, the
  * fake's address) and deletes or restores it at the end; the cron step needs CRON_SECRET in
  * .env.local and is left out when other house orders are due for a re-check.
+ * --quote records /api/shipping/quote for a valley address, an address outside the valley, an
+ * address that matches nothing, a valley address while Pick & Drop's rate call answers 500
+ * (the fake's /_pnd-fail), a bad mobile number and an unknown product. It sets up the Hello
+ * Service row as --helloservice does (with the default rates 75 and 150) and adds the fake's two
+ * cities to hsn_cities (FAKE-KALANKI 9001 in the valley, FAKE-POKHARA 9002 outside), deleted at
+ * the end. Each token is recorded as its payload without the expiry, which changes every run.
  * --like reuses the products of an earlier record, so two runs buy the same things.
  * --compare prints every difference and exits 1 when there is one ("info:" lines are not).
  *
@@ -76,11 +82,12 @@ const LIKE = arg('--like')
 const LIFE = argv.includes('--life')
 const DELIVERY = argv.includes('--delivery')
 const HSN = argv.includes('--helloservice')
+const QUOTE = argv.includes('--quote')
 const PORT = Number(arg('--port') ?? 4599)
 const FAKE = `http://127.0.0.1:${PORT}`
 
 assertLocalOnly('the checkout characterization')
-if (!OUT) { console.error('usage: --base <url> --out <file> [--like <before>] [--life | --delivery | --helloservice]'); process.exit(2) }
+if (!OUT) { console.error('usage: --base <url> --out <file> [--like <before>] [--life | --delivery | --helloservice | --quote]'); process.exit(2) }
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) { console.error('refusing: --base must be a local server'); process.exit(2) }
 const CAPTURE = (process.env.EMAIL_CAPTURE_DIR ?? '').trim()
 if (!CAPTURE || !existsSync(CAPTURE) || !statSync(CAPTURE).isDirectory()) {
@@ -159,6 +166,7 @@ async function putBack(s) {
   }
   await restoreParked(db)
   if (s.hsnRowMade) await db.query(`DELETE FROM logistics_settings WHERE provider = 'HELLOSERVICE'`)
+  if (s.hsnCitiesMade?.length) await db.query('DELETE FROM hsn_cities WHERE id = ANY($1::int[])', [s.hsnCitiesMade])
   if (s.logistics) {
     const cols = (await q(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'logistics_settings' AND column_name <> 'id'`))
       .map(r => `"${r.column_name}"`).join(', ')
@@ -246,7 +254,7 @@ const fakeRequests = async () => (await (await fetch(`${FAKE}/_requests`)).json(
 const clearFake = () => fetch(`${FAKE}/_requests`, { method: 'DELETE' })
 
 // ── The record ──────────────────────────────────────────────────────────────
-const record = { kind: DELIVERY ? 'delivery' : HSN ? 'helloservice' : LIFE ? 'life' : 'checkout', products: null, known: {}, scenarios: [] }
+const record = { kind: DELIVERY ? 'delivery' : HSN ? 'helloservice' : QUOTE ? 'quote' : LIFE ? 'life' : 'checkout', products: null, known: {}, scenarios: [] }
 const know = (value, label) => { if (value && !(value in record.known)) record.known[value] = label }
 let orderCount = 0
 const knowOrder = row => {
@@ -374,10 +382,11 @@ await saveNote()
 // type, and a webhook secret made for this run (an existing row is restored from the note, a
 // row made here is deleted). Its base URL is set to the fake below with the others.
 let hsnSecret = null
-if (HSN) {
+if (HSN || QUOTE) {
   hsnSecret = randomBytes(32).toString('hex')
   know(hsnSecret, 'hsn-webhook-secret')
-  const extra = JSON.stringify({ shopId: 9100, parcelTypeId: 1, serviceType: 1 })
+  // --quote prices Hello Service, so it pins the rates to the defaults.
+  const extra = JSON.stringify({ shopId: 9100, parcelTypeId: 1, serviceType: 1, ...(QUOTE ? { valleyRate: 75, outsideRate: 150 } : {}) })
   if (state.logistics.some(r => r.provider === 'HELLOSERVICE')) {
     await db.query(`UPDATE logistics_settings SET is_active = true, api_key = 'FAKE-CHARTEST-KEY', api_secret = 'FAKE-CHARTEST-SECRET', webhook_secret = $1,
                     extra = COALESCE(extra, '{}'::jsonb) || $2::jsonb, updated_at = now() WHERE provider = 'HELLOSERVICE'`, [hsnSecret, extra])
@@ -386,6 +395,23 @@ if (HSN) {
     await saveNote()
     await db.query(`INSERT INTO logistics_settings (id, provider, is_active, is_mock, api_key, api_secret, webhook_secret, extra, base_url, updated_at)
                     VALUES ($1, 'HELLOSERVICE', true, false, 'FAKE-CHARTEST-KEY', 'FAKE-CHARTEST-SECRET', $2, $3::jsonb, $4, now())`, [randomUUID(), hsnSecret, extra, FAKE])
+  }
+}
+
+// --quote: the fake's two Hello Service cities, made here and deleted at the end. Added before the
+// wait below, so the app's 60 second city cache cannot hold a list without them.
+const FAKE_CITIES = [
+  { id: 9001, name: 'FAKE-KALANKI', nearby: 'FAKE CHOWK, FAKE BUSPARK', inValley: true },
+  { id: 9002, name: 'FAKE-POKHARA', nearby: null, inValley: false },
+]
+if (QUOTE) {
+  const taken = await q('SELECT id FROM hsn_cities WHERE id = ANY($1::int[])', [FAKE_CITIES.map(c => c.id)])
+  if (taken.length) { console.error(`refusing: hsn_cities already has ${taken.map(r => r.id).join(', ')}, which this run did not make`); await finish(2) }
+  state.hsnCitiesMade = FAKE_CITIES.map(c => c.id)
+  await saveNote()
+  for (const c of FAKE_CITIES) {
+    await db.query(`INSERT INTO hsn_cities (id, name, nearby_locations, in_valley, in_valley_manual, is_active, synced_at) VALUES ($1, $2, $3, $4, false, true, now())`,
+      [c.id, c.name, c.nearby, c.inValley])
   }
 }
 
@@ -448,7 +474,8 @@ if (LIFE) {
   await warm('POST', '/api/webhooks/pickndrop', { body: {} })
   await warm('GET', '/api/payment/verify')
 }
-if (DELIVERY) {
+if (QUOTE) await warm('POST', '/api/shipping/quote', { body: {} })
+if (DELIVERY || QUOTE) {
   // The warm-up requests filled the app's rate and token caches: empty them, so that every step
   // starts from the same place and a record does not depend on what was asked before it.
   await db.query('DELETE FROM pathao_tokens WHERE NOT (id = ANY($1::text[]))', [state.tokens])
@@ -733,6 +760,39 @@ async function helloService() {
   }
 }
 
+// ── The quote endpoint: valley, outside, nothing matched, Pick & Drop down ──────
+/** A token as its payload without the expiry (which changes every run), and whether it is signed. */
+function openToken(token) {
+  const [body, sig] = typeof token === 'string' ? token.split('.') : []
+  if (!body || !sig) return { signed: false }
+  const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
+  delete payload.exp
+  return { signed: true, payload }
+}
+
+async function quote() {
+  const items = [{ productId: P3, quantity: 1 }]
+  const ask = (name, body) => step(name, [], async () => {
+    const r = await call('POST', '/api/shipping/quote', { body: { phone: '9800000005', name: buyer.name, items, ...body } })
+    if (Array.isArray(r.json?.options)) r.json.options = r.json.options.map(o => ({ ...o, token: openToken(o.token) }))
+    return r
+  })
+  await ask('quote 1: a valley address', { address: 'Fake Kalanki, Kathmandu' })
+  await ask('quote 2: an address outside the valley', { address: 'Fake Pokhara, Lakeside, Kaski' })
+  await ask('quote 3: an address that matches nothing', { address: 'ghar ko najik' })
+  // Pick & Drop's rate call answers 500; the rate cached by step 1 is emptied first.
+  await bustCourierCaches()
+  const down = await fetch(`${FAKE}/_pnd-fail`, { method: 'POST' })
+  if (!down.ok) throw new Error(`the fake courier does not take /_pnd-fail (${down.status}): restart it from this checkout`)
+  try {
+    await ask('quote 4: Pick & Drop down, a valley address', { address: 'Fake Kalanki, Kathmandu' })
+  } finally {
+    await fetch(`${FAKE}/_pnd-fail`, { method: 'DELETE' }).catch(() => {})
+  }
+  await ask('quote 5: a mobile number that is not one', { phone: '12345', address: 'Fake Kalanki, Kathmandu' })
+  await ask('quote 6: an unknown product', { address: 'Fake Kalanki, Kathmandu', items: [{ productId: 'chartest-none', quantity: 1 }] })
+}
+
 /** Turns both courier rows on or off through the settings route, which also empties the app's caches. */
 async function setActive(on) {
   if (!(await pointedAtFake())) throw new Error('the courier rows do not point at the fake courier')
@@ -748,6 +808,7 @@ let code = 0
 try {
   if (DELIVERY) await delivery()
   else if (HSN) await helloService()
+  else if (QUOTE) await quote()
   else if (LIFE) await life()
   else await checkout()
   const missing = missingMails(record)

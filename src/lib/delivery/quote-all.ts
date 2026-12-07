@@ -27,6 +27,9 @@ export async function quoteAllWith(
   opts: QuoteAllOptions = {},
 ): Promise<{ options: DeliveryOption[]; errors: string[] }> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_QUOTE_TIMEOUT_MS
+  // Each partner says whether it is on for the parcel's shop: a vendor shop with its own active
+  // account is quoted even while the house account is off.
+  const ctx = { shopId: parcel.shopId ?? null }
   const chosen = providers.filter(p =>
     (!opts.only || opts.only.includes(p.key)) && !(opts.exclude && opts.exclude.includes(p.key)),
   )
@@ -35,7 +38,7 @@ export async function quoteAllWith(
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const run = (async () => {
-        if (!(await p.isActive())) return { options: [] as DeliveryOption[], error: undefined as string | undefined }
+        if (!(await p.isActive(ctx))) return { options: [] as DeliveryOption[], error: undefined as string | undefined }
         return p.quote(dest, parcel)
       })()
       run.catch(() => {}) // a late rejection after the timeout must not go unhandled

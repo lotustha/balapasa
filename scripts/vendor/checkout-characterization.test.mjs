@@ -281,3 +281,85 @@ test('the delivery record holds no credential and no real address', () => {
   assert.doesNotMatch(text, /http:\/\/(?!127\.0\.0\.1)/)
   assert.deepEqual(compareRecords(BEFORE, BEFORE), [])
 })
+
+// /api/shipping/quote on the fake courier (node scripts/vendor/checkout-characterization.mjs --quote ...).
+// Express is left out of the partner lists: whether it is offered depends on the time of the run.
+const QUOTE = JSON.parse(readFileSync(new URL('./records/quote.json', import.meta.url), 'utf8'))
+const quoteStep = prefix => {
+  const s = QUOTE.scenarios.find(x => x.name.startsWith(prefix))
+  assert.ok(s, `no scenario starts with "${prefix}"`)
+  return s
+}
+const partnerOptions = s => s.answer.options.filter(o => o.meta?.express !== true)
+
+test('quote: a valley address gets all three partners, cheapest first, each with a signed token for its own option', () => {
+  const s = quoteStep('quote 1:')
+  assert.equal(s.status, 200)
+  assert.deepEqual(s.keys, ['errors', 'needsArea', 'options', 'resolved'])
+  const opts = partnerOptions(s)
+  assert.deepEqual(opts.map(o => `${o.provider}:${o.charge}`), ['HELLOSERVICE:75', 'PICKNDROP:135', 'PATHAO:160', 'PATHAO:210'])
+  for (let i = 1; i < opts.length; i++) assert.ok(opts[i - 1].finalCharge <= opts[i].finalCharge)
+  assert.deepEqual(s.answer.resolved.hsn, { cityId: 9001, cityName: 'FAKE-KALANKI' })
+  assert.deepEqual(s.answer.resolved.pnd, { branch: 'FAKE VALLEY HUB' })
+  assert.equal(s.answer.resolved.inValley, true)
+  assert.deepEqual(s.answer.needsArea, [])
+  assert.deepEqual(s.answer.errors, [])
+  for (const o of s.answer.options) {
+    assert.equal(o.token.signed, true)
+    const p = o.token.payload
+    assert.deepEqual([p.provider, p.name, p.charge, p.finalCharge], [o.provider, o.name, o.charge, o.finalCharge])
+    assert.deepEqual(p.dest, s.answer.resolved)
+    assert.equal(typeof p.itemsHash, 'string')
+  }
+  // The cart's own parcel is what Pick & Drop is asked to price, not the default 1 kg box.
+  const rate = s.courier.find(c => c.path.endsWith('get_delivery_rate'))
+  assert.equal(rate.body.destination_branch, 'FAKE VALLEY HUB')
+  assert.ok(rate.body.package_weight > 0 && rate.body.package_weight < 1)
+})
+
+test('quote: outside the valley, Pick & Drop and Hello Service at 150, no Pathao', () => {
+  const s = quoteStep('quote 2:')
+  assert.equal(s.status, 200)
+  assert.deepEqual(partnerOptions(s).map(o => `${o.provider}:${o.charge}`), ['PICKNDROP:135', 'HELLOSERVICE:150'])
+  assert.equal(s.answer.resolved.inValley, false)
+  assert.deepEqual(s.answer.resolved.pnd, { branch: 'FAKE LAKESIDE' })
+  assert.ok(!s.courier.some(c => c.path.includes('ondemand')), 'Pathao is not asked outside the valley')
+})
+
+test('quote: an address that matches nothing gets no partner option, only the courier fallback, and asks no partner', () => {
+  const s = quoteStep('quote 3:')
+  assert.equal(s.status, 200)
+  assert.deepEqual(s.answer.options.map(o => `${o.provider}:${o.charge}`), ['COURIER:250'])
+  assert.equal(s.answer.options[0].token.signed, true)
+  assert.deepEqual(s.answer.needsArea, [])
+  assert.deepEqual(s.courier, [])
+})
+
+test('quote: Pick & Drop down still returns the others, with an errors entry', () => {
+  const s = quoteStep('quote 4:')
+  assert.equal(s.status, 200)
+  assert.equal(s.answer.errors.length, 1)
+  assert.match(s.answer.errors[0], /^Pick & Drop: PnD rate 500/)
+  const opts = partnerOptions(s)
+  assert.ok(opts.some(o => o.provider === 'HELLOSERVICE' && o.charge === 75))
+  assert.ok(opts.some(o => o.provider === 'PATHAO'))
+  // Pick & Drop's own fallback table, marked estimated.
+  assert.ok(opts.filter(o => o.provider === 'PICKNDROP').every(o => o.estimated === true))
+})
+
+test('quote: a bad mobile number and an unknown product are 400s that ask no partner', () => {
+  const phone = quoteStep('quote 5:')
+  assert.equal(phone.status, 400)
+  assert.deepEqual(phone.answer, { error: 'Enter a 10-digit mobile number starting 98 or 97' })
+  const unknown = quoteStep('quote 6:')
+  assert.equal(unknown.status, 400)
+  assert.deepEqual(unknown.keys, ['error'])
+  for (const s of [phone, unknown]) assert.deepEqual(s.courier, [])
+})
+
+test('the quote record holds no credential and no real address', () => {
+  const text = JSON.stringify(QUOTE)
+  assert.doesNotMatch(text, /dev_[0-9a-f]{12}/)
+  assert.doesNotMatch(text, /https?:\/\/(?!127\.0\.0\.1)/)
+  assert.deepEqual(compareRecords(QUOTE, QUOTE), [])
+})

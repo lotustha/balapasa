@@ -1,0 +1,838 @@
+{
+  "kind": "quote",
+  "products": [
+    "s9h49ngopjp7mcd01vd8yf7q",
+    "uazxwldij1rlc7hxh4jqh9n5",
+    "b3ithhxkqiidhlnl383z07lu"
+  ],
+  "scenarios": [
+    {
+      "answer": {
+        "errors": [],
+        "needsArea": [],
+        "options": [
+          {
+            "charge": 75,
+            "estimated": false,
+            "eta": "2-4 days",
+            "finalCharge": 75,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "cityId": 9001
+            },
+            "name": "Hello Service",
+            "provider": "HELLOSERVICE",
+            "providerLabel": "Hello Service",
+            "token": {
+              "payload": {
+                "charge": 75,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 75,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Hello Service",
+                "optionId": "HELLOSERVICE:door",
+                "provider": "HELLOSERVICE"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 135,
+            "estimated": false,
+            "eta": "Same day",
+            "finalCharge": 135,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "basePrice": 135,
+              "branch": "FAKE VALLEY HUB",
+              "chargeBeforeDiscount": 135,
+              "discount": 0,
+              "distance": 0,
+              "dropoffEta": 28800,
+              "surgePrice": 0,
+              "type": "STANDARD",
+              "zone": "FAKE VALLEY HUB"
+            },
+            "name": "Pick & Drop",
+            "provider": "PICKNDROP",
+            "providerLabel": "Pick & Drop",
+            "token": {
+              "payload": {
+                "charge": 135,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 135,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Pick & Drop",
+                "optionId": "pnd-standard-fakevalleyhub",
+                "provider": "PICKNDROP"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 160,
+            "estimated": false,
+            "eta": "4 hours",
+            "finalCharge": 160,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "chargeAfterDiscount": 160,
+              "discount": 0,
+              "distance": 5400,
+              "dropoffEta": 14400,
+              "pickupEta": 3600,
+              "serviceOptionId": 2,
+              "sid": "<secret>"
+            },
+            "name": "Same Day Delivery",
+            "provider": "PATHAO",
+            "providerLabel": "Pathao",
+            "token": {
+              "payload": {
+                "charge": 160,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 160,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Same Day Delivery",
+                "optionId": "pathao-2",
+                "provider": "PATHAO"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 210,
+            "estimated": false,
+            "eta": "2 hours",
+            "finalCharge": 210,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "chargeAfterDiscount": 210,
+              "discount": 0,
+              "distance": 5400,
+              "dropoffEta": 5400,
+              "pickupEta": 1800,
+              "serviceOptionId": 1,
+              "sid": "<secret>"
+            },
+            "name": "Instant Delivery",
+            "provider": "PATHAO",
+            "providerLabel": "Pathao",
+            "token": {
+              "payload": {
+                "charge": 210,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 210,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Instant Delivery",
+                "optionId": "pathao-1",
+                "provider": "PATHAO"
+              },
+              "signed": true
+            }
+          }
+        ],
+        "resolved": {
+          "district": "Kathmandu",
+          "hsn": {
+            "cityId": 9001,
+            "cityName": "FAKE-KALANKI"
+          },
+          "inValley": true,
+          "municipality": "Kathmandu",
+          "pnd": {
+            "branch": "FAKE VALLEY HUB"
+          },
+          "text": "Fake Kalanki, Kathmandu"
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "city_area": "Kathmandu",
+            "destination_branch": "FAKE VALLEY HUB",
+            "location": "Sitapaila",
+            "package_height": 3,
+            "package_length": 5,
+            "package_weight": 0.08,
+            "package_width": 5,
+            "pickup_branch": "Kathmandu Valley",
+            "size_uom": "cm",
+            "weight_uom": "kg"
+          },
+          "method": "POST",
+          "path": "/api/method/logi360.api.get_delivery_rate"
+        },
+        {
+          "body": {
+            "client_id": "<secret>",
+            "client_secret": "<secret>"
+          },
+          "method": "POST",
+          "path": "/api/v1/auth/generate-access-token"
+        },
+        {
+          "body": {
+            "city_id": 1,
+            "country_id": 1,
+            "external_store_id": "MROQI3O9",
+            "is_cod_active": true,
+            "is_creator_receiver": false,
+            "pickup": {
+              "address": "Concord Silvy Height, 73/A, Gulshan 1",
+              "address_notes": "",
+              "latitude": 23.784519208568934,
+              "longitude": 90.4169082847168,
+              "name": "Balapasa Store",
+              "phone_number": "01772793058",
+              "source": "USER_LOCATION",
+              "total_item_value": 499
+            },
+            "receiver": [
+              {
+                "address": "Fake Kalanki, Kathmandu",
+                "address_notes": "",
+                "delivery_notes": "",
+                "house": "",
+                "item_price": 499,
+                "latitude": 27.7172,
+                "longitude": 85.324,
+                "name": "Customer",
+                "parcel_type": 104,
+                "phone_number": "01800000000",
+                "road": "",
+                "source": "USER_LOCATION",
+                "total_item_value": 499
+              }
+            ],
+            "total_value": 499,
+            "will_pay": "receiver"
+          },
+          "method": "POST",
+          "path": "/api/v1/ondemand/parcels/estimation?lang=en"
+        }
+      ],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "errors",
+        "needsArea",
+        "options",
+        "resolved"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "quote 1: a valley address",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "errors": [],
+        "needsArea": [],
+        "options": [
+          {
+            "charge": 135,
+            "estimated": false,
+            "eta": "2 days",
+            "finalCharge": 135,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "basePrice": 135,
+              "branch": "FAKE LAKESIDE",
+              "chargeBeforeDiscount": 135,
+              "discount": 0,
+              "distance": 0,
+              "dropoffEta": 172800,
+              "surgePrice": 0,
+              "type": "STANDARD",
+              "zone": "FAKE LAKESIDE"
+            },
+            "name": "Pick & Drop",
+            "provider": "PICKNDROP",
+            "providerLabel": "Pick & Drop",
+            "token": {
+              "payload": {
+                "charge": 135,
+                "dest": {
+                  "district": "Kaski",
+                  "hsn": {
+                    "cityId": 9002,
+                    "cityName": "FAKE-POKHARA"
+                  },
+                  "inValley": false,
+                  "municipality": "Pokhara",
+                  "pnd": {
+                    "branch": "FAKE LAKESIDE"
+                  },
+                  "text": "Fake Pokhara, Lakeside, Kaski"
+                },
+                "finalCharge": 135,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Pick & Drop",
+                "optionId": "pnd-standard-fakelakeside",
+                "provider": "PICKNDROP"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 150,
+            "estimated": false,
+            "eta": "2-4 days",
+            "finalCharge": 150,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "cityId": 9002
+            },
+            "name": "Hello Service",
+            "provider": "HELLOSERVICE",
+            "providerLabel": "Hello Service",
+            "token": {
+              "payload": {
+                "charge": 150,
+                "dest": {
+                  "district": "Kaski",
+                  "hsn": {
+                    "cityId": 9002,
+                    "cityName": "FAKE-POKHARA"
+                  },
+                  "inValley": false,
+                  "municipality": "Pokhara",
+                  "pnd": {
+                    "branch": "FAKE LAKESIDE"
+                  },
+                  "text": "Fake Pokhara, Lakeside, Kaski"
+                },
+                "finalCharge": 150,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Hello Service",
+                "optionId": "HELLOSERVICE:door",
+                "provider": "HELLOSERVICE"
+              },
+              "signed": true
+            }
+          }
+        ],
+        "resolved": {
+          "district": "Kaski",
+          "hsn": {
+            "cityId": 9002,
+            "cityName": "FAKE-POKHARA"
+          },
+          "inValley": false,
+          "municipality": "Pokhara",
+          "pnd": {
+            "branch": "FAKE LAKESIDE"
+          },
+          "text": "Fake Pokhara, Lakeside, Kaski"
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "city_area": "Kaski",
+            "destination_branch": "FAKE LAKESIDE",
+            "location": "Sitapaila",
+            "package_height": 3,
+            "package_length": 5,
+            "package_weight": 0.08,
+            "package_width": 5,
+            "pickup_branch": "Kathmandu Valley",
+            "size_uom": "cm",
+            "weight_uom": "kg"
+          },
+          "method": "POST",
+          "path": "/api/method/logi360.api.get_delivery_rate"
+        }
+      ],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "errors",
+        "needsArea",
+        "options",
+        "resolved"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "quote 2: an address outside the valley",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "errors": [],
+        "needsArea": [],
+        "options": [
+          {
+            "charge": 250,
+            "estimated": false,
+            "eta": "3-5 days",
+            "finalCharge": 250,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "note": "Estimated 3–5 business days"
+            },
+            "name": "Standard Courier Delivery",
+            "provider": "COURIER",
+            "providerLabel": "Standard Courier",
+            "token": {
+              "payload": {
+                "charge": 250,
+                "dest": {
+                  "inValley": false,
+                  "text": "ghar ko najik"
+                },
+                "finalCharge": 250,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Standard Courier Delivery",
+                "optionId": "fallback-courier",
+                "provider": "COURIER"
+              },
+              "signed": true
+            }
+          }
+        ],
+        "resolved": {
+          "inValley": false,
+          "text": "ghar ko najik"
+        }
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "errors",
+        "needsArea",
+        "options",
+        "resolved"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "quote 3: an address that matches nothing",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "errors": [
+          "Pick & Drop: PnD rate 500: {\"exc_type\":\"FakeServerError\",\"message\":\"Fake Pick & Drop is down\"}"
+        ],
+        "needsArea": [],
+        "options": [
+          {
+            "charge": 75,
+            "estimated": false,
+            "eta": "2-4 days",
+            "finalCharge": 75,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "cityId": 9001
+            },
+            "name": "Hello Service",
+            "provider": "HELLOSERVICE",
+            "providerLabel": "Hello Service",
+            "token": {
+              "payload": {
+                "charge": 75,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 75,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Hello Service",
+                "optionId": "HELLOSERVICE:door",
+                "provider": "HELLOSERVICE"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 100,
+            "estimated": true,
+            "eta": "Same day",
+            "finalCharge": 100,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "basePrice": 100,
+              "branch": "KATHMANDU VALLEY",
+              "chargeBeforeDiscount": 100,
+              "discount": 0,
+              "distance": 0,
+              "dropoffEta": 28800,
+              "surgePrice": 0,
+              "type": "STANDARD",
+              "zone": "SAME"
+            },
+            "name": "Pick & Drop",
+            "provider": "PICKNDROP",
+            "providerLabel": "Pick & Drop",
+            "token": {
+              "payload": {
+                "charge": 100,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 100,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Pick & Drop",
+                "optionId": "pnd-standard-same",
+                "provider": "PICKNDROP"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 160,
+            "estimated": false,
+            "eta": "4 hours",
+            "finalCharge": 160,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "chargeAfterDiscount": 160,
+              "discount": 0,
+              "distance": 5400,
+              "dropoffEta": 14400,
+              "pickupEta": 3600,
+              "serviceOptionId": 2,
+              "sid": "<secret>"
+            },
+            "name": "Same Day Delivery",
+            "provider": "PATHAO",
+            "providerLabel": "Pathao",
+            "token": {
+              "payload": {
+                "charge": 160,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 160,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Same Day Delivery",
+                "optionId": "pathao-2",
+                "provider": "PATHAO"
+              },
+              "signed": true
+            }
+          },
+          {
+            "charge": 210,
+            "estimated": false,
+            "eta": "2 hours",
+            "finalCharge": 210,
+            "free": false,
+            "freeReason": null,
+            "id": "<id>",
+            "meta": {
+              "chargeAfterDiscount": 210,
+              "discount": 0,
+              "distance": 5400,
+              "dropoffEta": 5400,
+              "pickupEta": 1800,
+              "serviceOptionId": 1,
+              "sid": "<secret>"
+            },
+            "name": "Instant Delivery",
+            "provider": "PATHAO",
+            "providerLabel": "Pathao",
+            "token": {
+              "payload": {
+                "charge": 210,
+                "dest": {
+                  "district": "Kathmandu",
+                  "hsn": {
+                    "cityId": 9001,
+                    "cityName": "FAKE-KALANKI"
+                  },
+                  "inValley": true,
+                  "municipality": "Kathmandu",
+                  "pnd": {
+                    "branch": "FAKE VALLEY HUB"
+                  },
+                  "text": "Fake Kalanki, Kathmandu"
+                },
+                "finalCharge": 210,
+                "itemsHash": "5KdcyAfCdk7KSHy9LK4-pZLVwNHPqe9s9pv5CjmuayQ",
+                "name": "Instant Delivery",
+                "optionId": "pathao-1",
+                "provider": "PATHAO"
+              },
+              "signed": true
+            }
+          }
+        ],
+        "resolved": {
+          "district": "Kathmandu",
+          "hsn": {
+            "cityId": 9001,
+            "cityName": "FAKE-KALANKI"
+          },
+          "inValley": true,
+          "municipality": "Kathmandu",
+          "pnd": {
+            "branch": "FAKE VALLEY HUB"
+          },
+          "text": "Fake Kalanki, Kathmandu"
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "city_area": "Kathmandu",
+            "destination_branch": "FAKE VALLEY HUB",
+            "location": "Sitapaila",
+            "package_height": 3,
+            "package_length": 5,
+            "package_weight": 0.08,
+            "package_width": 5,
+            "pickup_branch": "Kathmandu Valley",
+            "size_uom": "cm",
+            "weight_uom": "kg"
+          },
+          "method": "POST",
+          "path": "/api/method/logi360.api.get_delivery_rate"
+        },
+        {
+          "body": {
+            "client_id": "<secret>",
+            "client_secret": "<secret>"
+          },
+          "method": "POST",
+          "path": "/api/v1/auth/generate-access-token"
+        },
+        {
+          "body": {
+            "city_id": 1,
+            "country_id": 1,
+            "external_store_id": "MROQI3O9",
+            "is_cod_active": true,
+            "is_creator_receiver": false,
+            "pickup": {
+              "address": "Concord Silvy Height, 73/A, Gulshan 1",
+              "address_notes": "",
+              "latitude": 23.784519208568934,
+              "longitude": 90.4169082847168,
+              "name": "Balapasa Store",
+              "phone_number": "01772793058",
+              "source": "USER_LOCATION",
+              "total_item_value": 499
+            },
+            "receiver": [
+              {
+                "address": "Fake Kalanki, Kathmandu",
+                "address_notes": "",
+                "delivery_notes": "",
+                "house": "",
+                "item_price": 499,
+                "latitude": 27.7172,
+                "longitude": 85.324,
+                "name": "Customer",
+                "parcel_type": 104,
+                "phone_number": "01800000000",
+                "road": "",
+                "source": "USER_LOCATION",
+                "total_item_value": 499
+              }
+            ],
+            "total_value": 499,
+            "will_pay": "receiver"
+          },
+          "method": "POST",
+          "path": "/api/v1/ondemand/parcels/estimation?lang=en"
+        }
+      ],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "errors",
+        "needsArea",
+        "options",
+        "resolved"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "quote 4: Pick & Drop down, a valley address",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "error": "Enter a 10-digit mobile number starting 98 or 97"
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "error"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "quote 5: a mobile number that is not one",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 400,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "error": "An item in your cart is no longer available. Please remove it and try again."
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "error"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "quote 6: an unknown product",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 400,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    }
+  ]
+}

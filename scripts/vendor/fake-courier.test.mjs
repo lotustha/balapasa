@@ -115,6 +115,27 @@ test('Pick & Drop get_order_details answers in the documented shape, and a statu
   }
 })
 
+test('Pick & Drop is down through /_pnd-fail: only its rate call answers 500, until cleared', async () => {
+  const fake = await startFakeCourier({ port: 0 })
+  try {
+    const base = `http://127.0.0.1:${fake.port}`
+    const rate = () => fetch(`${base}/api/method/logi360.api.get_delivery_rate`, { method: 'POST', body: '{}' })
+    const branches = () => fetch(`${base}/api/method/logi360.api.get_branches`)
+    assert.equal((await rate()).status, 200)
+    assert.equal((await fetch(`${base}/_pnd-fail`, { method: 'POST' })).status, 200)
+    assert.equal((await rate()).status, 500)
+    assert.equal((await branches()).status, 200)
+    assert.equal((await fetch(`${base}/_pnd-fail`, { method: 'DELETE' })).status, 200)
+    const back = await rate()
+    assert.equal(back.status, 200)
+    assert.equal((await back.json()).message.data.delivery_amount, 135)
+    // The control calls are not courier requests.
+    assert.ok((await (await fetch(`${base}/_requests`)).json()).every(r => r.path.startsWith('/api/method/')))
+  } finally {
+    await fake.close()
+  }
+})
+
 test('the Pick & Drop pickup client: success, and a 4xx becomes the thrown error', async () => {
   const fake = await startFakeCourier({ port: 0 })
   try {

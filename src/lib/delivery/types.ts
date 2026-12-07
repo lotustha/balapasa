@@ -116,7 +116,8 @@ export interface ParcelLimits {
 export interface DeliveryProvider {
   key: ProviderKey
   label: string
-  isActive(): Promise<boolean>
+  /** Whether the partner is on for `ctx.shopId`'s account (null or absent = the house account). */
+  isActive(ctx?: { shopId: string | null }): Promise<boolean>
   /** The parcel limits for this partner, when it has any. */
   limits?(): Promise<ParcelLimits>
   quote(dest: Destination, parcel: Parcel): Promise<{ options: DeliveryOption[]; error?: string }>

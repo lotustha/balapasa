@@ -137,7 +137,8 @@ async function limits() {
 export const pickndropProvider: DeliveryProvider = {
   key: 'PICKNDROP',
   label: LABEL,
-  isActive: async () => (await getPicknDropConfig()).isActive,
+  // The shop's own account (a vendor shop never falls back to the house account).
+  isActive: async ctx => (await getPicknDropConfig(ctx?.shopId ?? null)).isActive,
   limits,
   quote,
   book,

@@ -15,6 +15,9 @@
  *   POST   /_pnd-status { "<order id>": "<status>" }   Pick & Drop's get_order_details answers that
  *                      dashboard word (data.status, and a last data.status_logs[] entry) for that id
  *   DELETE /_pnd-status back to the fixture's "Open"
+ *   POST   /_pnd-fail   Pick & Drop's get_delivery_rate answers 500 from now on (Pick & Drop is
+ *                      down; its branch list still answers)
+ *   DELETE /_pnd-fail   back to the fixture's rate
  *
  * get_order_details answers in the shape of docs/reference/pickndrop-api/get-order-details-*.md:
  * "Open" for any id, and for FAKE-PND-0002 a full record walked to "Delivered".
@@ -91,6 +94,7 @@ export function startFakeCourier({ port = 4599 } = {}) {
   const requests = []
   const hsnStatus = {}   // tracking id -> the status bulk-status answers instead of the fixture's
   const pndStatus = {}   // Pick & Drop order id -> the status get_order_details answers instead
+  let pndRateDown = false   // set through /_pnd-fail: Pick & Drop's rate call answers 500
   const server = createServer((req, res) => {
     const chunks = []
     req.on('data', c => chunks.push(c))
@@ -118,10 +122,13 @@ export function startFakeCourier({ port = 4599 } = {}) {
         Object.assign(pndStatus, set)
         return send(200, '{"ok":true}')
       }
+      if (path === '/_pnd-fail' && req.method === 'POST') { pndRateDown = true; return send(200, '{"ok":true}') }
+      if (path === '/_pnd-fail' && req.method === 'DELETE') { pndRateDown = false; return send(200, '{"ok":true}') }
       const body = parse(Buffer.concat(chunks).toString('utf8'))
       requests.push({ method: req.method, path, body })
       const name = fixtureFor(req.method, path, req.headers)
       if (!name) return send(404, JSON.stringify({ error: 'not in the fake courier' }))
+      if (name === 'pnd-rate' && pndRateDown) return send(500, JSON.stringify({ exc_type: 'FakeServerError', message: 'Fake Pick & Drop is down' }))
       // Hello Service's label is an HTML page; its fixture keeps the page in "html".
       // A pickup notice for the address "FAKE-BAD-ADDRESS" is refused with a 400, in the documented shape.
       if (name === 'pnd-pickup-notification' && body?.vendor_address === 'FAKE-BAD-ADDRESS') {

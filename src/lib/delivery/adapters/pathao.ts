@@ -137,6 +137,7 @@ async function limits() {
 export const pathaoProvider: DeliveryProvider = {
   key: 'PATHAO',
   label: LABEL,
+  // Pathao has only the house account, so the shop is not asked about.
   isActive: async () => (await getPathaoConfig()).isActive,
   limits,
   quote,

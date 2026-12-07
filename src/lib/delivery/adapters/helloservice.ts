@@ -75,8 +75,8 @@ async function fetchStatus(trackingIds: string[], ctx?: { shopId: string | null 
 export const helloserviceProvider: DeliveryProvider = {
   key: 'HELLOSERVICE',
   label: LABEL,
-  // The house account's switch. A vendor shop's own account is checked in quote and book.
-  isActive: async () => (await getHelloServiceConfig(null)).isActive,
+  // The shop's own account (a vendor shop never falls back to the house account).
+  isActive: async ctx => (await getHelloServiceConfig(ctx?.shopId ?? null)).isActive,
   quote,
   book,
   cancel,
