@@ -25,7 +25,8 @@ test('round trip: the payload comes back unchanged', () => {
 })
 
 test('without an exp the token lasts 30 minutes from now', () => {
-  const { exp: _omit, ...rest } = payload()
+  const rest = payload()
+  delete rest.exp
   const token = signQuote(rest, SECRET, NOW)
   const v = verifyQuote(token, SECRET, NOW)
   assert.equal(v.ok, true)
