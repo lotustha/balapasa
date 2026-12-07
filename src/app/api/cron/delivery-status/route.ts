@@ -6,6 +6,7 @@ import { getPndOrderDetails } from '@/lib/pickndrop'
 import { pndPolledCurrentStatus } from '@/lib/tracking-map'
 import { applyHsnStatus, applyPndPolledStatus } from '@/lib/delivery/apply-status'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
+import { pickPollBatch, pollOrder } from '@/lib/delivery/poll-rotation'
 
 // Reading headers/query forces dynamic anyway; cheap insurance against caching.
 export const dynamic = 'force-dynamic'
@@ -17,7 +18,12 @@ export const dynamic = 'force-dynamic'
 // ids a call, and the answer applied through the same code the webhook uses.
 //
 // Pick & Drop has no bulk call: get_order_details is asked one order at a time (at most PND_MAX
-// a run, the least recently updated first). Its `data.status` (or, when empty, the latest
+// a run). Turn order is pollOrder (src/lib/delivery/poll-rotation.ts): never asked first, then
+// the longest since asked (orders.carrier_polled_at, written before each ask with raw SQL so
+// updatedAt does not move), then the least recently updated. A parcel stuck on a word the
+// cron skips writes nothing else, so without that stamp it would sort first on every run and
+// starve the orders behind it. Hello Service orders are stamped per bulk batch the same way, so
+// the MAX_ORDERS window rotates too. Its `data.status` (or, when empty, the latest
 // `data.status_logs[]` entry) is read with mapPndPolledStatus, the dashboard words of
 // docs/reference/pickndrop-api/get-order-details-*.md and the live account, and applied through
 // applyCarrierStatus. A word not in that map is logged to the console and changes nothing.
@@ -43,6 +49,13 @@ function authorize(req: NextRequest): Response | null {
   return null
 }
 
+/** Records that the cron asked about these orders now. Raw SQL so updatedAt is left alone. */
+async function markPolled(ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  // any-order: ids are house orders from run()'s candidate query
+  await prisma.$executeRaw`UPDATE orders SET carrier_polled_at = ${new Date()} WHERE id = ANY(${ids}::text[])`
+}
+
 /** `house` is HOUSE_ORDER: only the platform's own orders are re-checked. */
 async function run(house: typeof HOUSE_ORDER) {
   // any-order: `house` is HOUSE_ORDER, passed in by both handlers
@@ -53,8 +66,8 @@ async function run(house: typeof HOUSE_ORDER) {
       status:            { in: ['CONFIRMED', 'PROCESSING', 'SHIPPED'] },
       shippingProvider:  { in: ['PICKNDROP', 'HELLOSERVICE'] },
     },
-    select:  { id: true, carrierTrackingId: true, shippingProvider: true },
-    orderBy: { updatedAt: 'asc' },
+    select:  { id: true, carrierTrackingId: true, shippingProvider: true, carrierPolledAt: true, updatedAt: true },
+    orderBy: [{ carrierPolledAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }],
     take:    MAX_ORDERS,
   })
   // any-order: only ids of the house orders found above
@@ -64,7 +77,7 @@ async function run(house: typeof HOUSE_ORDER) {
     distinct: ['orderId'],
   })
   const fresh = new Set(recent.map(r => r.orderId))
-  const due = candidates.filter(o => !fresh.has(o.id))
+  const due = pollOrder(candidates.filter(o => !fresh.has(o.id)))
   const hsn = due.filter(o => o.shippingProvider === 'HELLOSERVICE')
   const pnd = due.filter(o => o.shippingProvider === 'PICKNDROP')
 
@@ -82,6 +95,7 @@ async function run(house: typeof HOUSE_ORDER) {
     } else {
       for (let i = 0; i < hsn.length; i += BATCH) {
         const batch = hsn.slice(i, i + BATCH)
+        await markPolled(batch.map(o => o.id))
         let statuses: Record<string, string | null>
         try {
           statuses = await hsnBulkStatus(cfg, batch.map(o => o.carrierTrackingId as string))
@@ -112,8 +126,10 @@ async function run(house: typeof HOUSE_ORDER) {
     if (!cfg.isActive) {
       out.pickndrop.errors.push('the house Pick & Drop account is switched off')
     } else {
-      for (const o of pnd.slice(0, PND_MAX)) {
+      for (const o of pickPollBatch(pnd, PND_MAX)) {
         const trackingId = o.carrierTrackingId as string
+        // Stamped before asking, so a failed or skipped answer still moves the order back in line.
+        await markPolled([o.id])
         out.pickndrop.asked++
         // null on any failure (HTTP error, bad JSON, no record): nothing to apply.
         const d = await getPndOrderDetails(trackingId, null)

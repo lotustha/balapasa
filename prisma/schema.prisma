@@ -311,6 +311,9 @@ model Order {
   carrierCharge    Float?        @map("carrier_charge")
   quotedCharge     Float?        @map("quoted_charge")
   deliveryDest     Json?         @map("delivery_dest")
+  // When the delivery-status cron last asked the partner about this order. Set with raw SQL so
+  // updatedAt is not touched; the cron asks the never/least recently asked orders first.
+  carrierPolledAt  DateTime?     @map("carrier_polled_at")
   notes            String?
   // A seller's package. Null on a house order, so no existing row changes. Bare columns like
   // userId: no relation. checkoutId is shared by the packages of one checkout.
