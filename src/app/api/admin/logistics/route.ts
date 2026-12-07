@@ -10,7 +10,7 @@ import {
   fetchBranchesWithCreds,
   parseVendorAddress,
 } from '@/lib/pickndrop'
-import { maskLogisticsRow, maskSecret, stripMaskedSecrets } from '@/lib/mask-secret'
+import { maskLogisticsRow, maskSecret, stripMaskedSecrets, houseSettingsPatch } from '@/lib/mask-secret'
 import { parsePndShopPatch, pndShopActivationError } from '@/lib/delivery/pick-account'
 
 // The house rows (PATHAO, PICKNDROP) with no ?shopId, exactly as before. With ?shopId=<our shop
@@ -40,9 +40,10 @@ export async function PATCH(req: NextRequest) {
   try {
     const { provider, ...body } = await req.json()
     // A secret that still carries the mask means "unchanged"; the webhook-receipt fields are
-    // written by the webhook route only, so a stale admin panel never overwrites them.
-    const data = stripMaskedSecrets(body) as typeof body
-    for (const f of ['lastWebhookSigned', 'lastWebhookHeader', 'lastWebhookAt']) delete data[f]
+    // written by the webhook route only, so a stale admin panel never overwrites them. The panel
+    // sends the whole row back, so the row's id, timestamp and `extra` (null there, which Prisma
+    // refuses for a Json column) are dropped too.
+    const data = houseSettingsPatch(body) as typeof body
     if (!provider) return Response.json({ error: 'provider required' }, { status: 400 })
 
     // Snapshot the previous row so we can detect credential changes for PnD.

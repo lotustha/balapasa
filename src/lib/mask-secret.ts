@@ -30,3 +30,18 @@ export function stripMaskedSecrets(data: Record<string, unknown>): Record<string
   }
   return out
 }
+
+/**
+ * Columns the house settings PATCH never writes. The panel sends the whole row back: the row's
+ * own id and timestamp, the webhook-receipt fields (written by the webhook route only) and
+ * `extra` (provider settings saved by their own route; it arrives as null, which Prisma refuses
+ * for a Json column and would fail every save).
+ */
+export const HOUSE_SETTINGS_READ_ONLY = ['id', 'updatedAt', 'extra', 'lastWebhookSigned', 'lastWebhookHeader', 'lastWebhookAt'] as const
+
+/** What a house settings save may write: masked secrets and the read-only columns dropped. */
+export function houseSettingsPatch(body: Record<string, unknown>): Record<string, unknown> {
+  const out = stripMaskedSecrets(body)
+  for (const f of HOUSE_SETTINGS_READ_ONLY) delete out[f]
+  return out
+}

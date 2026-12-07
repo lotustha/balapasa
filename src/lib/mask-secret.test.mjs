@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { maskSecret, maskLogisticsRow, stripMaskedSecrets } from './mask-secret.ts'
+import { maskSecret, maskLogisticsRow, stripMaskedSecrets, houseSettingsPatch } from './mask-secret.ts'
 
 test('a secret shows as bullets plus its last 4', () => {
   assert.equal(maskSecret('FAKE-secret-abcd1234'), '••••1234')
@@ -23,4 +23,13 @@ test('a masked value coming back is ignored, a new value is kept', () => {
 })
 test('clearing a secret with an empty string is still allowed', () => {
   assert.deepEqual(stripMaskedSecrets({ apiSecret: '' }), { apiSecret: '' })
+})
+test('a whole settings row sent back by the panel loses what a save must not write', () => {
+  // The panel loads the row and PATCHes all of it: extra arrives as null, which Prisma refuses for a Json column.
+  const out = houseSettingsPatch({
+    id: 'FAKE-id', updatedAt: '2026-12-07T00:00:00.000Z', extra: null, lastWebhookSigned: true, lastWebhookHeader: 'x-signature',
+    lastWebhookAt: '2026-12-07T00:00:00.000Z', apiSecret: '••••aaaa', apiKey: 'FAKE-key-1', isActive: false, requireSignedWebhook: true, baseUrl: null,
+  })
+  assert.deepEqual(out, { apiKey: 'FAKE-key-1', isActive: false, requireSignedWebhook: true, baseUrl: null })
+  assert.deepEqual(houseSettingsPatch({ extra: { shopId: 279 }, webhookSecret: 'FAKE-new' }), { webhookSecret: 'FAKE-new' })
 })
