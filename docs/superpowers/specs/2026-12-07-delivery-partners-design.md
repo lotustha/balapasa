@@ -32,7 +32,7 @@ Pathao and Pick & Drop, and Pick & Drop stops misbehaving.
 ## Goals
 
 1. One partner layer that every route uses; adding a partner means one adapter file plus settings.
-2. Hello Service Nepal: quote from an owner-kept rate table, book, track, label.
+2. Hello Service Nepal: quote from two flat rates the owner sets, book, track, label.
 3. Pick & Drop: the eleven fixes listed below.
 4. A three-field delivery form with a partner price list, at checkout (both themes) and on the
    admin order page.
@@ -121,7 +121,7 @@ interface DeliveryProvider {
 `Order`: `carrierTrackingId String?`, `carrierCharge Float?`, `quotedCharge Float?`,
 `deliveryDest Json?`, `orderSource String?`.
 `LogisticsSettings`: `extra Json?`.
-New `HsnCity { id Int @id, name String, nearbyLocations String?, rate Int?, isActive Boolean @default(true), syncedAt DateTime }`.
+New `HsnCity { id Int @id, name String, nearbyLocations String?, inValley Boolean @default(false), isActive Boolean @default(true), syncedAt DateTime }`.
 
 `pathaoOrderId` / `pathaoHash` / `pndOrderId` keep being written exactly as today, so tracking
 pages, the apps and the staff bot are unaffected. `carrierTrackingId` is written alongside and
@@ -172,15 +172,21 @@ It has no price quote, no cancel and no webhook signature.
 - **Client** `src/lib/helloservice.ts`, one function per call, 15 s timeout, throws
   `Error("HSN <call> <status>: <message>")`.
 - **Settings**: `LogisticsSettings` row `provider='HELLOSERVICE'` using `apiKey`, `apiSecret`,
-  `baseUrl`, `isActive`, `webhookSecret`, and `extra = { shopId, parcelTypeId, serviceType, defaultRate }`.
+  `baseUrl`, `isActive`, `webhookSecret`, and `extra = { shopId, parcelTypeId, serviceType, valleyRate, outsideRate }`.
   Admin panel beside the other partners: key, secret, "Test connection", shop and parcel-type
-  pickers filled from their API, service type (default 1, door to door), default rate,
+  pickers filled from their API, service type (default 1, door to door), the two rates,
   "Register webhook" button.
-- **Rate table**: admin page `/admin/logistics/hello-service`. "Sync cities" pages through the
-  cities call and upserts `HsnCity` (never deletes; missing ones are set inactive). Searchable
-  table with an editable rate per city, select-many + "set rate", and the default rate.
-- **Quote**: city rate, else default rate with `estimated: true`, else no option. ETA text is
-  a setting (default "2-4 days").
+- **Rates** (owner, 2026-12-07): Hello Service charges a flat **Rs 100 inside Kathmandu
+  Valley and Rs 150 outside**. These are two editable settings, `valleyRate` (default 100)
+  and `outsideRate` (default 150). There is no per-city price table.
+- **Cities**: still needed, because booking requires their `city_id`. "Sync cities" in the
+  settings panel pages through the cities call and upserts `HsnCity` (never deletes; missing
+  ones are set inactive). `inValley` is set at sync time from the shared Kathmandu Valley
+  list (city name or nearby locations in Kathmandu, Lalitpur or Bhaktapur district) and can
+  be corrected by hand in a small searchable list.
+- **Quote**: the resolved city's `inValley` picks the rate. No resolved city means no Hello
+  Service option. The price is never marked estimated; the charge returned at booking is
+  still saved and a difference is flagged. ETA text is a setting (default "2-4 days").
 - **Booking**: `external_order_id` = order code, with `-2`, `-3` on a re-book (their API
   rejects duplicates). `cash_collection` = the server's COD amount. `weight` = whole kg rounded
   up, minimum 1. `customer_phone` must be 10 digits starting 98 or 97, otherwise booking is
@@ -284,5 +290,5 @@ by a test before it is moved.
 
 ## Needed from the owner
 
-- Hello Service API key and secret, and their rate sheet.
+- Hello Service API key and secret.
 - Whether Pick & Drop should move from the test server to live, and the live URL.
