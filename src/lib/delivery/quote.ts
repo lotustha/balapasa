@@ -107,7 +107,9 @@ export async function buildQuote(i: BuildQuoteInput, deps: BuildQuoteDeps): Prom
 
   // Nothing in the address matched anything and no partner has its part of the destination
   // (a matched Pick & Drop branch or a pin inside the valley is still quoted): asking could only guess.
-  const unresolved = !confident && candidates.length === 0 && exclude.length === ALL_PARTNERS
+  // The same when several areas matched and none is picked yet: the page shows the area choices
+  // and the flat courier price is not chosen for the customer.
+  const unresolved = !confident && exclude.length === ALL_PARTNERS
   const quoted = unresolved ? { options: [], errors: [] } : await deps.quoteAll(dest, i.parcel, { exclude })
   const options: DeliveryOption[] = [...quoted.options]
 

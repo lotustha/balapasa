@@ -348,7 +348,7 @@ export default function DeliveryQuickForm({
     : houseDelivery && quoteError ? quoteError
     // A guest's mistyped email would lose the confirmation and the promised account (an account's own email is not editable here).
     : !account && !emailValid ? 'Check the email address.'
-    : houseDelivery && !option ? (unresolved ? 'Add your city or district to the address, or choose a delivery option.' : 'Choose a delivery option.')
+    : houseDelivery && !option ? (unresolved ? (needsArea.length > 0 ? 'Choose the closest area, or choose a delivery option.' : 'Add your city or district to the address, or choose a delivery option.') : 'Choose a delivery option.')
     : null
 
   // A boolean, not the account object: the parent may hand a new object on every render, and
@@ -593,8 +593,10 @@ export default function DeliveryQuickForm({
 
   const unresolvedNote = houseDelivery && unresolved && options.length > 0 ? (
     <p role="status" className={market ? 'mk-co-sub' : 'mb-3 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800'}>
-      We could not find this area, so only the standard courier price is shown. Add your city or district to the address,
-      pin it on the map, or use &ldquo;Can&apos;t find your area?&rdquo; to see every delivery partner and its price.
+      {needsArea.length > 0
+        ? <>Choose the closest area above to see every delivery partner and its price. Until then only the standard courier price is shown.</>
+        : <>We could not find this area, so only the standard courier price is shown. Add your city or district to the address,
+          pin it on the map, or use &ldquo;Can&apos;t find your area?&rdquo; to see every delivery partner and its price.</>}
     </p>
   ) : null
 

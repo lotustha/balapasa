@@ -95,6 +95,17 @@ test('no confident match and no candidates: no partner is asked, only the covera
   assert.equal((await buildQuote(input(), deps({ options: [], errors: [] }))).unresolved, false)
 })
 
+test('several areas matched and none picked: the area choices are returned and the courier fallback is not chosen for the customer', async () => {
+  const vague = { text: 'Balaju chowk', inValley: false }
+  const candidates = [{ id: 'hsn:1', label: 'BALAJU' }, { id: 'hsn:2', label: 'CHOWK' }]
+  const d = deps({ options: [opt('PICKNDROP', 'x', 1)], errors: [] })
+  const r = await buildQuote(input({ resolved: { dest: vague, confident: false, candidates } }), d)
+  assert.equal(d.calls.length, 0)
+  assert.equal(r.unresolved, true)
+  assert.deepEqual(r.needsArea, candidates)
+  assert.deepEqual(r.options.map(o => o.provider), ['COURIER'])
+})
+
 test('not confident and no candidates, but a matched branch or a pin in the valley: those partners are still asked', async () => {
   // "Baneshwor, near Everest hotel" with no city list: no place matched, the branch did.
   const branch = { text: 'FAKE area', inValley: false, pnd: { branch: 'FAKE VALLEY HUB' } }
