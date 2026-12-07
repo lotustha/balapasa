@@ -194,6 +194,20 @@ at the end of this document. Base
 
 It has no price quote, no cancel and no webhook signature.
 
+**The same holds for Pick & Drop (owner, 2026-12-07).** A vendor shop ships on its own Pick
+& Drop account, stored as a `ShopCourierAccount` row with `provider='PICKNDROP'` (`extra`
+holds `pickupBranch`, `pickupArea`, `pickupLocation`). House orders keep using the
+`LogisticsSettings` row exactly as today. `getPicknDropConfig(shopId?)` follows the same
+rule as Hello Service: house account for `shopId` null, the shop's own active account for a
+vendor shop, and no Pick & Drop option for a vendor shop without one. The functions in
+`src/lib/pickndrop.ts` that read the config take an optional account argument, and the
+rate and branch caches are keyed by account so one shop's answers are never served to
+another. The Pick & Drop webhook finds the order by its tracking ID as today, then checks
+the signature against that order's account. Pathao stays platform-only for now: it is
+instant delivery from one pickup point and the owner has not asked for it per shop. The same
+scope line applies: storage, lookup and the owner's admin screen here; the vendor's own
+panel and booking in the vendor-selling work.
+
 **Checked against the live API on 2026-12-07 (read-only calls with the owner's keys).** The
 live answers differ from the PDF examples; the live ones win:
 

@@ -135,6 +135,21 @@ src/components/admin/HelloServiceSettings.tsx
 - [ ] `HelloServiceSettings.tsx` in the settings page beside the other partners: key, secret, base URL, Test connection, shop picker (falls back to a typed shop ID with the 404 message shown), parcel type picker, service type, two rates, ETA text, Sync cities with counts, the in-valley city list with search and a toggle, Register webhook.
 - [ ] Full run; commit.
 
+### Task 16: Per-shop Pick & Drop accounts (runs after Task 6, before Task 7)
+
+**Files:** Modify `src/lib/logistics-config.ts`, `src/lib/pickndrop.ts`, `src/lib/delivery/adapters/pickndrop.ts`, `src/app/api/webhooks/pickndrop/route.ts`, `src/app/api/admin/logistics/route.ts`, the admin shop page that hosts `HelloServiceSettings` for a shop. Create `src/components/admin/ShopPickndropAccount.tsx`, `src/lib/delivery/pick-account.ts`, `pick-account.test.mjs`.
+
+**Interfaces:**
+- Consumes: `ShopCourierAccount` (Task 6), `pickHsnAccount` (Task 6).
+- Produces: `pickCourierAccount<T>(house: T | null, shopAccount: T | null, shopId: string | null): T | null` in `pick-account.ts` (the Task 6 chooser generalised; `pickHsnAccount` becomes a call to it). `getPicknDropConfig(shopId?: string | null): Promise<PicknDropConfig>` — house row when `shopId` is null or omitted; the shop's active `ShopCourierAccount` (`provider='PICKNDROP'`, `extra.pickupBranch/pickupArea/pickupLocation`, limits fall back to the house row's) for a vendor shop; `isActive: false` when that shop has none. `PicknDropConfig` gains `accountKey: string` (`'house'` or the shop id).
+
+- [ ] `pick-account.test.mjs`: house for null shop; shop's own when active; `null` for a vendor shop with none or inactive; never the house account for a vendor shop.
+- [ ] Every exported function in `pickndrop.ts` that calls `getPicknDropConfig()` (`getBranches`, `getDeliveryRate`, `calculatePndRates`, `createPndOrder`, `cancelPndOrder`, `getPndOrderDetails`, `getBusinessAddresses`) takes a trailing optional `shopId?: string | null` and passes it through; existing callers that omit it behave exactly as before. The branch cache and rate cache are keyed by `accountKey` (plus `baseUrl`, from Task 3). Unit-test the cache key builders: two accounts with the same route produce different keys.
+- [ ] Adapter: `quote` uses `parcel.shopId`, `book`/`cancel`/`fetchStatus` use the order's `shopId`; a vendor shop without an account yields no option and a clear booking error ("This shop has no Pick & Drop account").
+- [ ] Webhook: after finding the order by tracking ID, verify the signature against that order's account secret (house secret for house orders); the Task 5 signed/unsigned record is written on the matching account (add the four `lastWebhook*` / `requireSignedWebhook` fields to `ShopCourierAccount`, additive).
+- [ ] Admin: `ShopPickndropAccount.tsx` on the shop's admin page (key, secret, base URL, pickup branch/area/location with "Fetch from Pick & Drop" using the existing `fetchBusinessAddressesWithCreds` / `fetchBranchesWithCreds`, active switch); API under `/api/admin/logistics?shopId=` with secrets masked as in Task 5.
+- [ ] Characterization: house Pick & Drop cases unchanged. Full run; commit.
+
 ### Task 7: Hello Service status, webhook, cron
 
 **Files:** Create `src/lib/delivery/hsn-status.ts`, `hsn-status.test.mjs`, `src/lib/delivery/apply-status.ts`, `src/app/api/webhooks/helloservice/[secret]/route.ts`, `src/app/api/cron/delivery-status/route.ts`. Modify `src/lib/pickndrop-webhook.ts`, `src/lib/tracking.ts`, `tracking-shared.ts`.
