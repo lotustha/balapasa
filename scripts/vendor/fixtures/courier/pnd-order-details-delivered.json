@@ -1,0 +1,45 @@
+{
+  "message": {
+    "status": "success",
+    "message": "Order details retrieved successfully.",
+    "data": [
+      {
+        "order_name": "FAKE-PND-0002",
+        "vendor_id": "FAKE-VENDOR",
+        "pickup_branch": "FAKE VALLEY HUB",
+        "reference_id": "FAKE-REF-0002",
+        "status": "Delivered",
+        "failed_attempt": 0,
+        "customer_name": "Fake Receiver",
+        "primary_mobile_no": "9800000000",
+        "secondary_mobile_no": "",
+        "name_of_city_area": "Fake Area",
+        "location": "Fake Street",
+        "creation": "2026-01-01 10:00:00.000000",
+        "modified": "2026-01-02 15:00:00.000000",
+        "package_weight": 1,
+        "weight_uom": "Kg",
+        "delivery_amount": "135",
+        "cod_amount": "500.0",
+        "order_type": "Regular",
+        "delivered_date": "2026-01-02",
+        "received_date": "2026-01-01",
+        "order_description": "Fake parcel",
+        "instruction": "",
+        "comments": [
+          { "timestamp": "2026-01-02 15:00:00", "comment": "Fake comment", "comment_by": "Pick & Drop Staff" }
+        ],
+        "status_logs": [
+          { "timestamp": "2026-01-01 10:00:00.000000", "status": "Open", "log": "Order created" },
+          { "timestamp": "2026-01-01 12:00:00.000000", "status": "Received", "log": "Fake log" },
+          { "timestamp": "2026-01-01 16:00:00.000000", "status": "Processing in Branch", "log": "Fake log" },
+          { "timestamp": "2026-01-02 09:00:00.000000", "status": "Sent for Delivery", "log": "Fake log" },
+          { "timestamp": "2026-01-02 15:00:00.000000", "status": "Delivered", "log": "Fake log" }
+        ],
+        "pickup_branch_details": { "description": "FAKE VALLEY HUB", "code": "FAKE" },
+        "destination_branch": "FAKE VALLEY HUB",
+        "destination_branch_details": { "description": "FAKE VALLEY HUB", "code": "FAKE" }
+      }
+    ]
+  }
+}

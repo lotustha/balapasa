@@ -23,6 +23,7 @@ import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { canAdvanceStatus, type MappedStatus } from '@/lib/delivery/status'
 import { mapHsnStatus } from '@/lib/delivery/hsn-status'
+import { mapPndPolledStatus } from '@/lib/tracking-map'
 import type { DeliveryExceptionKind } from '@/lib/emails/types'
 
 export type CarrierSource = 'PICKNDROP' | 'HELLOSERVICE'
@@ -225,6 +226,36 @@ export async function applyHsnStatus(orderId: string, rawStatus: string, payload
     payload,
   })
   return { ...r, skipped: false, flagged: m.flag }
+}
+
+/**
+ * Applies a status Pick & Drop's get_order_details answered for a house order (the re-check
+ * cron). The same word as the order's last Pick & Drop log is skipped, so a stuck parcel polled
+ * every run writes nothing. A word not in mapPndPolledStatus is logged to the console only and
+ * changes nothing (spec fix 6). A flagged word is logged for staff with the order left alone.
+ * No `notify` table and no `at`: the defaults fire only on a real move, and the log is dated now.
+ */
+export async function applyPndPolledStatus(orderId: string, rawStatus: string, payload?: unknown): Promise<ApplyCarrierStatusResult & { skipped: boolean; flagged: boolean; unmapped: boolean }> {
+  const none = { changed: false, logged: false, advanced: null, notifications: [] as string[] }
+  const m = mapPndPolledStatus(rawStatus)
+  if (!m) {
+    console.warn(`[pickndrop-poll] order=${orderId} status "${rawStatus}" is not in the polled map; order unchanged, nothing written`)
+    return { ...none, skipped: false, flagged: false, unmapped: true }
+  }
+  if ((await lastCarrierStatus(orderId, 'PICKNDROP')) === rawStatus) {
+    return { ...none, skipped: true, flagged: false, unmapped: false }
+  }
+  if (m.flag) console.warn(`[pickndrop-poll] order=${orderId} status "${rawStatus}" flagged for staff; order unchanged`)
+  const r = await applyCarrierStatus({
+    orderId,
+    source:    'PICKNDROP',
+    rawStatus,
+    stage:     m.stage,
+    flag:      m.flag,
+    comment:   m.flag ? `Needs staff: Pick & Drop says "${m.label}"` : null,
+    payload,
+  })
+  return { ...r, skipped: false, flagged: m.flag, unmapped: false }
 }
 
 // ── Side-effects helpers ────────────────────────────────────────────────────

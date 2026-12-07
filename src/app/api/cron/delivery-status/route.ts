@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { getHelloServiceConfig } from '@/lib/logistics-config'
+import { getHelloServiceConfig, getPicknDropConfig } from '@/lib/logistics-config'
 import { hsnBulkStatus } from '@/lib/helloservice'
-import { applyHsnStatus } from '@/lib/delivery/apply-status'
+import { getPndOrderDetails } from '@/lib/pickndrop'
+import { pndPolledCurrentStatus } from '@/lib/tracking-map'
+import { applyHsnStatus, applyPndPolledStatus } from '@/lib/delivery/apply-status'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 
 // Reading headers/query forces dynamic anyway; cheap insurance against caching.
@@ -14,9 +16,12 @@ export const dynamic = 'force-dynamic'
 // Hello Service, no status log in the last 6 hours. Hello Service is asked with bulk-status, 50
 // ids a call, and the answer applied through the same code the webhook uses.
 //
-// Pick & Drop is counted but not polled yet: the strings its get_order_details answers are
-// unknown (the only sample is an invented fixture) and no real answer has been captured to map
-// from, so a polled status could only be guessed. Pathao is never polled.
+// Pick & Drop has no bulk call: get_order_details is asked one order at a time (at most PND_MAX
+// a run, the least recently updated first). Its `data.status` (or, when empty, the latest
+// `data.status_logs[]` entry) is read with mapPndPolledStatus, the dashboard words of
+// docs/reference/pickndrop-api/get-order-details-*.md and the live account, and applied through
+// applyCarrierStatus. A word not in that map is logged to the console and changes nothing.
+// Pathao is never polled.
 //
 // Auth mirrors the other crons: CRON_SECRET in process.env, via `Authorization: Bearer <secret>`
 // or `?token=<secret>`.
@@ -24,6 +29,8 @@ export const dynamic = 'force-dynamic'
 const QUIET_MS = 6 * 60 * 60 * 1000
 const BATCH = 50
 const MAX_ORDERS = 500
+/** Pick & Drop calls a run makes at most (one call per order). */
+const PND_MAX = 50
 
 function authorize(req: NextRequest): Response | null {
   const secret = process.env.CRON_SECRET
@@ -59,12 +66,13 @@ async function run(house: typeof HOUSE_ORDER) {
   const fresh = new Set(recent.map(r => r.orderId))
   const due = candidates.filter(o => !fresh.has(o.id))
   const hsn = due.filter(o => o.shippingProvider === 'HELLOSERVICE')
+  const pnd = due.filter(o => o.shippingProvider === 'PICKNDROP')
 
   const out = {
     candidates: candidates.length,
     due:        due.length,
     helloService: { asked: 0, changed: 0, flagged: 0, logged: 0, unchanged: 0, noStatus: 0, errors: [] as string[] },
-    pickndrop:    { due: due.length - hsn.length, polled: false },
+    pickndrop:    { due: pnd.length, asked: 0, changed: 0, flagged: 0, logged: 0, unchanged: 0, unmapped: 0, noStatus: 0, errors: [] as string[] },
   }
 
   if (hsn.length > 0) {
@@ -94,6 +102,33 @@ async function run(house: typeof HOUSE_ORDER) {
           } catch (e) {
             out.helloService.errors.push(`order ${o.id}: ${e instanceof Error ? e.message : String(e)}`)
           }
+        }
+      }
+    }
+  }
+
+  if (pnd.length > 0) {
+    const cfg = await getPicknDropConfig(null)
+    if (!cfg.isActive) {
+      out.pickndrop.errors.push('the house Pick & Drop account is switched off')
+    } else {
+      for (const o of pnd.slice(0, PND_MAX)) {
+        const trackingId = o.carrierTrackingId as string
+        out.pickndrop.asked++
+        // null on any failure (HTTP error, bad JSON, no record): nothing to apply.
+        const d = await getPndOrderDetails(trackingId, null)
+        const status = pndPolledCurrentStatus(d)
+        if (!status) { out.pickndrop.noStatus++; continue }
+        const latest = Array.isArray(d?.status_logs) && d.status_logs.length ? d.status_logs[d.status_logs.length - 1] : null
+        try {
+          const r = await applyPndPolledStatus(o.id, status, { source: 'cron', tracking_id: trackingId, status, status_log: latest })
+          if (r.changed) out.pickndrop.changed++
+          if (r.flagged) out.pickndrop.flagged++
+          if (r.logged) out.pickndrop.logged++
+          if (r.skipped) out.pickndrop.unchanged++
+          if (r.unmapped) out.pickndrop.unmapped++
+        } catch (e) {
+          out.pickndrop.errors.push(`order ${o.id}: ${e instanceof Error ? e.message : String(e)}`)
         }
       }
     }

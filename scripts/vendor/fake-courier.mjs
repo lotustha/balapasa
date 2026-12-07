@@ -12,6 +12,12 @@
  *   POST   /_hsn-status { "<tracking id>": "<status>" }   Hello Service's bulk-status answers that
  *                      status for that id from now on (a run walks a parcel through its statuses)
  *   DELETE /_hsn-status back to the fixture's statuses
+ *   POST   /_pnd-status { "<order id>": "<status>" }   Pick & Drop's get_order_details answers that
+ *                      dashboard word (data.status, and a last data.status_logs[] entry) for that id
+ *   DELETE /_pnd-status back to the fixture's "Open"
+ *
+ * get_order_details answers in the shape of docs/reference/pickndrop-api/get-order-details-*.md:
+ * "Open" for any id, and for FAKE-PND-0002 a full record walked to "Delivered".
  *
  * It listens on 127.0.0.1 only. For now it answers what the house path calls: Pick & Drop's branch
  * list, rate, create, cancel and order details; Pathao's token, estimate, create, cancel and parcel;
@@ -64,6 +70,7 @@ export function fixtureFor(method, path, headers = {}) {
   const name = hit[2]
   if (name === 'hsn-cities') return Number(new URLSearchParams(query).get('page')) > 1 ? 'hsn-cities-2' : 'hsn-cities-1'
   if (name === 'hsn-shops' && headers['x-fake-noshop'] === '1') return 'hsn-noshop'
+  if (name === 'pnd-order-details' && new URLSearchParams(query).get('order_id') === 'FAKE-PND-0002') return 'pnd-order-details-delivered'
   return name
 }
 
@@ -79,6 +86,7 @@ const parse = text => {
 export function startFakeCourier({ port = 4599 } = {}) {
   const requests = []
   const hsnStatus = {}   // tracking id -> the status bulk-status answers instead of the fixture's
+  const pndStatus = {}   // Pick & Drop order id -> the status get_order_details answers instead
   const server = createServer((req, res) => {
     const chunks = []
     req.on('data', c => chunks.push(c))
@@ -98,6 +106,14 @@ export function startFakeCourier({ port = 4599 } = {}) {
         Object.assign(hsnStatus, set)
         return send(200, '{"ok":true}')
       }
+      if (path === '/_pnd-status' && req.method === 'DELETE') { for (const k of Object.keys(pndStatus)) delete pndStatus[k]; return send(200, '{"ok":true}') }
+      if (path === '/_pnd-status' && req.method === 'POST') {
+        const set = parse(Buffer.concat(chunks).toString('utf8'))
+        const ok = set && typeof set === 'object' && !Array.isArray(set) && Object.values(set).every(v => typeof v === 'string' && v)
+        if (!ok) return send(400, JSON.stringify({ error: 'send { "<order id>": "<status>" }' }))
+        Object.assign(pndStatus, set)
+        return send(200, '{"ok":true}')
+      }
       requests.push({ method: req.method, path, body: parse(Buffer.concat(chunks).toString('utf8')) })
       const name = fixtureFor(req.method, path, req.headers)
       if (!name) return send(404, JSON.stringify({ error: 'not in the fake courier' }))
@@ -107,6 +123,17 @@ export function startFakeCourier({ port = 4599 } = {}) {
         const answer = JSON.parse(fixture(name))
         for (const p of answer.data.parcels) if (hsnStatus[p.tracking_id]) p.status = hsnStatus[p.tracking_id]
         return send(200, JSON.stringify(answer))
+      }
+      if (name === 'pnd-order-details') {
+        const id = new URLSearchParams(path.split('?')[1] ?? '').get('order_id')
+        if (id && pndStatus[id]) {
+          const answer = JSON.parse(fixture(name))
+          const d = answer.message.data[0]
+          d.order_name = id
+          d.status = pndStatus[id]
+          d.status_logs.push({ timestamp: '2026-01-02 09:00:00.000000', status: pndStatus[id], log: 'Fake log' })
+          return send(200, JSON.stringify(answer))
+        }
       }
       send(STATUS[name] ?? 200, fixture(name))
     })

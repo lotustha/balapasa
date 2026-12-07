@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fixtureFor, startFakeCourier } from './fake-courier.mjs'
+import { mapPndPolledStatus, pndPolledCurrentStatus } from '../../src/lib/tracking-map.ts'
 
 test('the fake answers what the house path calls, each from its fixture', () => {
   const cases = [
@@ -10,6 +11,7 @@ test('the fake answers what the house path calls, each from its fixture', () => 
     ['POST', '/api/method/logi360.api.create_order', 'pnd-create'],
     ['PUT', '/api/method/logi360.api.cancel_order', 'pnd-cancel'],
     ['GET', '/api/method/logi360.api.get_order_details?order_id=FAKE-PND-0001', 'pnd-order-details'],
+    ['GET', '/api/method/logi360.api.get_order_details?order_id=FAKE-PND-0002', 'pnd-order-details-delivered'],
     ['POST', '/api/v1/auth/generate-access-token', 'pathao-token'],
     ['POST', '/api/v1/ondemand/parcels/estimation?lang=en', 'pathao-estimate'],
     ['POST', '/api/v1/ondemand/parcels?lang=en', 'pathao-create'],
@@ -80,6 +82,37 @@ test('Hello Service bulk-status answers a status set through /_hsn-status until 
   }
 })
 
+test('Pick & Drop get_order_details answers in the documented shape, and a status set through /_pnd-status', async () => {
+  const fake = await startFakeCourier({ port: 0 })
+  try {
+    const base = `http://127.0.0.1:${fake.port}`
+    const details = async id => (await (await fetch(`${base}/api/method/logi360.api.get_order_details?order_id=${id}`)).json()).message.data[0]
+    // The saved doc's shape: data[] of records with status and status_logs[].
+    const open = await details('FAKE-PND-0001')
+    assert.equal(open.status, 'Open')
+    assert.equal(pndPolledCurrentStatus(open), 'Open')
+    assert.deepEqual(mapPndPolledStatus(open.status), { stage: null, flag: false, label: 'Open' })
+    const walked = await details('FAKE-PND-0002')
+    assert.deepEqual(walked.status_logs.map(l => l.status), ['Open', 'Received', 'Processing in Branch', 'Sent for Delivery', 'Delivered'])
+    for (const l of walked.status_logs) assert.ok(mapPndPolledStatus(l.status), l.status)
+    assert.equal(mapPndPolledStatus(pndPolledCurrentStatus(walked)).stage, 'DELIVERED')
+
+    assert.equal((await fetch(`${base}/_pnd-status`, { method: 'POST', body: JSON.stringify({ 'FAKE-PND-0007': 'Sent for Delivery' }) })).status, 200)
+    const moved = await details('FAKE-PND-0007')
+    assert.equal(moved.order_name, 'FAKE-PND-0007')
+    assert.equal(moved.status, 'Sent for Delivery')
+    assert.equal(moved.status_logs.at(-1).status, 'Sent for Delivery')
+    assert.equal((await details('FAKE-PND-0001')).status, 'Open')
+    assert.equal((await fetch(`${base}/_pnd-status`, { method: 'POST', body: '{"FAKE-PND-0007": 5}' })).status, 400)
+    assert.equal((await fetch(`${base}/_pnd-status`, { method: 'DELETE' })).status, 200)
+    assert.equal((await details('FAKE-PND-0007')).status, 'Open')
+    // The control calls are not courier requests.
+    assert.ok((await (await fetch(`${base}/_requests`)).json()).every(r => r.path.startsWith('/api/method/logi360.api.get_order_details')))
+  } finally {
+    await fake.close()
+  }
+})
+
 test('anything else is not the fake\'s: the business address too, so a settings save writes nothing back', () => {
   assert.equal(fixtureFor('GET', '/api/method/logi360.api.business_address'), null)
   assert.equal(fixtureFor('DELETE', '/api/method/logi360.api.create_order'), null)
@@ -89,7 +122,7 @@ test('anything else is not the fake\'s: the business address too, so a settings 
 test('every fixture is invented: its ids say FAKE and it names no real address or phone', () => {
   const dir = new URL('./fixtures/courier/', import.meta.url)
   const files = readdirSync(dir).filter(f => f.endsWith('.json'))
-  assert.equal(files.length, 21)
+  assert.equal(files.length, 22)
   for (const f of files) {
     const text = readFileSync(new URL(f, dir), 'utf8')
     JSON.parse(text)
