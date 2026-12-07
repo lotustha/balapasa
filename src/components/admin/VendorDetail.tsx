@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateC
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
+import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
@@ -70,6 +71,7 @@ function CourierAccounts({ shopId }: { shopId: string }) {
         className="text-sm font-bold text-slate-700 hover:text-slate-900 cursor-pointer">
         {open ? 'Hide' : 'Show'} courier accounts
       </button>
+      {open && <ShopPickndropAccount shopId={shopId} />}
       {open && <HelloServiceSettings shopId={shopId} />}
     </div>
   )

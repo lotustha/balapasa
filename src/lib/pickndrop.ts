@@ -4,11 +4,16 @@
 //
 // Configuration (baseUrl, auth, pickup branch/area/location) is loaded per call
 // via getPicknDropConfig() so admin saves take effect without a restart.
+//
+// Accounts are per shop: every function that reads the config takes a trailing optional
+// `shopId` (null or omitted = the house account, exactly as before; a vendor shop id = that
+// shop's own account). The branch and rate caches are keyed by account, so one shop's answers
+// are never served to another.
 
 import { getPicknDropConfig } from '@/lib/logistics-config'
 import { matchBranchForAddress, rankBranches, normPnd, firstBranchForArea, addressAtoms } from '@/lib/pndBranchMatch'
 import {
-  DEFAULT_PKG, pndRateCacheKey, livePndOption, fallbackPndOption, type PndServiceOption,
+  DEFAULT_PKG, pndRateCacheKey, pndBranchCacheKey, livePndOption, fallbackPndOption, type PndServiceOption,
 } from '@/lib/pickndrop-rates'
 
 export { legacyPndOption, type PndServiceOption } from '@/lib/pickndrop-rates'
@@ -26,36 +31,37 @@ export interface PndBranch {
   branch_type: string
 }
 
-let branchCache: PndBranch[] | null = null
-let branchCacheAt = 0
+const branchCache = new Map<string, { at: number; branches: PndBranch[] }>()
 
-export async function getBranches(force = false): Promise<PndBranch[]> {
-  if (!force && branchCache && Date.now() - branchCacheAt < 3_600_000) return branchCache
+export async function getBranches(force = false, shopId?: string | null): Promise<PndBranch[]> {
+  let key: string | null = null
   try {
-    const cfg = await getPicknDropConfig()
+    const cfg = await getPicknDropConfig(shopId ?? null)
+    key = pndBranchCacheKey(cfg.accountKey, cfg.baseUrl)
+    const hit = branchCache.get(key)
+    if (!force && hit && Date.now() - hit.at < 3_600_000) return hit.branches
     const res = await fetch(`${cfg.baseUrl}/api/method/logi360.api.get_branches`, {
       headers: { Authorization: authHeader(cfg.apiKey, cfg.apiSecret), 'Content-Type': 'application/json' },
       next: { revalidate: 3600 },
     })
     const json = await res.json()
     const branches: PndBranch[] = json?.message?.data?.branches ?? []
-    branchCache = branches
-    branchCacheAt = Date.now()
+    branchCache.set(key, { at: Date.now(), branches })
     return branches
   } catch {
-    return branchCache ?? []
+    return (key && branchCache.get(key)?.branches) || []
   }
 }
 
-// Bust branch cache when admin changes baseUrl/credentials
-export function invalidatePndBranchCache() { branchCache = null; branchCacheAt = 0 }
+// Bust branch cache when admin changes baseUrl/credentials (any account)
+export function invalidatePndBranchCache() { branchCache.clear() }
 
 // Reverse-lookup: customer's city/area → which branch covers it.
 // PnD branches list a coverage `area[]` (e.g. ["Lalitpur Valley", "Kupantool"]).
 // We match against the branch.name AND every entry in area[].
-export async function resolveBranchForArea(cityOrArea: string): Promise<PndBranch | null> {
+export async function resolveBranchForArea(cityOrArea: string, shopId?: string | null): Promise<PndBranch | null> {
   if (!cityOrArea) return null
-  return firstBranchForArea(await getBranches(), cityOrArea)
+  return firstBranchForArea(await getBranches(false, shopId), cityOrArea)
 }
 
 function norm(s: string) { return s.toLowerCase().replace(/\s+/g, '') }
@@ -75,9 +81,10 @@ function norm(s: string) { return s.toLowerCase().replace(/\s+/g, '') }
 export async function resolveBranchForAddress(
   atoms: Array<string | null | undefined>,
   minScore = 3,
+  shopId?: string | null,
 ): Promise<{ branch: PndBranch | null; score: number; candidates: PndBranch[] }> {
   const clean = atoms.filter((s): s is string => typeof s === 'string' && !!s.trim())
-  const active = (await getBranches()).filter(b => b.status === 'Active')
+  const active = (await getBranches(false, shopId)).filter(b => b.status === 'Active')
   if (clean.length === 0 || active.length === 0) return { branch: null, score: 0, candidates: [] }
 
   const m = matchBranchForAddress(active, clean)
@@ -134,8 +141,8 @@ export interface PndRateResult {
 const rateCache = new Map<string, { at: number; data: PndRateResult }>()
 const RATE_TTL = 60 * 60 * 1000   // 1h
 
-export async function getDeliveryRate(input: PndRateInput, force = false): Promise<PndRateResult> {
-  const cfg    = await getPicknDropConfig()
+export async function getDeliveryRate(input: PndRateInput, force = false, shopId?: string | null): Promise<PndRateResult> {
+  const cfg    = await getPicknDropConfig(shopId ?? null)
   const pickup = input.pickupBranch ?? cfg.pickupBranch
   const length = input.lengthCm ?? DEFAULT_PKG.lengthCm
   const width  = input.widthCm  ?? DEFAULT_PKG.widthCm
@@ -145,7 +152,7 @@ export async function getDeliveryRate(input: PndRateInput, force = false): Promi
   const key    = pndRateCacheKey({
     pickup, destinationBranch: input.destinationBranch, cityArea: input.cityArea, location: input.location,
     lengthCm: length, widthCm: width, heightCm: height, weightKg: weight,
-  }, cfg.baseUrl)
+  }, cfg.baseUrl, cfg.accountKey)
 
   // `force` skips the read (admin "Get rates" always wants a live quote). The
   // key includes baseUrl, so a rate cached on the demo server never answers
@@ -226,29 +233,30 @@ export async function calculatePndRates(
     destinationBranchOverride?: string
     force?: boolean
   },
+  shopId?: string | null,
 ): Promise<{ options: PndServiceOption[]; error?: string }> {
   let branch: PndBranch | null = null
   let error: string
 
   try {
-    const cfg    = await getPicknDropConfig()
+    const cfg    = await getPicknDropConfig(shopId ?? null)
     const isTest = /app-t\.pickndropnepal\.com/i.test(cfg.baseUrl)
 
     if (opts?.destinationBranchOverride) {
-      const all = await getBranches()
+      const all = await getBranches(false, shopId)
       const needle = normPnd(opts.destinationBranchOverride)
       branch = all.find(b => b.status === 'Active' && normPnd(b.branch_name) === needle) ?? null
     }
 
     if (!branch && opts?.destinationAtoms && opts.destinationAtoms.length > 0) {
-      const all = await getBranches()
+      const all = await getBranches(false, shopId)
       const active = all.filter(b => b.status === 'Active')
       const atoms = [...opts.destinationAtoms, toCity].filter(Boolean)
       const m = matchBranchForAddress(active, atoms)
       branch = m?.branch ?? null
     }
 
-    if (!branch) branch = await resolveBranchForArea(toCity)
+    if (!branch) branch = await resolveBranchForArea(toCity, shopId)
 
     if (!branch) {
       error = `no branch covers "${toCity}"`
@@ -261,7 +269,7 @@ export async function calculatePndRates(
         lengthCm:  opts?.lengthCm,
         widthCm:   opts?.widthCm,
         heightCm:  opts?.heightCm,
-      }, opts?.force)
+      }, opts?.force, shopId)
       // Test env (app-t.*): drop surge — the test API returns synthetic surge
       // on every request (e.g. 100 + 69 = 169 for KTM→KTM), which doesn't
       // reflect actual peak-traffic conditions.
@@ -320,8 +328,8 @@ export interface PndOrderResult {
   raw:         unknown
 }
 
-export async function createPndOrder(p: CreatePndOrderParams): Promise<PndOrderResult> {
-  const cfg = await getPicknDropConfig()
+export async function createPndOrder(p: CreatePndOrderParams, shopId?: string | null): Promise<PndOrderResult> {
+  const cfg = await getPicknDropConfig(shopId ?? null)
   const body: Record<string, unknown> = {
     customerName:      p.customerName,
     primaryMobileNo:   p.primaryMobileNo,
@@ -390,9 +398,9 @@ export async function createPndOrder(p: CreatePndOrderParams): Promise<PndOrderR
 // the PnD orderID (e.g. "ZEAD-850") — NOT our internal order id / vendor
 // reference. Throws on a real failure so the caller can record a warning;
 // callers should treat this as best-effort and still clear local state.
-export async function cancelPndOrder(orderId: string): Promise<{ ok: boolean; message: string }> {
+export async function cancelPndOrder(orderId: string, shopId?: string | null): Promise<{ ok: boolean; message: string }> {
   if (!orderId) return { ok: false, message: 'No Pick & Drop order id to cancel' }
-  const cfg = await getPicknDropConfig()
+  const cfg = await getPicknDropConfig(shopId ?? null)
   const res = await fetch(`${cfg.baseUrl}/api/method/logi360.api.cancel_order`, {
     method: 'PUT',
     headers: { Authorization: authHeader(cfg.apiKey, cfg.apiSecret), 'Content-Type': 'application/json' },
@@ -423,10 +431,10 @@ export interface PndOrderDetails {
   [key: string]: unknown
 }
 
-export async function getPndOrderDetails(orderId: string): Promise<PndOrderDetails | null> {
+export async function getPndOrderDetails(orderId: string, shopId?: string | null): Promise<PndOrderDetails | null> {
   if (!orderId) return null
   try {
-    const cfg = await getPicknDropConfig()
+    const cfg = await getPicknDropConfig(shopId ?? null)
     const url = `${cfg.baseUrl}/api/method/logi360.api.get_order_details?order_id=${encodeURIComponent(orderId)}`
     const res = await fetch(url, { headers: { Authorization: authHeader(cfg.apiKey, cfg.apiSecret) } })
     if (!res.ok) return null
@@ -447,9 +455,9 @@ export const getPndOrderStatus = getPndOrderDetails
 
 export interface PndBusinessAddresses { vendor_name: string; addresses: string[] }
 
-export async function getBusinessAddresses(): Promise<PndBusinessAddresses | null> {
+export async function getBusinessAddresses(shopId?: string | null): Promise<PndBusinessAddresses | null> {
   try {
-    const cfg = await getPicknDropConfig()
+    const cfg = await getPicknDropConfig(shopId ?? null)
     const res = await fetch(`${cfg.baseUrl}/api/method/logi360.api.business_address`, {
       headers: { Authorization: authHeader(cfg.apiKey, cfg.apiSecret), 'Content-Type': 'application/json' },
       next: { revalidate: 3600 },

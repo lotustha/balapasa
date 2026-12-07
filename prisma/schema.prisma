@@ -550,6 +550,14 @@ model ShopCourierAccount {
   extra         Json?
   isActive      Boolean  @default(false) @map("is_active")
   webhookSecret String?  @map("webhook_secret") @db.Text
+
+  // Pick & Drop webhook: the signed-webhook switch (off by default) and what the last post for
+  // this account looked like, as on the house LogisticsSettings row.
+  requireSignedWebhook Boolean   @default(false) @map("require_signed_webhook")
+  lastWebhookSigned    Boolean?  @map("last_webhook_signed")
+  lastWebhookHeader    String?   @map("last_webhook_header")
+  lastWebhookAt        DateTime? @map("last_webhook_at")
+
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 

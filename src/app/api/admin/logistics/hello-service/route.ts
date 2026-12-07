@@ -11,6 +11,7 @@ import { NEPAL_PROVINCES } from '@/data/nepal-addresses'
 import { HSN_CITY_DISTRICT } from '@/data/hsn-districts'
 import { hsnGetCities, hsnGetParcelTypes, hsnGetShops, hsnSetWebhook, type HsnCityRow } from '@/lib/helloservice'
 import { pickHsnAccount, type HelloServiceConfig } from '@/lib/delivery/hsn-account'
+import { pickCourierAccount } from '@/lib/delivery/pick-account'
 import { hsnSettingsView, mergeHsnExtra, parseHsnSettingsPatch } from '@/lib/delivery/hsn-settings'
 import { tagInValley, valleyNameSet } from '@/lib/delivery/hsn-valley'
 
@@ -43,9 +44,9 @@ async function scopeOf(req: NextRequest): Promise<Scope | Response> {
  */
 async function savedAccount(shopId: string | null): Promise<{ cfg: HelloServiceConfig; exists: boolean }> {
   const house = await prisma.logisticsSettings.findUnique({ where: { provider: PROVIDER } })
-  if (shopId === null) return { cfg: pickHsnAccount(house, null, null), exists: house !== null }
+  if (shopId === null) return { cfg: pickHsnAccount(house, null, null, pickCourierAccount), exists: house !== null }
   const acc = await prisma.shopCourierAccount.findUnique({ where: { shopId_provider: { shopId, provider: PROVIDER } } })
-  const cfg = pickHsnAccount(house, acc ? { ...acc, isActive: true } : null, shopId)
+  const cfg = pickHsnAccount(house, acc ? { ...acc, isActive: true } : null, shopId, pickCourierAccount)
   return { cfg: { ...cfg, isActive: acc?.isActive ?? false }, exists: acc !== null }
 }
 

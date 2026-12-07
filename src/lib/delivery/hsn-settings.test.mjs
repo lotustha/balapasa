@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseHsnSettingsPatch, mergeHsnExtra, hsnSettingsView } from './hsn-settings.ts'
 import { pickHsnAccount } from './hsn-account.ts'
+import { pickCourierAccount } from './pick-account.ts'
 
 test('a house save: keys, pickup shop, parcel type, service type, rates and ETA', () => {
   const p = parseHsnSettingsPatch({
@@ -41,7 +42,7 @@ test('extra keeps keys the save does not name', () => {
 })
 
 test('the view masks the secret and shows rates for the house only', () => {
-  const cfg = pickHsnAccount({ isActive: false, baseUrl: null, apiKey: 'FAKE-KEY', apiSecret: 'FAKE-SECRET-9876', webhookSecret: 'x', extra: { shopId: 279 } }, null, null)
+  const cfg = pickHsnAccount({ isActive: false, baseUrl: null, apiKey: 'FAKE-KEY', apiSecret: 'FAKE-SECRET-9876', webhookSecret: 'x', extra: { shopId: 279 } }, null, null, pickCourierAccount)
   const house = hsnSettingsView(cfg, true)
   assert.equal(house.apiSecret, '••••9876')
   assert.equal(house.hasWebhookSecret, true)

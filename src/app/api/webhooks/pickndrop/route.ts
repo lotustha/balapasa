@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import crypto from 'crypto'
 import { prisma } from '@/lib/prisma'
 import { processPndWebhookEvent, type PndWebhookEvent } from '@/lib/pickndrop-webhook'
+import { webhookAccountShop } from '@/lib/delivery/pick-account'
 
 // Pick & Drop pushes events here. Returns 200 even on "no match" so PnD
 // doesn't retry forever for stale tracking numbers. A signature that is present
@@ -9,6 +10,12 @@ import { processPndWebhookEvent, type PndWebhookEvent } from '@/lib/pickndrop-we
 // switched on "Require signed webhooks" (it is not known whether live PnD signs).
 // Every post records on the settings row whether it was signed and with which
 // header, so the owner can see a signed post arrive before turning the switch on.
+//
+// Accounts are per shop: the order is found by its tracking ID as before, and the post is
+// checked against, and recorded on, that order's account (the house LogisticsSettings row for a
+// house order or no match; a vendor shop's ShopCourierAccount otherwise). Applying the event
+// stays house-only (processPndWebhookEvent), so a vendor order's post is checked and recorded
+// but changes nothing yet.
 
 const SIGNATURE_HEADERS = ['x-webhook-signature', 'x-pickndrop-signature', 'x-signature'] as const
 
@@ -23,16 +30,20 @@ export async function POST(req: NextRequest) {
     if (v) { signature = v; header = name; break }
   }
 
-  const row = await prisma.logisticsSettings.findUnique({
-    where: { provider: 'PICKNDROP' },
-    select: { webhookSecret: true, requireSignedWebhook: true },
-  }).catch(() => null)
+  const shopId = await accountShopFor(raw)
+  const seen = { lastWebhookSigned: signature !== null, lastWebhookHeader: header, lastWebhookAt: new Date() }
+  const select = { webhookSecret: true, requireSignedWebhook: true }
+  let row: { webhookSecret: string | null; requireSignedWebhook: boolean } | null
 
-  // Record what this post looked like, whatever we decide next. Never blocks the reply.
-  await prisma.logisticsSettings.updateMany({
-    where: { provider: 'PICKNDROP' },
-    data: { lastWebhookSigned: signature !== null, lastWebhookHeader: header, lastWebhookAt: new Date() },
-  }).catch(() => null)
+  if (shopId === null) {
+    row = await prisma.logisticsSettings.findUnique({ where: { provider: 'PICKNDROP' }, select }).catch(() => null)
+    // Record what this post looked like, whatever we decide next. Never blocks the reply.
+    await prisma.logisticsSettings.updateMany({ where: { provider: 'PICKNDROP' }, data: seen }).catch(() => null)
+  } else {
+    const where = { shopId_provider: { shopId, provider: 'PICKNDROP' } }
+    row = await prisma.shopCourierAccount.findUnique({ where, select }).catch(() => null)
+    await prisma.shopCourierAccount.updateMany({ where: { shopId, provider: 'PICKNDROP' }, data: seen }).catch(() => null)
+  }
 
   if (signature) {
     const secret = row?.webhookSecret?.trim()
@@ -77,6 +88,31 @@ export async function POST(req: NextRequest) {
     // the audit row would already be inside processPndWebhookEvent unless the
     // failure happened before persist. Logged for ops.
     return Response.json({ ok: false, error: String(e) }, { status: 200 })
+  }
+}
+
+// Whose account checks this post: the shop of the order carrying its tracking ID, matched as
+// processPndWebhookEvent matches it, or null (the house account) for a house order, no match, or
+// a body that does not parse (the JSON check below then answers as before).
+async function accountShopFor(raw: string): Promise<string | null> {
+  let tn = ''
+  try {
+    const v = (JSON.parse(raw) as { tracking_number?: unknown })?.tracking_number
+    if (typeof v === 'string') tn = v.trim()
+  } catch {
+    return null
+  }
+  if (!tn) return null
+  try {
+    // any-order: reads only the shop, to pick whose secret checks the signature
+    const orders = await prisma.order.findMany({
+      where: { OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn }] },
+      select: { shopId: true },
+      take: 5,
+    })
+    return webhookAccountShop(orders)
+  } catch {
+    return null
   }
 }
 

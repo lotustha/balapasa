@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pickHsnAccount, HSN_DEFAULTS } from './hsn-account.ts'
+import { pickCourierAccount } from './pick-account.ts'
+
+const pick = (h, a, id) => pickHsnAccount(h, a, id, pickCourierAccount)
 
 const house = {
   isActive: true, baseUrl: 'http://127.0.0.1:4599', apiKey: 'FAKE-HOUSE-KEY', apiSecret: 'FAKE-HOUSE-SECRET',
@@ -13,7 +16,7 @@ const shopAccount = {
 }
 
 test('an order with no shop uses the house row', () => {
-  const c = pickHsnAccount(house, null, null)
+  const c = pick(house, null, null)
   assert.deepEqual(c, {
     accountKey: 'house', isActive: true, baseUrl: 'http://127.0.0.1:4599', apiKey: 'FAKE-HOUSE-KEY', apiSecret: 'FAKE-HOUSE-SECRET',
     webhookSecret: 'fake-house-hook', shopId: 279, parcelTypeId: 18, serviceType: 2, valleyRate: 80, outsideRate: 160, etaText: '3-5 days',
@@ -21,7 +24,7 @@ test('an order with no shop uses the house row', () => {
 })
 
 test('a vendor shop with an active account uses its own keys and pickup shop; rates and ETA stay the house ones', () => {
-  const c = pickHsnAccount(house, shopAccount, 'shop_1')
+  const c = pick(house, shopAccount, 'shop_1')
   assert.equal(c.accountKey, 'shop_1')
   assert.equal(c.isActive, true)
   assert.equal(c.apiKey, 'FAKE-SHOP-KEY')
@@ -38,7 +41,7 @@ test('a vendor shop with an active account uses its own keys and pickup shop; ra
 
 test('a vendor shop with no account, or an inactive one, is inactive and never carries the house keys', () => {
   for (const acc of [null, { ...shopAccount, isActive: false }]) {
-    const c = pickHsnAccount(house, acc, 'shop_1')
+    const c = pick(house, acc, 'shop_1')
     assert.equal(c.isActive, false)
     assert.equal(c.accountKey, 'shop_1')
     assert.equal(c.apiKey, '')
@@ -50,7 +53,7 @@ test('a vendor shop with no account, or an inactive one, is inactive and never c
 })
 
 test('no house row: inactive with the defaults (75 / 150, door to door, 2-4 days)', () => {
-  const c = pickHsnAccount(null, null, null)
+  const c = pick(null, null, null)
   assert.equal(c.isActive, false)
   assert.equal(c.shopId, null)
   assert.equal(c.parcelTypeId, null)
@@ -62,7 +65,7 @@ test('no house row: inactive with the defaults (75 / 150, door to door, 2-4 days
 })
 
 test('bad values in extra fall back to the defaults', () => {
-  const c = pickHsnAccount({ ...house, baseUrl: '  ', extra: { shopId: 'abc', parcelTypeId: -1, serviceType: 7, valleyRate: 0, outsideRate: 'x', etaText: '' } }, null, null)
+  const c = pick({ ...house, baseUrl: '  ', extra: { shopId: 'abc', parcelTypeId: -1, serviceType: 7, valleyRate: 0, outsideRate: 'x', etaText: '' } }, null, null)
   assert.equal(c.shopId, null)
   assert.equal(c.parcelTypeId, null)
   assert.equal(c.serviceType, 1)

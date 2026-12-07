@@ -2,6 +2,10 @@
 // calculatePndRates (live rate, or the fallback table marked estimated).
 // Booking, cancel and status call createPndOrder / cancelPndOrder /
 // getPndOrderDetails as the old routes do.
+//
+// Every call resolves the account from the shop: a house order (no shop) uses the house
+// account exactly as before; a vendor shop its own active account, and a vendor shop without
+// one gets no option and no booking (never the house account).
 
 import { getPicknDropConfig } from '@/lib/logistics-config'
 import {
@@ -18,8 +22,17 @@ import type {
 } from '../types'
 
 const LABEL = 'Pick & Drop'
+const PND_NO_SHOP_ACCOUNT = 'This shop has no Pick & Drop account'
+
+/** False only for a vendor shop with no active account of its own; house orders are unchanged. */
+async function shopHasAccount(shopId: string | null): Promise<boolean> {
+  return shopId === null || (await getPicknDropConfig(shopId)).isActive
+}
 
 async function quote(dest: Destination, parcel: Parcel): Promise<{ options: DeliveryOption[]; error?: string }> {
+  const shopId = parcel.shopId ?? null
+  // calculatePndRates prices even a failure (the fallback table), so check the account first.
+  if (!(await shopHasAccount(shopId))) return { options: [] }
   const { toCity, ...where } = pndQuoteInputs(dest, addressAtoms)
 
   const { options, error } = await calculatePndRates('Kathmandu', toCity, {
@@ -28,7 +41,7 @@ async function quote(dest: Destination, parcel: Parcel): Promise<{ options: Deli
     lengthCm: parcel.lengthCm,
     widthCm:  parcel.widthCm,
     heightCm: parcel.heightCm,
-  })
+  }, shopId)
 
   return {
     options: options.map(rate => ({
@@ -58,10 +71,11 @@ async function quote(dest: Destination, parcel: Parcel): Promise<{ options: Deli
 }
 
 async function book(order: OrderForBooking, choice: BookingChoice): Promise<BookingResult> {
+  if (!(await shopHasAccount(order.shopId))) throw new Error(PND_NO_SHOP_ACCOUNT)
   // Fix 1: the branch saved at checkout, then the one staff chose, and only then a
   // guess from the address text (and the municipality-to-district map last, as before).
   const branch = pndBookingBranch(order.deliveryDest, choice.dest)
-    ?? (await resolveBranchForAddress(addressAtoms(order.address, order.city))).branch?.branch_name
+    ?? (await resolveBranchForAddress(addressAtoms(order.address, order.city), undefined, order.shopId)).branch?.branch_name
     ?? cityToDistrict(order.city)
 
   const { weightKg, dimWeight } = pndParcelFields(order.parcel)
@@ -81,7 +95,7 @@ async function book(order: OrderForBooking, choice: BookingChoice): Promise<Book
     customerLongitude:    order.lng ?? undefined,
     vendorTrackingNumber: pndVendorRef(order.id, order.attempt),
     expressDelivery:      order.expressDelivery,
-  })
+  }, order.shopId)
 
   return {
     trackingId:  result.trackingId,
@@ -92,16 +106,23 @@ async function book(order: OrderForBooking, choice: BookingChoice): Promise<Book
   }
 }
 
-async function cancel(order: Pick<OrderForBooking, 'trackingId'>): Promise<{ ok: boolean }> {
+async function cancel(order: Pick<OrderForBooking, 'trackingId'> & { shopId?: string | null }): Promise<{ ok: boolean }> {
   if (!order.trackingId) return { ok: false }
-  const r = await cancelPndOrder(order.trackingId)   // throws on a real failure
+  const shopId = order.shopId ?? null
+  if (!(await shopHasAccount(shopId))) throw new Error(PND_NO_SHOP_ACCOUNT)
+  const r = await cancelPndOrder(order.trackingId, shopId)   // throws on a real failure
   return { ok: r.ok }
 }
 
-async function fetchStatus(trackingIds: string[]): Promise<Record<string, string | null>> {
+async function fetchStatus(trackingIds: string[], ctx?: { shopId: string | null }): Promise<Record<string, string | null>> {
+  const shopId = ctx?.shopId ?? null
   const out: Record<string, string | null> = {}
+  if (!(await shopHasAccount(shopId))) {
+    for (const id of trackingIds) out[id] = null
+    return out
+  }
   for (const id of trackingIds) {
-    const d = await getPndOrderDetails(id)   // null on any failure
+    const d = await getPndOrderDetails(id, shopId)   // null on any failure
     const raw = d?.status ?? d?.current_status
     out[id] = typeof raw === 'string' && raw ? raw : null
   }

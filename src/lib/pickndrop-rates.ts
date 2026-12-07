@@ -20,10 +20,19 @@ export interface PndRateKeyInput {
   weightKg:          number
 }
 
-/** Rate cache key. Includes baseUrl so a rate cached on the demo server never answers for production. */
-export function pndRateCacheKey(input: PndRateKeyInput, baseUrl: string): string {
+/**
+ * Rate cache key. Includes baseUrl so a rate cached on the demo server never answers for
+ * production, and the account ('house' or the vendor shop's id) so one shop's rate is never
+ * served to another.
+ */
+export function pndRateCacheKey(input: PndRateKeyInput, baseUrl: string, accountKey = 'house'): string {
   const dims = `${input.lengthCm}x${input.widthCm}x${input.heightCm}@${input.weightKg}`
-  return `${baseUrl}|${input.pickup}|${input.destinationBranch}|${input.cityArea}|${input.location ?? ''}|${dims}`
+  return `${accountKey}|${baseUrl}|${input.pickup}|${input.destinationBranch}|${input.cityArea}|${input.location ?? ''}|${dims}`
+}
+
+/** Branch list cache key: one list per account and server. */
+export function pndBranchCacheKey(accountKey: string, baseUrl: string): string {
+  return `${accountKey}|${baseUrl}`
 }
 
 export interface PndServiceOption {

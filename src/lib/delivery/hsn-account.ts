@@ -5,6 +5,11 @@
 // LogisticsSettings row; a vendor shop uses its own active ShopCourierAccount and is
 // inactive without one. A vendor shop never ships on the house account. The base rates and
 // the ETA text are shared by all accounts and always come from the house row.
+//
+// The row choice is pickCourierAccount (pick-account.ts), passed in by the caller: a pure file
+// cannot import another's values (node needs the .ts extension, tsc refuses it).
+
+import type { CourierAccountChooser } from './pick-account'
 
 export const HSN_DEFAULTS = {
   baseUrl:     'https://helloservicenepal.com',
@@ -76,11 +81,13 @@ const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 /**
  * The config for `shopId` (null = a house order): the house row for null, the shop's own
  * account when it is active, otherwise an inactive config that carries no keys at all.
+ * `choose` is pickCourierAccount.
  */
 export function pickHsnAccount(
   houseRow: HsnHouseRow | null,
   shopAccount: HsnShopAccountRow | null,
   shopId: string | null,
+  choose: CourierAccountChooser,
 ): HelloServiceConfig {
   const houseExtra = obj(houseRow?.extra)
   const shared = {
@@ -89,7 +96,7 @@ export function pickHsnAccount(
     etaText:     text(houseExtra.etaText) || HSN_DEFAULTS.etaText,
   }
 
-  const row = shopId === null ? houseRow : (shopAccount?.isActive ? shopAccount : null)
+  const row = choose<HsnHouseRow>(houseRow, shopAccount, shopId)
   if (!row) {
     return {
       accountKey: shopId ?? 'house', isActive: false, baseUrl: HSN_DEFAULTS.baseUrl, apiKey: '', apiSecret: '',

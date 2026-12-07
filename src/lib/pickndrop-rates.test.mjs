@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pndRateCacheKey, fallbackPndOption, livePndOption, legacyPndOption } from './pickndrop-rates.ts'
+import { pndRateCacheKey, pndBranchCacheKey, fallbackPndOption, livePndOption, legacyPndOption } from './pickndrop-rates.ts'
 
 const input = { pickup: 'Kathmandu Valley', destinationBranch: 'FAKE VALLEY HUB', cityArea: 'Baneshwor', location: 'Sitapaila', lengthCm: 10, widthCm: 10, heightCm: 10, weightKg: 1 }
 
@@ -19,6 +19,20 @@ test('the rate cache key still separates parcels, branches and areas', () => {
   assert.notEqual(base, pndRateCacheKey({ ...input, destinationBranch: 'FAKE LAKESIDE' }, 'u'))
   assert.notEqual(base, pndRateCacheKey({ ...input, cityArea: 'Lakeside' }, 'u'))
   assert.notEqual(base, pndRateCacheKey({ ...input, location: undefined }, 'u'))
+})
+
+test('the rate cache key includes the account, so one shop is never served another account\'s rate', () => {
+  const house = pndRateCacheKey(input, 'u', 'house')
+  const shop = pndRateCacheKey(input, 'u', 'shop_1')
+  assert.notEqual(house, shop)
+  assert.notEqual(shop, pndRateCacheKey(input, 'u', 'shop_2'))
+  assert.equal(house, pndRateCacheKey(input, 'u'))   // two arguments = the house account
+})
+
+test('the branch cache key separates accounts and servers', () => {
+  assert.notEqual(pndBranchCacheKey('house', 'u'), pndBranchCacheKey('shop_1', 'u'))
+  assert.notEqual(pndBranchCacheKey('house', 'u'), pndBranchCacheKey('house', 'v'))
+  assert.equal(pndBranchCacheKey('shop_1', 'u'), pndBranchCacheKey('shop_1', 'u'))
 })
 
 test('the fallback table option is marked estimated, with the table price for the city', () => {

@@ -4,6 +4,7 @@
  */
 import { prisma } from './prisma'
 import { pickHsnAccount, type HelloServiceConfig } from './delivery/hsn-account'
+import { pickCourierAccount, pndShopConfig, type PndShopAccountRow } from './delivery/pick-account'
 
 // Per-provider parcel ceilings used to warn on the product form and hide an
 // over-limit carrier on the order-assignment UI. Defaults reflect each
@@ -33,6 +34,8 @@ export interface PathaoConfig extends CarrierLimits {
 }
 
 export interface PicknDropConfig extends CarrierLimits {
+  /** 'house' or the vendor shop's id: the cache and account key. */
+  accountKey:     string
   baseUrl:        string
   apiKey:         string
   apiSecret:      string
@@ -44,7 +47,7 @@ export interface PicknDropConfig extends CarrierLimits {
 
 // ── Module-level cache so we don't hit DB every request ───────────────────────
 let _pathaoCache:  { data: PathaoConfig;    at: number } | null = null
-let _pndCache:     { data: PicknDropConfig; at: number } | null = null
+const _pndCache = new Map<string, { data: PicknDropConfig; at: number }>()
 const TTL_MS = 30_000  // re-fetch from DB every 30 s
 
 async function getRow(provider: string) {
@@ -92,8 +95,28 @@ export function invalidatePathaoCache() { _pathaoCache = null }
 
 // ── Pick & Drop ────────────────────────────────────────────────────────────────
 
-export async function getPicknDropConfig(): Promise<PicknDropConfig> {
-  if (_pndCache && Date.now() - _pndCache.at < TTL_MS) return _pndCache.data
+// Per shop, like Hello Service: no shop (or omitted) = the house LogisticsSettings row, read
+// exactly as before; a shop id = that vendor shop's own active ShopCourierAccount, inactive
+// without one (never the house keys or the env). Limits always come from the house config.
+
+export async function getPicknDropConfig(shopId: string | null = null): Promise<PicknDropConfig> {
+  const key = shopId ?? 'house'
+  const hit = _pndCache.get(key)
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.data
+
+  if (shopId !== null) {
+    const house = await getPicknDropConfig(null)
+    let row: PndShopAccountRow | null = null
+    try {
+      row = await prisma.shopCourierAccount.findUnique({ where: { shopId_provider: { shopId, provider: 'PICKNDROP' } } })
+    } catch {
+      row = null  // DB unavailable: no account, so inactive
+    }
+    // The house side never comes from the chooser here: it is built above, with its env fallback.
+    const cfg = pndShopConfig(pickCourierAccount<PndShopAccountRow>(null, row, shopId), shopId, house)
+    _pndCache.set(key, { data: cfg, at: Date.now() })
+    return cfg
+  }
 
   const row = await getRow('PICKNDROP')
 
@@ -120,6 +143,7 @@ export async function getPicknDropConfig(): Promise<PicknDropConfig> {
   const isActive  = dbActive === false ? false : (dbActive === true || (row === null && hasCreds))
 
   const cfg: PicknDropConfig = {
+    accountKey: 'house',
     baseUrl,
     apiKey,
     apiSecret,
@@ -133,11 +157,12 @@ export async function getPicknDropConfig(): Promise<PicknDropConfig> {
     maxHeightCm: row?.maxHeightCm ?? PND_LIMIT_DEFAULTS.maxHeightCm,
   }
 
-  _pndCache = { data: cfg, at: Date.now() }
+  _pndCache.set(key, { data: cfg, at: Date.now() })
   return cfg
 }
 
-export function invalidatePndCache() { _pndCache = null }
+/** Call after saving any Pick & Drop account (vendor configs carry the house limits). */
+export function invalidatePndCache() { _pndCache.clear() }
 
 // ── Hello Service ──────────────────────────────────────────────────────────────
 // Per shop: null = a house order (the LogisticsSettings row); a shop id = that vendor shop's
@@ -163,7 +188,7 @@ export async function getHelloServiceConfig(shopId: string | null): Promise<Hell
     }
   }
 
-  const cfg = pickHsnAccount(house, shopAccount, shopId)
+  const cfg = pickHsnAccount(house, shopAccount, shopId, pickCourierAccount)
   _hsnCache.set(key, { data: cfg, at: Date.now() })
   return cfg
 }

@@ -91,5 +91,6 @@ export const ANY = {
   'src/lib/vendor-orders/actions.ts': "every stage change of a vendor order; it acts only on orders that have a vendor_orders row",
   'src/lib/vendor-orders/guest-account.ts': "gives a guest's new account the seller order it is handed",
   'src/lib/vendor-orders/tick.ts': "the selling tick: reads the codes of orders that have a vendor_orders row, for the admin's daily mail",
+  'src/app/api/webhooks/pickndrop/route.ts': "finds the order by tracking id only to read its shop and pick the account whose secret checks the post; applying the event stays house-only in pickndrop-webhook.ts",
   'src/app/api/admin/logistics/hello-service/label/[trackingId]/route.ts': "an admin prints any order's Hello Service label: only the order's shop is read, to pick the account that booked it",
 }
