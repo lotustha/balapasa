@@ -126,4 +126,9 @@ export interface DeliveryProvider {
   /** `ctx.shopId` picks the courier account (null or absent = the house account). */
   fetchStatus(trackingIds: string[], ctx?: { shopId: string | null }): Promise<Record<string, string | null>>
   mapStatus(raw: string): { stage: MappedStatus | null; label: string; failed?: boolean }
+  /**
+   * "Request pickup" for the parcels waiting at `ctx.shopId`'s account (null = the house).
+   * `automatic`: the partner collects without a request. Never throws for a partner's refusal.
+   */
+  requestPickup?(ctx: { shopId: string | null; trackingIds: string[] }): Promise<{ ok: boolean; message: string; automatic?: boolean }>
 }

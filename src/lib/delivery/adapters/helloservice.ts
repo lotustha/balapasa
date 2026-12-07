@@ -13,6 +13,7 @@ import { hsnParcelBody } from '../hsn-booking'
 import { normaliseNepalMobile } from '../phone'
 import { mapHsnStatus } from '../hsn-status'
 import { positiveCharge } from '../booking-rules'
+import { hsnPickupNote } from '../pickup-partners'
 import type {
   BookingChoice, BookingResult, DeliveryOption, DeliveryProvider, Destination, OrderForBooking, Parcel,
 } from '../types'
@@ -85,5 +86,12 @@ export const helloserviceProvider: DeliveryProvider = {
   mapStatus: (raw: string) => {
     const { stage, label } = mapHsnStatus(raw)
     return { stage, label }
+  },
+  // No pickup call in their API: a booked parcel is already in their pickup queue. A
+  // "Ready for pickup" note goes on each waiting parcel (at most 20).
+  requestPickup: async ({ shopId, trackingIds }) => {
+    const cfg = await getHelloServiceConfig(shopId)
+    if (!cfg.isActive) return { ok: false, automatic: true, message: 'Hello Service is not set up for this account.' }
+    return hsnPickupNote(cfg, trackingIds, hsnAddComment)
   },
 }

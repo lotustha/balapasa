@@ -1,7 +1,7 @@
 // The one Pick & Drop call that asks a rider to collect parcels (logi360.api.pickup_notification,
 // docs/reference/pickndrop-api/create-pickup-request-20060155e0.md). Relative imports only, so
-// node --test can run it against the fake courier; pndRequestPickup in pickndrop.ts adds the
-// account's config.
+// node --test can run it against the fake courier; the Pick & Drop adapter's requestPickup
+// (adapters/pickndrop.ts, through pickup-partners.ts pndPickup) adds the account's config.
 
 export interface PndPickupAccount { baseUrl: string; apiKey: string; apiSecret: string }
 

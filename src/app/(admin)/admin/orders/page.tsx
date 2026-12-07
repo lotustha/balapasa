@@ -227,7 +227,7 @@ export default function OrdersPage() {
               {selected.size} selected
             </span>
           )}
-          {(role === 'MANAGER' || role === 'ADMIN') && <RequestPickupButton />}
+          {role === 'ADMIN' && <RequestPickupButton />}
           <div className="relative">
             <button onClick={() => setPrintMenu(m => !m)} disabled={printing}
               className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors disabled:opacity-50">

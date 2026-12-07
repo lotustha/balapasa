@@ -10,6 +10,7 @@ import { getPathaoConfig } from '@/lib/logistics-config'
 import { estimateDelivery, createParcel, cancelParcel, getParcel } from '@/lib/pathao'
 import { etaFromSeconds } from '../legacy-shapes'
 import { pickPathaoOption, positiveCharge } from '../booking-rules'
+import { pathaoPickup } from '../pickup-partners'
 import type {
   BookingChoice, BookingResult, DeliveryOption, DeliveryProvider, Destination, OrderForBooking, Parcel,
 } from '../types'
@@ -147,4 +148,6 @@ export const pathaoProvider: DeliveryProvider = {
   // Pathao is not polled (spec 3.6) and its parcel statuses are mapped for the
   // tracking page in src/lib/tracking.ts; here a raw status maps to no stage.
   mapStatus: (raw: string) => ({ stage: null, label: raw.trim().replace(/_/g, ' ') }),
+  // A rider is dispatched when the order is booked: no call is made.
+  requestPickup: async () => pathaoPickup(),
 }

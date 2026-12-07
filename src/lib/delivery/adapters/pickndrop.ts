@@ -10,8 +10,10 @@
 import { getPicknDropConfig } from '@/lib/logistics-config'
 import {
   calculatePndRates, addressAtoms, createPndOrder, cancelPndOrder, getPndOrderDetails,
-  resolveBranchForAddress, cityToDistrict,
+  resolveBranchForAddress, cityToDistrict, getBusinessAddresses,
 } from '@/lib/pickndrop'
+import { postPickupNotification } from '../pnd-pickup-client'
+import { pndPickup } from '../pickup-partners'
 import { PND_STATUS_MAP } from '@/lib/pickndrop-webhook'
 import { etaFromSeconds } from '../legacy-shapes'
 import { pndQuoteInputs } from './pnd-inputs'
@@ -129,6 +131,17 @@ async function fetchStatus(trackingIds: string[], ctx?: { shopId: string | null 
   return out
 }
 
+// "Request pickup": one pickup notification for the account's first business address. Never on
+// booking. A refusal or error comes back as ok:false with the message.
+async function requestPickup(ctx: { shopId: string | null }): Promise<{ ok: boolean; message: string; automatic: boolean }> {
+  const cfg = await getPicknDropConfig(ctx.shopId)
+  if (!cfg.isActive) return { ok: false, automatic: false, message: 'Pick & Drop is not set up for this account.' }
+  const vendorAddress = (await getBusinessAddresses(ctx.shopId))?.addresses?.[0] ?? null
+  const out = await pndPickup(cfg, vendorAddress, postPickupNotification)
+  if (out.ok) console.info('[pnd] pickup requested', { account: cfg.accountKey, vendorAddress })
+  return out
+}
+
 async function limits() {
   const { maxWeightKg, maxLengthCm, maxWidthCm, maxHeightCm } = await getPicknDropConfig()
   return { maxWeightKg, maxLengthCm, maxWidthCm, maxHeightCm }
@@ -146,4 +159,5 @@ export const pickndropProvider: DeliveryProvider = {
   fetchStatus,
   // The webhook's own table of exact status codes; anything else changes nothing.
   mapStatus: (raw: string) => mapFromTable(raw, PND_STATUS_MAP),
+  requestPickup,
 }
