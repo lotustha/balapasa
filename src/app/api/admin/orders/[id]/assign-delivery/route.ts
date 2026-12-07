@@ -10,8 +10,9 @@ import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 import { providers } from '@/lib/delivery/registry'
 import {
-  asDestination, bookedWith, bookingColumns, bookingTrackingId, isNewFormatBody, toOrderForBooking,
+  asDestination, bookingColumns, isNewFormatBody, toOrderForBooking,
 } from '@/lib/delivery/booking-rules'
+import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import type { BookingChoice } from '@/lib/delivery/types'
 import type { Order } from '@prisma/client'
 
@@ -130,6 +131,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           pathaoOrderId:  String(d.order_id  ?? ''),          // display tracking ID e.g. "4LHV8CX"
           pathaoHash:     String(d.hashed_id ?? ''),           // for cancellation
           trackingUrl:    d.tracking_url ?? null,
+          // Booked by the old format: no carrier id/charge of the new kind, and none
+          // left over from an earlier new-format booking (cancel reads that column first).
+          carrierTrackingId: null,
+          carrierCharge:     null,
           deliveryCharge: pathaoCharge,
           total:          pathaoTotal,
           // Keep the partial-COD remainder in sync with the recomputed total so
@@ -224,6 +229,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           pndOrderId:       result.trackingId,                 // keep both carrier id columns aligned
           pathaoHash:       result.trackingId,                 // reuse for lookup
           trackingUrl:      result.trackingUrl,
+          // See the Pathao branch: clear what an earlier new-format booking left.
+          carrierTrackingId: null,
+          carrierCharge:     null,
           deliveryCharge:   newCharge,
           total:            newTotal,
           codAmount:        isPartial ? codToCollect(newTotal) : order.codAmount,
@@ -298,15 +306,11 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
     notes,
   }
 
-  // Re-assign hygiene, as the old route: an order that already has a Pick & Drop
-  // order has it cancelled on their side first. Best-effort; never blocks the new one.
-  if (provider.key === 'PICKNDROP' && provider.cancel && bookedWith('PICKNDROP', order)) {
-    const prior = bookingTrackingId('PICKNDROP', order)
-    if (prior) {
-      try { await provider.cancel({ id: order.id, orderCode: order.orderCode ?? order.id, trackingId: prior }) }
-      catch (e) { console.warn('[assign-delivery] prior PnD cancel failed (non-fatal):', String(e)) }
-    }
-  }
+  // Re-assign hygiene: whatever the order is booked with now (the same partner, as the
+  // old Pick & Drop path did, or another one) is cancelled on the partner's side first,
+  // so no live parcel is left that nothing on the order points at. Best-effort.
+  const prior = await cancelBookings(order)
+  for (const w of [...prior.warnings, ...prior.manualSteps]) console.warn('[assign-delivery] prior booking cancel (non-fatal):', w)
 
   const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER } })
   const description = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')

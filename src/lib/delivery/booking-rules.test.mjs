@@ -112,7 +112,7 @@ test('booking columns write the tracking columns as today and never the money', 
   assert.deepEqual(pathao, {
     status: 'CONFIRMED', shippingProvider: 'PATHAO', shippingOption: 'Pathao',
     carrierTrackingId: 'fakehash', carrierCharge: null, trackingUrl: null,
-    pathaoOrderId: 'FAKE001', pathaoHash: 'fakehash',
+    pathaoOrderId: 'FAKE001', pathaoHash: 'fakehash', pndOrderId: null,
   })
   for (const cols of [pnd, pathao]) {
     for (const k of ['deliveryCharge', 'total', 'codAmount', 'deliveryDest', 'quotedCharge']) assert.ok(!(k in cols), k)

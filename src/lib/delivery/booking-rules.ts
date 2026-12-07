@@ -183,7 +183,8 @@ export function bookingColumns(key: ProviderKey, booked: BookingResult, order: P
     return { ...base, pathaoOrderId: id, pndOrderId: id, pathaoHash: id, pndAttempts: (order.pndAttempts ?? 0) + 1 }
   }
   if (key === 'PATHAO') {
-    return { ...base, pathaoOrderId: booked.displayId || null, pathaoHash: id }
+    // pndOrderId cleared: no column may point at an earlier (cancelled) Pick & Drop booking.
+    return { ...base, pathaoOrderId: booked.displayId || null, pathaoHash: id, pndOrderId: null }
   }
   return base
 }
