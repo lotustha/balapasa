@@ -190,7 +190,7 @@ src/components/admin/HelloServiceSettings.tsx
 
 - [ ] Tests first: `pickup-rules.test.mjs` — nothing waiting → refused `nothing-waiting`; 3 waiting, never requested → allowed; requested 10 minutes ago → refused `recently-requested`; same with `force` → allowed; requested 31 minutes ago → allowed.
 - [ ] Fake courier: the pickup route with an invented fixture; update the fixture count assertion. Client test against the fake (success, and a 4xx becomes the thrown error).
-- [ ] Route `POST /api/admin/logistics/pickup-request` `{ shopId?, force? }` (MANAGER guard as `/api/admin/logistics`) → `requestPickup`; `GET` returns `{ waitingCount, lastRequestedAt }`.
+- [ ] Route `POST /api/admin/logistics/pickup-request` `{ shopId?, force? }` (ADMIN guard, as the middleware requires for `/api/admin/logistics/*`; controller ruling in Task 18) → `requestPickup`; `GET` returns `{ waitingCount, lastRequestedAt }`.
 - [ ] `RequestPickupButton` on the admin orders list beside the existing bulk actions: "Request pickup (N waiting)", disabled at 0, a confirm step naming the pickup address, shows the partner's answer, and on `recently-requested` offers "Request again anyway". No pickup is requested on booking; it is always this explicit action.
 - [ ] Full run; commit. No call to the real Pick & Drop server.
 
