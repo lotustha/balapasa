@@ -46,9 +46,13 @@ export function orderLinesForHash(items: unknown): { productId: string; variantI
   })
 }
 
-/** What Order.city holds for a quoted destination, so existing screens keep working. */
+/**
+ * What Order.city holds for a quoted destination, so existing screens keep working. The district
+ * when nothing nearer is known; '' only when the address matched nothing (the route then keeps
+ * the city the page sent).
+ */
 export function orderCity(dest: Destination): string {
-  return dest.municipality ?? dest.hsn?.cityName ?? dest.pnd?.branch ?? ''
+  return dest.municipality ?? dest.hsn?.cityName ?? dest.pnd?.branch ?? dest.district ?? ''
 }
 
 export function readOrderQuote(token: unknown, items: unknown, deps: OrderQuoteDeps): OrderQuote {

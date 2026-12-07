@@ -48,7 +48,8 @@ test('orderLinesForHash: a body without an item list hashes as an empty cart, ne
   assert.deepEqual(orderLinesForHash([null]), [{ productId: '', variantId: null, quantity: NaN }])
 })
 
-test('orderCity: municipality, else the Hello Service city, else the Pick & Drop branch, else empty', () => {
+test('orderCity: municipality, else the Hello Service city, else the Pick & Drop branch, else the district, else empty', () => {
+  assert.equal(orderCity({ text: 'x', inValley: false, district: 'Kaski' }), 'Kaski')
   assert.equal(orderCity(dest), 'Kathmandu')
   assert.equal(orderCity({ ...dest, municipality: undefined }), 'FAKE-KALANKI')
   assert.equal(orderCity({ text: 'x', inValley: false, pnd: { branch: 'FAKE branch' } }), 'FAKE branch')

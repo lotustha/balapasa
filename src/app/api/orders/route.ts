@@ -98,7 +98,14 @@ export async function POST(req: NextRequest) {
       // Delivery extras (landmark is also re-extracted from structured fields above)
       deliveryNote,
     } = quoted
-      ? { ...body, deliveryCharge: quoted.payload.finalCharge, shippingProvider: quoted.payload.provider, shippingOption: quoted.payload.name, city: quoted.city }
+      ? {
+          ...body, deliveryCharge: quoted.payload.finalCharge, shippingProvider: quoted.payload.provider, shippingOption: quoted.payload.name,
+          // The city the quote resolved; the one the page sent when the address matched nothing.
+          city: quoted.city || body.city,
+          // The address and pin the charge was quoted for: a request cannot pair a cheap quote
+          // with another address (the form always sends the same text, so nothing changes for it).
+          address: quoted.payload.dest.text || body.address, lat: quoted.payload.dest.lat, lng: quoted.payload.dest.lng,
+        }
       : body
     // "Deliver to: Someone else": who ordered (name/phone above are the recipient's). Null for Myself.
     const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
