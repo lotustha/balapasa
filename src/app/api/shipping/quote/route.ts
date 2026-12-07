@@ -26,7 +26,9 @@ import { buildQuote } from '@/lib/delivery/quote'
 // from the database, for the house package only: seller packages are priced by
 // /api/checkout/quote from each shop's own terms.
 
-const QUOTES_PER_WINDOW = 60
+// The form asks again after every pause in typing, and customers behind one mobile-carrier
+// address share a bucket, so the limit is generous: it is there to stop a script, not a shopper.
+const QUOTES_PER_WINDOW = 300
 const WINDOW_MS = 5 * 60 * 1000
 const MIN_ADDRESS = 6
 
@@ -34,10 +36,15 @@ const bad = (error: string) => Response.json({ error }, { status: 400 })
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
 export async function POST(req: Request) {
-  const key = `shipping-quote:${clientIp(req)}`
-  const wait = blockedFor(key, QUOTES_PER_WINDOW)
-  if (wait > 0) return tooManyAttempts(wait)
-  recordAttempt(key, WINDOW_MS)
+  // No address from the proxy: every visitor would share one bucket and lock each other out of
+  // the checkout, so nothing is counted.
+  const ip = clientIp(req)
+  if (ip !== 'unknown') {
+    const key = `shipping-quote:${ip}`
+    const wait = blockedFor(key, QUOTES_PER_WINDOW)
+    if (wait > 0) return tooManyAttempts(wait)
+    recordAttempt(key, WINDOW_MS)
+  }
 
   let body: Record<string, unknown>
   try {

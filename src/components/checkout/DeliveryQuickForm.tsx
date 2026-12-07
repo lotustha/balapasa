@@ -334,7 +334,8 @@ export default function DeliveryQuickForm({
   // ── Checks and the value handed up ────────────────────────────────────────
   const emailValid = !email.trim() || normaliseEmail(email) !== null
   const phoneOk = normaliseNepalMobile(phone) !== null
-  const buyerPhoneOk = deliverTo === 'self' || normaliseNepalMobile(buyerPhone) !== null
+  // The buyer's own number is only for the shop to reach them: any phone number, so a buyer abroad can give theirs.
+  const buyerPhoneOk = deliverTo === 'self' || /^\+?[\d\s()-]{7,20}$/.test(buyerPhone.trim())
   const chosenDistrict = needsDistrict ? district : (resolved?.district ?? structured?.district ?? '')
   const problem: string | null =
     !phoneOk ? 'Enter a 10-digit mobile number starting 98 or 97.'
@@ -379,7 +380,7 @@ export default function DeliveryQuickForm({
     address: forOther ? 'Their address' : 'Address',
   }
   const phoneError = touched.phone && phone.trim() && !phoneOk ? 'Enter a 10-digit mobile number starting 98 or 97' : null
-  const buyerPhoneError = touched.buyerPhone && !buyerPhoneOk ? 'Enter a 10-digit mobile number starting 98 or 97' : null
+  const buyerPhoneError = touched.buyerPhone && !buyerPhoneOk ? 'Enter your phone number' : null
   const addressHint = 'Area, city and a landmark, e.g. Kalanki, Kathmandu, near Bafal chowk'
   const guestAccountLine = 'We’ll create an account for you so you can track this order — set your password from the link we email you'
   const showSave = !!account && !savedId
