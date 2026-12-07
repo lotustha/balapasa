@@ -167,6 +167,8 @@ src/components/admin/HelloServiceSettings.tsx
 - [ ] `tracking.ts` / `tracking-shared.ts`: `CarrierStatus.provider` gains `'HELLOSERVICE'`; `fetchCarrierStatus` goes through `getProvider(...).fetchStatus/mapStatus`, reading `carrierTrackingId` first, then the old columns.
 - [ ] Full run; commit.
 
+- [ ] Controller addition (2026-12-07, from Pick & Drop's live dashboard and public webhook doc): their webhook form has a "Webhook Secret" but the doc does not say how it is sent (which header, plain or HMAC). In the Pick & Drop webhook route, besides the fix to record whether the signature verified, also store the NAMES (never values) of all request headers that are not standard HTTP/proxy headers (drop host, content-*, accept*, user-agent, connection, x-forwarded-*, x-real-ip, cf-*, cdn-*, via, traceparent and similar) into `lastWebhookHeader` as a comma-separated list, max 300 chars, so the owner can see in settings how the secret arrives. Also accept a plain shared secret: when a header named `x-webhook-secret`, `x-pickndrop-secret`, `webhook-secret` or `x-api-secret` is present, compare its value to the stored secret in constant time and treat a match as verified. Unit-test the pure header filter and the verifier (HMAC hex, `sha256=` prefix, plain secret, wrong value). The doc's payload and its 26 statuses already match `PND_STATUS_MAP` and `parsePndTimestamp` ("MM-DD-YYYY HH:mm:ss"); no change there.
+
 ### Task 8: Hello Service on the admin order page
 
 **Files:** Modify `src/app/(admin)/admin/orders/[id]/page.tsx`, `providers/route.ts`.
