@@ -21,7 +21,10 @@ Pathao and Pick & Drop, and Pick & Drop stops misbehaving.
 - Checkout (`src/app/(shop)/checkout/CheckoutClient.tsx`, `src/components/market/MarketCheckout.tsx`)
   asks for province, district, municipality, street, tole. Quotes come from
   `POST /api/shipping/coverage`. The browser computes the final delivery charge (free
-  delivery, subsidy, Express) and posts it; `/api/orders` only checks it against a Rs 50 floor.
+  delivery, a prorated share for carts mixing free-delivery and normal items, subsidy,
+  Express; `CheckoutClient.tsx:485-528`) and posts it. `/api/orders` sets the charge itself
+  only for Express and FREE mode (`orders/route.ts:134-148`); otherwise it checks the posted
+  figure against a floor (`src/lib/delivery-floor.ts`).
 - The branch the customer was quoted for, the structured address and the parcel size are
   thrown away at order time. Admin booking re-guesses the branch from flattened text.
 - Both Flutter apps (`balapasa_app`, `vendor_app`) call `/api/shipping/coverage`,
@@ -49,7 +52,7 @@ Pathao and Pick & Drop, and Pick & Drop stops misbehaving.
 ## Anti-goals
 
 - A customer shown a price that is silently made up. Any price not from a live partner answer
-  or the owner's rate table is marked estimated.
+  or the owner's flat rates is marked estimated.
 - Breaking a live checkout. The old dropdown address form stays reachable.
 
 ## Constraints
@@ -58,8 +61,9 @@ Pathao and Pick & Drop, and Pick & Drop stops misbehaving.
 - Next 16: read `node_modules/next/dist/docs/` before writing route or page code (AGENTS.md).
 - UI work loads the `ecommerce:ui-ux-pro-max` and `frontend-design:frontend-design` skills.
 - Nothing is pushed, merged or deployed without the owner saying so.
-- Hello Service real-API calls need the owner's key and secret; until then everything is
-  proved against the fake server.
+- Hello Service: the owner's key and secret work for read-only calls (checked 2026-12-07).
+  Tests never call the real API; they use the fake server. A real parcel is created only
+  when the owner says go.
 
 ## Approaches considered
 
@@ -114,14 +118,18 @@ interface DeliveryProvider {
   `api/admin/orders/[id]/route.ts`, `src/lib/tracking.ts`, `src/lib/tracking-shared.ts`.
 - `coverage` and `estimate` keep their exact request and response shapes. A characterization
   test captures today's responses (against the fake server) before the move and must still
-  pass after it, apart from the listed fixes.
+  pass after it, apart from the listed fixes. **These two old endpoints never return Hello
+  Service** (`quoteAll` takes a provider filter): the Flutter apps have never seen that
+  provider value. App users get Hello Service only when the apps are updated to call the new
+  quote endpoint, which is outside this project.
 
 ### 2. Schema (additive)
 
 `Order`: `carrierTrackingId String?`, `carrierCharge Float?`, `quotedCharge Float?`,
-`deliveryDest Json?`, `orderSource String?`.
+`deliveryDest Json?`. (No new source column: `Order.source` already exists, `ONLINE | POS`;
+Project B adds the value `WHATSAPP` there.)
 `LogisticsSettings`: `extra Json?`.
-New `HsnCity { id Int @id, name String, nearbyLocations String?, inValley Boolean @default(false), isActive Boolean @default(true), syncedAt DateTime }`.
+New `HsnCity { id Int @id, name String, nearbyLocations String?, inValley Boolean @default(false), inValleyManual Boolean @default(false), isActive Boolean @default(true), syncedAt DateTime }`.
 
 `pathaoOrderId` / `pathaoHash` / `pndOrderId` keep being written exactly as today, so tracking
 pages, the apps and the staff bot are unaffected. `carrierTrackingId` is written alongside and
@@ -134,23 +142,40 @@ is what new code reads first.
 2. Quotes use the real parcel from `aggregateOrderPackage` at checkout and in admin.
 3. `calculatePndRates` no longer swallows errors: the fallback table price is returned with
    `estimated: true` and the error text goes into `errors[]`.
-4. Webhook: when `webhookSecret` is set, an unsigned or badly signed post gets 401.
-   Timestamps `MM-DD-YYYY HH:mm:ss` are read as Nepal time (+05:45).
+4. Webhook: it is not known whether live Pick & Drop signs its posts or with which header
+   (the route tries three names and accepts unsigned ones on purpose). So signing becomes a
+   switch, "Require signed webhooks", **off by default**. The route records on the settings
+   row whether the last post received was signed and with which header, and the admin panel
+   shows it, so the owner turns the switch on only after seeing a signed post arrive. With
+   the switch on, an unsigned or badly signed post gets 401. A badly signed post (signature
+   present but wrong) gets 401 in both modes. Timestamps `MM-DD-YYYY HH:mm:ss` are read as Nepal time (+05:45).
 5. Status mapping checks failed / cancelled / out-for-delivery before the word "deliver".
 6. `GET /api/cron/delivery-status` (guarded by `CRON_SECRET`): for orders SHIPPED or booked
    and not finished, with no status log in the last 6 hours, ask the partner and apply the
-   result through the same code the webhook uses.
+   result through the same code the webhook uses. Pick & Drop and Hello Service only;
+   Pathao is not polled (it would be new automatic behaviour for a partner that changes
+   nothing by itself today). For Pick & Drop the strings `get_order_details` really returns
+   are unknown (the only sample is an invented fixture), so the builder first captures real
+   answers from the configured Pick & Drop server for a few existing orders and writes the
+   polled mapping from those; a polled status that is not in the mapping is logged and
+   changes nothing.
 7. Coverage route reads `lat`/`lng` as well as `receiverLat`/`receiverLng`.
 8. Remove `dispatch-retry` and its banner. Admin Logistics page uses the real order PATCH
    route. Confirm screen shows the server's COD figure for PARTIAL_COD.
 9. `GET /api/admin/logistics` returns secrets masked (last 4 characters).
-10. One Kathmandu Valley list in `src/lib/delivery-zone.ts`, imported by the other two places.
+10. The valley lists are **not** merged. There are at least five, with different members and
+    matching rules (`delivery-zone.ts:68-72,96`, `pickndrop.ts:114-119,357,376`,
+    `coverage/route.ts:54`), and merging them would change who gets Express and Pathao. New
+    code uses `isKtmValley` / `isInValleyCoords` from `delivery-zone.ts` and nothing else.
     Admin shows a warning when the Pick & Drop base URL is the test server (`app-t.`).
 11. Rate cache key includes `baseUrl`.
 
 ### 4. Hello Service Nepal
 
-API from the owner's PDF "Hello Service Nepal Pvt Ltd. API Reference". Base
+API from the owner's PDF "Hello Service Nepal Pvt Ltd. API Reference", which sits outside
+the repo at `D:\nextjs\balapasa\Hero Service Hepal API Reference.pdf` (the file name is
+misspelled). The request and answer shapes the builder needs are copied into the appendix
+at the end of this document. Base
 `https://helloservicenepal.com`, headers `X-API-KEY` and `X-API-SECRET`, every answer
 `{ success, message, data }`.
 
@@ -268,6 +293,11 @@ out { resolved, needsArea?: Candidate[], options: (DeliveryOption & { finalCharg
 - Parcel and subtotal are computed on the server from `items`.
 - `finalCharge` applies free delivery, subsidy and Express through a new shared function
   `applyDeliveryRules()` in `src/lib/delivery/rules.ts`, moved out of `CheckoutClient.tsx`.
+  It covers everything the browser does today: store-wide FREE mode, the subtotal
+  threshold, per-product free delivery with the prorated share for mixed carts, the
+  subsidy, and Express. Tests pin it to today's browser results before the checkout is
+  switched to it. On the token path it replaces the Express and FREE-mode checks in
+  `orders/route.ts:134-148` with the same rules, and the floor check still runs.
 - `token` is an HMAC (key derived from `JWT_SECRET`) over provider, option id, charge,
   finalCharge, destination, item hash and a 30-minute expiry.
 - `/api/orders`: when `quoteToken` is present it is verified, and `deliveryCharge`,
@@ -302,6 +332,30 @@ Choose delivery
   the separate per-partner quote fetches: staff see the same list, the customer's choice is
   preselected, and "Book" calls `assign-delivery` with the saved destination.
 
+### 8. What the customer pays after booking
+
+Today booking overwrites the order's `deliveryCharge`, `total` and `codAmount` with whatever
+the admin picked (`assign-delivery/route.ts:170-175, 216-218`), and cancelling a booking sets
+`deliveryCharge` to 0, after which the next booking treats the order as free delivery
+(`cancel-delivery/route.ts:60-61`, `assign-delivery/route.ts:81`).
+
+New rule: **the customer's delivery charge is fixed when the order is placed.** Booking saves
+what the partner charges in `carrierCharge` and leaves `deliveryCharge`, `total` and
+`codAmount` alone. Cancelling a booking clears the tracking fields and `carrierCharge` only.
+Staff can still change what the customer pays, but as a separate, explicit "Change customer's
+delivery charge" action on the order page that recalculates `total` and `codAmount` and
+writes a status-log line. Orders booked through the old request format from the staff
+Flutter app (`{ type, deliveryCharge }`) keep today's behaviour, since that app is not
+changed here.
+
+### 9. Seller packages in a mixed cart
+
+Seller packages are priced from each shop's own terms by `/api/checkout/quote`, which needs a
+district. When the cart has seller items and the resolver found no district, the form shows
+one extra "District" dropdown (from `nepal-addresses.ts`); the seller quote is called as
+today with that district and the resolved or typed place as city. Carts with only house
+items never see it. The vendor-selling code is not changed.
+
 ## Testing
 
 - Unit: resolver (table of real Nepali addresses), token sign/verify/expiry/tamper,
@@ -322,3 +376,45 @@ by a test before it is moved.
 
 - Hello Service API key and secret.
 - Whether Pick & Drop should move from the test server to live, and the live URL.
+
+## Appendix: Hello Service request and answer shapes (from the PDF)
+
+Create parcel, `POST /api/service/v1/parcel/store`. Required: `city_id` (int),
+`customer_name` (max 191), `service_type` (1 door to door, 2 branch to door, 3 door to
+branch), `customer_address` (max 191), `customer_phone` (10 digits, starts 98 or 97),
+`parcel_type_id` (int), `shop_id` (int), `cash_collection` (number), `quantity` (int),
+`weight` (int, unit not stated), `external_order_id` (unique per merchant). Optional:
+`alternate_phone` (same phone rule), `invoice_no`, `note` (max 500), `nearby_landmark`,
+`lat`, `long` (strings), `rating` (1-5), `comment` (max 500). Answer:
+
+```json
+{ "success": true, "message": "Parcel Created Successfully",
+  "data": { "parcel": { "tracking_id": "HS72904279", "delivery_charge": 120, "status": "pending", "cash_collection": 1500 } } }
+```
+
+Bulk status answer:
+
+```json
+{ "success": true, "message": "Parcel Status",
+  "data": { "parcels": [ { "tracking_id": "HS72904279", "status": "picked_up" },
+                         { "tracking_id": "HS99999999", "status": null, "message": "Parcel not found" } ] } }
+```
+
+Comments answer: `data.comments[]` of `{ "remarks": "...", "created_at": "2026-08-20T10:15:00.000Z" }`,
+newest first, staff remarks only. Add comment and set webhook answer `data: []`.
+
+Cities answer: `data.data[]` of `{ id, name, nearby_locations }` and `data.pagination`
+`{ current_page, last_page, per_page, total, has_more }`; the `page` query parameter works.
+Parcel types and statuses wrap their list in an extra array: `data: [[ ... ]]`.
+
+Errors seen live: HTTP 400 `{ "success": false, "message": "Error", "data": { "api": "Api Key or Api Secret is missing" } }`
+and HTTP 404 `{ "success": false, "message": "Contact Hello Service Support" }`.
+
+Webhook posts (no signature; setup sends a test post that must get a 2xx):
+
+```json
+{ "event": "parcel.status.updated", "timestamp": "2026-08-21T08:00:00+00:00",
+  "parcel": { "tracking_id": "HS72904279", "status": "picked_up", "status_name": "Picked Up", "merchant_order_id": "HS-ORDER-100039" } }
+{ "event": "parcel.comment.added", "timestamp": "2026-08-21T08:00:00+00:00",
+  "parcel": { "tracking_id": "HS72904279", "comment": "Out for delivery.", "commented_by": "Staff", "merchant_order_id": "HS-ORDER-100039" } }
+```
