@@ -35,6 +35,11 @@ export interface QuoteAnswer {
   needsArea: Candidate[]
   options: QuotedOption[]
   errors: string[]
+  /**
+   * Nothing in the address (or its pin) placed it for any partner, so only the flat courier
+   * fallback is offered: the page asks for the city, a pin or the area form instead of choosing it.
+   */
+  unresolved: boolean
 }
 
 export interface BuildQuoteInput {
@@ -47,6 +52,12 @@ export interface BuildQuoteInput {
   /** Any partner switched on: decides between the courier fallback and store pickup. */
   anyPartnerActive: boolean
   storeAddress: string
+  /**
+   * Pick & Drop's branch list could not be read, so no address can match a branch: it is still
+   * asked for a place we know (it answers its table price, marked estimated), as the old
+   * coverage route did.
+   */
+  pndBranchesUnavailable?: boolean
   /** hashItems() of the cart as the request sent it. */
   itemsHash: string
   secret: string
@@ -72,6 +83,9 @@ export function quoteFilter(dest: Destination): ProviderKey[] {
   return exclude
 }
 
+/** quoteFilter excluding every partner: nothing of the destination is known. */
+const ALL_PARTNERS = 3
+
 function fallback(anyPartnerActive: boolean, storeAddress: string): DeliveryOption {
   return anyPartnerActive
     ? {
@@ -88,9 +102,13 @@ export async function buildQuote(i: BuildQuoteInput, deps: BuildQuoteDeps): Prom
   const { dest, confident, candidates } = i.resolved
   const needsArea = confident ? [] : candidates
 
-  // Nothing in the address matched anything: asking the partners could only guess.
-  const unresolved = !confident && candidates.length === 0
-  const quoted = unresolved ? { options: [], errors: [] } : await deps.quoteAll(dest, i.parcel, { exclude: quoteFilter(dest) })
+  let exclude = quoteFilter(dest)
+  if (i.pndBranchesUnavailable && !dest.pnd && (dest.district || dest.inValley)) exclude = exclude.filter(k => k !== 'PICKNDROP')
+
+  // Nothing in the address matched anything and no partner has its part of the destination
+  // (a matched Pick & Drop branch or a pin inside the valley is still quoted): asking could only guess.
+  const unresolved = !confident && candidates.length === 0 && exclude.length === ALL_PARTNERS
+  const quoted = unresolved ? { options: [], errors: [] } : await deps.quoteAll(dest, i.parcel, { exclude })
   const options: DeliveryOption[] = [...quoted.options]
 
   // Express same-day: a paid upgrade on Pick & Drop, never in store-wide FREE mode (the order
@@ -119,5 +137,5 @@ export async function buildQuote(i: BuildQuoteInput, deps: BuildQuoteDeps): Prom
   })
   priced.sort((a, b) => a.finalCharge - b.finalCharge || a.charge - b.charge)
 
-  return { resolved: dest, needsArea, options: priced, errors: quoted.errors }
+  return { resolved: dest, needsArea, options: priced, errors: quoted.errors, unresolved: unresolved && i.anyPartnerActive }
 }

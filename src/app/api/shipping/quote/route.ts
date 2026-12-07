@@ -20,7 +20,7 @@ import { buildQuote } from '@/lib/delivery/quote'
 // address and the cart, each with what the customer pays and a signed token for /api/orders.
 //
 //   in  { phone, name, address, lat?, lng?, items: [{ productId, variantId?, quantity }], pick? }
-//   out { resolved, needsArea, options: (DeliveryOption & { finalCharge, free, freeReason, token })[], errors }
+//   out { resolved, needsArea, options: (DeliveryOption & { finalCharge, free, freeReason, token })[], errors, unresolved }
 //
 // The parcel (weight and sides, summed the way aggregateOrderPackage does) and the subtotal come
 // from the database, for the house package only: seller packages are priced by
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   // A cart with only seller items: no house package to deliver, but the resolved address still
   // tells the page the district for the seller quote.
   if (!house) {
-    return Response.json({ resolved: resolved.dest, needsArea: resolved.confident ? [] : resolved.candidates, options: [], errors: [] })
+    return Response.json({ resolved: resolved.dest, needsArea: resolved.confident ? [] : resolved.candidates, options: [], errors: [], unresolved: false })
   }
 
   const products = await prisma.product.findMany({
@@ -125,6 +125,7 @@ export async function POST(req: Request) {
     },
     expressAvailable: resolved.dest.inValley && expressEligibility(resolved.dest.inValley).expressAvailable,
     anyPartnerActive: active.some(Boolean),
+    pndBranchesUnavailable: resolved.pndBranchesUnavailable,
     storeAddress:     pathaoCfg.storeAddress || pathaoCfg.storeName || 'Balapasa Store',
     itemsHash:        hashItems(lines),
     secret:           quoteSecret(),

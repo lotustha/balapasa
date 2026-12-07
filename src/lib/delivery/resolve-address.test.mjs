@@ -6,6 +6,7 @@ import { normPnd, matchBranchForAddress } from '../pndBranchMatch.ts'
 import { tagInValley } from './hsn-valley.ts'
 import { NEPAL_PROVINCES } from '../../data/nepal-addresses.ts'
 import { HSN_CITY_DISTRICT } from '../../data/hsn-districts.ts'
+import { HSN_BUNDLED_CITIES } from '../../data/hsn-cities.ts'
 
 // The real Hello Service city list (571 cities) and the invented Pick & Drop branches.
 const snap = JSON.parse(readFileSync(new URL('../../../scripts/delivery/hsn-cities.snapshot.json', import.meta.url), 'utf8'))
@@ -140,4 +141,29 @@ test('a municipality with no Hello Service city still sets the district and the 
   assert.equal(r.dest.municipality, 'Kirtipur')
   assert.equal(r.dest.inValley, true)
   assert.equal(r.confident, true)
+})
+
+test('the bundled city list (used while hsn_cities is empty) is the snapshot, tagged like a sync', () => {
+  assert.equal(HSN_BUNDLED_CITIES.length, 571)
+  const byId = new Map(hsnCities.map(c => [c.id, c]))
+  for (const c of HSN_BUNDLED_CITIES) {
+    const want = byId.get(c.id)
+    assert.deepEqual(c, { id: want.id, name: want.name, nearbyLocations: want.nearbyLocations, inValley: want.inValley, district: want.district ?? null }, String(c.id))
+  }
+})
+
+test('with the bundled list, an address naming only a neighbourhood resolves; with no list it does not', () => {
+  const bundled = { ...lists, hsnCities: HSN_BUNDLED_CITIES }
+  for (const text of ['Kalanki, near Bafal chowk', 'New Baneshwor', 'Chabahil ganesthan', 'Baneshwor, near Everest hotel']) {
+    const r = resolveAddressWith(bundled, text, undefined, deps)
+    assert.equal(r.confident, true, text)
+    assert.equal(r.dest.inValley, true, text)
+    assert.equal(r.dest.district, 'Kathmandu', text)
+    assert.deepEqual(r.dest.pnd, { branch: 'FAKE VALLEY HUB' }, text)
+    const none = resolveAddressWith({ ...lists, hsnCities: [] }, text, undefined, deps)
+    assert.equal(none.confident, false, text)
+    assert.equal(none.candidates.length, 0, text)
+  }
+  // An ambiguous one asks which area instead of guessing.
+  assert.ok(resolveAddressWith(bundled, 'Balaju chowk', undefined, deps).candidates.length > 0)
 })

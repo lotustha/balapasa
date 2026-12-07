@@ -88,6 +88,46 @@ test('no confident match and no candidates: no partner is asked, only the covera
   const off = await buildQuote(input({ resolved: { dest, confident: false, candidates: [] }, anyPartnerActive: false }), deps())
   assert.deepEqual(off.options.map(o => [o.provider, o.id, o.charge]), [['STORE_PICKUP', 'store-pickup', 50]])
   assert.deepEqual(off.options[0].meta, { address: 'FAKE store' })
+
+  // The page is told, so it asks for the city or a pin instead of choosing Rs 250 for the customer.
+  assert.equal(r.unresolved, true)
+  assert.equal(off.unresolved, false) // no partner on: the address changes nothing
+  assert.equal((await buildQuote(input(), deps({ options: [], errors: [] }))).unresolved, false)
+})
+
+test('not confident and no candidates, but a matched branch or a pin in the valley: those partners are still asked', async () => {
+  // "Baneshwor, near Everest hotel" with no city list: no place matched, the branch did.
+  const branch = { text: 'FAKE area', inValley: false, pnd: { branch: 'FAKE VALLEY HUB' } }
+  const d = deps({ options: [opt('PICKNDROP', 'pnd-1', 100)], errors: [] })
+  const r = await buildQuote(input({ resolved: { dest: branch, confident: false, candidates: [] } }), d)
+  assert.deepEqual(d.calls[0].opts.exclude.sort(), ['HELLOSERVICE', 'PATHAO'])
+  assert.deepEqual(r.options.map(o => [o.provider, o.charge]), [['PICKNDROP', 100]])
+  assert.equal(r.unresolved, false)
+
+  const pinned = { text: 'ghar ko najik', inValley: true, lat: 27.7, lng: 85.3 }
+  const d2 = deps({ options: [opt('PATHAO', 'pathao-1', 160)], errors: [] })
+  const r2 = await buildQuote(input({ resolved: { dest: pinned, confident: false, candidates: [] } }), d2)
+  assert.deepEqual(d2.calls[0].opts.exclude.sort(), ['HELLOSERVICE', 'PICKNDROP'])
+  assert.deepEqual(r2.options.map(o => o.provider), ['PATHAO'])
+})
+
+test('branch list unavailable: Pick & Drop is still asked for a known place, never for an unknown one', async () => {
+  const known = { text: 'FAKE tole, Kaski', inValley: false, district: 'Kaski' }
+  const d = deps({ options: [opt('PICKNDROP', 'pnd-fallback', 150, { estimated: true })], errors: [] })
+  const r = await buildQuote(input({ resolved: { dest: known, confident: true, candidates: [] }, pndBranchesUnavailable: true }), d)
+  assert.deepEqual(d.calls[0].opts.exclude.sort(), ['HELLOSERVICE', 'PATHAO'])
+  assert.deepEqual(r.options.map(o => o.provider), ['PICKNDROP'])
+
+  // With the list readable, no branch means Pick & Drop does not go there.
+  const d2 = deps()
+  await buildQuote(input({ resolved: { dest: known, confident: true, candidates: [] } }), d2)
+  assert.deepEqual(d2.calls[0].opts.exclude.sort(), ['HELLOSERVICE', 'PATHAO', 'PICKNDROP'])
+
+  const unknown = { text: 'ghar ko najik', inValley: false }
+  const d3 = deps({ options: [opt('PICKNDROP', 'x', 1)], errors: [] })
+  const r3 = await buildQuote(input({ resolved: { dest: unknown, confident: false, candidates: [] }, pndBranchesUnavailable: true }), d3)
+  assert.equal(d3.calls.length, 0)
+  assert.equal(r3.unresolved, true)
 })
 
 test('partners that answer nothing for a resolved address: the same fallback, and their errors pass through', async () => {
