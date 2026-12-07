@@ -357,8 +357,55 @@ test('quote: a bad mobile number and an unknown product are 400s that ask no par
   for (const s of [phone, unknown]) assert.deepEqual(s.courier, [])
 })
 
+// /api/orders with a quote token (Task 12). The order body named charge 1, PATHAO, its own option
+// and city; the token's values must be what was stored.
+test('quote: an order with a valid token takes the charge, partner, option, destination and city from the token', () => {
+  const s = quoteStep('quote 7:')
+  assert.equal(s.status, 201)
+  assert.equal(s.ordersCreated, 1)
+  const o = s.orders[0]
+  const p = s.option.token.payload
+  assert.equal(p.provider, 'HELLOSERVICE')
+  assert.equal(o.delivery_charge, p.finalCharge)
+  assert.equal(o.shipping_provider, 'HELLOSERVICE')
+  assert.equal(o.shipping_option, p.name)
+  assert.equal(o.quoted_charge, p.charge)
+  assert.deepEqual(o.delivery_dest, p.dest)
+  assert.equal(o.city, p.dest.municipality)
+  assert.equal(o.address, 'Fake Kalanki, Kathmandu')
+  assert.equal(o.express_delivery, false)
+  assert.equal(o.total, o.subtotal + p.finalCharge)
+  // The confirmation mail shows the token's charge, not the 1 the body sent.
+  const mail = s.mails.find(m => m.event === 'order-confirmed').html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  assert.match(mail, new RegExp(`Delivery Rs\\. ${p.finalCharge} Total`))
+  assert.match(mail, /Shipping: Hello Service/)
+})
+
+test('quote: a tampered token and a token used with an extra item are refused with REQUOTE and place nothing', () => {
+  for (const prefix of ['quote 8:', 'quote 9:']) {
+    const s = quoteStep(prefix)
+    assert.equal(s.status, 400)
+    assert.deepEqual(s.answer, { error: 'Delivery price expired, please choose delivery again', code: 'REQUOTE' })
+    assert.equal(s.ordersCreated, 0)
+    assert.deepEqual(Object.values(s.stock).filter(n => n !== 0), [])
+  }
+})
+
+test('quote: an old-format order without a token is placed as before, with no quoted charge or destination', () => {
+  const s = quoteStep('quote 10:')
+  assert.equal(s.status, 201)
+  const o = s.orders[0]
+  assert.deepEqual([o.delivery_charge, o.shipping_provider, o.shipping_option, o.city], [150, 'PICKNDROP', 'Pick & Drop', 'Kathmandu'])
+  assert.equal(o.quoted_charge, null)
+  assert.equal(o.delivery_dest, null)
+  assert.equal(o.total, o.subtotal + 150)
+})
+
 test('the quote record holds no credential and no real address', () => {
-  const text = JSON.stringify(QUOTE)
+  // The order steps' mails and item images carry the store's own public URLs (as the delivery
+  // record's do); everything else must point at the fake only.
+  const text = JSON.stringify(QUOTE, (k, v) => (k === 'html' || k === 'image' ? '<store content>' : v))
+  assert.doesNotMatch(JSON.stringify(QUOTE), /dev_[0-9a-f]{12}/)
   assert.doesNotMatch(text, /dev_[0-9a-f]{12}/)
   assert.doesNotMatch(text, /https?:\/\/(?!127\.0\.0\.1)/)
   assert.deepEqual(compareRecords(QUOTE, QUOTE), [])

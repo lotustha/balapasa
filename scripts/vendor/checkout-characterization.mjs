@@ -791,6 +791,34 @@ async function quote() {
   }
   await ask('quote 5: a mobile number that is not one', { phone: '12345', address: 'Fake Kalanki, Kathmandu' })
   await ask('quote 6: an unknown product', { address: 'Fake Kalanki, Kathmandu', items: [{ productId: 'chartest-none', quantity: 1 }] })
+
+  // /api/orders with the token (Task 12). The order body names its own charge, partner, option and
+  // city on purpose: the token's must win. The Hello Service option, never Express (time-dependent).
+  const address = 'Fake Kalanki, Kathmandu'
+  const quoteAnswer = await call('POST', '/api/shipping/quote', { body: { phone: '9800000005', name: buyer.name, items, address } })
+  const option = (quoteAnswer.json?.options ?? []).find(o => o.provider === 'HELLOSERVICE')
+  if (!option) throw new Error(`the quote offered no Hello Service option: ${quoteAnswer.status} ${quoteAnswer.text.slice(0, 200)}`)
+  const c = await cart([{ id: P3, quantity: 1 }])
+  const order = {
+    ...c, address, city: 'Chartest typed city', deliveryCharge: 1, shippingProvider: 'PATHAO', shippingOption: 'Chartest option',
+    paymentMethod: 'COD', name: buyer.name, phone: '9800000005', email: buyer.email,
+  }
+  const chosen = { option: { ...option, token: openToken(option.token) } }
+  await step('quote 7: an order with a valid token', PLACED, async () => ({
+    ...(await call('POST', '/api/orders', { cookie: buyer.token, body: { ...order, quoteToken: option.token } })), extra: chosen,
+  }))
+  const sig = option.token.slice(-1)
+  await step('quote 8: an order with a tampered token', [], () => call('POST', '/api/orders', { cookie: buyer.token, body: {
+    ...order, quoteToken: option.token.slice(0, -1) + (sig === 'A' ? 'B' : 'A'),
+  } }))
+  // The right subtotal for the larger cart, so only the token can refuse it.
+  const bigger = await cart([{ id: P3, quantity: 1 }, { id: P1, quantity: 1, variantId: V1 }])
+  await step('quote 9: the token used with an extra item', [], () => call('POST', '/api/orders', { cookie: buyer.token, body: {
+    ...order, ...bigger, quoteToken: option.token,
+  } }))
+  await step('quote 10: an old-format order, no token', PLACED, () => call('POST', '/api/orders', { cookie: buyer.token, body: {
+    ...order, city: 'Kathmandu', deliveryCharge: 150, shippingProvider: 'PICKNDROP', shippingOption: 'Pick & Drop',
+  } }))
 }
 
 /** Turns both courier rows on or off through the settings route, which also empties the app's caches. */

@@ -20,6 +20,9 @@ import { getSiteSettings } from '@/lib/site-settings'
 import { resolveOrderCodePrefix, assignOrderCode } from '@/lib/order-code'
 import { getBundleItemRows } from '@/lib/bundle'
 import { isKtmValley, expressEligibility, EXPRESS_FEE } from '@/lib/delivery-zone'
+import { verifyQuote, hashItems } from '@/lib/delivery/quote-token'
+import { quoteSecret } from '@/lib/delivery/quote-secret'
+import { hasQuoteToken, readOrderQuote, REQUOTE_ERROR } from '@/lib/delivery/order-quote'
 import { getShopScope, platformSql } from '@/lib/catalog/scope'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { splitRefusal, houseTotalChanged } from '@/lib/vendor-orders/split'
@@ -70,6 +73,16 @@ export async function POST(req: NextRequest) {
     } catch { /* guest checkout */ }
 
     const body = await req.json()
+    // A delivery quote token from /api/shipping/quote (spec section 6): the charge, partner, option
+    // and destination come from it, not from the request. No token: everything below as before.
+    const quote = hasQuoteToken(body)
+      ? readOrderQuote(body.quoteToken, body.items, {
+          verify: token => verifyQuote(token, quoteSecret()),
+          hashItems,
+          expressOpen: dest => dest.inValley && expressEligibility(dest.inValley).expressAvailable,
+        })
+      : null
+    const quoted = quote?.ok ? quote : null
     const {
       items: clientItems, subtotal: clientSubtotal, deliveryCharge, paymentMethod, shippingOption, shippingProvider,
       name, phone, email, address, house, road, city, lat, lng,
@@ -84,10 +97,15 @@ export async function POST(req: NextRequest) {
       createAccount,
       // Delivery extras (landmark is also re-extracted from structured fields above)
       deliveryNote,
-    } = body
+    } = quoted
+      ? { ...body, deliveryCharge: quoted.payload.finalCharge, shippingProvider: quoted.payload.provider, shippingOption: quoted.payload.name, city: quoted.city }
+      : body
 
     // A seller checkout sent again with its key: the first request's orders, before anything is priced.
     if (body.split === 1) { const replay = await replayBeforePricing(body); if (replay) return replay }
+
+    // A bad or expired token, one made for another cart, or an Express quote past the cutoff.
+    if (quote && !quote.ok) return Response.json({ error: REQUOTE_ERROR, code: 'REQUOTE' }, { status: 400 })
 
     // ── Prices come from the database, never from the request ─────────────
     // `items` and `subtotal` below are the server's own figures. The prices the client sent are only
@@ -131,9 +149,10 @@ export async function POST(req: NextRequest) {
     // real destination + current Nepal time so a stale (post-cutoff) or
     // out-of-valley request can't buy a "today" that can't happen. Express is a
     // flat fee that overrides the client-supplied delivery charge.
-    const wantsExpress = body.express === true && deliveryMode !== 'FREE'
+    // With a token, Express is its own quoted option, already re-checked against the cutoff.
+    const wantsExpress = !quoted && body.express === true && deliveryMode !== 'FREE'
     const expressInValley = isKtmValley(district) || isKtmValley(municipality) || isKtmValley(city)
-    const expressOk = wantsExpress
+    const expressOk = quoted ? quoted.express : wantsExpress
       && shippingProvider === 'PICKNDROP'
       && expressInValley
       && expressEligibility(expressInValley).expressAvailable
@@ -143,7 +162,9 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       )
     }
-    const effectiveDeliveryCharge = expressOk ? EXPRESS_FEE
+    // A quote's finalCharge already has free delivery, the subsidy and Express applied.
+    const effectiveDeliveryCharge = quoted ? Math.max(0, Number(quoted.payload.finalCharge) || 0)
+      : expressOk ? EXPRESS_FEE
       : deliveryMode === 'FREE' ? 0
       : Math.max(0, Number(deliveryCharge) || 0)
 
@@ -163,7 +184,10 @@ export async function POST(req: NextRequest) {
         freeDeliveryThreshold: parseInt(thresholdRow?.value ?? '5000', 10) || 5000,
         deliverySubsidy: computeAutoDiscounts(rules, subtotal).deliverySubsidy,
       })
-      if (effectiveDeliveryCharge < floor - 1) {
+      // A quoted charge was worked out on the server: a disagreement is logged, never refused.
+      if (quoted && effectiveDeliveryCharge < floor - 1) {
+        console.warn(`[orders] quoted delivery charge ${effectiveDeliveryCharge} is under the floor ${floor} (${quoted.payload.provider} ${quoted.payload.optionId})`)
+      } else if (effectiveDeliveryCharge < floor - 1) {
         return Response.json({
           error: 'The delivery charge for this order is out of date. Please choose your delivery option again and place the order.',
           code:  'DELIVERY_CHANGED',
@@ -453,6 +477,7 @@ export async function POST(req: NextRequest) {
           storeCreditUsed: storeCreditUsed > 0 ? storeCreditUsed : null,
           deliveryNote:   typeof deliveryNote === 'string' && deliveryNote.trim() ? deliveryNote.trim().slice(0, 500) : null,
           deliveryMode,
+          ...(quoted ? { quotedCharge: quoted.payload.charge, deliveryDest: quoted.payload.dest as object } : {}),
           ...(vendorPlan ? { checkoutId: vendorPlan.checkoutId, packageNo: 1, packageCount: vendorPlan.packageCount } : {}),
           items: {
             create: itemList.map(item => ({
