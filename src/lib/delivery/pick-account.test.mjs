@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  pickCourierAccount, pndShopConfig, parsePndShopPatch, webhookAccountShop, PND_PICKUP_DEFAULTS,
+  pickCourierAccount, pndShopConfig, parsePndShopPatch, pndShopActivationError, webhookAccountShop, PND_PICKUP_DEFAULTS,
 } from './pick-account.ts'
 
 const house = { isActive: true, apiKey: 'FAKE-HOUSE-KEY' }
@@ -85,6 +85,21 @@ test('parsePndShopPatch: refuses another provider and wrong types', () => {
   assert.ok('error' in parsePndShopPatch({ isActive: 'yes' }))
   assert.ok('error' in parsePndShopPatch({ apiKey: 5 }))
   assert.ok('error' in parsePndShopPatch(null))
+})
+
+test('pndShopActivationError: switching on needs a key and a secret, saved or in the same save', () => {
+  const saved = { isActive: false, apiKey: 'FAKE-K', apiSecret: 'FAKE-S' }
+  assert.equal(pndShopActivationError(null, { isActive: true, apiKey: 'FAKE-K', apiSecret: 'FAKE-S' }), null)
+  assert.equal(pndShopActivationError(saved, { isActive: true }), null)
+  assert.match(pndShopActivationError(null, { isActive: true }), /key and secret/)
+  assert.match(pndShopActivationError(saved, { isActive: true, apiKey: '' }), /key and secret/)
+  assert.match(pndShopActivationError({ ...saved, isActive: true }, { apiSecret: '' }), /key and secret/)
+})
+
+test('pndShopActivationError: an inactive result, or a save that leaves an active account whole, is fine', () => {
+  assert.equal(pndShopActivationError(null, { apiKey: '' }), null)
+  assert.equal(pndShopActivationError({ isActive: true, apiKey: '', apiSecret: '' }, { isActive: false }), null)
+  assert.equal(pndShopActivationError({ isActive: true, apiKey: 'FAKE-K', apiSecret: 'FAKE-S' }, {}), null)
 })
 
 test('webhookAccountShop: the house account unless only vendor orders carry the tracking id', () => {

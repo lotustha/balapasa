@@ -125,6 +125,23 @@ export function parsePndShopPatch(body: unknown): PndShopPatch | { error: string
 }
 
 /**
+ * Refuses a save that would leave a shop's Pick & Drop account switched on without a key or a
+ * secret (every quote and booking on it would fail at the partner). `prev` is the saved row (null
+ * when there is none), `columns` the parsed patch. Null when the save may go ahead.
+ */
+export function pndShopActivationError(
+  prev: { isActive: boolean; apiKey: string | null; apiSecret: string | null } | null,
+  columns: PndShopPatch['columns'],
+): string | null {
+  const isActive  = columns.isActive ?? prev?.isActive ?? false
+  const apiKey    = columns.apiKey ?? text(prev?.apiKey)
+  const apiSecret = columns.apiSecret ?? text(prev?.apiSecret)
+  return isActive && (!apiKey || !apiSecret)
+    ? 'Enter the Pick & Drop API key and secret before switching the account on'
+    : null
+}
+
+/**
  * Whose account checks a Pick & Drop webhook, from the orders that carry its tracking id: the
  * house account when any of them is a house order or none matched (as before), else the shop.
  */

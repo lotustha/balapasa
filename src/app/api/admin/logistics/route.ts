@@ -11,7 +11,7 @@ import {
   parseVendorAddress,
 } from '@/lib/pickndrop'
 import { maskLogisticsRow, maskSecret, stripMaskedSecrets } from '@/lib/mask-secret'
-import { parsePndShopPatch } from '@/lib/delivery/pick-account'
+import { parsePndShopPatch, pndShopActivationError } from '@/lib/delivery/pick-account'
 
 // The house rows (PATHAO, PICKNDROP) with no ?shopId, exactly as before. With ?shopId=<our shop
 // id>: that vendor shop's own Pick & Drop account (a ShopCourierAccount row), secrets masked.
@@ -41,7 +41,7 @@ export async function PATCH(req: NextRequest) {
     const { provider, ...body } = await req.json()
     // A secret that still carries the mask means "unchanged"; the webhook-receipt fields are
     // written by the webhook route only, so a stale admin panel never overwrites them.
-    const data = stripMaskedSecrets(body) as Record<string, any>
+    const data = stripMaskedSecrets(body) as typeof body
     for (const f of ['lastWebhookSigned', 'lastWebhookHeader', 'lastWebhookAt']) delete data[f]
     if (!provider) return Response.json({ error: 'provider required' }, { status: 400 })
 
@@ -187,6 +187,8 @@ async function shopPatch(shop: Shop, req: NextRequest) {
   if ('error' in patch) return Response.json({ error: patch.error }, { status: 400 })
   try {
     const prev = await shopAccountRow(shop.shopId)
+    const refused = pndShopActivationError(prev, patch.columns)
+    if (refused) return Response.json({ error: refused }, { status: 400 })
     const extra = { ...obj(prev?.extra), ...patch.extra } as Prisma.InputJsonObject
     await prisma.shopCourierAccount.upsert({
       where:  { shopId_provider: { shopId: shop.shopId, provider: PND } },

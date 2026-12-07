@@ -49,11 +49,18 @@ function authorize(req: NextRequest): Response | null {
   return null
 }
 
-/** Records that the cron asked about these orders now. Raw SQL so updatedAt is left alone. */
+/**
+ * Records that the cron asked about these orders now. Raw SQL so updatedAt is left alone. A
+ * failed stamp is logged and the run goes on: it only affects the turn order of later runs.
+ */
 async function markPolled(ids: string[]): Promise<void> {
   if (ids.length === 0) return
-  // any-order: ids are house orders from run()'s candidate query
-  await prisma.$executeRaw`UPDATE orders SET carrier_polled_at = ${new Date()} WHERE id = ANY(${ids}::text[])`
+  try {
+    // any-order: ids are house orders from run()'s candidate query
+    await prisma.$executeRaw`UPDATE orders SET carrier_polled_at = ${new Date()} WHERE id = ANY(${ids}::text[])`
+  } catch (e) {
+    console.warn('[cron/delivery-status] could not stamp carrier_polled_at:', String(e))
+  }
 }
 
 /** `house` is HOUSE_ORDER: only the platform's own orders are re-checked. */

@@ -23,7 +23,7 @@ npx prisma migrate dev       # run migrations (requires DATABASE_URL in .env.loc
 - **Prisma 7** — **breaking change**: `url`/`directUrl` are NOT in `schema.prisma` anymore; they live in `prisma.config.ts`. Adapter: `@prisma/adapter-pg`
 - **Supabase** — auth via `@supabase/ssr`; browser client in `src/lib/supabase/client.ts`, server client in `src/lib/supabase/server.ts`
 - **Payments** — COD, eSewa (HMAC-SHA256 form POST), Khalti (REST API) — all in `src/lib/payment.ts`
-- **Delivery** — Pathao Enterprise API in `src/lib/pathao.ts`; tokens cached in `pathao_tokens` table
+- **Delivery** — three partners behind one registry in `src/lib/delivery/` (`registry.ts`, `adapters/`): Pathao (`src/lib/pathao.ts`, tokens cached in `pathao_tokens`), Pick & Drop (`src/lib/pickndrop.ts`) and Hello Service Nepal (`src/lib/helloservice.ts`, cities synced into `hsn_cities`). Keys live in admin settings (house rows) or per shop, never in files. Checkout prices delivery with `POST /api/shipping/quote` (signed `quoteToken`); the old `coverage`/`estimate` routes keep their shapes for the Flutter apps and never return Hello Service. Status arrives by webhook (`/api/webhooks/pickndrop`, `/api/webhooks/helloservice/[secret]`) and by the `/api/cron/delivery-status` re-check
 
 ## Route architecture
 
@@ -44,6 +44,8 @@ src/app/
   api/products/           GET (list/search), POST (create), [id] PATCH/DELETE
   api/orders/             POST (create + payment initiation), GET (user orders)
   api/pathao/estimate/    POST delivery cost estimate
+  api/shipping/quote/     POST delivery options + signed quote token (checkout quick form)
+  api/shipping/coverage/  POST old-shape options (Flutter apps); estimate/ likewise
   api/payment/verify/     GET payment verification callback (eSewa + Khalti)
 ```
 

@@ -502,7 +502,8 @@ export default function ReferencePage() {
               { name: 'name, phone', type: 'string', required: true, desc: 'Recipient contact' },
               { name: 'email', type: 'string', required: false, desc: 'For confirmation email; falls back to session email' },
               { name: 'address, house, road, city, lat, lng', type: 'string/number', required: false, desc: 'Delivery destination' },
-              { name: 'shippingProvider', type: 'string', required: false, desc: 'PATHAO | PICKNDROP | STORE_PICKUP — PnD auto-dispatches' },
+              { name: 'shippingProvider', type: 'string', required: false, desc: 'PATHAO | PICKNDROP | HELLOSERVICE | STORE_PICKUP — staff book the partner from the order page' },
+              { name: 'quoteToken', type: 'string', required: false, desc: 'From /api/shipping/quote. When present, deliveryCharge, shippingProvider, shippingOption, city and express come from the token; a bad, expired or cart-mismatched token is 400 { code: "REQUOTE" }. Without it the old fields are used (mobile apps).' },
               { name: 'couponCode / giftCardCode', type: 'string', required: false, desc: 'Re-validated server-side' },
               { name: 'autoDiscount', type: 'number', required: false, desc: 'Cart quantity-rule discount' },
               { name: 'advancePaid, codAmount, advanceMethod', type: 'number/string', required: false, desc: 'Partial-COD split' },
@@ -674,8 +675,51 @@ export default function ReferencePage() {
         <SectionHeading
           id="shipping"
           title="Shipping &amp; Delivery"
-          blurb="Rate estimation across Pathao + Pick & Drop, branch/coverage lookups, and admin dispatch. Estimates are sorted cheapest-first."
+          blurb="Delivery partners: Pathao, Pick & Drop and Hello Service Nepal, behind one registry (src/lib/delivery/). The web checkout prices delivery with /api/shipping/quote; estimate and coverage keep their old shapes for the mobile apps and never return Hello Service. Options are sorted cheapest-first."
         />
+
+        <EndpointCard method="POST" path="/api/shipping/quote" auth="Public · 60 per 5 min per IP" title="Delivery options with a signed quote (checkout)">
+          <p className="mb-3">
+            Takes a mobile number, a free-text address (optionally a map pin) and the cart. The parcel and subtotal are
+            computed on the server from <code>items</code> (house package only; seller packages are priced by
+            /api/checkout/quote). The address is resolved to a Hello Service city, a Pick &amp; Drop branch and a valley
+            flag; when the match is not confident, <code>needsArea</code> lists candidates and the client asks again
+            with <code>pick</code>. Every option carries <code>finalCharge</code> (free delivery, subsidy and Express
+            applied) and a <code>token</code>, an HMAC over provider, option, charge, final charge, destination and the
+            item hash, valid for 30 minutes. Send it to /api/orders as <code>quoteToken</code>.
+          </p>
+          <ParamTable
+            rows={[
+              { name: 'phone', type: 'string', required: true, desc: '10-digit mobile starting 98 or 97' },
+              { name: 'address', type: 'string', required: true, desc: 'Free text, at least 6 characters' },
+              { name: 'name', type: 'string', required: false, desc: 'Recipient name' },
+              { name: 'lat, lng', type: 'number', required: false, desc: 'Map pin (JSON numbers; both or neither)' },
+              { name: 'items', type: 'array', required: true, desc: 'Lines: { productId, variantId?, quantity }, exactly as later sent to /api/orders' },
+              { name: 'pick', type: 'string', required: false, desc: 'A candidate id from needsArea' },
+            ]}
+          />
+          <div className="mt-4 grid gap-3">
+            <CodeBlock
+              title="200 OK"
+              language="json"
+              code={`{
+  "resolved": { "text": "Kalanki, Kathmandu", "district": "Kathmandu", "municipality": "Kathmandu",
+    "inValley": true, "hsn": { "cityId": 101, "cityName": "KALANKI" }, "pnd": { "branch": "…" } },
+  "needsArea": [],
+  "options": [
+    { "id": "…", "provider": "HELLOSERVICE", "providerLabel": "Hello Service", "name": "Hello Service",
+      "charge": 75, "finalCharge": 75, "free": false, "freeReason": null, "estimated": false,
+      "eta": "2-4 days", "meta": { "cityId": 101 }, "token": "…" },
+    { "id": "…", "provider": "PICKNDROP", "providerLabel": "Pick & Drop", "name": "Pick & Drop",
+      "charge": 135, "finalCharge": 135, "free": false, "freeReason": null, "estimated": false,
+      "eta": "Same day", "meta": { "branch": "…" }, "token": "…" }
+  ],
+  "errors": []
+}`}
+            />
+            <CodeBlock title="400" language="json" code={`{ "error": "Enter a 10-digit mobile number starting 98 or 97" }`} />
+          </div>
+        </EndpointCard>
 
         <EndpointCard method="POST" path="/api/shipping/estimate" auth="Public" title="Quote delivery options">
           <ParamTable
@@ -725,8 +769,14 @@ export default function ReferencePage() {
 
         <EndpointCard method="GET · POST" path="/api/admin/orders/[id]/assign-delivery" auth="STAFF (intended)" title="Estimate or dispatch a delivery">
           <p className="mb-3">
-            GET estimates from a provider (?provider=PATHAO|PICKNDROP). POST dispatches: it creates a Pathao
+            GET estimates from a provider (?provider=PATHAO|PICKNDROP), or with ?all=1 every partner&apos;s options
+            for the order&apos;s saved destination and real parcel. POST dispatches: it creates a Pathao
             parcel, a Pick &amp; Drop order, or records a MANUAL tracking entry, and stores the tracking id/URL.
+            A body with <code>provider</code> (PATHAO | PICKNDROP | HELLOSERVICE, plus optional
+            <code>optionId</code>, <code>dest</code>, <code>charge</code>, <code>notes</code>) books through the
+            partner registry: the partner&apos;s price is saved as <code>carrierCharge</code> and the customer&apos;s
+            delivery charge, total and cash to collect are left alone. The old <code>type</code> body keeps its
+            behaviour for the staff app.
           </p>
           <ParamTable
             rows={[
@@ -743,6 +793,13 @@ export default function ReferencePage() {
 
         <EndpointCard method="POST" path="/api/admin/orders/[id]/cancel-delivery" auth="STAFF (intended)" title="Cancel a dispatched delivery">
           <p>Calls the carrier cancel API (using the stored hash) and clears the tracking fields.</p>
+        </EndpointCard>
+
+        <EndpointCard method="POST" path="/api/admin/orders/[id]/delivery-charge" auth="STAFF" title="Change the customer's delivery charge">
+          <p>
+            Body <code>{'{ deliveryCharge, reason }'}</code>. The one explicit way to change what the customer pays for
+            delivery after the order is placed: recalculates total and cash to collect and writes a status-log line.
+          </p>
         </EndpointCard>
       </section>
 
@@ -1040,6 +1097,15 @@ export default function ReferencePage() {
           <CodeBlock title="200 OK" language="json" code={`{ "ok": true, "renewed": 3, "trialsEnded": 1, "markedOverdue": 2 }`} />
           <CodeBlock title="401" language="json" code={`{ "error": "Unauthorized" }`} />
         </EndpointCard>
+
+        <EndpointCard method="GET · POST" path="/api/cron/delivery-status" auth="CRON secret" title="Re-check quiet parcels (run hourly)">
+          <p>
+            Re-checks booked house orders the partners have said nothing about for 6 hours: Hello Service through
+            bulk-status (50 ids a call), Pick &amp; Drop one order at a time (at most 50 a run, longest-unasked
+            first). Answers are applied through the same code the webhooks use. Pathao is never polled. Same
+            authentication as the billing cron.
+          </p>
+        </EndpointCard>
       </section>
 
       {/* ════════════════════════════ WEBHOOKS ════════════════════════════ */}
@@ -1047,18 +1113,32 @@ export default function ReferencePage() {
         <SectionHeading
           id="webhooks"
           title="Webhooks"
-          blurb="Inbound notifications from delivery partners. Verified by HMAC; they advance order status and fire customer notifications."
+          blurb="Inbound notifications from delivery partners. They advance order status and fire customer notifications."
         />
 
-        <EndpointCard method="POST" path="/api/webhooks/pickndrop" auth="HMAC signature" title="Pick & Drop status callback">
+        <EndpointCard method="POST" path="/api/webhooks/pickndrop" auth="HMAC or secret header" title="Pick & Drop status callback">
           <p className="mb-3">
-            Pick &amp; Drop POSTs delivery status events here. The signature is verified, the status is mapped to
-            an internal order status, and an OrderStatusLog row is written.
+            Pick &amp; Drop POSTs delivery status events here. A signature (an HMAC of the body, or the plain webhook
+            secret in a header) that is present but wrong is 401. An unsigned post is accepted unless
+            &quot;Require signed webhooks&quot; is switched on in admin settings; the settings page shows whether the
+            last post verified and which header names it carried. The status is mapped to an internal order status
+            and an OrderStatusLog row is written.
           </p>
           <div className="rounded-lg bg-amber-500/10 px-4 py-3 text-sm text-amber-200 ring-1 ring-inset ring-amber-500/25">
             <span className="font-semibold text-amber-100">Known limitation:</span> PnD status events currently fire
             push with a null userId, so those status pushes do not reach a device today.
           </div>
+        </EndpointCard>
+
+        <EndpointCard method="POST" path="/api/webhooks/helloservice/[secret]" auth="Secret in the URL" title="Hello Service parcel events">
+          <p>
+            Hello Service signs nothing, so the URL carries the account&apos;s webhook secret (at least 16
+            characters, set in admin settings and registered on the Hello Service dashboard); a secret that matches
+            no account is 404. On <code>parcel.status.updated</code> the post&apos;s own status is not trusted:
+            bulk-status is asked for that tracking id and its answer is applied. <code>parcel.comment.added</code> is
+            stored as a status-log comment. Anything else, an unknown tracking id or an unmapped status answers 200
+            and changes nothing.
+          </p>
         </EndpointCard>
       </section>
 
