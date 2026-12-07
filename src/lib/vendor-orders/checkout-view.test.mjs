@@ -162,7 +162,7 @@ function constLine(name) {
 }
 const bare = (text, word) => new RegExp(`(?<![\\w.])${word}(?![\\w])`).test(text.replace(/house\w*/gi, ''))
 
-test('the coupon call, the automatic discount, the free-delivery test, the coverage call, the store-credit cap and the posted subtotal read the house figures', () => {
+test('the coupon call, the automatic discount, the delivery charge, the store-credit cap and the posted subtotal read the house figures', () => {
   // 1. The body of the coupon call to /api/coupons/validate.
   const coupon = block("fetch('/api/coupons/validate'", '(')
   assert.ok(!bare(coupon, 'subtotal') || /subtotal:\s*houseSubtotal/.test(coupon), 'the coupon call sends houseSubtotal')
@@ -173,16 +173,13 @@ test('the coupon call, the automatic discount, the free-delivery test, the cover
   const auto = block('orderDiscount: autoDiscount } = (', '(')
   assert.ok(!bare(auto, 'subtotal'), 'the automatic discount reads houseSubtotal only')
   assert.match(auto, /houseSubtotal >= r\.minOrder/)
-  // 3. The free-delivery test, and the prorated factor beside it.
-  assert.ok(!bare(constLine('freeByThreshold'), 'subtotal'))
-  assert.match(constLine('freeByThreshold'), /houseSubtotal >= FREE_DELIVERY_THRESHOLD/)
-  assert.ok(!bare(constLine('proratedFactor'), 'subtotal'))
-  assert.match(block('const nonFreeSubtotal = ', '('), /houseItems\.reduce|^\(/)
-  assert.match(client, /const nonFreeSubtotal = houseItems\.reduce/)
-  // 4. The body sent to /api/shipping/coverage.
-  const coverage = block("fetch('/api/shipping/coverage'", '(')
-  assert.match(coverage, /subtotal:\s*houseSubtotal/)
-  assert.ok(!/[{,]\s*subtotal\s*[,}]/.test(coverage), 'the coverage call does not send the whole-cart subtotal')
+  // 3 and 4. The delivery charge: the chosen quote's finalCharge, which /api/shipping/quote works out
+  // from the house package alone (free delivery, threshold, subsidy). No browser-side threshold
+  // maths and no coverage call any more (Task 13 of the delivery-partner plan).
+  assert.match(constLine('deliveryCharge'), /hasHouse && selectedOption \? Math\.max\(0, selectedOption\.finalCharge\) : 0/)
+  assert.ok(!client.includes("fetch('/api/shipping/coverage'"), 'the checkout no longer prices delivery through coverage')
+  assert.ok(!/const (freeByThreshold|proratedFactor|nonFreeSubtotal)\b/.test(client), 'no client-side free-delivery maths')
+  assert.match(block("fetch('/api/orders'", '('), /quoteToken:\s*selectedOption\.token/)
   // 5. The store-credit cap: the total it is capped at is built from the house figures.
   assert.ok(!bare(constLine('totalBeforeGiftCard'), 'subtotal'))
   assert.match(constLine('totalBeforeGiftCard'), /houseSubtotal \+ deliveryCharge/)

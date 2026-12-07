@@ -2465,6 +2465,20 @@
 [data-shell="marketplace"] .mk-co-code { display: flex; align-items: flex-start; gap: 8px; }
 [data-shell="marketplace"] .mk-co-code .mk-field { flex: 1; min-width: 0; }
 [data-shell="marketplace"] .mk-co-code > .mk-btn { flex: none; margin-top: 24px; }
+/* DeliveryQuickForm, Marketplace look: the existing parts, laid out. */
+[data-shell="marketplace"] .mk-qf { display: grid; gap: 16px; min-width: 0; }
+[data-shell="marketplace"] .mk-qf-who { grid-template-columns: 1fr 1fr; }
+[data-shell="marketplace"] .mk-qf-who > legend { grid-column: 1 / -1; margin-bottom: 4px; }
+[data-shell="marketplace"] .mk-qf-addr { position: relative; display: grid; gap: 8px; min-width: 0; }
+[data-shell="marketplace"] .mk-qf-addr-tools { justify-content: flex-start; }
+[data-shell="marketplace"] .mk-qf-sugg { position: absolute; z-index: 30; left: 0; right: 0; top: 74px; display: grid; padding: 6px 0; border: 1px solid var(--mk-line-strong); border-radius: var(--mk-r-md); background: var(--th-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+[data-shell="marketplace"] .mk-qf-sugg > p { margin: 0; padding: 4px 12px; }
+[data-shell="marketplace"] .mk-qf-sugg-item { min-height: 44px; padding: 8px 12px; text-align: left; font-size: 14px; color: var(--th-ink); cursor: pointer; }
+[data-shell="marketplace"] .mk-qf-sugg-item:hover, [data-shell="marketplace"] .mk-qf-sugg-item:focus-visible { background: var(--mk-tint); }
+[data-shell="marketplace"] .mk-qf-panel { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); }
+[data-shell="marketplace"] .mk-qf-areas { display: grid; gap: 6px; }
+[data-shell="marketplace"] .mk-qf-save { display: grid; gap: 8px; }
+[data-shell="marketplace"] .mk-qf-opts { padding-top: 4px; }
 [data-shell="marketplace"] .mk-co-applied { display: flex; align-items: center; gap: 8px; margin: 0; padding-left: 12px; border: 1px solid var(--mk-tint-line); border-radius: var(--mk-r-md); background: var(--mk-tint); font-size: 14px; }
 [data-shell="marketplace"] .mk-co-applied > span { flex: 1; min-width: 0; }
 [data-shell="marketplace"] .mk-co-credit { align-items: flex-start; }

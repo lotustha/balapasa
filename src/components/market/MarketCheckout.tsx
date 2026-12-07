@@ -3,14 +3,10 @@
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import {
-  AlertCircle, Banknote, CircleAlert, Gift, LogIn, ShoppingCart, Tag, Truck, Wallet, X,
+  AlertCircle, Banknote, CircleAlert, Gift, ShoppingCart, Tag, Wallet, X,
 } from 'lucide-react'
 import type { CartItem } from '@/context/CartContext'
-import type { CoverageOption } from '@/app/api/shipping/coverage/route'
 import type { PaymentMethod } from '@/lib/features'
-import type { NepalAddress } from '@/components/checkout/NepalAddressSelector'
-import NepalAddressSelector from '@/components/checkout/NepalAddressSelector'
-import SavedAddressPicker, { type SavedAddress } from '@/components/checkout/SavedAddressPicker'
 import { formatPrice } from '@/lib/utils'
 import { cartCounts, checkoutSections, summaryLabel, type CheckoutSectionId } from '@/lib/market/cart'
 import { Btn, EmptyState, Field, IconBtn, Notice } from '@/components/market/ui'
@@ -19,8 +15,10 @@ import CartLines from '@/components/market/CartLines'
 import SummaryCard, { type SummaryRow } from '@/components/market/SummaryCard'
 
 // The Marketplace checkout in its Phase A form: today's single form, drawn as flat sections with
-// fixed numbers (checkoutSections), the summary as a closed <details> at the top under 1024px and
-// a pinned column from it, and the action bar whose button submits the form through its id.
+// fixed numbers (checkoutSections, less the sections DeliveryQuickForm now covers), the summary as a
+// closed <details> at the top under 1024px and a pinned column from it, and the action bar whose
+// button submits the form through its id. The delivery form itself (who, where, saved addresses,
+// the partner list) is CheckoutClient's DeliveryQuickForm in its 'market' look, passed in drawn.
 // CheckoutClient keeps every piece of state, every request and the order body; this component only
 // draws them and calls back. It is chosen by cartArrangement ('market-flat') and loaded with
 // next/dynamic, so Classic visitors never download it.
@@ -44,49 +42,22 @@ export interface MarketCheckoutProps {
     cancel: () => void
   }
 
-  savedAddresses: SavedAddress[]
-  selectedSavedId: string | null
-  isAddingNew: boolean
-  selectSavedAddress: (a: SavedAddress) => void
-  startAddNew: () => void
-  startEdit: (a: SavedAddress) => void
-  deleteSaved: (id: string) => Promise<void>
-
-  recipientName: string
-  setName: (v: string) => void
-  recipientPhone: string
-  setPhone: (v: string) => void
-  recipientEmail: string
-  setEmail: (v: string) => void
-  loginHref: string
-
-  address: NepalAddress
-  handleAddressChange: (a: NepalAddress) => void
-  handleAddressComplete: (a: NepalAddress) => void
+  /** DeliveryQuickForm, drawn in the Marketplace look. */
+  deliveryForm: ReactNode
+  /** What the form says still stops the order; null when nothing does. */
+  deliveryProblem: string | null
 
   deliveryNote: string
   setDeliveryNote: (v: string) => void
 
-  deliveryMode: 'FREE' | 'PAID'
   deliveryEnabled: boolean
-  options: CoverageOption[]
-  selectedOption: CoverageOption | null
-  setSelected: (o: CoverageOption) => void
-  shippingLoading: boolean
-  shippingError: string
-  retryCoverage: () => void
+  /** The chosen partner and what the customer pays for it (its quote's finalCharge). */
+  delivery: { label: string; charge: number } | null
   freeDelivery: boolean
-  freeThreshold: number
-  allItemsFree: boolean
-  providerName: (o: CoverageOption) => string
-  etaText: (o: CoverageOption) => { range: string; extras: string; late: string | null } | null
 
   paymentMethods: readonly { value: PaymentMethod; label: string; sub: string }[]
   payment: PaymentMethod
   setPayment: (p: PaymentMethod) => void
-
-  saveInfo: boolean
-  setSaveInfo: (v: boolean) => void
 
   coupon: string
   setCoupon: (v: string) => void
@@ -115,8 +86,6 @@ export interface MarketCheckoutProps {
 
   subtotal: number
   autoDiscount: number
-  deliverySubsidy: number
-  rawDelivery: number
   vatAmount: number
   total: number
   totalKnown: boolean
@@ -141,17 +110,8 @@ function blocker(p: MarketCheckoutProps): null | { reason: string; label: string
   if (!p.deliveryEnabled) {
     return { reason: 'Delivery is paused right now. Your cart is kept; please check back later.', label: 'Back to cart', go: () => { window.location.href = '/cart' } }
   }
-  if (!p.recipientName.trim() || !p.recipientPhone.trim()) {
-    return {
-      reason: 'Add the recipient’s name and phone number.',
-      label: 'Add recipient',
-      go: () => scrollToSection('mk-co-recipient', !p.recipientName.trim() ? 'mk-co-name' : 'mk-co-phone'),
-    }
-  }
-  if (p.deliveryMode !== 'FREE' && !p.selectedOption) {
-    return p.address.municipality
-      ? { reason: 'Choose a delivery option.', label: 'Choose delivery', go: () => scrollToSection('mk-co-delivery') }
-      : { reason: 'Choose your address to see the delivery options.', label: 'Choose address', go: () => scrollToSection('mk-co-address') }
+  if (p.deliveryProblem) {
+    return { reason: p.deliveryProblem, label: 'Finish delivery details', go: () => scrollToSection('mk-co-recipient') }
   }
   return null
 }
@@ -228,17 +188,16 @@ function SummaryBody({ p, px }: { p: MarketCheckoutProps; px: string }) {
 
 function summaryRows(p: MarketCheckoutProps, units: number): SummaryRow[] {
   const rows: SummaryRow[] = [{ label: `Items (${units})`, value: formatPrice(p.subtotal) }]
-  if (!p.freeDelivery) {
-    rows.push({
-      label: p.selectedOption ? `Delivery (${p.providerName(p.selectedOption)})` : 'Delivery',
-      value: p.selectedOption ? (p.selectedOption.charge === 0 ? 'Free' : formatPrice(p.selectedOption.charge)) : 'Choose an option',
-      tone: p.selectedOption ? undefined : 'muted',
-    })
+  if (p.freeDelivery && p.delivery) {
+    rows.push({ label: `Delivery (${p.delivery.label})`, value: 'Free' })
   } else {
-    rows.push({ label: 'Delivery', value: 'Free' })
+    rows.push({
+      label: p.delivery ? `Delivery (${p.delivery.label})` : 'Delivery',
+      value: p.delivery ? (p.delivery.charge === 0 ? 'Free' : formatPrice(p.delivery.charge)) : 'Choose an option',
+      tone: p.delivery ? undefined : 'muted',
+    })
   }
   if (p.autoDiscount > 0) rows.push({ label: 'Automatic discount', value: `− ${formatPrice(p.autoDiscount)}`, tone: 'save' })
-  if (p.deliverySubsidy > 0 && !p.freeDelivery) rows.push({ label: 'Delivery discount', value: `− ${formatPrice(Math.min(p.deliverySubsidy, p.rawDelivery))}`, tone: 'save' })
   if (p.couponApplied && p.couponDiscount > 0) rows.push({ label: 'Promo code', value: `− ${formatPrice(p.couponDiscount)}`, tone: 'save' })
   if (p.giftCardApplied && p.giftCardDiscount > 0) rows.push({ label: 'Gift card', value: `− ${formatPrice(p.giftCardDiscount)}`, tone: 'save' })
   if (p.storeCreditUsed > 0) rows.push({ label: 'Store credit', value: `− ${formatPrice(p.storeCreditUsed)}`, tone: 'save' })
@@ -278,13 +237,17 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
   }
 
   const guest = !p.user
-  const sections = checkoutSections({ savedAddresses: !!p.user && p.savedAddresses.length > 0, guest })
+  // The delivery form covers saved addresses, the address, the partner and the account line, so
+  // those sections are left out and the rest numbered again.
+  const covered: CheckoutSectionId[] = ['saved', 'address', 'delivery', 'save']
+  const sections = checkoutSections({ savedAddresses: false, guest })
+    .filter(s => !covered.includes(s.id))
+    .map((s, i) => ({ ...s, n: i + 1, title: s.id === 'recipient' ? 'Delivery details' : s.title }))
   const num = (id: CheckoutSectionId) => sections.find(s => s.id === id)
   const { units } = cartCounts(p.items)
   const totalText = p.totalKnown ? formatPrice(shownTotal) : 'Not yet known'
   const rows = summaryRows(p, units)
   const stop = blocker(p)
-  const showAddressForm = guest || p.isAddingNew || p.savedAddresses.length === 0
 
   const sec = (id: CheckoutSectionId, children: ReactNode, aside?: ReactNode) => {
     const s = num(id)
@@ -347,35 +310,7 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
 
       <div className="mk-co-grid">
         <form id={MK_CHECKOUT_FORM} onSubmit={p.onSubmit} className="mk-co-form" noValidate={false}>
-          {sec('saved', (
-            <SavedAddressPicker addresses={p.savedAddresses} selectedId={p.selectedSavedId} onSelect={p.selectSavedAddress}
-              onAddNew={p.startAddNew} onEdit={p.startEdit} onDelete={p.deleteSaved} isAddingNew={p.isAddingNew} />
-          ), <span className="mk-co-sub">{p.savedAddresses.length} saved</span>)}
-
-          {sec('recipient', (
-            <div className="mk-co-fields">
-              <Field id="mk-co-name" label="Full name" value={p.recipientName} required autoComplete="name"
-                onChange={e => p.setName(e.target.value)} />
-              <Field id="mk-co-phone" label="Phone number" type="tel" value={p.recipientPhone} required autoComplete="tel"
-                inputMode="tel" pattern="^(?:\+?977[-\s]?)?(?:9[678]\d{8})$" hint="A Nepal mobile number: 98, 97 or 96 and eight digits."
-                onChange={e => p.setPhone(e.target.value)} />
-              <Field id="mk-co-email" label="Email" type="email" value={p.recipientEmail} readOnly={!!p.user} autoComplete="email"
-                hint={p.user ? 'Your account’s email. The confirmation and receipt go here.' : 'For the order confirmation and receipt.'}
-                onChange={e => p.setEmail(e.target.value)} className="mk-co-wide" />
-              {guest && (
-                <Link href={p.loginHref} className="mk-co-link mk-co-wide"><LogIn size={16} aria-hidden="true" />Sign in to fill this in for you</Link>
-              )}
-            </div>
-          ))}
-
-          {sec('address', showAddressForm ? (
-            <NepalAddressSelector value={p.address} onChange={p.handleAddressChange} onComplete={p.handleAddressComplete} idPrefix="mk-co-addr" />
-          ) : (
-            <div className="mk-co-row">
-              <p>Delivering to the saved address chosen above.</p>
-              <Btn onClick={p.startAddNew}>Use a new address</Btn>
-            </div>
-          ))}
+          {sec('recipient', p.deliveryForm)}
 
           {sec('note', (
             <div className="mk-field">
@@ -384,57 +319,6 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
                 aria-describedby="mk-co-note-n" placeholder="Gate code, landmark, a time that suits you"
                 onChange={e => p.setDeliveryNote(e.target.value.slice(0, 500))} />
               <span id="mk-co-note-n" className="mk-hint">{p.deliveryNote.length} of 500 characters</span>
-            </div>
-          ))}
-
-          {sec('delivery', p.deliveryMode === 'FREE' ? (
-            <p className="mk-co-row"><Truck size={18} aria-hidden="true" /><span>Delivery is free on every order.</span></p>
-          ) : (
-            <div className="mk-co-opts">
-              {p.shippingLoading && <p className="mk-co-sub" role="status">Checking which couriers deliver to your address…</p>}
-              {!p.shippingLoading && p.shippingError && (
-                <div className="mk-co-err" role="alert">
-                  <AlertCircle size={18} aria-hidden="true" />
-                  <span>{p.shippingError}</span>
-                  <Btn onClick={p.retryCoverage}>Try again</Btn>
-                </div>
-              )}
-              {!p.shippingLoading && !p.shippingError && p.options.length === 0 && (
-                <p className="mk-co-sub">
-                  {!p.address.province ? 'Choose your province in the address above to see the delivery options.'
-                    : !p.address.district ? 'Now choose your district.'
-                    : !p.address.municipality ? 'Now choose your municipality to see the delivery options.'
-                    : 'No delivery options yet for this address.'}
-                </p>
-              )}
-              {!p.shippingLoading && p.options.length > 0 && p.freeDelivery && (
-                <p className="mk-co-row"><Truck size={18} aria-hidden="true" /><span>Free delivery: this order is over {formatPrice(p.freeThreshold)}.</span></p>
-              )}
-              {!p.shippingLoading && p.options.length > 0 && (
-                <fieldset className="mk-co-radios">
-                  <legend className="mk-sr">Delivery option</legend>
-                  {p.options.map(opt => {
-                    const eta = p.etaText(opt)
-                    const m = opt.meta as Record<string, unknown> | undefined
-                    const when = m?.express === true ? 'Today, express' : m?.etaLabel === 'today' ? 'Delivered today' : m?.etaLabel === 'tomorrow' ? 'Delivered tomorrow' : null
-                    const struck = p.freeDelivery && opt.charge > 0 && opt.provider !== 'STORE_PICKUP'
-                    return (
-                      <label key={opt.id} className="mk-radio">
-                        <input type="radio" name="mk-co-ship" checked={p.selectedOption?.id === opt.id} onChange={() => p.setSelected(opt)} />
-                        <span>
-                          <b>{opt.name}</b>
-                          {when && <><br /><span className="mk-co-sub">{when}</span></>}
-                          {eta && <><br /><span className="mk-co-sub">{eta.range} after the store confirms{eta.extras ? `, including ${eta.extras}` : ''}</span></>}
-                          {eta?.late && <><br /><span className="mk-co-sub">{eta.late}</span></>}
-                        </span>
-                        <span className="mk-co-price">
-                          {struck ? <>Free <s><span className="mk-sr">was </span>{formatPrice(opt.charge)}</s></> : opt.charge === 0 ? 'Free' : formatPrice(opt.charge)}
-                        </span>
-                      </label>
-                    )
-                  })}
-                </fieldset>
-              )}
             </div>
           ))}
 
@@ -456,20 +340,6 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
             </fieldset>
           ))}
 
-          {sec('save', (
-            <label className="mk-check mk-co-save" htmlFor="mk-co-saveinfo">
-              <input id="mk-co-saveinfo" type="checkbox" checked={p.saveInfo && !!p.recipientEmail.trim()}
-                disabled={!p.recipientEmail.trim()} onChange={e => p.setSaveInfo(e.target.checked)} />
-              <span>
-                <b>Save my details for a faster checkout next time</b><br />
-                <span className="mk-co-sub">
-                  {p.recipientEmail.trim()
-                    ? 'We email you a one-tap link to set a password and unlock 10% off your next order. No password needed now.'
-                    : 'Add an email above and we send you a one-tap link to claim your account and 10% off your next order.'}
-                </span>
-              </span>
-            </label>
-          ))}
         </form>
 
         {/* From 1024px: the summary as a pinned column, with the button. */}
@@ -478,9 +348,6 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
             before={<SummaryBody p={p} px="mk-co-dt" />}>
             {stop && <p className="mk-abar-why mk-co-why"><CircleAlert size={18} aria-hidden="true" /><span>{stop.reason}</span></p>}
             <PlaceButton p={p} block size="lg" />
-            {guest && p.saveInfo && p.recipientEmail.trim() && (
-              <p className="mk-co-sub mk-co-foot">We email you a one-tap link to claim your account and 10% off your next order.</p>
-            )}
           </SummaryCard>
         </div>
       </div>

@@ -6,6 +6,8 @@ import Link from 'next/link'
 import { getSiteSettings } from '@/lib/site-settings'
 import { hasRole } from '@/lib/admin-access'
 import { ordersBlocked, ORDERS_PAUSED_FALLBACK_MESSAGE } from '@/lib/site-settings-shared'
+import { verifyPrefill, type PrefillValues } from '@/lib/delivery/prefill-token'
+import { prefillSecret } from '@/lib/delivery/quote-secret'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +42,23 @@ async function fetchAddresses(userId: string): Promise<SavedAddress[]> {
   }
 }
 
-export default async function CheckoutPage() {
+// A ?prefill=<token> link (made by the WhatsApp assistant): its values, or null for a missing,
+// tampered or expired one, which is ignored without a word.
+function readPrefill(raw: string | string[] | undefined): PrefillValues | null {
+  if (typeof raw !== 'string' || !raw) return null
+  try { return verifyPrefill(raw, prefillSecret(), new Date()) } catch { return null }
+}
+
+async function accountPhone(userId: string): Promise<string | null> {
+  try {
+    const p = await prisma.profile.findUnique({ where: { id: userId }, select: { phone: true } })
+    return p?.phone ?? null
+  } catch {
+    return null
+  }
+}
+
+export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const user      = await getCurrentUser()
   const { maintenance } = await getSiteSettings()
   if (ordersBlocked(maintenance) && !hasRole(user?.role, 'STAFF')) {
@@ -56,10 +74,13 @@ export default async function CheckoutPage() {
     )
   }
   const addresses = user ? await fetchAddresses(user.sub) : []
+  const phone = user ? await accountPhone(user.sub) : null
+  const prefill = readPrefill((await searchParams).prefill)
   return (
     <CheckoutClient
-      user={user ? { sub: user.sub, email: user.email, name: user.name ?? null } : null}
+      user={user ? { sub: user.sub, email: user.email, name: user.name ?? null, phone } : null}
       initialAddresses={addresses}
+      prefill={prefill}
     />
   )
 }

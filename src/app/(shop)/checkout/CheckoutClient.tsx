@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useCart, cartLineKey } from '@/context/CartContext'
@@ -8,12 +8,9 @@ import { formatPrice } from '@/lib/utils'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
-  Phone, User, Truck, CreditCard, Loader2, CheckCircle,
-  AlertCircle, Clock, Zap, Package, Store, MapPin, Info,
-  ChevronRight, ArrowRight, Banknote, Tag, Gift,
-  X as XIcon, Check, Globe, Building2, Home, Mail, ShoppingBag, Wallet,
+  Truck, CreditCard, Loader2, AlertCircle, Zap, Store, Info,
+  ArrowRight, Banknote, Tag, Gift, X as XIcon, ShoppingBag, Wallet,
 } from 'lucide-react'
-import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
 import type { WeatherData } from '@/components/checkout/WeatherWidget'
 
 // WeatherWidget pulls a meaningful amount of JS (icons, locale formatters) for
@@ -23,12 +20,11 @@ const WeatherWidget = dynamic(() => import('@/components/checkout/WeatherWidget'
   ssr: false,
   loading: () => null,
 })
-import type { CoverageOption } from '@/app/api/shipping/coverage/route'
 import type { PaymentMethod as KnownPaymentMethod } from '@/lib/features'
-import SavedAddressPicker, { type SavedAddress } from '@/components/checkout/SavedAddressPicker'
-import SaveMyInfoCheckbox from '@/components/checkout/SaveMyInfoCheckbox'
-import LoginPromptLink from '@/components/checkout/LoginPromptLink'
-import { matchBranchForAddress, rankBranches, type PndBranchLite } from '@/lib/pndBranchMatch'
+import type { SavedAddress } from '@/components/checkout/SavedAddressPicker'
+import DeliveryQuickForm, { type QuickFormValue } from '@/components/checkout/DeliveryQuickForm'
+import { quoteItems, needsDistrictFor } from '@/lib/delivery/quick-form'
+import type { PrefillValues } from '@/lib/delivery/prefill-token'
 import { cartNotice } from '@/lib/catalog/shop-state'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { cartArrangement, MARKET_PACKAGES_BUILT, lineKey } from '@/lib/market/cart'
@@ -54,12 +50,10 @@ const MarketCheckout = dynamic(() => import('@/components/market/MarketCheckout'
 // PaymentMethod union lives in @/lib/features now; we import it as KnownPaymentMethod.
 
 interface CheckoutClientProps {
-  user: { sub: string; email: string; name: string | null } | null
+  user: { sub: string; email: string; name: string | null; phone?: string | null } | null
   initialAddresses: SavedAddress[]
-}
-
-const EMPTY_ADDRESS: NepalAddress = {
-  province: '', district: '', municipality: '', ward: '', street: '', tole: '',
+  /** A verified ?prefill= link's values (the page drops a bad one). */
+  prefill?: PrefillValues | null
 }
 
 const ALL_PAYMENT_OPTS: { value: KnownPaymentMethod; label: string; sub: string; borderCls: string; bgCls: string }[] = [
@@ -70,98 +64,7 @@ const ALL_PAYMENT_OPTS: { value: KnownPaymentMethod; label: string; sub: string;
 // The actual list of methods OFFERED to the customer is fetched at runtime
 // from /api/store-config (which reads admin toggles in app_settings).
 
-const PROVIDER_META: Record<string, {
-  icon: React.ReactNode; badge: string; badgeCls: string; logo?: string
-}> = {
-  PATHAO:       { icon: <Zap size={14} />,      badge: 'Pathao',         badgeCls: 'bg-orange-100 text-orange-700', logo: '/pathao.webp'      },
-  PICKNDROP:    { icon: <Package size={14} />,   badge: 'Pick & Drop',    badgeCls: 'bg-blue-100 text-blue-700',    logo: '/pick_n_drop.webp' },
-  STORE_PICKUP: { icon: <Store size={14} />,     badge: 'Self Pickup',    badgeCls: 'bg-slate-100 text-slate-700'  },
-  COURIER:      { icon: <Truck size={14} />,     badge: 'Courier',        badgeCls: 'bg-amber-100 text-amber-700'  },
-}
-
-const PACK_SECS = 20 * 60
-
-type WeatherD = import('@/components/checkout/WeatherWidget').WeatherData | null
-
-function weatherDelaySecs(w: WeatherD): number {
-  if (!w) return 0
-  const id    = w.weather[0]?.id ?? 800
-  const wind  = w.wind?.speed ?? 0
-  let delay = 0
-  if (id >= 200 && id < 300) delay = 60 * 60
-  else if (id >= 300 && id < 400) delay = 5 * 60
-  else if (id >= 500 && id < 600) delay = 30 * 60
-  else if (id >= 600 && id < 700) delay = 90 * 60
-  else if (id >= 700 && id < 800) delay = 20 * 60
-  if (wind > 8) delay += 10 * 60
-  return delay
-}
-
-function nepalTrafficDelaySecs(): number {
-  const now   = new Date()
-  const hour  = now.getHours()
-  const month = now.getMonth()
-
-  if (hour >= 8  && hour < 10)  return 25 * 60
-  if (hour >= 12 && hour < 13)  return 10 * 60
-  if (hour >= 17 && hour < 20)  return 30 * 60
-
-  const isMonsoon = month >= 5 && month <= 8
-  if (isMonsoon) return 15 * 60
-
-  const isFestivalRush = month === 8 || month === 9 || month === 10
-  if (isFestivalRush) return 10 * 60
-
-  return 0
-}
-
-function lateNightNote(): string | null {
-  const h = new Date().getHours()
-  if (h >= 21 || h < 7) return 'Limited riders after 9 PM — confirm availability'
-  return null
-}
-
-function etaAfterConfirm(
-  transitSecs: number,
-  destWeather: WeatherD,
-): {
-  secs:         number
-  packMins:     number
-  weatherMins:  number
-  trafficMins:  number
-  lateNote:     string | null
-} {
-  const packMins    = PACK_SECS / 60
-  const weatherMins = Math.round(weatherDelaySecs(destWeather) / 60)
-  const trafficMins = Math.round(nepalTrafficDelaySecs() / 60)
-  const secs        = transitSecs + PACK_SECS + weatherDelaySecs(destWeather) + nepalTrafficDelaySecs()
-  return { secs, packMins, weatherMins, trafficMins, lateNote: lateNightNote() }
-}
-
-function etaRangeLabel(secs: number): string {
-  if (secs === 0) return 'Anytime'
-  const mins = Math.round(secs / 60)
-  const lo   = Math.max(mins - 5, 15)
-  const hi   = mins + 20
-  if (secs < 3600) return `${lo}–${hi} min`
-  return `${Math.floor(secs / 3600)}–${Math.ceil(secs / 3600) + 1} hr`
-}
-
-function savedToNepalAddress(addr: SavedAddress): NepalAddress {
-  return {
-    province:     addr.province     ?? '',
-    district:     addr.district     ?? '',
-    municipality: addr.municipality ?? '',
-    ward:         addr.ward         ?? '',
-    street:       addr.street       ?? addr.road ?? '',
-    tole:         addr.tole         ?? '',
-    landmark:     addr.landmark     ?? undefined,
-    lat:          addr.lat,
-    lng:          addr.lng,
-  }
-}
-
-export default function CheckoutClient({ user, initialAddresses }: CheckoutClientProps) {
+export default function CheckoutClient({ user, initialAddresses, prefill = null }: CheckoutClientProps) {
   const router = useRouter()
   const {
     items: wholeCart, subtotal: cartSubtotal, clearCart, buyNowItem, clearBuyNow, syncPrices,
@@ -202,22 +105,32 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   const [navigatingAway, setNavigatingAway] = useState(false)
   const isEmpty = mounted && !isBuyNow && items.length === 0 && !navigatingAway
 
-  // Saved-address state (logged-in users only)
+  // Saved addresses (signed-in customers); the delivery form picks, edits and fills from them.
   const defaultSaved = initialAddresses.find(a => a.isDefault) ?? initialAddresses[0] ?? null
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(initialAddresses)
-  const [selectedSavedId, setSelectedSavedId] = useState<string | null>(defaultSaved?.id ?? null)
-  const [isAddingNew, setIsAddingNew] = useState<boolean>(!defaultSaved)
 
-  // "Save my info" — only relevant for guests
-  const [saveInfo, setSaveInfo] = useState<boolean>(true)
-
-  // Pre-fill from user + default saved address (if any)
-  const [recipientName,  setName]  = useState(defaultSaved?.name  ?? user?.name  ?? '')
-  const [recipientPhone, setPhone] = useState(defaultSaved?.phone ?? '')
-  const [recipientEmail, setEmail] = useState(user?.email ?? '')
-  const [address, setAddress] = useState<NepalAddress>(
-    defaultSaved ? savedToNepalAddress(defaultSaved) : EMPTY_ADDRESS,
-  )
+  // The delivery form (DeliveryQuickForm): who, where, the chosen partner and its signed quote.
+  // Its first values: the default saved address, then the account, then a prefill link for
+  // whatever is still empty (the account's name wins over the link's).
+  const [initialDelivery] = useState(() => {
+    const pinSource = defaultSaved?.address ? defaultSaved : prefill?.address ? prefill : null
+    return {
+      name:    defaultSaved?.name    || user?.name  || prefill?.name    || '',
+      phone:   defaultSaved?.phone   || user?.phone || prefill?.phone   || '',
+      address: defaultSaved?.address || prefill?.address || '',
+      ...(typeof pinSource?.lat === 'number' && typeof pinSource?.lng === 'number' ? { lat: pinSource.lat, lng: pinSource.lng } : {}),
+    }
+  })
+  const [dv, setDv] = useState<QuickFormValue | null>(null)
+  // Bumped after a REQUOTE refusal: the form asks again and the customer chooses again.
+  const [requoteNonce, setRequoteNonce] = useState(0)
+  const recipientName  = dv?.name  ?? initialDelivery.name
+  const recipientPhone = dv?.phone ?? initialDelivery.phone
+  const selectedOption = dv?.option ?? null
+  const resolvedDest   = dv?.resolved ?? null
+  // The place the seller quote and Order.city get: the resolver's, else the old form's.
+  const placeCity     = resolvedDest?.municipality ?? resolvedDest?.hsn?.cityName ?? dv?.structured?.municipality ?? ''
+  const placeDistrict = dv?.district ?? dv?.structured?.district ?? ''
 
   // Abandoned-cart recording. Once the customer has entered a valid phone but
   // hasn't completed checkout, save the cart (debounced) so the recovery cron
@@ -242,26 +155,6 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipientPhone, recipientName, abandonKey, navigatingAway])
 
-  const [options, setOptions]           = useState<CoverageOption[]>([])
-  const [selectedOption, setSelected]   = useState<CoverageOption | null>(null)
-  const [shippingLoading, setLoading]   = useState(false)
-  const [shippingError, setShipErr]     = useState('')
-  const abortRef          = useRef<AbortController | null>(null)
-  const lastCoverageKey   = useRef('')
-
-  // Pick & Drop branch dropdown
-  const [branches, setBranches]               = useState<PndBranchLite[]>([])
-  const [selectedBranchName, setBranchName]   = useState('')
-  const [branchQuery, setBranchQuery]         = useState('')
-  const [branchOpen, setBranchOpen]           = useState(false)
-  const branchAutoSetRef = useRef(false)
-  useEffect(() => {
-    fetch('/api/shipping/branches')
-      .then(r => r.json())
-      .then(d => { if (Array.isArray(d.branches)) setBranches(d.branches) })
-      .catch(() => {})
-  }, [])
-
   const [weatherData,    setWeatherData]    = useState<{ store: WeatherData | null; destination: WeatherData | null; storeLabel?: string } | null>(null)
   const [weatherLoading, setWeatherLoading] = useState(false)
   const lastWeatherKey = useRef('')
@@ -283,6 +176,13 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       setWeatherLoading(false)
     }
   }
+  const weatherMuni = resolvedDest?.municipality ?? resolvedDest?.hsn?.cityName ?? ''
+  const weatherDistrict = resolvedDest?.district ?? ''
+  useEffect(() => {
+    if (!weatherMuni) return
+    const t = setTimeout(() => fetchWeather(weatherMuni, weatherDistrict), 0)
+    return () => clearTimeout(t)
+  }, [weatherMuni, weatherDistrict])
 
   const [payment, setPayment]         = useState<KnownPaymentMethod>('COD')
   const [placing, setPlacing]         = useState(false)
@@ -369,10 +269,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
   const [freeThreshold, setFreeThreshold] = useState(5000)
   const [autoRules, setAutoRules] = useState<import('@/app/api/discount-rules/route').DiscountRule[]>([])
-  const [deliveryMode, setDeliveryMode] = useState<'FREE' | 'PAID'>('PAID')
   const [deliveryEnabled, setDeliveryEnabled] = useState(true)
   const [deliveryNote, setDeliveryNote] = useState('')
-  const [freeDeliveryFlags, setFreeDeliveryFlags] = useState<Record<string, boolean>>({})
   const [taxableFlags, setTaxableFlags] = useState<Record<string, boolean>>({})
   // Per-item validation: detect products that were deleted, deactivated, or
   // ran out of stock between when the customer added them and now. Surfaced
@@ -386,7 +284,6 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     fetch('/api/store-config').then(r => r.json())
       .then(d => {
         setFreeThreshold(d.FREE_DELIVERY_THRESHOLD ?? 5000)
-        if (d.DELIVERY_MODE === 'FREE' || d.DELIVERY_MODE === 'PAID') setDeliveryMode(d.DELIVERY_MODE)
         if (d.DELIVERY_ENABLED === false) setDeliveryEnabled(false)
         if (Array.isArray(d.enabledPaymentMethods)) {
           setEnabledPaymentMethods(
@@ -405,14 +302,13 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   // delivery charge in PAID mode.
   useEffect(() => {
     const ids = items.map(i => i.id)
-    if (ids.length === 0) { setFreeDeliveryFlags({}); return }
+    if (ids.length === 0) return
     fetch('/api/products/cart-flags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // The website's marker: each product's seller comes back, and a selling shop's item is orderable.
       body: JSON.stringify({ ids, split: 1 }),
     }).then(r => r.json()).then(d => {
-      setFreeDeliveryFlags(d.flags ?? {})
       setTaxableFlags(d.taxable ?? {})
       setCartValidity(d.validity ?? {})
     }).catch(() => {})
@@ -427,7 +323,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   const [quote, setQuote] = useState<Quote | null>(null)
   const [quoteFor, setQuoteFor] = useState('')
   const quoteSig = sellerCart
-    ? `${items.map(i => `${cartLineKey(i)}:${i.quantity}`).join('|')}#${address.district}#${address.municipality}`
+    ? `${items.map(i => `${cartLineKey(i)}:${i.quantity}`).join('|')}#${placeDistrict}#${placeCity}`
     : ''
   const [quoteNonce, setQuoteNonce] = useState(0)
   useEffect(() => {
@@ -439,8 +335,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       body: JSON.stringify({
         split: 1,
         items: items.map(i => ({ id: i.id, variantId: i.variantId ?? null, quantity: i.quantity, price: i.salePrice ?? i.price })),
-        district: address.district || undefined,
-        city: address.municipality || undefined,
+        district: placeDistrict || undefined,
+        city: placeCity || undefined,
       }),
     })
       .then(r => (r.ok ? r.json() : null))
@@ -453,9 +349,6 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   const quoteReady  = !sellerCart || (quoteFor === quoteSig && quote !== null)
   const { houseItems, hasSeller } = houseSelection(items, activeQuote)
   const houseSubtotal = houseItems.reduce((s, i) => s + (i.salePrice ?? i.price) * i.quantity, 0)
-  // The coverage call reads the latest house subtotal through a ref, so the callback stays stable.
-  const houseSubtotalRef = useRef(houseSubtotal)
-  useEffect(() => { houseSubtotalRef.current = houseSubtotal }, [houseSubtotal])
   // A seller-only checkout has no house package: no delivery option, no coupon, no wallet.
   const hasHouse = !hasSeller || houseItems.length > 0
   const sellerPackages = hasSeller && activeQuote ? activeQuote.packages.filter(p => p.shop !== null) : []
@@ -469,43 +362,24 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   const keySig = `${items.map(i => `${cartLineKey(i)}:${i.quantity}`).join('|')}#${recipientPhone.replace(/\D/g, '').slice(-10)}`
   useEffect(() => { checkoutKeyRef.current = newCheckoutKey(randomText) }, [keySig])
 
-  const { deliverySubsidy, orderDiscount: autoDiscount } = (() => {
+  // The delivery subsidy is in the quote's finalCharge (server side); only the order discount is shown here.
+  const { orderDiscount: autoDiscount } = (() => {
     const active = autoRules.filter(r => r.isActive && houseSubtotal >= r.minOrder)
-    const subsidy = active.filter(r => r.type === 'DELIVERY_SUBSIDY').sort((a,b) => b.minOrder - a.minOrder)[0]
     let od = 0
     for (const r of active.filter(r => r.type === 'ORDER_DISCOUNT')) {
       const raw = r.percent ? Math.round((houseSubtotal * r.percent) / 100) : 0
       od += r.maxDiscount ? Math.min(raw, r.maxDiscount) : raw
     }
-    return { deliverySubsidy: subsidy?.deliveryCredit ?? 0, orderDiscount: od }
+    return { orderDiscount: od }
   })()
 
   const FREE_DELIVERY_THRESHOLD = freeThreshold
 
-  // Per-item free-delivery proration: if all items are flagged free, ship for
-  // 0. Mixed cart → charge the carrier rate × (non-free subtotal / subtotal).
-  const nonFreeSubtotal = houseItems.reduce((s, i) => {
-    const isFree = freeDeliveryFlags[i.id]
-    if (isFree) return s
-    return s + (i.salePrice ?? i.price) * i.quantity
-  }, 0)
-  const allItemsFree = houseSubtotal > 0 && nonFreeSubtotal === 0
-  const proratedFactor = houseSubtotal > 0 ? nonFreeSubtotal / houseSubtotal : 1
-
-  const carrierCharge = selectedOption?.charge ?? 0
-  const isExpress = (selectedOption?.meta as Record<string, unknown> | undefined)?.express === true
-  const freeByGlobalMode      = deliveryMode === 'FREE'
-  const freeByThreshold       = houseSubtotal >= FREE_DELIVERY_THRESHOLD
-  const freeByAllItemsFlagged = allItemsFree
-  // Express same-day is a paid upgrade: it ignores free-delivery promos and
-  // per-item proration — the flat fee always applies.
-  const freeDelivery          = !isExpress && (freeByGlobalMode || freeByThreshold || freeByAllItemsFlagged)
-  const rawDelivery           = isExpress
-    ? carrierCharge
-    : freeDelivery
-      ? 0
-      : Math.round(carrierCharge * proratedFactor)
-  const deliveryCharge        = Math.max(0, rawDelivery - deliverySubsidy)
+  // What the customer pays for delivery is the chosen quote's finalCharge: /api/shipping/quote has
+  // already applied FREE mode, the threshold, per-product free delivery, the subsidy and Express
+  // (applyDeliveryRules), and /api/orders charges the same figure from the signed token.
+  const deliveryCharge = hasHouse && selectedOption ? Math.max(0, selectedOption.finalCharge) : 0
+  const freeDelivery   = !!selectedOption?.free
   const totalBeforeGiftCard = Math.max(0, houseSubtotal + deliveryCharge - couponDiscount - autoDiscount)
   // Gift card is applied last — uses whatever's left, up to its balance
   const giftCardDiscount = giftCardApplied ? Math.min(giftCardBalance, totalBeforeGiftCard) : 0
@@ -523,121 +397,21 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     : 0
   const total = Math.max(0, totalAfterGiftCard - storeCreditUsed)
   // Only Bala Pasa's package is delivered by the store's couriers; a seller-only checkout picks none.
-  const needsHouseDelivery = hasHouse && deliveryMode !== 'FREE'
+  // The quote is asked for in FREE mode too (every option then costs 0), so staff get a destination.
+  const needsHouseDelivery = hasHouse
+  // The extra District dropdown (spec section 9): seller items and an address the resolver gave no district.
+  const needsDistrict = !!resolvedDest && needsDistrictFor(sellerCart, resolvedDest)
+  const deliveryItems = quoteItems(items)
 
-  const fetchCoverage = useCallback(async (addr: NepalAddress, branchName?: string) => {
-    if (!addr.province || !addr.district || !addr.municipality) return
-    const houseSubtotal = houseSubtotalRef.current
-    abortRef.current?.abort()
-    const ctrl = new AbortController()
-    abortRef.current = ctrl
-
-    setLoading(true); setShipErr(''); setOptions([]); setSelected(null)
-
-    try {
-      const res = await fetch('/api/shipping/coverage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl.signal,
-        body: JSON.stringify({ ...addr, subtotal: houseSubtotal, destinationBranch: branchName || undefined }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? 'Coverage check failed')
-
-      const opts: CoverageOption[] = data.options ?? []
-      setOptions(opts)
-      const delivery = opts.find(o => o.provider !== 'STORE_PICKUP')
-      setSelected(delivery ?? opts[0] ?? null)
-    } catch (e: unknown) {
-      if (e instanceof Error && e.name === 'AbortError') return
-      setShipErr('Could not load shipping options. Please check your address.')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  // Auto-suggest a PnD branch from the customer's full address (multi-atom
-  // match against each branch's area[] tokens — the branch with the most
-  // overlap wins). Runs once per address change; user can still pick another.
-  useEffect(() => {
-    if (branches.length === 0) return
-    if (selectedBranchName && branchAutoSetRef.current) return
-    const atoms = [
-      address.province, address.district, address.municipality,
-      address.ward, address.street, address.tole, address.landmark,
-    ].filter((s): s is string => typeof s === 'string' && !!s.trim())
-    if (atoms.length === 0) return
-    const m = matchBranchForAddress(branches, atoms)
-    if (m && m.branch.branch_name !== selectedBranchName) {
-      setBranchName(m.branch.branch_name)
-      branchAutoSetRef.current = true
-      // Re-fetch the rate with the freshly matched branch so the displayed
-      // delivery charge reflects the actual destination zone.
-      if (address.province && address.district && address.municipality) {
-        lastCoverageKey.current = ''
-        fetchCoverage(address, m.branch.branch_name)
-      }
-    }
-  }, [
-    branches,
-    address.province, address.district, address.municipality,
-    address.ward, address.street, address.tole, address.landmark,
-    selectedBranchName,
-  ])
-
-  function handleBranchPick(name: string) {
-    setBranchName(name)
-    setBranchQuery('')
-    setBranchOpen(false)
-    branchAutoSetRef.current = true
-    if (address.province && address.district && address.municipality) {
-      lastCoverageKey.current = ''
-      fetchCoverage(address, name)
-    }
-  }
-
-  function clearBranch() {
-    setBranchName('')
-    branchAutoSetRef.current = false
-    lastCoverageKey.current = ''
-    fetchCoverage(address)
-  }
-
-  function maybeFetchCoverage(addr: NepalAddress) {
-    if (deliveryMode === 'FREE') return
-    if (!hasHouse) return
-    if (!addr.province || !addr.district || !addr.municipality) return
-    const key = `${addr.province}:${addr.district}:${addr.municipality}`
-    if (key === lastCoverageKey.current) return
-    lastCoverageKey.current = key
-    // Reset auto-pick so the new address gets a fresh branch suggestion
-    branchAutoSetRef.current = false
-    setBranchName('')
-    fetchCoverage(addr)
-  }
-
-  // Clear shipping state when the store switches to FREE mode mid-session.
-  useEffect(() => {
-    if (deliveryMode === 'FREE') {
-      setOptions([])
-      setSelected(null)
-      setShipErr('')
-      lastCoverageKey.current = ''
-    }
-  }, [deliveryMode])
-
-  // Once a seller's items are known, Bala Pasa's package is its own items only: its delivery
-  // options and its coupon are asked for again with those. A house-only cart never gets here.
+  // Once a seller's items are known, Bala Pasa's package is its own items only: its coupon is asked
+  // for again with those (the delivery quote already prices the house package alone). A house-only
+  // cart never gets here.
   const sawSeller = useRef(false)
   useEffect(() => {
     if (hasSeller) sawSeller.current = true
     if (!sawSeller.current) return
     // A beat later, so a run of quote answers asks once.
     const t = setTimeout(() => {
-      if (hasHouse) {
-        lastCoverageKey.current = ''
-        maybeFetchCoverage(address)
-      }
       if (couponApplied) {
         if (hasHouse) applyCoupon()
         else removeCoupon()
@@ -647,99 +421,19 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSeller, houseSubtotal])
 
-  // Pre-load coverage + weather for default saved address on mount
-  useEffect(() => {
-    if (defaultSaved && defaultSaved.province && defaultSaved.district && defaultSaved.municipality) {
-      const addr = savedToNepalAddress(defaultSaved)
-      maybeFetchCoverage(addr)
-      fetchWeather(addr.municipality, addr.district)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  function handleAddressComplete(addr: NepalAddress) {
-    setAddress(addr)
-    maybeFetchCoverage(addr)
-    if (addr.municipality) fetchWeather(addr.municipality, addr.district)
-  }
-
-  function handleAddressChange(addr: NepalAddress) {
-    setAddress(addr)
-    const keyChanged =
-      addr.province !== address.province ||
-      addr.district !== address.district ||
-      addr.municipality !== address.municipality
-    if (keyChanged) {
-      setOptions([]); setSelected(null)
-      maybeFetchCoverage(addr)
-      if (!addr.municipality) { setWeatherData(null); lastWeatherKey.current = '' }
-    }
-  }
-
-  // ── Saved address picker handlers ─────────────────────────────────
-  function selectSavedAddress(addr: SavedAddress) {
-    setSelectedSavedId(addr.id)
-    setIsAddingNew(false)
-    setName(addr.name)
-    setPhone(addr.phone)
-    if (user?.email) setEmail(user.email)
-    const nepal = savedToNepalAddress(addr)
-    setAddress(nepal)
-    if (nepal.province && nepal.district && nepal.municipality) {
-      lastCoverageKey.current = ''
-      maybeFetchCoverage(nepal)
-      fetchWeather(nepal.municipality, nepal.district)
-    } else {
-      setOptions([]); setSelected(null)
-    }
-  }
-
-  function startAddNew() {
-    setSelectedSavedId(null)
-    setIsAddingNew(true)
-    setAddress(EMPTY_ADDRESS)
-    setOptions([]); setSelected(null)
-    lastCoverageKey.current = ''
-  }
-
-  function startEdit(addr: SavedAddress) {
-    selectSavedAddress(addr)
-    setIsAddingNew(true)
-  }
-
-  async function deleteSaved(id: string) {
-    const res = await fetch(`/api/account/addresses/${id}`, { method: 'DELETE' })
-    if (!res.ok) {
-      showError('Could not delete address. Please try again.')
-      return
-    }
-    const remaining = savedAddresses.filter(a => a.id !== id)
-    setSavedAddresses(remaining)
-    if (selectedSavedId === id) {
-      const next = remaining.find(a => a.isDefault) ?? remaining[0]
-      if (next) selectSavedAddress(next)
-      else startAddNew()
-    }
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!address.street.trim() || !address.tole.trim()) {
-      showError('Please fill in Street / Road and Tole / Locality before placing your order.')
-      return
-    }
+    if (!dv) return
+    if (dv.problem) { showError(dv.problem); return }
     if (needsHouseDelivery && !selectedOption) return
     if (sellerCart && (!quoteReady || blockedLines.length > 0)) return
     frozenTotal.current = total
     setPlacing(true)
     try {
-      const fullAddress = [
-        address.tole, address.street,
-        address.ward ? `Ward ${address.ward}` : '',
-        address.landmark ? `near ${address.landmark}` : '',
-        address.municipality, address.district, address.province,
-      ].filter(Boolean).join(', ')
-
+      const forOther = dv.deliverTo === 'other'
+      const st = dv.structured
+      const district = placeDistrict || undefined
+      const municipality = st?.municipality || resolvedDest?.municipality || undefined
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -755,40 +449,36 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
             storeCreditAmount: storeCreditUsed > 0 ? storeCreditUsed : undefined,
           } : {}),
           paymentMethod: payMethod,
-          ...(hasHouse ? {
-            shippingOption:   deliveryMode === 'FREE' ? 'FREE_DELIVERY' : selectedOption!.name,
-            shippingProvider: deliveryMode === 'FREE' ? null : selectedOption!.provider,
-            shippingMeta:     deliveryMode === 'FREE' ? null : selectedOption!.meta,
-            express:          deliveryMode !== 'FREE' && isExpress,   // paid same-day upgrade (server re-validates)
-            selectedBranchName: deliveryMode === 'FREE' ? undefined : (selectedBranchName || undefined),
+          ...(hasHouse && selectedOption ? {
+            // The signed quote: /api/orders takes the charge, partner, option and destination from it.
+            quoteToken:       selectedOption.token,
+            shippingOption:   selectedOption.name,
+            shippingProvider: selectedOption.provider,
+            shippingMeta:     selectedOption.meta ?? null,
           } : {}),
           deliveryNote:     deliveryNote.trim() || undefined,
-          name: recipientName, phone: recipientPhone, email: recipientEmail || undefined,
-          address: fullAddress, city: address.municipality,
-          house: address.ward ? `Ward ${address.ward}` : '',
-          road: address.street,
-          // Structured address fields for save-info / saved-address round-trip
-          province:     address.province     || undefined,
-          district:     address.district     || undefined,
-          municipality: address.municipality || undefined,
-          ward:         address.ward         || undefined,
-          street:       address.street       || undefined,
-          tole:         address.tole         || undefined,
-          landmark:     address.landmark     || undefined,
-          // Prefer the user-pinned location from the map picker; fall back to the
-          // shipping option's geocoded coords so we always send *some* lat/lng.
-          lat: typeof address.lat === 'number'
-            ? address.lat
-            : typeof (selectedOption?.meta as Record<string,unknown>)?.receiverLat === 'number'
-            ? (selectedOption!.meta as Record<string,unknown>).receiverLat : undefined,
-          lng: typeof address.lng === 'number'
-            ? address.lng
-            : typeof (selectedOption?.meta as Record<string,unknown>)?.receiverLng === 'number'
-            ? (selectedOption!.meta as Record<string,unknown>).receiverLng : undefined,
-          // Guest signup nudge
-          createAccount: !user && saveInfo && !!recipientEmail.trim() ? true : undefined,
+          // Always the recipient's: what the courier gets. The buyer is apart, for "Someone else".
+          name: dv.name.trim(), phone: dv.phone.trim(), email: dv.email.trim() || undefined,
+          address: dv.address.trim(), city: placeCity || district || undefined,
+          ...(forOther ? { buyerName: dv.buyerName.trim() || undefined, buyerPhone: dv.buyerPhone.trim() } : {}),
+          newsOptIn: dv.newsOptIn || undefined,
+          // Structured fields: from the old dropdown form when used, else the resolver's district and
+          // municipality (a new guest account saves its address only with one of them).
+          province:     st?.province     || undefined,
+          district,
+          municipality,
+          ward:         st?.ward         || undefined,
+          street:       st?.street       || undefined,
+          tole:         st?.tole         || undefined,
+          landmark:     st?.landmark     || undefined,
+          road:         st?.street       || undefined,
+          lat: typeof dv.lat === 'number' ? dv.lat : undefined,
+          lng: typeof dv.lng === 'number' ? dv.lng : undefined,
+          // A guest with an email gets a passwordless account (no tick any more). The flag is still
+          // sent because the seller-only path keeps asking for it.
+          createAccount: !user && !!dv.email.trim() ? true : undefined,
           // Logged-in: link order to this saved address (informational; orders API may ignore)
-          savedAddressId: user && !isAddingNew ? selectedSavedId : undefined,
+          savedAddressId: user ? dv.savedAddressId ?? undefined : undefined,
           // The website's marker and this checkout's key (harmless on a house-only cart).
           split: 1,
           checkoutKey: checkoutKeyRef.current || undefined,
@@ -806,7 +496,11 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
       if (!res.ok) {
         // The server prices the order itself; when its figures differ it sends the current ones back.
         if (data.code === 'PRICE_CHANGED' && Array.isArray(data.items)) syncPrices(data.items)
-        if (hasSeller || sellerCart) {
+        if (data.code === 'REQUOTE') {
+          // The delivery quote expired or no longer fits the cart: ask again, and the customer chooses again.
+          setRequoteNonce(n => n + 1)
+          showError(data.error ?? 'Delivery price expired, please choose delivery again')
+        } else if (hasSeller || sellerCart) {
           // A package's own refusal stands beside that package, with its Remove button.
           const byName = sellerPackages.find(p => p.shop!.name === data.shopName)
           const shopId = typeof data.shopId === 'string' ? data.shopId : byName?.shop!.id
@@ -816,8 +510,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
           } else if (data.code === 'PACKAGES_CHANGED') {
             setAmountsNotice(AMOUNTS_UPDATED)
             setQuoteNonce(n => n + 1)
-            lastCoverageKey.current = ''
-            if (hasHouse) maybeFetchCoverage(address)
+            if (hasHouse) setRequoteNonce(n => n + 1)
           } else if (shopId && (data.code === 'SHOP_NO_DELIVERY' || data.code === 'SHOP_NOT_TAKING_ORDERS' || data.code === 'BUYER_OPEN_ORDERS')) {
             setPackageErrors(prev => ({ ...prev, [shopId]: data.error }))
           } else {
@@ -853,25 +546,27 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
         return
       }
 
-      // Logged-in: persist a new/edited address now if user typed one in
-      if (user && isAddingNew && address.province && address.district && address.municipality && address.street.trim() && address.tole.trim()) {
+      // Signed in and "Save this address" ticked: keep the typed address in the address book,
+      // with the resolver's district and municipality when it gave them.
+      if (user && dv.saveAddress && dv.address.trim()) {
         try {
           await fetch('/api/account/addresses', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              label:        savedAddresses.length === 0 ? 'Home' : 'Other',
-              name:         recipientName,
-              phone:        recipientPhone,
-              address:      fullAddress,
-              city:         address.municipality,
-              province:     address.province,
-              district:     address.district,
-              municipality: address.municipality,
-              ward:         address.ward,
-              street:       address.street,
-              tole:         address.tole,
-              landmark:     address.landmark,
+              label:        dv.saveLabel,
+              name:         dv.name.trim(),
+              phone:        dv.phone.trim(),
+              address:      dv.address.trim(),
+              city:         placeCity || district || undefined,
+              province:     st?.province || undefined,
+              district,
+              municipality,
+              ward:         st?.ward || undefined,
+              street:       st?.street || undefined,
+              tole:         st?.tole || undefined,
+              landmark:     st?.landmark || undefined,
+              ...(typeof dv.lat === 'number' && typeof dv.lng === 'number' ? { lat: dv.lat, lng: dv.lng } : {}),
             }),
           })
         } catch { /* non-blocking */ }
@@ -925,7 +620,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
   // The package summary: drawn only when the quote has a seller's package, or a seller's item
   // that cannot be ordered (so its sentence and Remove button show).
   const showPackages = !!activeQuote && (hasSeller || blockedLines.length > 0)
-  const houseTotalKnown = deliveryMode === 'FREE' || !!selectedOption
+  const houseTotalKnown = !!selectedOption
   const summaryRows = activeQuote
     ? summaryPackages(activeQuote.packages, items, HOUSE_NAME, {
         deliveryCharge: houseTotalKnown ? deliveryCharge : null,
@@ -947,6 +642,23 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
     removeKeys(items.filter(i => i.id === id).map(cartLineKey))
   }
   void removeItem
+
+  const deliveryForm = (look: 'classic' | 'market') => (
+    <DeliveryQuickForm
+      look={look}
+      items={deliveryItems}
+      initial={initialDelivery}
+      account={user ? { name: user.name, phone: user.phone ?? null, email: user.email } : null}
+      needsDistrict={needsDistrict}
+      houseDelivery={hasHouse}
+      requoteNonce={requoteNonce}
+      savedAddresses={savedAddresses}
+      onSavedAddressesChange={setSavedAddresses}
+      onChange={setDv}
+    />
+  )
+  // What still stops the order, for the button's line (the form's own words).
+  const deliveryProblem = dv?.problem ?? null
 
   if (arrangement === 'market-flat') {
     // The same figures and rules as the Classic body below, handed to the Marketplace drawing.
@@ -978,52 +690,16 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
           setMode: setCheckoutMode,
           cancel: () => { clearBuyNow(); router.push('/cart') },
         } : null}
-        savedAddresses={savedAddresses}
-        selectedSavedId={selectedSavedId}
-        isAddingNew={isAddingNew}
-        selectSavedAddress={selectSavedAddress}
-        startAddNew={startAddNew}
-        startEdit={startEdit}
-        deleteSaved={deleteSaved}
-        recipientName={recipientName}
-        setName={setName}
-        recipientPhone={recipientPhone}
-        setPhone={setPhone}
-        recipientEmail={recipientEmail}
-        setEmail={setEmail}
-        loginHref={`/login?returnTo=${encodeURIComponent('/checkout')}`}
-        address={address}
-        handleAddressChange={handleAddressChange}
-        handleAddressComplete={handleAddressComplete}
+        deliveryForm={deliveryForm('market')}
+        deliveryProblem={deliveryProblem}
         deliveryNote={deliveryNote}
         setDeliveryNote={setDeliveryNote}
-        deliveryMode={deliveryMode}
         deliveryEnabled={deliveryEnabled}
-        options={options}
-        selectedOption={selectedOption}
-        setSelected={setSelected}
-        shippingLoading={shippingLoading}
-        shippingError={shippingError}
-        retryCoverage={() => fetchCoverage(address)}
+        delivery={selectedOption ? { label: selectedOption.providerLabel, charge: deliveryCharge } : null}
         freeDelivery={freeDelivery}
-        freeThreshold={FREE_DELIVERY_THRESHOLD}
-        allItemsFree={allItemsFree}
-        providerName={o => (PROVIDER_META[o.provider] ?? PROVIDER_META.COURIER).badge}
-        etaText={o => {
-          if (!(o.dropoff_eta > 0)) return null
-          const { secs, packMins, weatherMins, trafficMins, lateNote } = etaAfterConfirm(o.dropoff_eta, weatherData?.destination ?? null)
-          const extras = [
-            packMins > 0 ? `${packMins} min packing` : '',
-            trafficMins > 0 ? `${trafficMins} min traffic` : '',
-            weatherMins > 0 ? `${weatherMins} min weather` : '',
-          ].filter(Boolean).join(', ')
-          return { range: etaRangeLabel(secs), extras, late: lateNote }
-        }}
-        paymentMethods={ALL_PAYMENT_OPTS.filter(o => enabledPaymentMethods.includes(o.value))}
+                paymentMethods={ALL_PAYMENT_OPTS.filter(o => enabledPaymentMethods.includes(o.value))}
         payment={payment}
         setPayment={setPayment}
-        saveInfo={saveInfo}
-        setSaveInfo={setSaveInfo}
         coupon={coupon}
         setCoupon={v => { setCoupon(v); setCouponError('') }}
         couponApplied={couponApplied}
@@ -1048,11 +724,9 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
         storeCreditUsed={storeCreditUsed}
         subtotal={subtotal}
         autoDiscount={autoDiscount}
-        deliverySubsidy={deliverySubsidy}
-        rawDelivery={rawDelivery}
         vatAmount={taxableTotal > 0 ? Math.round(taxableTotal - taxableTotal / 1.13) : 0}
         total={total}
-        totalKnown={deliveryMode === 'FREE' || !!selectedOption}
+        totalKnown={houseTotalKnown || !hasHouse}
         placing={placing}
         onSubmit={handleSubmit}
       />
@@ -1278,104 +952,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
             <div className="lg:col-span-2 min-w-0 space-y-5">
 
-              {/* ── Saved addresses (logged-in only) ───────────────────── */}
-              {user && savedAddresses.length > 0 && (
-                <div className="glass-card p-6 animate-fade-in-up">
-                  <div className="flex items-center justify-between mb-5">
-                    <h2 className="font-heading font-bold text-slate-900 flex items-center gap-3">
-                      <span className="w-7 h-7 rounded-full bg-primary text-white text-xs font-extrabold flex items-center justify-center shrink-0">1</span>
-                      <Home size={16} className="text-primary" /> Choose a saved address
-                    </h2>
-                    <span className="text-xs text-slate-400">{savedAddresses.length} saved</span>
-                  </div>
-                  <SavedAddressPicker
-                    addresses={savedAddresses}
-                    selectedId={selectedSavedId}
-                    onSelect={selectSavedAddress}
-                    onAddNew={startAddNew}
-                    onEdit={startEdit}
-                    onDelete={deleteSaved}
-                    isAddingNew={isAddingNew}
-                  />
-                </div>
-              )}
-
-              {/* ── Recipient ─────────────────────────────────────── */}
-              <div className="glass-card p-6 animate-fade-in-up">
-                <h2 className="font-heading font-bold text-slate-900 mb-5 flex items-center gap-3">
-                  <span className="w-7 h-7 rounded-full bg-primary text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                    {user && savedAddresses.length > 0 ? 2 : 1}
-                  </span>
-                  <User size={16} className="text-primary" /> Recipient Details
-                </h2>
-                <div className="space-y-4">
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                        Full Name <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input type="text" value={recipientName} onChange={e => setName(e.target.value)}
-                          placeholder="Your full name" required
-                          className="w-full pl-10 pr-4 py-3.5 rounded-xl text-sm border border-white/80 text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all" style={{ background:'rgba(var(--th-surface-rgb),0.75)', backdropFilter: 'blur(8px)' }} />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                        Phone Number <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <Phone size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input type="tel" value={recipientPhone} onChange={e => setPhone(e.target.value)}
-                          placeholder="98XXXXXXXX" required
-                          pattern="^(?:\+?977[-\s]?)?(?:9[678]\d{8})$"
-                          title="Nepal mobile number (98XXXXXXXX, 97XXXXXXXX, or 96XXXXXXXX)"
-                          className="w-full pl-10 pr-4 py-3.5 rounded-xl text-sm border border-white/80 text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all" style={{ background:'rgba(var(--th-surface-rgb),0.75)', backdropFilter: 'blur(8px)' }} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5 flex items-center gap-2 flex-wrap">
-                      Email Address
-                      <span className="text-[10px] text-slate-400 font-normal normal-case tracking-normal">
-                        for order confirmation &amp; receipt
-                      </span>
-                      {!user && <LoginPromptLink />}
-                    </label>
-                    <div className="relative">
-                      <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="email"
-                        value={recipientEmail}
-                        onChange={e => setEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        readOnly={!!user}
-                        className={`w-full pl-10 pr-4 py-3.5 rounded-xl text-sm border border-white/80 text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all ${user ? 'cursor-not-allowed opacity-80' : ''}`}
-                        style={{ background:'rgba(var(--th-surface-rgb),0.75)', backdropFilter: 'blur(8px)' }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* ── Nepal Address — show only when adding new or no saved selected ─ */}
-              {(!user || isAddingNew || savedAddresses.length === 0) && (
-                <div className="glass-card p-6 animate-fade-in-up delay-100">
-                  <h2 className="font-heading font-bold text-slate-900 mb-5 flex items-center gap-3">
-                    <span className="w-7 h-7 rounded-full bg-primary text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                      {user && savedAddresses.length > 0 ? 3 : 2}
-                    </span>
-                    <MapPin size={16} className="text-primary" /> Delivery Address
-                  </h2>
-                  <NepalAddressSelector
-                    value={address}
-                    onChange={handleAddressChange}
-                    onComplete={handleAddressComplete}
-                  />
-                </div>
-              )}
+              {/* ── Delivery details and partner choice (DeliveryQuickForm) ── */}
+              {deliveryForm('classic')}
 
               {/* ── Delivery note (always available) ────────────────── */}
               <div className="glass-card p-6">
@@ -1393,262 +971,6 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                 />
                 <p className="text-[11px] text-slate-400 mt-1.5">{deliveryNote.length}/500</p>
               </div>
-
-              {/* ── Shipping Options ───────────────────────────────── */}
-              {needsHouseDelivery && (
-              <div className="glass-card overflow-hidden">
-                <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
-                  <h2 className="font-heading font-bold text-slate-900 flex items-center gap-3">
-                    <span className="w-7 h-7 rounded-full bg-primary text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                      {user && savedAddresses.length > 0 ? (isAddingNew ? 4 : 3) : 3}
-                    </span>
-                    <Truck size={16} className="text-primary" /> Shipping Options{hasSeller ? ` for ${HOUSE_NAME}'s package` : null}
-                  </h2>
-                  {shippingLoading && (
-                    <span className="flex items-center gap-1.5 text-xs text-slate-400">
-                      <Loader2 size={13} className="animate-spin" /> Checking coverage…
-                    </span>
-                  )}
-                  {!shippingLoading && options.length > 0 && (
-                    <span className="text-xs text-slate-400">{options.length} options found</span>
-                  )}
-                </div>
-
-                <div className="px-6 pb-6 pt-4">
-                  {!shippingLoading && options.length === 0 && !shippingError && (() => {
-                    const steps = [
-                      { n: 1, label: 'Province',     icon: Globe,      done: !!address.province,     value: address.province     },
-                      { n: 2, label: 'District',     icon: Building2,  done: !!address.district,     value: address.district     },
-                      { n: 3, label: 'Municipality', icon: Home,       done: !!address.municipality, value: address.municipality },
-                    ]
-                    const nextStep = steps.find(s => !s.done)
-                    return (
-                      <div className="space-y-5">
-                        <div className="flex items-center gap-1">
-                          {steps.map((s, i) => {
-                            const Icon = s.icon
-                            const isNext = nextStep?.n === s.n
-                            return (
-                              <div key={s.n} className="flex items-center flex-1 min-w-0">
-                                <div className={`flex-1 flex flex-col items-center gap-1.5 px-2 py-3 rounded-2xl text-center border transition-all duration-300
-                                  ${s.done
-                                    ? 'bg-primary-bg border-primary/25 shadow-sm'
-                                    : isNext
-                                    ? 'bg-indigo-50 border-indigo-200 shadow-sm ring-1 ring-indigo-200/60'
-                                    : 'bg-slate-50 border-slate-100'
-                                  }`}>
-                                  <div className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-300
-                                    ${s.done ? 'bg-primary text-white' : isNext ? 'bg-indigo-100 text-indigo-500' : 'bg-slate-100 text-slate-300'}`}>
-                                    {s.done ? <Check size={14} strokeWidth={3} /> : <Icon size={14} />}
-                                  </div>
-                                  <p className={`text-[9px] font-extrabold uppercase tracking-widest leading-none
-                                    ${s.done ? 'text-primary' : isNext ? 'text-indigo-600' : 'text-slate-300'}`}>
-                                    {s.label}
-                                  </p>
-                                  {s.done && s.value && (
-                                    <p className="text-[10px] text-slate-600 font-semibold truncate w-full px-1 leading-none">{s.value}</p>
-                                  )}
-                                  {isNext && !s.done && (
-                                    <p className="text-[9px] text-indigo-400 font-bold leading-none">← Select</p>
-                                  )}
-                                </div>
-                                {i < steps.length - 1 && (
-                                  <ChevronRight size={13} className={`shrink-0 mx-0.5 ${steps[i + 1].done || s.done ? 'text-primary' : 'text-slate-200'}`} />
-                                )}
-                              </div>
-                            )
-                          })}
-                        </div>
-
-                        <div>
-                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
-                            <Truck size={11} /> Partners we&apos;ll check
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface border border-slate-100 shadow-sm">
-                              <div className="relative w-[46px] h-[14px]">
-                                <Image src="/pathao.webp" alt="Pathao" fill className="object-contain object-left" sizes="46px" />
-                              </div>
-                              <span className="text-[10px] text-orange-600 font-bold bg-orange-50 px-1.5 py-0.5 rounded-full">Fast</span>
-                            </div>
-                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface border border-slate-100 shadow-sm">
-                              <div className="relative w-[52px] h-[14px]">
-                                <Image src="/pick_n_drop.webp" alt="Pick & Drop" fill className="object-contain object-left" sizes="52px" />
-                              </div>
-                              <span className="text-[10px] text-blue-600 font-bold bg-blue-50 px-1.5 py-0.5 rounded-full">Reliable</span>
-                            </div>
-                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-surface border border-slate-100 shadow-sm">
-                              <Banknote size={13} className="text-slate-500" />
-                              <span className="text-[10px] text-slate-600 font-semibold">COD</span>
-                              <span className="text-[10px] text-green-600 font-bold bg-green-50 px-1.5 py-0.5 rounded-full">Most areas</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-indigo-50 border border-indigo-100">
-                          <Info size={13} className="text-indigo-400 shrink-0" />
-                          <p className="text-xs text-indigo-600">
-                            {!address.province && 'Start by selecting your Province in the address form above.'}
-                            {address.province && !address.district && <>Province set. Now select your <strong>District</strong> to continue.</>}
-                            {address.province && address.district && !address.municipality && <>Almost there! Select your <strong>Municipality</strong> to unlock delivery options.</>}
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  })()}
-
-                  {shippingLoading && (
-                    <div className="space-y-3">
-                      {[1, 2, 3].map(i => (
-                        <div key={i} className="h-[72px] rounded-2xl skeleton" />
-                      ))}
-                    </div>
-                  )}
-
-                  {shippingError && !shippingLoading && (
-                    <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-2xl">
-                      <AlertCircle size={15} className="text-red-400 mt-0.5 shrink-0" />
-                      <div>
-                        <p className="text-sm text-red-600 font-semibold">{shippingError}</p>
-                        <button type="button" onClick={() => fetchCoverage(address)}
-                          className="text-xs text-red-400 underline mt-1 cursor-pointer hover:text-red-600">
-                          Try again
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {!shippingLoading && options.length > 0 && freeDelivery && (
-                    <div className="flex items-center gap-2 mb-3 px-4 py-2.5 rounded-2xl bg-green-50 border border-green-200">
-                      <Truck size={14} className="text-green-600 shrink-0" />
-                      <p className="text-xs font-bold text-green-700">
-                        Free delivery unlocked — orders over {formatPrice(FREE_DELIVERY_THRESHOLD)} ship free!
-                      </p>
-                    </div>
-                  )}
-
-                  {!shippingLoading && options.length > 0 && (
-                    <div className="space-y-2.5">
-                      {options.map((opt, i) => {
-                        const isSelected    = selectedOption?.id === opt.id
-                        const meta          = PROVIDER_META[opt.provider] ?? PROVIDER_META.COURIER
-                        const deliveryOpts  = options.filter(o => o.provider !== 'STORE_PICKUP' && o.dropoff_eta > 0)
-                        const isCheapest    = i === 0
-                        const isFastest     = deliveryOpts.length > 0 && opt.dropoff_eta === Math.min(...deliveryOpts.map(o => o.dropoff_eta))
-                        const isRecommended = (() => {
-                          if (isCheapest || isFastest || opt.provider === 'STORE_PICKUP') return false
-                          const maxC = Math.max(...deliveryOpts.map(o => o.charge))
-                          const maxE = Math.max(...deliveryOpts.map(o => o.dropoff_eta))
-                          const score = (o: typeof opt) =>
-                            (1 - o.charge / (maxC || 1)) * 50 + (1 - o.dropoff_eta / (maxE || 1)) * 50
-                          const best = [...deliveryOpts].sort((a, b) => score(b) - score(a))[0]
-                          return best?.id === opt.id
-                        })()
-                        const badges = [
-                          isCheapest    && { label: 'Best Price', cls: 'bg-primary text-white' },
-                          isFastest     && opt.provider !== 'STORE_PICKUP' && { label: 'Fastest', cls: 'bg-accent text-white' },
-                          isRecommended && { label: 'Best Value', cls: 'bg-blue-500 text-white' },
-                        ].filter(Boolean) as { label: string; cls: string }[]
-
-                        return (
-                          <label
-                            key={opt.id}
-                            className="relative flex items-center gap-4 px-4 py-3.5 rounded-2xl border cursor-pointer transition-all duration-200 overflow-hidden"
-                            style={{
-                              background: isSelected ? 'rgba(22,163,74,0.04)' : 'rgba(var(--th-surface-rgb),0.80)',
-                              borderColor: isSelected ? '#16A34A' : 'rgba(0,0,0,0.08)',
-                              boxShadow: isSelected ? '0 0 0 1px #16A34A' : '0 1px 4px rgba(0,0,0,0.04)',
-                            }}
-                            onClick={() => setSelected(opt)}
-                          >
-                            {isSelected && (
-                              <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary rounded-r" />
-                            )}
-
-                            <div className="shrink-0 w-[100px] h-14 flex items-center justify-center rounded-2xl bg-surface border border-slate-100 shadow-sm overflow-hidden">
-                              {meta.logo ? (
-                                <div className="relative w-full h-full p-2">
-                                  <Image src={meta.logo} alt={meta.badge} fill className="object-contain" sizes="100px" />
-                                </div>
-                              ) : (
-                                <div className="flex flex-col items-center gap-1">
-                                  <span className="text-slate-500 scale-150">{meta.icon}</span>
-                                  <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide">{meta.badge}</span>
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-bold text-sm text-slate-900">{opt.name}</p>
-                                {badges.map(b => (
-                                  <span key={b.label} className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${b.cls}`}>
-                                    {b.label}
-                                  </span>
-                                ))}
-                                {(() => {
-                                  const m = opt.meta as Record<string, unknown> | undefined
-                                  if (m?.express === true)        return <span className="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-violet-100 text-violet-700">⚡ Today (Express)</span>
-                                  if (m?.etaLabel === 'today')    return <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-green-100 text-green-700">Delivered today</span>
-                                  if (m?.etaLabel === 'tomorrow') return <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-600">Delivered tomorrow</span>
-                                  return null
-                                })()}
-                              </div>
-                              {opt.dropoff_eta > 0 && (() => {
-                                const { secs, packMins, weatherMins, trafficMins, lateNote } = etaAfterConfirm(opt.dropoff_eta, weatherData?.destination ?? null)
-                                const extras = [
-                                  packMins    > 0 ? `${packMins} min packing` : '',
-                                  trafficMins > 0 ? `${trafficMins} min traffic` : '',
-                                  weatherMins > 0 ? `${weatherMins} min weather` : '',
-                                ].filter(Boolean).join(' · ')
-                                return (
-                                  <div className="flex flex-col gap-0.5 mt-1">
-                                    <span className="flex items-center gap-1 text-xs font-semibold text-slate-700">
-                                      <Clock size={10} />
-                                      <span>{etaRangeLabel(secs)}</span>
-                                      <span className="text-[10px] text-slate-400 font-normal">after store confirms</span>
-                                    </span>
-                                    {extras && (
-                                      <span className="text-[10px] text-slate-400">incl. {extras}</span>
-                                    )}
-                                    {lateNote && (
-                                      <span className="text-[10px] text-amber-600 font-semibold">{lateNote}</span>
-                                    )}
-                                  </div>
-                                )
-                              })()}
-                            </div>
-
-                            <div className="flex items-center gap-3 shrink-0">
-                              {freeDelivery && opt.charge > 0 && opt.provider !== 'STORE_PICKUP' ? (
-                                <div className="text-right">
-                                  <p className="font-extrabold text-base text-green-600">FREE</p>
-                                  <p className="text-[10px] text-slate-400 line-through leading-none">{formatPrice(opt.charge)}</p>
-                                </div>
-                              ) : (
-                                <p className={`font-extrabold text-base ${opt.charge === 0 ? 'text-green-600' : isSelected ? 'text-primary' : 'text-slate-800'}`}>
-                                  {opt.charge === 0 ? 'FREE' : formatPrice(opt.charge)}
-                                </p>
-                              )}
-                              <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${
-                                isSelected ? 'border-primary' : 'border-slate-300'
-                              }`}>
-                                {isSelected && <div className="w-2.5 h-2.5 rounded-full bg-primary" />}
-                              </div>
-                            </div>
-                          </label>
-                        )
-                      })}
-
-                      <p className="text-xs text-slate-400 pt-1 flex items-center gap-1.5">
-                        <Info size={11} />
-                        Prices include all applicable charges. Select store pickup for free collection.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-              )}
 
               {weatherLoading && (
                 <div className="glass-card p-5 flex items-center gap-3 animate-fade-in">
@@ -1712,14 +1034,6 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                 </>)}
               </div>
 
-              {/* ── Guest: save my info for next time ─────────────────── */}
-              {!user && (
-                <SaveMyInfoCheckbox
-                  checked={saveInfo}
-                  onChange={setSaveInfo}
-                  hasEmail={!!recipientEmail.trim()}
-                />
-              )}
             </div>
 
             <div className="min-w-0">
@@ -1737,10 +1051,9 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                           quantity: i.quantity, lineTotal: (i.salePrice ?? i.price) * i.quantity,
                         }))
                       }}
-                      houseDeliveryLabel={selectedOption ? `Delivery (${(PROVIDER_META[selectedOption.provider] ?? PROVIDER_META.COURIER).badge})` : 'Delivery'}
+                      houseDeliveryLabel={selectedOption ? `Delivery (${selectedOption.providerLabel})` : 'Delivery'}
                       houseAdjustments={[
                         ...(autoDiscount > 0 ? [{ label: 'Automatic discount', amount: autoDiscount }] : []),
-                        ...(deliverySubsidy > 0 && !freeDelivery && rawDelivery > 0 ? [{ label: 'Delivery subsidy', amount: Math.min(deliverySubsidy, rawDelivery) }] : []),
                         ...(couponApplied && couponDiscount > 0 ? [{ label: `Coupon ${coupon.trim().toUpperCase()}`, amount: couponDiscount }] : []),
                         ...(giftCardDiscount > 0 ? [{ label: 'Gift card', amount: giftCardDiscount }] : []),
                         ...(storeCreditUsed > 0 ? [{ label: 'Store credit', amount: storeCreditUsed }] : []),
@@ -1751,7 +1064,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                       onRemoveItem={removeProduct}
                       payLine={payLine(sellerPackages, hasHouse ? (houseTotalKnown ? total : null) : null)}
                       notice={amountsNotice}
-                      needsAddress={!address.district || !address.municipality}
+                      needsAddress={!placeDistrict}
                     />
                   </div>
                 )}
@@ -1918,21 +1231,17 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                     <div className="flex items-start justify-between text-slate-500">
                       <div className="flex flex-col gap-1">
                         <span>Delivery</span>
-                        {selectedOption && (() => {
-                          const m = PROVIDER_META[selectedOption.provider]
-                          return m?.logo ? (
-                            <div className="relative" style={{ width: selectedOption.provider === 'PATHAO' ? 46 : 52, height: 14 }}>
-                              <Image src={m.logo} alt={m.badge} fill className="object-contain object-left" sizes="60px" />
-                            </div>
-                          ) : m?.badge ? (
-                            <span className="text-[10px] text-slate-400">via {m.badge}</span>
-                          ) : null
-                        })()}
+                        {selectedOption && (
+                          <span className="text-[10px] text-slate-500">via {selectedOption.providerLabel}</span>
+                        )}
                       </div>
                       <div className="text-right">
                         <span className={`font-semibold ${selectedOption ? 'text-slate-900' : 'text-slate-400'}`}>
-                          {selectedOption ? (selectedOption.charge === 0 ? 'FREE' : formatPrice(selectedOption.charge)) : '—'}
+                          {selectedOption ? (deliveryCharge === 0 ? 'FREE' : formatPrice(deliveryCharge)) : '—'}
                         </span>
+                        {selectedOption && selectedOption.finalCharge < selectedOption.charge && selectedOption.finalCharge > 0 && (
+                          <span className="block text-[10px] text-slate-500 line-through"><span className="sr-only">was </span>{formatPrice(selectedOption.charge)}</span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1940,12 +1249,6 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                     <div className="flex justify-between text-green-600">
                       <span className="flex items-center gap-1.5"><Zap size={12} /> Auto discount</span>
                       <span className="font-semibold">− {formatPrice(autoDiscount)}</span>
-                    </div>
-                  )}
-                  {deliverySubsidy > 0 && !freeDelivery && (
-                    <div className="flex justify-between text-blue-600">
-                      <span className="flex items-center gap-1.5"><Truck size={12} /> Delivery subsidy</span>
-                      <span className="font-semibold">− {formatPrice(Math.min(deliverySubsidy, rawDelivery))}</span>
                     </div>
                   )}
                   {couponApplied && couponDiscount > 0 && (
@@ -1971,7 +1274,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                       crossing out. Suppressed when the store is in FREE mode
                       (no carrier in the picture at all) or when every item
                       qualifies via the per-product flag. */}
-                  {freeDelivery && selectedOption && deliveryMode !== 'FREE' && !allItemsFree && (
+                  {selectedOption?.freeReason === 'THRESHOLD' && (
                     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-50 border border-green-100">
                       <Truck size={12} className="text-green-600 shrink-0" />
                       <p className="text-[11px] font-bold text-green-700">Free delivery applied on orders over {formatPrice(FREE_DELIVERY_THRESHOLD)}</p>
@@ -1995,7 +1298,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                   <div className="border-t border-slate-100 pt-3 flex justify-between">
                     <span className="font-heading font-bold text-slate-900">Total</span>
                     <span className="font-heading font-extrabold text-xl text-primary">
-                      {(deliveryMode === 'FREE' || selectedOption) ? formatPrice(placing ? frozenTotal.current : total) : '—'}
+                      {houseTotalKnown ? formatPrice(placing ? frozenTotal.current : total) : '—'}
                     </span>
                   </div>
                 </div>
@@ -2009,7 +1312,7 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
 
                 <button
                   type="submit"
-                  disabled={placing || items.length === 0 || (needsHouseDelivery && !selectedOption) || !recipientName || !recipientPhone || !deliveryEnabled || (sellerCart && (!quoteReady || blockedLines.length > 0))}
+                  disabled={placing || items.length === 0 || !!deliveryProblem || (needsHouseDelivery && !selectedOption) || !deliveryEnabled || (sellerCart && (!quoteReady || blockedLines.length > 0))}
                   className="w-full mt-5 flex items-center justify-center gap-2 py-4 bg-primary hover:bg-primary-dark disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-2xl transition-all cursor-pointer shadow-lg shadow-primary/20"
                 >
                   {placing ? (
@@ -2027,17 +1330,8 @@ export default function CheckoutClient({ user, initialAddresses }: CheckoutClien
                   )}
                 </button>
 
-                {(needsHouseDelivery || hasSeller) && !address.municipality && (
-                  <p className="mt-2 text-center text-xs text-slate-400">
-                    Select your address to unlock delivery options
-                  </p>
-                )}
-
-                {!user && saveInfo && recipientEmail.trim() && (
-                  <p className="mt-3 flex items-start gap-1.5 text-[11px] text-slate-500 leading-relaxed">
-                    <CheckCircle size={11} className="text-primary mt-0.5 shrink-0" />
-                    <span>We&apos;ll email you a one-tap link to claim your account + 10% off your next order.</span>
-                  </p>
+                {deliveryProblem && deliveryEnabled && (
+                  <p className="mt-2 text-center text-xs text-slate-500" role="status">{deliveryProblem}</p>
                 )}
               </div>
             </div>

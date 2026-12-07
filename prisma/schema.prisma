@@ -316,6 +316,10 @@ model Order {
   // updatedAt is not touched; the cron asks the never/least recently asked orders first.
   carrierPolledAt  DateTime?     @map("carrier_polled_at")
   notes            String?
+  // Who ordered, when the parcel goes to someone else ("Deliver to: Someone else"). name/phone/
+  // address above are always the recipient's (what the courier gets). Null for "Myself".
+  buyerName        String?       @map("buyer_name")
+  buyerPhone       String?       @map("buyer_phone")
   // A seller's package. Null on a house order, so no existing row changes. Bare columns like
   // userId: no relation. checkoutId is shared by the packages of one checkout.
   shopId           String?       @map("shop_id")
@@ -416,6 +420,19 @@ model Address {
   user Profile @relation(fields: [userId], references: [id])
 
   @@map("addresses")
+}
+
+// "Send me news and offers", ticked at checkout. Nothing is sent from here yet; an unsubscribe
+// sets unsubscribedAt and a new opt-in clears it.
+model NewsletterSubscriber {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  userId         String?   @map("user_id")
+  source         String
+  createdAt      DateTime  @default(now()) @map("created_at")
+  unsubscribedAt DateTime? @map("unsubscribed_at")
+
+  @@map("newsletter_subscribers")
 }
 
 model PathaoToken {

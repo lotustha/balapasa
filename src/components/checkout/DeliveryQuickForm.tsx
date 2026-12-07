@@ -1,0 +1,868 @@
+'use client'
+
+// The checkout's delivery form (spec section 7 and the owner's additions of 2026-12-07): who the
+// parcel is for, three fields (mobile first, name, free-text address with suggestions and a map
+// pin), an optional email, the signed-in customer's saved addresses, and the delivery partners
+// /api/shipping/quote offers for that address, each with what the customer pays.
+//
+// It owns the quote: asked 600 ms after the last change once the mobile is valid and the address
+// has 6 characters, the request before it cancelled, an answer for an older key dropped. The
+// parent gets everything through onChange and posts option.token to /api/orders as quoteToken.
+// Two looks: 'classic' (the Classic checkout's glass cards) and 'market' (the Marketplace
+// checkout's mk-* parts). The old province/district/municipality form stays reachable behind
+// "Can't find your area?".
+
+import { useEffect, useMemo, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
+import Image from 'next/image'
+import Link from 'next/link'
+import {
+  AlertCircle, Check, Loader2, Mail, MapPin, MapPinned, Package, Phone, Search, Store, Truck, User, Users, X, Zap,
+} from 'lucide-react'
+import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
+import SavedAddressPicker, { type SavedAddress } from '@/components/checkout/SavedAddressPicker'
+import AddressDialog from '@/components/account/AddressDialog'
+import LoginPromptLink from '@/components/checkout/LoginPromptLink'
+import { Btn, Field, SelectField } from '@/components/market/ui'
+import { NEPAL_PROVINCES } from '@/data/nepal-addresses'
+import { formatPrice } from '@/lib/utils'
+import { normaliseNepalMobile } from '@/lib/delivery/phone'
+import { normaliseEmail } from '@/lib/normalise-email'
+import {
+  canQuote, choiceAfterQuote, quoteKey, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
+} from '@/lib/delivery/quick-form'
+import type { QuotedOption } from '@/lib/delivery/quote'
+import type { Candidate } from '@/lib/delivery/resolve-address'
+import type { Destination } from '@/lib/delivery/types'
+
+const MapPicker = lazy(() => import('./MapPicker'))
+
+export type SaveLabel = 'Home' | 'Office' | 'Other'
+const SAVE_LABELS: SaveLabel[] = ['Home', 'Office', 'Other']
+
+export interface QuickFormValue {
+  deliverTo: 'self' | 'other'
+  /** The recipient's: what the order and the courier get. */
+  phone: string
+  name: string
+  address: string
+  lat?: number
+  lng?: number
+  /** The District dropdown's choice, or the resolver's district. */
+  district?: string
+  resolved: Destination | null
+  option: QuotedOption | null
+  quoteToken: string | null
+  email: string
+  newsOptIn: boolean
+  /** "Someone else" only: the person ordering. */
+  buyerName: string
+  buyerPhone: string
+  /** The old dropdown form's result, when the address came from it. */
+  structured: NepalAddress | null
+  /** The saved address in use, unchanged. */
+  savedAddressId: string | null
+  saveAddress: boolean
+  saveLabel: SaveLabel
+  /** What still stops the order, in words; null when nothing does. */
+  problem: string | null
+  quoting: boolean
+}
+
+export interface DeliveryQuickFormProps {
+  look?: 'classic' | 'market'
+  items: QuoteLine[]
+  initial: { phone: string; name: string; address: string; lat?: number; lng?: number }
+  /** The signed-in customer, for "Myself" and the email; null for a guest. */
+  account: { name: string | null; phone: string | null; email: string } | null
+  needsDistrict: boolean
+  /** False for a cart with only seller items: no delivery partner is chosen here. */
+  houseDelivery?: boolean
+  /** Bump to ask again and make the customer choose again (after a REQUOTE refusal). */
+  requoteNonce?: number
+  savedAddresses?: SavedAddress[]
+  onSavedAddressesChange?: (list: SavedAddress[]) => void
+  onChange: (v: QuickFormValue) => void
+}
+
+interface QuoteAnswer { resolved: Destination; needsArea: Candidate[]; options: QuotedOption[]; errors: string[] }
+
+const PARTNER_LOGO: Record<string, { src: string; w: number } | undefined> = {
+  PATHAO:    { src: '/pathao.webp', w: 46 },
+  PICKNDROP: { src: '/pick_n_drop.webp', w: 52 },
+}
+
+const ALL_DISTRICTS = [...new Set(NEPAL_PROVINCES.flatMap(p => p.districts.map(d => d.name)))].sort((a, b) => a.localeCompare(b))
+
+const EMPTY_SELECTOR: NepalAddress = { province: '', district: '', municipality: '', ward: '', street: '', tole: '' }
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function partnerIcon(provider: string) {
+  if (provider === 'STORE_PICKUP') return Store
+  if (provider === 'COURIER') return Truck
+  return Package
+}
+
+/** "Free" over the struck charge, the price, or the price marked approx. */
+function priceText(o: QuotedOption): { main: string; struck: string | null; approx: boolean } {
+  if (o.finalCharge === 0) return { main: 'Free', struck: o.charge > 0 ? formatPrice(o.charge) : null, approx: false }
+  return { main: formatPrice(o.finalCharge), struck: o.finalCharge < o.charge ? formatPrice(o.charge) : null, approx: o.estimated }
+}
+
+const etaWords = (o: QuotedOption) => (o.meta?.express === true ? 'Today, express' : o.eta)
+
+export default function DeliveryQuickForm({
+  look = 'classic', items, initial, account, needsDistrict, houseDelivery = true, requoteNonce = 0,
+  savedAddresses = [], onSavedAddressesChange, onChange,
+}: DeliveryQuickFormProps) {
+  const market = look === 'market'
+  const firstSaved = account ? (savedAddresses.find(a => a.isDefault) ?? null) : null
+
+  // ── Fields ────────────────────────────────────────────────────────────────
+  const [deliverTo, setDeliverTo] = useState<'self' | 'other'>('self')
+  const [phone, setPhone] = useState(initial.phone)
+  const [name, setName] = useState(initial.name)
+  const [address, setAddress] = useState(initial.address)
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(isNum(initial.lat) && isNum(initial.lng) ? { lat: initial.lat, lng: initial.lng } : null)
+  const [buyerName, setBuyerName] = useState(account?.name ?? '')
+  const [buyerPhone, setBuyerPhone] = useState(account?.phone ?? '')
+  const [email, setEmail] = useState(account?.email ?? '')
+  const [newsOptIn, setNewsOptIn] = useState(false)
+  const [structured, setStructured] = useState<NepalAddress | null>(null)
+  const [district, setDistrict] = useState('')
+  const [savedId, setSavedId] = useState<string | null>(firstSaved && firstSaved.address === initial.address ? firstSaved.id : null)
+  const [saveAddress, setSaveAddress] = useState(false)
+  const [saveLabel, setSaveLabel] = useState<SaveLabel>(savedAddresses.length === 0 ? 'Home' : 'Other')
+  const [touched, setTouched] = useState({ phone: false, name: false, address: false, buyerPhone: false })
+  // What each "Deliver to" choice had, so switching back and forth loses nothing.
+  const other = useRef<{ phone: string; name: string; address: string; pin: typeof pin } | null>(null)
+  const self = useRef<{ phone: string; name: string; address: string; pin: typeof pin } | null>(null)
+
+  function chooseDeliverTo(next: 'self' | 'other') {
+    if (next === deliverTo) return
+    const now = { phone, name, address, pin }
+    if (next === 'other') {
+      self.current = now
+      // The buyer is the person who was filling "Myself": keep what they typed, account first.
+      if (!buyerName.trim()) setBuyerName(account?.name ?? name)
+      if (!buyerPhone.trim()) setBuyerPhone(account?.phone ?? phone)
+      const back = other.current ?? { phone: '', name: '', address: '', pin: null }
+      setPhone(back.phone); setName(back.name); setAddress(back.address); setPin(back.pin)
+    } else {
+      other.current = now
+      const back = self.current ?? { phone: account?.phone ?? '', name: account?.name ?? '', address: '', pin: null }
+      setPhone(back.phone); setName(back.name); setAddress(back.address); setPin(back.pin)
+    }
+    setSavedId(null); setStructured(null); setPick(null)
+    setTouched({ phone: false, name: false, address: false, buyerPhone: false })
+    setDeliverTo(next)
+  }
+
+  // Typing makes it a new address: the saved card is no longer the one in use.
+  const editAddress = (v: string) => { setAddress(v); setSavedId(null); setStructured(null); setPick(null) }
+  const editPhone = (v: string) => { setPhone(v); setSavedId(null) }
+  const editName = (v: string) => { setName(v); setSavedId(null) }
+
+  // ── Saved addresses ───────────────────────────────────────────────────────
+  const [editing, setEditing] = useState<SavedAddress | null>(null)
+
+  function fillFromSaved(a: SavedAddress) {
+    setPhone(a.phone); setName(a.name); setAddress(a.address)
+    setPin(isNum(a.lat) && isNum(a.lng) ? { lat: a.lat, lng: a.lng } : null)
+    setStructured(null); setPick(null); setSavedId(a.id); setSaveAddress(false)
+  }
+
+  function startNew() {
+    setSavedId(null); setPhone(deliverTo === 'self' ? (account?.phone ?? '') : ''); setName(deliverTo === 'self' ? (account?.name ?? '') : '')
+    setAddress(''); setPin(null); setStructured(null); setPick(null)
+  }
+
+  async function deleteSaved(id: string) {
+    const res = await fetch(`/api/account/addresses/${id}`, { method: 'DELETE' })
+    if (!res.ok) return
+    onSavedAddressesChange?.(savedAddresses.filter(a => a.id !== id))
+    if (savedId === id) startNew()
+  }
+
+  async function afterEdit() {
+    const id = editing?.id
+    setEditing(null)
+    try {
+      const res = await fetch('/api/account/addresses')
+      const d = res.ok ? await res.json() : null
+      if (!d || !Array.isArray(d.addresses)) return
+      onSavedAddressesChange?.(d.addresses)
+      // The edited address fills the form again, and is quoted again.
+      const fresh = (d.addresses as SavedAddress[]).find(a => a.id === id)
+      if (fresh) fillFromSaved(fresh)
+    } catch { /* the list stays as it was */ }
+  }
+
+  // ── Address suggestions (the existing OpenStreetMap search) ───────────────
+  const [sugg, setSugg] = useState<string[]>([])
+  const [suggOpen, setSuggOpen] = useState(false)
+  const suggTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const suggAbort = useRef<AbortController | null>(null)
+
+  function typeAddress(v: string) {
+    editAddress(v)
+    if (suggTimer.current) clearTimeout(suggTimer.current)
+    suggAbort.current?.abort()
+    setSugg([])
+    const q = v.trim().split(',')[0]?.trim() ?? ''
+    if (q.length < 3) return
+    suggTimer.current = setTimeout(async () => {
+      const ctrl = new AbortController()
+      suggAbort.current = ctrl
+      try {
+        const res = await fetch(`/api/geocode/search?${new URLSearchParams({ q, limit: '5' })}`, { signal: ctrl.signal })
+        if (!res.ok) return
+        const data = await res.json() as { results: { displayName: string }[] }
+        const names = [...new Set(data.results.map(r => r.displayName.replace(/,\s*Nepal$/i, '').split(',').slice(0, 3).join(',').trim()).filter(Boolean))]
+        setSugg(names)
+        setSuggOpen(names.length > 0)
+      } catch { /* aborted or offline: no suggestions */ }
+    }, 350)
+  }
+  useEffect(() => () => { if (suggTimer.current) clearTimeout(suggTimer.current); suggAbort.current?.abort() }, [])
+
+  // ── Map pin and the old dropdown form ─────────────────────────────────────
+  const [mapOpen, setMapOpen] = useState(false)
+  const [selectorOpen, setSelectorOpen] = useState(false)
+  const [selector, setSelector] = useState<NepalAddress>(EMPTY_SELECTOR)
+  const selectorText = selectorAddressText(selector)
+
+  function applySelector() {
+    if (selectorText.length < MIN_ADDRESS_CHARS) return
+    setAddress(selectorText); setSavedId(null); setPick(null)
+    setStructured(selector)
+    if (isNum(selector.lat) && isNum(selector.lng)) setPin({ lat: selector.lat, lng: selector.lng })
+    if (selector.district) setDistrict(selector.district)
+    setSelectorOpen(false)
+  }
+
+  // ── The quote ─────────────────────────────────────────────────────────────
+  const [pick, setPick] = useState<string | null>(null)
+  const [answer, setAnswer] = useState<QuoteAnswer | null>(null)
+  const [answeredKey, setAnsweredKey] = useState('')
+  const [quoteError, setQuoteError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  const [pickAgain, setPickAgain] = useState(false)
+  const [retryN, setRetryN] = useState(0)
+  const quoteAbort = useRef<AbortController | null>(null)
+  const seq = useRef(0)
+  const lastNonce = useRef(requoteNonce)
+  const chosenRef = useRef(chosenId)
+  useEffect(() => { chosenRef.current = chosenId }, [chosenId])
+
+  const quotable = canQuote(phone, address, normaliseNepalMobile) && items.length > 0
+  const key = quoteKey({ phone, address, lat: pin?.lat, lng: pin?.lng, pick: pick ?? undefined, items })
+  const keyRef = useRef(key)
+  useEffect(() => { keyRef.current = key }, [key])
+
+  useEffect(() => {
+    const forced = requoteNonce !== lastNonce.current
+    lastNonce.current = requoteNonce
+    if (!quotable) {
+      // An answer on its way is dropped; its finally clears the spinner.
+      quoteAbort.current?.abort()
+      return
+    }
+    if (!forced && key === answeredKey) return
+    if (forced) { setPickAgain(true); setChosenId(null) }
+    const t = setTimeout(async () => {
+      quoteAbort.current?.abort()
+      const ctrl = new AbortController()
+      quoteAbort.current = ctrl
+      const mine = ++seq.current
+      const sentKey = key
+      setLoading(true); setQuoteError('')
+      try {
+        const res = await fetch('/api/shipping/quote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            phone, name, address,
+            ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
+            items,
+            ...(pick ? { pick } : {}),
+          }),
+        })
+        const data = await res.json().catch(() => null)
+        if (mine !== seq.current) return
+        if (!res.ok || !data || !Array.isArray(data.options)) {
+          setAnswer(null); setAnsweredKey(sentKey); setChosenId(null)
+          setQuoteError(data && typeof data.error === 'string' ? data.error : 'We could not check delivery for this address. Please try again.')
+          return
+        }
+        const a = data as QuoteAnswer
+        setAnswer(a); setAnsweredKey(sentKey)
+        setChosenId(choiceAfterQuote(a.options, chosenRef.current, forced))
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') return
+        if (mine !== seq.current) return
+        setAnswer(null); setAnsweredKey(sentKey)
+        setQuoteError('We could not check delivery for this address. Please try again.')
+      } finally {
+        if (mine === seq.current) setLoading(false)
+      }
+    }, QUOTE_DEBOUNCE_MS)
+    return () => clearTimeout(t)
+    // The key covers phone, address, pin, pick and items; name rides along.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, quotable, requoteNonce, retryN])
+
+  useEffect(() => () => quoteAbort.current?.abort(), [])
+
+  const fresh = quotable && answer !== null && answeredKey === key
+  const options = fresh ? answer!.options : []
+  const option = fresh ? (options.find(o => o.id === chosenId) ?? null) : null
+  const resolved = fresh ? answer!.resolved : null
+  const needsArea = fresh ? answer!.needsArea : []
+  const stale = quotable && answeredKey !== key
+
+  function choose(id: string) { setChosenId(id); setPickAgain(false) }
+  function retry() { setAnsweredKey(''); setQuoteError(''); setRetryN(n => n + 1) }
+
+  // ── Checks and the value handed up ────────────────────────────────────────
+  const phoneOk = normaliseNepalMobile(phone) !== null
+  const buyerPhoneOk = deliverTo === 'self' || normaliseNepalMobile(buyerPhone) !== null
+  const chosenDistrict = needsDistrict ? district : (resolved?.district ?? structured?.district ?? '')
+  const problem: string | null =
+    !phoneOk ? 'Enter a 10-digit mobile number starting 98 or 97.'
+    : !name.trim() ? (deliverTo === 'self' ? 'Add the name of the person receiving the parcel.' : 'Add their name.')
+    : address.trim().length < MIN_ADDRESS_CHARS ? `Enter the address (at least ${MIN_ADDRESS_CHARS} characters).`
+    : !buyerPhoneOk ? 'Add your own mobile number so we can reach you.'
+    : needsDistrict && !district ? 'Choose the district.'
+    : houseDelivery && (loading || stale) ? 'Checking delivery for this address…'
+    : houseDelivery && quoteError ? quoteError
+    : houseDelivery && !option ? 'Choose a delivery option.'
+    : null
+
+  const value: QuickFormValue = useMemo(() => ({
+    deliverTo, phone, name, address,
+    ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
+    district: chosenDistrict || undefined,
+    resolved, option, quoteToken: option?.token ?? null,
+    email, newsOptIn: newsOptIn && !!email.trim(),
+    buyerName: deliverTo === 'other' ? buyerName : '',
+    buyerPhone: deliverTo === 'other' ? buyerPhone : '',
+    structured, savedAddressId: savedId,
+    saveAddress: !!account && !savedId && saveAddress, saveLabel,
+    problem, quoting: loading,
+  }), [deliverTo, phone, name, address, pin, chosenDistrict, resolved, option, email, newsOptIn, buyerName, buyerPhone,
+    structured, savedId, account, saveAddress, saveLabel, problem, loading])
+
+  const onChangeRef = useRef(onChange)
+  useEffect(() => { onChangeRef.current = onChange }, [onChange])
+  useEffect(() => { onChangeRef.current(value) }, [value])
+
+  // ── Words ─────────────────────────────────────────────────────────────────
+  const forOther = deliverTo === 'other'
+  const L = {
+    phone: forOther ? 'Their mobile number' : 'Mobile number',
+    name: forOther ? 'Their name' : 'Deliver to',
+    address: forOther ? 'Their address' : 'Address',
+  }
+  const phoneError = touched.phone && phone.trim() && !phoneOk ? 'Enter a 10-digit mobile number starting 98 or 97' : null
+  const buyerPhoneError = touched.buyerPhone && !buyerPhoneOk ? 'Enter a 10-digit mobile number starting 98 or 97' : null
+  const addressHint = 'Area, street and a landmark, e.g. Kalanki, near Bafal chowk'
+  const guestAccountLine = 'We’ll create an account for you so you can track this order — set your password from the link we email you'
+  const showSave = !!account && !savedId
+  const emailValid = !email.trim() || normaliseEmail(email) !== null
+
+  // ── Pieces drawn in both looks ────────────────────────────────────────────
+  const savedPicker = account && savedAddresses.length > 0 ? (
+    <SavedAddressPicker addresses={savedAddresses} selectedId={savedId} onSelect={fillFromSaved} onAddNew={startNew}
+      onEdit={a => setEditing(a)} onDelete={deleteSaved} isAddingNew={!savedId} />
+  ) : null
+
+  const dialog = (
+    <AddressDialog open={!!editing} address={editing} onClose={() => setEditing(null)} onSaved={afterEdit} />
+  )
+
+  const mapModal = mapOpen ? (
+    <Suspense fallback={null}>
+      <MapPicker initialLat={pin?.lat ?? null} initialLng={pin?.lng ?? null}
+        municipality={resolved?.municipality} district={resolved?.district}
+        onCancel={() => setMapOpen(false)}
+        onConfirm={p => {
+          setPin({ lat: p.lat, lng: p.lng })
+          if (!address.trim()) {
+            const fromMap = [p.suburb, p.street].filter(Boolean).join(', ')
+            if (fromMap) setAddress(fromMap)
+          }
+          setSavedId(null)
+          setMapOpen(false)
+        }} />
+    </Suspense>
+  ) : null
+
+  const suggestions = suggOpen && sugg.length > 0 ? (
+    <div role="listbox" aria-label="Address suggestions"
+      className={market ? 'mk-qf-sugg' : 'absolute left-0 right-0 top-full mt-1 z-30 rounded-2xl overflow-hidden shadow-xl bg-surface border border-slate-200'}>
+      <p className={market ? 'mk-co-sub' : 'px-3 pt-2 pb-1 text-[11px] font-bold text-slate-500 flex items-center gap-1'}>
+        {!market && <Search size={11} aria-hidden="true" />} Suggestions from OpenStreetMap
+      </p>
+      {sugg.map(s => (
+        <button key={s} type="button" role="option" aria-selected={false}
+          onMouseDown={e => { e.preventDefault(); editAddress(s); setSuggOpen(false) }}
+          className={market ? 'mk-qf-sugg-item' : 'w-full text-left px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors'}>
+          {s}
+        </button>
+      ))}
+    </div>
+  ) : null
+
+  const selectorPanel = selectorOpen ? (
+    <div className={market ? 'mk-qf-panel' : 'mt-3 p-4 rounded-2xl border border-slate-200 bg-surface/80 space-y-4'}>
+      <NepalAddressSelector value={selector} onChange={setSelector} idPrefix={market ? 'mk-qf-sel' : undefined} />
+      <div className={market ? 'mk-co-row' : 'flex flex-wrap gap-2'}>
+        {market ? (
+          <>
+            <Btn variant="primary" onClick={applySelector} disabled={selectorText.length < MIN_ADDRESS_CHARS}>Use this address</Btn>
+            <Btn variant="quiet" onClick={() => setSelectorOpen(false)}>Cancel</Btn>
+          </>
+        ) : (
+          <>
+            <button type="button" onClick={applySelector} disabled={selectorText.length < MIN_ADDRESS_CHARS}
+              className="min-h-11 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-dark disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold cursor-pointer transition-colors">
+              Use this address
+            </button>
+            <button type="button" onClick={() => setSelectorOpen(false)}
+              className="min-h-11 px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 cursor-pointer transition-colors">
+              Cancel
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  ) : null
+
+  const areaChips = needsArea.length > 0 ? (
+    <div className={market ? 'mk-qf-areas' : 'mt-3'} role="group" aria-labelledby="qf-area-q">
+      <p id="qf-area-q" className={market ? 'mk-label' : 'text-xs font-bold text-slate-600 mb-2'}>Which area is closest?</p>
+      <div className="flex flex-wrap gap-2">
+        {needsArea.map(c => {
+          const on = pick === c.id
+          return (
+            <button key={c.id} type="button" aria-pressed={on} onClick={() => setPick(on ? null : c.id)}
+              className={market ? `mk-chip mk-chip-ctl${on ? ' mk-chip-ok' : ''}` : `min-h-11 px-3.5 py-2 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
+                on ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 bg-surface text-slate-700 hover:border-primary/40'}`}>
+              {on && <Check size={12} aria-hidden="true" className={market ? '' : 'inline mr-1'} />}{c.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  ) : null
+
+  const districtField = needsDistrict ? (
+    market ? (
+      <SelectField id="mk-qf-district" label="District" value={district} onChange={e => setDistrict(e.target.value)}
+        hint="For the seller's delivery: we could not tell the district from the address." className="mk-co-wide" required>
+        <option value="">Choose a district</option>
+        {ALL_DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
+      </SelectField>
+    ) : (
+      <div>
+        <label htmlFor="qf-district" className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">District <span className="text-red-400">*</span></label>
+        <select id="qf-district" value={district} onChange={e => setDistrict(e.target.value)} required
+          className="w-full px-4 py-3.5 rounded-xl text-sm border border-slate-200 bg-surface text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer">
+          <option value="">Choose a district</option>
+          {ALL_DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <p className="mt-1 text-[11px] text-slate-500">For the seller&apos;s delivery: we could not tell the district from the address.</p>
+      </div>
+    )
+  ) : null
+
+  // ── The partner list ──────────────────────────────────────────────────────
+  const partnerState: ReactNode = !houseDelivery ? null
+    : !quotable ? (
+      <p className={market ? 'mk-co-sub' : 'text-sm text-slate-500'}>
+        Enter the mobile number and address above to see who delivers there and what it costs.
+      </p>
+    )
+    : (loading || stale) && options.length === 0 ? (
+      market ? <p className="mk-co-sub" role="status">Checking which partners deliver to this address…</p> : (
+        <div className="space-y-3" role="status" aria-label="Checking delivery">
+          {[1, 2, 3].map(i => <div key={i} className="h-[68px] rounded-2xl skeleton" />)}
+        </div>
+      )
+    )
+    : quoteError ? (
+      <div className={market ? 'mk-co-err' : 'flex items-start gap-3 p-4 bg-red-50 border border-red-100 rounded-2xl'} role="alert">
+        <AlertCircle size={market ? 18 : 15} aria-hidden="true" className={market ? '' : 'text-red-500 mt-0.5 shrink-0'} />
+        <span className={market ? '' : 'flex-1 text-sm text-red-700 font-semibold'}>{quoteError}</span>
+        {market ? <Btn onClick={retry}>Try again</Btn> : (
+          <button type="button" onClick={retry} className="min-h-11 text-xs text-red-600 underline cursor-pointer hover:text-red-800">Try again</button>
+        )}
+      </div>
+    )
+    : options.length === 0 ? (
+      <p className={market ? 'mk-co-sub' : 'text-sm text-slate-600'} role="status">
+        No delivery partner reaches this address yet. Check the spelling, choose the closest area, or use &ldquo;Can&apos;t find your area?&rdquo;.
+      </p>
+    )
+    : null
+
+  const partnerList = houseDelivery && options.length > 0 ? (
+    <fieldset className={market ? 'mk-co-radios' : 'space-y-2.5'} aria-busy={loading || undefined}>
+      <legend className={market ? 'mk-sr' : 'sr-only'}>Delivery partner</legend>
+      {options.map(o => {
+        const p = priceText(o)
+        const on = option?.id === o.id
+        const logo = PARTNER_LOGO[o.provider]
+        const when = etaWords(o)
+        if (market) {
+          return (
+            <label key={o.id} className="mk-radio">
+              <input type="radio" name="mk-qf-ship" checked={on} onChange={() => choose(o.id)} />
+              <span>
+                <b>{o.providerLabel}</b>{o.name !== o.providerLabel && <span className="mk-co-sub">, {o.name}</span>}
+                {when && <><br /><span className="mk-co-sub">{when}</span></>}
+              </span>
+              <span className="mk-co-price">
+                {p.main}{p.approx && <span className="mk-co-sub"> approx.</span>}
+                {p.struck && <s><span className="mk-sr">was </span>{p.struck}</s>}
+              </span>
+            </label>
+          )
+        }
+        const Icon = partnerIcon(o.provider)
+        return (
+          <label key={o.id}
+            className={`relative flex items-center gap-3 sm:gap-4 px-3 sm:px-4 py-3 rounded-2xl border cursor-pointer transition-colors duration-200 overflow-hidden focus-within:ring-2 focus-within:ring-primary/30 ${
+              on ? 'border-primary bg-primary-bg/60' : 'border-slate-200 bg-surface/80 hover:border-slate-300'}`}>
+            <input type="radio" name="qf-ship" className="sr-only" checked={on} onChange={() => choose(o.id)} />
+            {on && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1 bg-primary rounded-r" />}
+            <span className="shrink-0 w-[72px] sm:w-[88px] h-12 flex items-center justify-center rounded-xl bg-surface border border-slate-100">
+              {logo ? (
+                <span className="relative block" style={{ width: logo.w * 1.4, height: 20 }}>
+                  <Image src={logo.src} alt="" fill className="object-contain" sizes="80px" />
+                </span>
+              ) : <Icon size={20} className="text-slate-500" aria-hidden="true" />}
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-sm text-slate-900">{o.providerLabel}</span>
+                {o.meta?.express === true && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-violet-100 text-violet-700">
+                    <Zap size={10} aria-hidden="true" /> Express
+                  </span>
+                )}
+              </span>
+              {o.name !== o.providerLabel && <span className="block text-xs text-slate-500 truncate">{o.name}</span>}
+              {when && <span className="block text-xs font-semibold text-slate-600 mt-0.5">{when}</span>}
+            </span>
+            <span className="shrink-0 text-right">
+              <span className={`block font-extrabold text-base ${p.main === 'Free' ? 'text-green-600' : on ? 'text-primary' : 'text-slate-800'}`}>{p.main}</span>
+              {p.approx && <span className="block text-[11px] text-slate-500 leading-none">approx.</span>}
+              {p.struck && <span className="block text-[11px] text-slate-500 line-through leading-none"><span className="sr-only">was </span>{p.struck}</span>}
+            </span>
+            <span aria-hidden="true" className={`w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center ${on ? 'border-primary' : 'border-slate-300'}`}>
+              {on && <span className="w-2.5 h-2.5 rounded-full bg-primary" />}
+            </span>
+          </label>
+        )
+      })}
+    </fieldset>
+  ) : null
+
+  const pickAgainNote = houseDelivery && pickAgain && !option && options.length > 0 ? (
+    <p role="alert" className={market ? 'mk-co-err' : 'mb-3 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800'}>
+      Delivery prices were updated. Please choose delivery again.
+    </p>
+  ) : null
+
+  // ── Market look ───────────────────────────────────────────────────────────
+  if (market) {
+    return (
+      <div className="mk-qf">
+        {savedPicker && <div className="mk-qf-block">{savedPicker}</div>}
+
+        <fieldset className="mk-co-radios mk-qf-who">
+          <legend className="mk-label">Deliver to</legend>
+          <label className="mk-radio">
+            <input type="radio" name="mk-qf-who" checked={!forOther} onChange={() => chooseDeliverTo('self')} />
+            <span><b>Myself</b></span><User size={18} aria-hidden="true" />
+          </label>
+          <label className="mk-radio">
+            <input type="radio" name="mk-qf-who" checked={forOther} onChange={() => chooseDeliverTo('other')} />
+            <span><b>Someone else</b></span><Users size={18} aria-hidden="true" />
+          </label>
+        </fieldset>
+
+        <div className="mk-co-fields">
+          <Field id="mk-qf-phone" label={L.phone} type="tel" inputMode="tel" autoComplete={forOther ? 'off' : 'tel'} required
+            value={phone} onChange={e => editPhone(e.target.value)} onBlur={() => setTouched(t => ({ ...t, phone: true }))}
+            hint="98 or 97 and eight digits" error={phoneError} placeholder="98XXXXXXXX" />
+          <Field id="mk-qf-name" label={L.name} autoComplete={forOther ? 'off' : 'name'} required
+            value={name} onChange={e => editName(e.target.value)} placeholder={forOther ? 'Full name' : 'Full name of the person receiving it'} />
+          <div className="mk-co-wide mk-qf-addr">
+            <Field id="mk-qf-address" label={L.address} autoComplete="off" required value={address}
+              onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
+              onFocus={() => sugg.length > 0 && setSuggOpen(true)} hint={addressHint} />
+            {suggestions}
+            <div className="mk-co-row mk-qf-addr-tools">
+              <Btn variant={pin ? 'on' : 'secondary'} icon={<MapPinned size={16} />} onClick={() => setMapOpen(true)}>
+                {pin ? 'Pinned on the map' : 'Pin on map'}
+              </Btn>
+              {pin && <Btn variant="quiet" onClick={() => setPin(null)}>Remove pin</Btn>}
+              <button type="button" className="mk-co-link" onClick={() => setSelectorOpen(v => !v)} aria-expanded={selectorOpen}>
+                Can&apos;t find your area?
+              </button>
+            </div>
+            {selectorPanel}
+            {areaChips}
+          </div>
+          {districtField}
+          {forOther && (
+            <>
+              <Field id="mk-qf-buyer-name" label="Your name" autoComplete="name" value={buyerName} onChange={e => setBuyerName(e.target.value)} />
+              <Field id="mk-qf-buyer-phone" label="Your mobile number" type="tel" inputMode="tel" autoComplete="tel" required
+                value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} onBlur={() => setTouched(t => ({ ...t, buyerPhone: true }))}
+                hint="So the shop can reach you about the order" error={buyerPhoneError} />
+            </>
+          )}
+          <Field id="mk-qf-email" label="Email (optional)" type="email" autoComplete="email" value={email} readOnly={!!account}
+            onChange={e => setEmail(e.target.value)} className="mk-co-wide"
+            hint={<>For order updates{!account && email.trim() && <><br />{guestAccountLine}</>}</>}
+            error={!emailValid ? 'Check the email address' : null} />
+          {email.trim() && (
+            <label className="mk-check mk-co-wide" htmlFor="mk-qf-news">
+              <input id="mk-qf-news" type="checkbox" checked={newsOptIn} onChange={e => setNewsOptIn(e.target.checked)} />
+              <span>Send me news and offers</span>
+            </label>
+          )}
+          {!account && (
+            <Link href={`/login?returnTo=${encodeURIComponent('/checkout')}`} className="mk-co-link mk-co-wide">Sign in to fill this in for you</Link>
+          )}
+          {showSave && (
+            <div className="mk-co-wide mk-qf-save">
+              <label className="mk-check" htmlFor="mk-qf-save">
+                <input id="mk-qf-save" type="checkbox" checked={saveAddress} onChange={e => setSaveAddress(e.target.checked)} />
+                <span>Save this address</span>
+              </label>
+              {saveAddress && (
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Save as">
+                  {SAVE_LABELS.map(l => (
+                    <button key={l} type="button" role="radio" aria-checked={saveLabel === l} onClick={() => setSaveLabel(l)}
+                      className={`mk-chip mk-chip-ctl${saveLabel === l ? ' mk-chip-ok' : ''}`}>{l}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {houseDelivery && (
+          <div className="mk-co-opts mk-qf-opts">
+            <h3 className="mk-co-h">Choose delivery</h3>
+            {pickAgainNote}
+            {partnerState}
+            {partnerList}
+            {loading && options.length > 0 && <p className="mk-co-sub" role="status">Updating prices…</p>}
+          </div>
+        )}
+        {dialog}
+        {mapModal}
+      </div>
+    )
+  }
+
+  // ── Classic look ──────────────────────────────────────────────────────────
+  const labelCls = 'block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5'
+  const inputCls = 'w-full pl-10 pr-4 py-3.5 rounded-xl text-base sm:text-sm border border-slate-200 text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all'
+  const inputStyle = { background: 'rgba(var(--th-surface-rgb),0.75)', backdropFilter: 'blur(8px)' }
+  const errCls = 'mt-1 text-[11px] text-red-600 font-medium'
+  const whoBtn = (on: boolean) => `flex items-center justify-center gap-2 min-h-11 px-3 py-2.5 rounded-2xl border-2 text-sm font-bold cursor-pointer transition-colors ${
+    on ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 text-slate-600 hover:border-slate-300'}`
+
+  return (
+    <>
+      {savedPicker && (
+        <div className="glass-card p-6">
+          <h2 className="font-heading font-bold text-slate-900 mb-5 flex items-center gap-2">
+            <MapPin size={16} className="text-primary" aria-hidden="true" /> Saved addresses
+            <span className="ml-auto text-xs font-normal text-slate-500">{savedAddresses.length} saved</span>
+          </h2>
+          {savedPicker}
+        </div>
+      )}
+
+      <div className="glass-card p-6">
+        <div className="flex items-center gap-2 mb-5 flex-wrap">
+          <h2 className="font-heading font-bold text-slate-900 flex items-center gap-2">
+            <Truck size={16} className="text-primary" aria-hidden="true" /> Delivery details
+          </h2>
+          {!account && <span className="ml-auto"><LoginPromptLink /></span>}
+        </div>
+
+        <div role="radiogroup" aria-label="Deliver to" className="grid grid-cols-2 gap-2 mb-5">
+          <button type="button" role="radio" aria-checked={!forOther} onClick={() => chooseDeliverTo('self')} className={whoBtn(!forOther)}>
+            <User size={15} aria-hidden="true" /> Myself
+          </button>
+          <button type="button" role="radio" aria-checked={forOther} onClick={() => chooseDeliverTo('other')} className={whoBtn(forOther)}>
+            <Users size={15} aria-hidden="true" /> Someone else
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="qf-phone" className={labelCls}>{L.phone} <span className="text-red-400">*</span></label>
+              <div className="relative">
+                <Phone size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input id="qf-phone" type="tel" inputMode="tel" autoComplete={forOther ? 'off' : 'tel'} required value={phone}
+                  onChange={e => editPhone(e.target.value)} onBlur={() => setTouched(t => ({ ...t, phone: true }))}
+                  placeholder="98XXXXXXXX" aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? 'qf-phone-err' : undefined}
+                  className={inputCls} style={inputStyle} />
+              </div>
+              {phoneError && <p id="qf-phone-err" className={errCls}>{phoneError}</p>}
+            </div>
+            <div>
+              <label htmlFor="qf-name" className={labelCls}>{L.name} <span className="text-red-400">*</span></label>
+              <div className="relative">
+                <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input id="qf-name" type="text" autoComplete={forOther ? 'off' : 'name'} required value={name}
+                  onChange={e => editName(e.target.value)} placeholder={forOther ? 'Full name' : 'Full name of the person receiving it'}
+                  className={inputCls} style={inputStyle} />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="qf-address" className={labelCls}>{L.address} <span className="text-red-400">*</span></label>
+            <div className="relative">
+              <MapPin size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input id="qf-address" type="text" autoComplete="off" required value={address}
+                onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
+                onFocus={() => sugg.length > 0 && setSuggOpen(true)}
+                placeholder="Kalanki, Kathmandu, near Bafal chowk" aria-describedby="qf-address-hint"
+                className={inputCls} style={inputStyle} />
+              {suggestions}
+            </div>
+            <p id="qf-address-hint" className="mt-1 text-[11px] text-slate-500">{addressHint}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => setMapOpen(true)}
+                className={`inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                  pin ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 text-slate-600 hover:border-primary/40 hover:text-primary'}`}>
+                <MapPinned size={14} aria-hidden="true" /> {pin ? 'Pinned on the map' : 'Pin on map'}
+              </button>
+              {pin && (
+                <button type="button" onClick={() => setPin(null)} aria-label="Remove the map pin"
+                  className="inline-flex items-center gap-1 min-h-11 px-2.5 text-xs text-slate-500 hover:text-red-600 cursor-pointer transition-colors">
+                  <X size={12} aria-hidden="true" /> Remove pin
+                </button>
+              )}
+              <button type="button" onClick={() => setSelectorOpen(v => !v)} aria-expanded={selectorOpen}
+                className="ml-auto min-h-11 px-1 text-xs font-bold text-primary underline underline-offset-2 hover:text-primary-dark cursor-pointer">
+                Can&apos;t find your area?
+              </button>
+            </div>
+            {selectorPanel}
+            {areaChips}
+          </div>
+
+          {districtField}
+
+          {forOther && (
+            <div className="grid sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
+              <div>
+                <label htmlFor="qf-buyer-name" className={labelCls}>Your name</label>
+                <div className="relative">
+                  <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <input id="qf-buyer-name" type="text" autoComplete="name" value={buyerName} onChange={e => setBuyerName(e.target.value)}
+                    className={inputCls} style={inputStyle} />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="qf-buyer-phone" className={labelCls}>Your mobile number <span className="text-red-400">*</span></label>
+                <div className="relative">
+                  <Phone size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <input id="qf-buyer-phone" type="tel" inputMode="tel" autoComplete="tel" required value={buyerPhone}
+                    onChange={e => setBuyerPhone(e.target.value)} onBlur={() => setTouched(t => ({ ...t, buyerPhone: true }))}
+                    placeholder="98XXXXXXXX" aria-describedby="qf-buyer-phone-hint"
+                    className={inputCls} style={inputStyle} />
+                </div>
+                <p id="qf-buyer-phone-hint" className={buyerPhoneError ? errCls : 'mt-1 text-[11px] text-slate-500'}>
+                  {buyerPhoneError ?? 'So the shop can reach you about the order'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="qf-email" className={labelCls}>Email <span className="text-[10px] text-slate-500 font-normal normal-case tracking-normal">(optional)</span></label>
+            <div className="relative">
+              <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input id="qf-email" type="email" autoComplete="email" value={email} readOnly={!!account}
+                onChange={e => setEmail(e.target.value)} placeholder="you@example.com" aria-describedby="qf-email-hint"
+                className={`${inputCls} ${account ? 'cursor-not-allowed opacity-80' : ''}`} style={inputStyle} />
+            </div>
+            <p id="qf-email-hint" className={!emailValid ? errCls : 'mt-1 text-[11px] text-slate-500'}>
+              {!emailValid ? 'Check the email address' : 'For order updates'}
+            </p>
+            {!account && email.trim() && emailValid && (
+              <p className="mt-1 flex items-start gap-1.5 text-[11px] text-slate-600 leading-relaxed">
+                <Check size={11} className="text-primary mt-0.5 shrink-0" aria-hidden="true" /> {guestAccountLine}
+              </p>
+            )}
+            {email.trim() && (
+              <label htmlFor="qf-news" className="mt-2 inline-flex items-center gap-2 min-h-11 text-sm text-slate-700 cursor-pointer">
+                <input id="qf-news" type="checkbox" checked={newsOptIn} onChange={e => setNewsOptIn(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--color-primary)] cursor-pointer" />
+                Send me news and offers
+              </label>
+            )}
+          </div>
+
+          {showSave && (
+            <div className="pt-4 border-t border-slate-100">
+              <label htmlFor="qf-save" className="inline-flex items-center gap-2 min-h-11 text-sm font-semibold text-slate-700 cursor-pointer">
+                <input id="qf-save" type="checkbox" checked={saveAddress} onChange={e => setSaveAddress(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--color-primary)] cursor-pointer" />
+                Save this address
+              </label>
+              {saveAddress && (
+                <div role="radiogroup" aria-label="Save as" className="mt-2 flex flex-wrap gap-2">
+                  {SAVE_LABELS.map(l => (
+                    <button key={l} type="button" role="radio" aria-checked={saveLabel === l} onClick={() => setSaveLabel(l)}
+                      className={`min-h-11 px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                        saveLabel === l ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {houseDelivery && (
+        <div className="glass-card p-6">
+          <div className="flex items-center justify-between mb-4 gap-3">
+            <h2 className="font-heading font-bold text-slate-900 flex items-center gap-2">
+              <Truck size={16} className="text-primary" aria-hidden="true" /> Choose delivery
+            </h2>
+            {loading && (
+              <span className="flex items-center gap-1.5 text-xs text-slate-500" role="status">
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Checking…
+              </span>
+            )}
+          </div>
+          {pickAgainNote}
+          {partnerState}
+          {partnerList}
+        </div>
+      )}
+      {dialog}
+      {mapModal}
+    </>
+  )
+}

@@ -21,6 +21,7 @@ interface Order {
   id: string; name: string; phone: string; email: string | null
   address: string; house: string | null; road: string | null; city: string
   lat: number | null; lng: number | null
+  buyerName?: string | null; buyerPhone?: string | null
   paymentMethod: string; paymentStatus: string; status: string
   total: number; subtotal: number; deliveryCharge: number
   advancePaid: number | null; codAmount: number | null; advanceMethod: string | null
@@ -799,6 +800,11 @@ export default function OrderDetailPage() {
                 <p className="font-bold text-slate-900">{order.name}</p>
                 <div className="flex items-center gap-2 text-sm text-slate-500"><Phone size={12} /> {order.phone}</div>
                 {order.email && <div className="flex items-center gap-2 text-sm text-slate-500"><Mail size={12} /> {order.email}</div>}
+                {(order.buyerName || order.buyerPhone) && (
+                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                    <User size={12} /> Ordered by <span className="font-semibold text-slate-700">{[order.buyerName, order.buyerPhone].filter(Boolean).join(', ')}</span>
+                  </div>
+                )}
                 <div className="flex items-start gap-2 text-sm text-slate-500">
                   <MapPin size={12} className="mt-0.5 shrink-0" />
                   <span>{[order.house, order.road, order.address, order.city].filter(Boolean).join(', ')}</span>

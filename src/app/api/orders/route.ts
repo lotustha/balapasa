@@ -23,6 +23,8 @@ import { isKtmValley, expressEligibility, EXPRESS_FEE } from '@/lib/delivery-zon
 import { verifyQuote, hashItems } from '@/lib/delivery/quote-token'
 import { quoteSecret } from '@/lib/delivery/quote-secret'
 import { hasQuoteToken, readOrderQuote, REQUOTE_ERROR } from '@/lib/delivery/order-quote'
+import { normaliseEmail } from '@/lib/normalise-email'
+import { subscribeToNews } from '@/lib/newsletter'
 import { getShopScope, platformSql } from '@/lib/catalog/scope'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { splitRefusal, houseTotalChanged } from '@/lib/vendor-orders/split'
@@ -93,13 +95,17 @@ export async function POST(req: NextRequest) {
       storeCreditAmount: rawStoreCreditAmount,
       // Structured Nepal address (used when saving address to a new/existing Profile)
       province, district, municipality, ward, street, tole, landmark: structuredLandmark,
-      // Guest signup nudge — "Save my info for next time" checkbox
-      createAccount,
       // Delivery extras (landmark is also re-extracted from structured fields above)
       deliveryNote,
     } = quoted
       ? { ...body, deliveryCharge: quoted.payload.finalCharge, shippingProvider: quoted.payload.provider, shippingOption: quoted.payload.name, city: quoted.city }
       : body
+    // "Deliver to: Someone else": who ordered (name/phone above are the recipient's). Null for Myself.
+    const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
+    const buyerName = text(body.buyerName, 120)
+    const buyerPhone = text(body.buyerPhone, 20)
+    // "Send me news and offers": recorded after the order is placed, never failing it.
+    const newsOptIn = body.newsOptIn === true
 
     // A seller checkout sent again with its key: the first request's orders, before anything is priced.
     if (body.split === 1) { const replay = await replayBeforePricing(body); if (replay) return replay }
@@ -122,7 +128,11 @@ export async function POST(req: NextRequest) {
     if (split.vendor.length) {
       const prepared = await prepareVendorPackages({ split, body, userId, userEmail, scope, now: new Date() })
       if (!prepared.ok) return Response.json(prepared.body, { status: prepared.status })
-      if (!split.house) return await placeVendorOnly(prepared.plan, body)
+      if (!split.house) {
+        const answer = await placeVendorOnly(prepared.plan, body)
+        if (newsOptIn && answer.status < 300) await subscribeToNews(email, userId, 'checkout')
+        return answer
+      }
       vendorPlan = prepared.plan
     }
     // The house package's lines and subtotal (in a house-only cart, priced.lines and priced.subtotal).
@@ -468,6 +478,8 @@ export async function POST(req: NextRequest) {
           city,
           lat:          lat          ? Number(lat)          : null,
           lng:          lng          ? Number(lng)          : null,
+          buyerName,
+          buyerPhone,
           advancePaid:    advancePaid    ? Number(advancePaid)    : null,
           codAmount:      codAmount      ? Number(codAmount)      : null,
           advanceMethod:  advanceMethod  || null,
@@ -562,11 +574,12 @@ export async function POST(req: NextRequest) {
 
     // ── Guest signup nudge: create a passwordless Profile + Address + magic-link token ──
     // (A seller-only checkout has its own copy: saveGuestAccount in src/lib/vendor-orders/guest-account.ts.)
-    // Fires only when (1) request is guest (no auth cookie), (2) createAccount flag set,
-    // (3) email is present, (4) no existing Profile with that email.
+    // Fires when (1) request is guest (no auth cookie), (2) a valid email is present (no tick
+    // needed any more; `createAccount` is still accepted and still drives the seller-only copy),
+    // (3) no existing Profile with that email.
     // Failures are non-blocking — the order is already created.
     let magicLinkToken: string | null = null
-    if (!userId && createAccount === true && email && typeof email === 'string') {
+    if (!userId && normaliseEmail(email) && typeof email === 'string') {
       try {
         const trimmedEmail = email.trim().toLowerCase()
         const existing = await prisma.profile.findUnique({ where: { email: trimmedEmail } })
@@ -619,6 +632,9 @@ export async function POST(req: NextRequest) {
         console.warn('[orders] guest signup nudge failed (non-fatal):', e)
       }
     }
+
+    // "Send me news and offers" (subscribeToNews logs and swallows its own failure).
+    if (newsOptIn) await subscribeToNews(email || userEmail, userId, 'checkout')
 
     // WhatsApp order confirmation (fire-and-forget)
     import('@/lib/notifications').then(({ sendOrderConfirmation }) =>
