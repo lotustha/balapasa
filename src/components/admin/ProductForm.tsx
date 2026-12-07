@@ -11,7 +11,7 @@ import {
 import CreatableSelect, { type SelectOption } from '@/components/ui/CreatableSelect'
 import BrandInput from '@/components/ui/BrandInput'
 import VariantsEditor, { type VOption, type VVariant } from '@/components/admin/VariantsEditor'
-import { seedVariants, type SavedOption, type SavedVariant } from '@/lib/admin/variant-edit'
+import { sameOptionList, seedVariants, type SavedOption, type SavedVariant } from '@/lib/admin/variant-edit'
 import ImageUploader from '@/components/admin/ImageUploader'
 import VideoUploader    from '@/components/admin/VideoUploader'
 import RichTextEditor  from '@/components/admin/RichTextEditor'
@@ -1204,7 +1204,10 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
       postToFacebook: mode === 'create' ? postToFb : undefined,
       // A product with saved variants always sends both lists, empty ones included (the section
       // switched off), so the server can tell "removed" from "not touched".
-      variantOptions: hasSavedVariants || variantOptions.length ? variantOptions : undefined,
+      // Options built from the variants (the product had no option rows) are not written by a
+      // save that left them as they were.
+      variantOptions: savedVariants.optionsDerived && sameOptionList(variantOptions, savedVariants.options) ? undefined
+        : hasSavedVariants || variantOptions.length ? variantOptions : undefined,
       variants: hasSavedVariants || variants.length ? variants.map(v => ({
         id:    v.id,
         title: v.title, options: v.options,

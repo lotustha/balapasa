@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { planVariantWrites, seedVariants, regenerateVariants, sameOptions } from './variant-edit.ts'
+import { planVariantWrites, seedVariants, regenerateVariants, sameOptions, sameOptionList } from './variant-edit.ts'
 
 const row = (over = {}) => ({ title: 'Red', sku: '', price: 100, stock: 1, image: null, options: { Color: 'Red' }, ...over })
 
@@ -140,11 +140,25 @@ test('saved variants with no saved options get options built from their own valu
     { id: 'b', title: 'Green', sku: null, price: null, stock: 1, image: null, options: { Color: 'Green' } },
   ])
   assert.deepEqual(seeded.options, [{ name: 'Color', values: ['Black', 'Green'] }])
+  assert.equal(seeded.optionsDerived, true)
   assert.equal(seeded.variants[0].isActive, true)
 })
 
+test('saved option rows are not marked as derived', () => {
+  const seeded = seedVariants([{ name: 'Color', values: ['Black'], position: 0 }], [
+    { id: 'a', title: 'Black', sku: null, price: null, stock: 1, image: null, options: { Color: 'Black' } },
+  ])
+  assert.equal(seeded.optionsDerived, false)
+})
+
 test('nothing saved seeds nothing', () => {
-  assert.deepEqual(seedVariants(undefined, undefined), { options: [], variants: [] })
+  assert.deepEqual(seedVariants(undefined, undefined), { options: [], variants: [], optionsDerived: false })
+})
+
+test('option lists compare by name, values and order', () => {
+  assert.equal(sameOptionList([{ name: 'C', values: ['a', 'b'] }], [{ name: 'C', values: ['a', 'b'] }]), true)
+  assert.equal(sameOptionList([{ name: 'C', values: ['a', 'b'] }], [{ name: 'C', values: ['b', 'a'] }]), false)
+  assert.equal(sameOptionList([{ name: 'C', values: ['a'] }], []), false)
 })
 
 test('options maps compare without regard to key order', () => {

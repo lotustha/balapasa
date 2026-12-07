@@ -45,12 +45,13 @@ const time = (v: SavedVariant['createdAt']) => (v ? new Date(v).getTime() || 0 :
 /**
  * The editor's starting state: the saved options in position order and exactly the saved
  * variants, oldest first. Saved variants without any saved option rows get options built from
- * the variants' own values, so the editor has something to show and regenerate from.
+ * the variants' own values, so the editor has something to show and regenerate from;
+ * `optionsDerived` says so, and a save that left them unchanged should not write them.
  */
 export function seedVariants(
   options: SavedOption[] | null | undefined,
   variants: SavedVariant[] | null | undefined,
-): { options: VOption[]; variants: VVariant[] } {
+): { options: VOption[]; variants: VVariant[]; optionsDerived: boolean } {
   const savedVariants = [...(variants ?? [])]
     .sort((a, b) => time(a.createdAt) - time(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((v): VVariant => ({
@@ -68,7 +69,8 @@ export function seedVariants(
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .map(o => ({ name: o.name, values: [...(o.values ?? [])] }))
 
-  if (!seededOptions.length && savedVariants.length) {
+  const optionsDerived = !seededOptions.length && savedVariants.length > 0
+  if (optionsDerived) {
     const byName = new Map<string, string[]>()
     for (const v of savedVariants) {
       for (const [name, value] of Object.entries(v.options)) {
@@ -80,7 +82,13 @@ export function seedVariants(
     seededOptions = [...byName].map(([name, values]) => ({ name, values }))
   }
 
-  return { options: seededOptions, variants: savedVariants }
+  return { options: seededOptions, variants: savedVariants, optionsDerived }
+}
+
+/** True when two option lists hold the same names and values in the same order. */
+export function sameOptionList(a: VOption[], b: VOption[]): boolean {
+  return a.length === b.length && a.every((o, i) =>
+    o.name === b[i].name && o.values.length === b[i].values.length && o.values.every((v, j) => v === b[i].values[j]))
 }
 
 /** True when two option maps hold the same names and values, in any key order. */

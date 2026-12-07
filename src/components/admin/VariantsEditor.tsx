@@ -245,9 +245,9 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
   const [enabled, setEnabled] = useState(hasSaved || !!initialOptions?.length)
   const [options,  setOptions]  = useState<VOption[]>(initialOptions?.length ? initialOptions : [{ name: '', values: [] }])
   // False while the saved variants are shown as saved: combinations are only regenerated once
-  // the admin changes an option. A ref, set in the option handlers, so a re-run of the effect
+  // the admin changes an option. Set only in the option handlers, so a re-run of the effect
   // (StrictMode, a SKU edit) never regenerates on its own.
-  const touchedRef = useRef(!hasSaved)
+  const [touched, setTouched] = useState(!hasSaved)
 
   // Activate and populate when initialOptions are injected from import
   useEffect(() => {
@@ -266,7 +266,9 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
     if (!enabled) { onChange([], []); return }
 
     const validOpts = options.filter(o => o.name.trim() && o.values.length > 0)
-    if (!touchedRef.current) { onChange(validOpts, variantsRef.current); return }
+    if (!touched) { onChange(validOpts, variantsRef.current); return }
+    // No usable option: a save sends no rows, and the table shows none (see `validVariants`).
+    // The rows stay in state so they are matched back when an option is added again.
     if (!validOpts.length) { onChange([], []); return }
 
     // Saved rows the list no longer shows can still be matched back, so their ids survive.
@@ -302,22 +304,22 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
   }, [options, onChange])
 
   function addOption() {
-    touchedRef.current = true
+    setTouched(true)
     setOptions(o => [...o, { name: '', values: [] }])
   }
 
   function updateOption(i: number, opt: VOption) {
-    touchedRef.current = true
+    setTouched(true)
     setOptions(prev => prev.map((o, j) => j === i ? opt : o))
   }
 
   function removeOption(i: number) {
-    touchedRef.current = true
+    setTouched(true)
     setOptions(prev => prev.filter((_, j) => j !== i))
   }
 
   function moveOption(i: number, dir: -1 | 1) {
-    touchedRef.current = true
+    setTouched(true)
     setOptions(prev => {
       const arr = [...prev]
       const tmp = arr[i]; arr[i] = arr[i + dir]; arr[i + dir] = tmp
@@ -325,8 +327,10 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
     })
   }
 
-  // Rows with their real index in `variants`, so edits and removals hit the right row.
-  const validVariants = variants.map((v, index) => ({ v, index })).filter(r => r.v.title)
+  // Rows with their real index in `variants`, so edits and removals hit the right row. Once the
+  // options were changed and none is usable, a save sends no rows, so none are shown.
+  const noUsableOption = touched && !options.some(o => o.name.trim() && o.values.length > 0)
+  const validVariants = noUsableOption ? [] : variants.map((v, index) => ({ v, index })).filter(r => r.v.title)
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
