@@ -215,6 +215,27 @@ live answers differ from the PDF examples; the live ones win:
   `scripts/delivery/hsn-cities.snapshot.json` (a real snapshot, kept out of the
   invented-only fixtures folder).
 
+**Accounts are per shop (owner, 2026-12-07).** The platform is multi-vendor, so a Hello
+Service merchant account (merchant ID, API key, secret, shop ID) belongs to a shop, not to
+the platform as a whole.
+
+- New additive model `ShopCourierAccount { id, shopId String, provider String, apiKey,
+  apiSecret, baseUrl String?, extra Json?, isActive Boolean @default(false), webhookSecret
+  String?, createdAt, updatedAt, @@unique([shopId, provider]) }`.
+- The house side (orders with `shopId` null, the owner's own shops) uses the
+  `LogisticsSettings` row `provider='HELLOSERVICE'`: merchant 665670, shop ID 665670.
+- `getHelloServiceConfig(shopId: string | null)` returns the shop's own account when the
+  order belongs to a vendor shop that has an active one, the house account when `shopId` is
+  null, and "not available" for a vendor shop without an account. A vendor shop never ships
+  on the house account.
+- Every call (quote, book, status, label, webhook) resolves the account from the order's
+  shop. Each account has its own webhook secret, so the webhook URL identifies the account.
+- The flat rates (100 / 150) and the synced city list are shared by all accounts.
+- In this project: the model, the per-shop lookup, and an admin screen where the owner can
+  enter a shop's Hello Service account. Letting a vendor enter their own account in the
+  `/vendor` panel and book their own packages belongs to the vendor-selling work
+  (`2026-11-30-vendor-selling-design.md`, courier per shop), which builds on this lookup.
+
 - **Client** `src/lib/helloservice.ts`, one function per call, 15 s timeout, throws
   `Error("HSN <call> <status>: <message>")`.
 - **Settings**: `LogisticsSettings` row `provider='HELLOSERVICE'` using `apiKey`, `apiSecret`,
