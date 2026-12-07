@@ -67,12 +67,19 @@ export async function requestPickup(v: { shopId: string | null; force?: boolean;
     return { ok: false, message: 'Pick & Drop gave no pickup address for this account. Check its keys in Settings.', waitingCount }
   }
 
+  let sent: Awaited<ReturnType<typeof pndRequestPickup>>
   try {
-    const sent = await pndRequestPickup(vendorAddress, v.shopId)
-    if (!sent.ok) return { ok: false, message: sent.message, waitingCount }
-    await writeExtra(v.shopId, withPickupRequest(extra, new Date(), v.actor))
-    return { ok: true, message: sent.message, waitingCount }
+    sent = await pndRequestPickup(vendorAddress, v.shopId)
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : 'Pick & Drop pickup failed', waitingCount }
   }
+  if (!sent.ok) return { ok: false, message: sent.message, waitingCount }
+
+  // The partner has accepted the pickup. A failure to record it must not read as a failed request.
+  try {
+    await writeExtra(v.shopId, withPickupRequest(extra, new Date(), v.actor))
+  } catch {
+    return { ok: true, message: `${sent.message} (Pickup requested, but it could not be recorded, so do not request it again right away.)`, waitingCount }
+  }
+  return { ok: true, message: sent.message, waitingCount }
 }
