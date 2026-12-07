@@ -11,6 +11,7 @@ import {
 import CreatableSelect, { type SelectOption } from '@/components/ui/CreatableSelect'
 import BrandInput from '@/components/ui/BrandInput'
 import VariantsEditor, { type VOption, type VVariant } from '@/components/admin/VariantsEditor'
+import { seedVariants, type SavedOption, type SavedVariant } from '@/lib/admin/variant-edit'
 import ImageUploader from '@/components/admin/ImageUploader'
 import VideoUploader    from '@/components/admin/VideoUploader'
 import RichTextEditor  from '@/components/admin/RichTextEditor'
@@ -1016,11 +1017,14 @@ interface Props {
   initial?: Partial<ProductData>
   mode: 'create' | 'edit'
   productId?: string
+  /** The product's saved options and variants (inactive ones included), edit mode only. */
+  initialVariantOptions?: SavedOption[]
+  initialVariants?: SavedVariant[]
 }
 
 const inputCls = 'w-full px-3 py-2.5 rounded-xl text-sm border border-slate-200 bg-white text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all'
 
-export default function ProductForm({ initial, mode, productId }: Props) {
+export default function ProductForm({ initial, mode, productId, initialVariantOptions, initialVariants }: Props) {
   const router = useRouter()
   const [categories,      setCategories]      = useState<Category[]>([])
   const [suppliers,       setSuppliers]       = useState<Supplier[]>([])
@@ -1029,8 +1033,11 @@ export default function ProductForm({ initial, mode, productId }: Props) {
   const [dropdownsReady,  setDropdownsReady]  = useState(false)
 
   const [form, setForm] = useState<ProductData>({ ...EMPTY, ...initial })
-  const [variantOptions, setVariantOptions] = useState<VOption[]>([])
-  const [variants,       setVariants]       = useState<VVariant[]>([])
+  // The saved variants, seeded once: a stable reference the editor starts from.
+  const [savedVariants] = useState(() => seedVariants(initialVariantOptions, initialVariants))
+  const hasSavedVariants = savedVariants.variants.length > 0
+  const [variantOptions, setVariantOptions] = useState<VOption[]>(savedVariants.options)
+  const [variants,       setVariants]       = useState<VVariant[]>(savedVariants.variants)
 
   // URL import
   const [importUrl,     setImportUrl]     = useState('')
@@ -1195,12 +1202,16 @@ export default function ProductForm({ initial, mode, productId }: Props) {
       boughtTogetherIds: form.boughtTogetherIds,
       // New products only: ask the API to announce on the linked Facebook page.
       postToFacebook: mode === 'create' ? postToFb : undefined,
-      variantOptions: variantOptions.length ? variantOptions : undefined,
-      variants: variants.length ? variants.map(v => ({
+      // A product with saved variants always sends both lists, empty ones included (the section
+      // switched off), so the server can tell "removed" from "not touched".
+      variantOptions: hasSavedVariants || variantOptions.length ? variantOptions : undefined,
+      variants: hasSavedVariants || variants.length ? variants.map(v => ({
+        id:    v.id,
         title: v.title, options: v.options,
         sku:   v.sku   || null,
         price: v.price ? Number(v.price) : null,
         stock: Number(v.stock ?? 0),
+        image: v.image || null,
       })) : undefined,
     }
 
@@ -1531,7 +1542,9 @@ export default function ProductForm({ initial, mode, productId }: Props) {
               basePrice={form.price}
               baseSku={form.sku}
               productImages={form.images}
-              initialOptions={importedVariantOpts}
+              // An import replaces the options, so it starts from them; otherwise the saved ones.
+              initialOptions={importedVariantOpts ?? (hasSavedVariants ? savedVariants.options : undefined)}
+              initialVariants={importedVariantOpts ? undefined : savedVariants.variants}
               onChange={(opts, vars) => { setVariantOptions(opts); setVariants(vars) }}
             />
 

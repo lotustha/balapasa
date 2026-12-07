@@ -10,6 +10,13 @@ import { blockFor, isPlatformProduct, sellerProductPatch, SELLER_PRODUCT_READ_ON
 import {
   PUBLIC_DETAIL_SELECT, PUBLIC_REVIEWS_SELECT, STAFF_ONLY_SELECT, toPublicDetail, type DetailRow,
 } from '@/lib/catalog/public-product'
+import { planVariantWrites } from '@/lib/admin/variant-edit'
+
+/** A variant as the admin form sends it. `id` is the saved row's, when it has one. */
+type VariantBody = {
+  id?: string | null; title: string; sku?: string | null; price?: number | null
+  stock?: number; image?: string | null; options: Record<string, string>
+}
 
 export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[id]'>) {
   const { id } = await ctx.params
@@ -125,7 +132,7 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
       variantOptions, variants, bundleComponents, faqs,
     } = body as Record<string, unknown> & {
       variantOptions?: { name: string; values: string[] }[]
-      variants?: { title: string; sku?: string | null; price?: number | null; stock?: number; image?: string | null; options: Record<string, string> }[]
+      variants?: VariantBody[]
       bundleComponents?: { componentProductId: string; quantity: number }[]
       faqs?: { q: string; a: string }[]
     }
@@ -167,9 +174,8 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
     if (faqs   !== undefined) data.aiFaqJson = Array.isArray(faqs) ? faqs : null
     if (body.featuredByAdmin !== undefined) data.featuredByAdmin = body.featuredByAdmin
 
-    // If the body includes variant fields, treat them as the full desired state
-    // and replace existing rows. The admin form always sends the complete list,
-    // so a wholesale replace is simpler and safer than diffing by id/title.
+    // If the body includes variant fields, treat them as the full desired state. Options are
+    // replaced wholesale; variant rows are updated in place (see below).
     const replaceVariants = variants !== undefined
     const replaceOptions  = variantOptions !== undefined
 
@@ -217,20 +223,30 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
       }
 
       if (replaceVariants) {
-        // Variant rows may carry a unique SKU — delete first so re-using SKUs works.
-        await tx.productVariant.deleteMany({ where: { productId: id } })
-        if (Array.isArray(variants) && variants.length) {
-          await tx.productVariant.createMany({
-            data: variants.map(v => ({
-              productId: id,
-              title:     v.title,
-              sku:       v.sku   || null,
-              price:     v.price != null ? Number(v.price) : null,
-              stock:     Number(v.stock ?? 0),
-              image:     v.image || null,
-              options:   v.options,
-            })),
-          })
+        // Rows are kept in place (matched by id, else by SKU) so a variant keeps its Daraz ids,
+        // its picture and its active flag. Only active rows the admin removed are deleted;
+        // a hidden row that was not sent is left alone.
+        const saved = await tx.productVariant.findMany({
+          where: { productId: id }, select: { id: true, sku: true, isActive: true },
+        })
+        const plan = planVariantWrites(saved, Array.isArray(variants) ? variants : [])
+        const fields = (v: Omit<VariantBody, 'id'>) => ({
+          title:   v.title,
+          sku:     v.sku   || null,
+          price:   v.price != null ? Number(v.price) : null,
+          stock:   Number(v.stock ?? 0),
+          image:   v.image || null,
+          options: v.options,
+        })
+        // Deletes first: a SKU freed by a removed row can then be re-used.
+        if (plan.deleteIds.length) {
+          await tx.productVariant.deleteMany({ where: { productId: id, id: { in: plan.deleteIds } } })
+        }
+        for (const v of plan.update) {
+          await tx.productVariant.update({ where: { id: v.id }, data: fields(v) })
+        }
+        if (plan.create.length) {
+          await tx.productVariant.createMany({ data: plan.create.map(v => ({ productId: id, ...fields(v) })) })
         }
       }
 

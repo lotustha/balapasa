@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Plus, X, GripVertical, ChevronDown, ChevronUp, Upload, Loader2, Image as ImageIcon, Library } from 'lucide-react'
 import GalleryPickerModal from './GalleryPickerModal'
+import { regenerateVariants, type VOption, type VVariant } from '@/lib/admin/variant-edit'
 
 async function uploadVariantImage(file: File): Promise<string | null> {
   const form = new FormData()
@@ -116,15 +117,7 @@ function VariantImageCell({
 
 }
 
-export interface VOption  { name: string; values: string[] }
-export interface VVariant {
-  title:   string
-  options: Record<string, string>
-  sku:     string
-  price:   string
-  stock:   string
-  image:   string
-}
+export type { VOption, VVariant }
 
 interface Props {
   basePrice:       string
@@ -132,19 +125,11 @@ interface Props {
   productImages:   string[]
   onChange:        (options: VOption[], variants: VVariant[]) => void
   initialOptions?: VOption[]
+  /** The product's saved variants (from seedVariants): the editor starts on, showing exactly these. */
+  initialVariants?: VVariant[]
 }
 
 const COMMON_OPTIONS = ['Size', 'Color', 'Material', 'Storage', 'Style', 'Length', 'Width']
-
-function cartesian(arrays: string[][]): string[][] {
-  if (!arrays.length) return [[]]
-  return arrays.reduce<string[][]>(
-    (acc, arr) => acc.flatMap(x => arr.map(y => [...x, y])),
-    [[]]
-  )
-}
-
-function generateTitle(combo: string[]) { return combo.join(' / ') }
 
 function generateSKU(baseSku: string, index: number) {
   const code = baseSku ? baseSku.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 6) : 'VAR'
@@ -253,9 +238,16 @@ function OptionRow({
 
 // ── Main VariantsEditor ─────────────────────────────────────────────────────
 
-export default function VariantsEditor({ basePrice, baseSku, productImages, onChange, initialOptions }: Props) {
-  const [enabled, setEnabled] = useState(false)
+export default function VariantsEditor({ basePrice, baseSku, productImages, onChange, initialOptions, initialVariants }: Props) {
+  const hasSaved = !!initialVariants?.length
+  // Saved rows a removal of the whole section would delete (hidden ones are left alone).
+  const savedActive = initialVariants?.filter(v => v.isActive !== false).length ?? 0
+  const [enabled, setEnabled] = useState(hasSaved || !!initialOptions?.length)
   const [options,  setOptions]  = useState<VOption[]>(initialOptions?.length ? initialOptions : [{ name: '', values: [] }])
+  // False while the saved variants are shown as saved: combinations are only regenerated once
+  // the admin changes an option. A ref, set in the option handlers, so a re-run of the effect
+  // (StrictMode, a SKU edit) never regenerates on its own.
+  const touchedRef = useRef(!hasSaved)
 
   // Activate and populate when initialOptions are injected from import
   useEffect(() => {
@@ -264,9 +256,9 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
       setEnabled(true)
     }
   }, [initialOptions])
-  const [variants, setVariants] = useState<VVariant[]>([])
+  const [variants, setVariants] = useState<VVariant[]>(() => initialVariants ?? [])
   // Ref so updateVariant/deleteVariant can read current variants without stale closure
-  const variantsRef = useRef<VVariant[]>([])
+  const variantsRef = useRef<VVariant[]>(initialVariants ?? [])
   useEffect(() => { variantsRef.current = variants }, [variants])
 
   // Re-generate variant combinations whenever options change
@@ -274,48 +266,58 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
     if (!enabled) { onChange([], []); return }
 
     const validOpts = options.filter(o => o.name.trim() && o.values.length > 0)
-    if (!validOpts.length) { onChange(options, []); return }
+    if (!touchedRef.current) { onChange(validOpts, variantsRef.current); return }
+    if (!validOpts.length) { onChange([], []); return }
 
-    const combos = cartesian(validOpts.map(o => o.values))
-    const newVariants: VVariant[] = combos.map((combo, i) => {
-      const title   = generateTitle(combo)
-      const optMap  = Object.fromEntries(validOpts.map((o, j) => [o.name, combo[j]]))
-      const existing = variantsRef.current.find(v => v.title === title)
-      return existing ?? {
-        title, options: optMap,
-        sku:   generateSKU(baseSku, i),
-        price: '',
-        stock: '0',
-        image: productImages[0] ?? '',  // auto-select first product image
-      }
-    })
+    // Saved rows the list no longer shows can still be matched back, so their ids survive.
+    const shownIds = new Set(variantsRef.current.map(v => v.id).filter(Boolean))
+    const previous = [...variantsRef.current, ...(initialVariants ?? []).filter(v => !shownIds.has(v.id))]
+    const newVariants = regenerateVariants(validOpts, previous, (title, optMap, i) => ({
+      title, options: optMap,
+      sku:   generateSKU(baseSku, i),
+      price: '',
+      stock: '0',
+      image: productImages[0] ?? '',  // auto-select first product image
+    }))
 
+    variantsRef.current = newVariants
     setVariants(newVariants)
     onChange(validOpts, newVariants)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, enabled, baseSku])
 
+  function toggleEnabled() {
+    if (enabled && savedActive > 0
+      && !window.confirm(`This removes all ${savedActive} variant${savedActive === 1 ? '' : 's'} when you save. Continue?`)) return
+    setEnabled(e => !e)
+  }
+
   // Don't call onChange inside setState updater — compute next state directly
   const updateVariant = useCallback((index: number, patch: Partial<VVariant>) => {
     const next = [...variantsRef.current]
     next[index] = { ...next[index], ...patch }
+    variantsRef.current = next
     setVariants(next)
     onChange(options.filter(o => o.name.trim() && o.values.length), next)
   }, [options, onChange])
 
   function addOption() {
+    touchedRef.current = true
     setOptions(o => [...o, { name: '', values: [] }])
   }
 
   function updateOption(i: number, opt: VOption) {
+    touchedRef.current = true
     setOptions(prev => prev.map((o, j) => j === i ? opt : o))
   }
 
   function removeOption(i: number) {
+    touchedRef.current = true
     setOptions(prev => prev.filter((_, j) => j !== i))
   }
 
   function moveOption(i: number, dir: -1 | 1) {
+    touchedRef.current = true
     setOptions(prev => {
       const arr = [...prev]
       const tmp = arr[i]; arr[i] = arr[i + dir]; arr[i + dir] = tmp
@@ -323,7 +325,8 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
     })
   }
 
-  const validVariants = variants.filter(v => v.title)
+  // Rows with their real index in `variants`, so edits and removals hit the right row.
+  const validVariants = variants.map((v, index) => ({ v, index })).filter(r => r.v.title)
 
   return (
     <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
@@ -336,7 +339,8 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">Add sizes, colors, storage options etc.</p>
         </div>
-        <button type="button" onClick={() => setEnabled(e => !e)}
+        <button type="button" onClick={toggleEnabled}
+          aria-label={enabled ? 'Turn variants off' : 'Turn variants on'} aria-pressed={enabled}
           className={`w-10 h-6 rounded-full transition-all duration-200 relative cursor-pointer ${enabled ? 'bg-primary' : 'bg-slate-200'}`}>
           <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-all ${enabled ? 'left-5' : 'left-1'}`} />
         </button>
@@ -367,7 +371,7 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
             <div>
               <div className="flex items-center justify-between mb-3">
                 <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  {validVariants.length} variant{validVariants.length !== 1 ? 's' : ''} generated
+                  {validVariants.length} variant{validVariants.length !== 1 ? 's' : ''}
                 </p>
                 <p className="text-[10px] text-slate-400">Leave price blank to use base price</p>
               </div>
@@ -384,8 +388,8 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50">
-                    {validVariants.map((v, i) => (
-                      <tr key={v.title} className="hover:bg-slate-50/50">
+                    {validVariants.map(({ v, index: i }) => (
+                      <tr key={v.id ?? `new-${i}-${v.title}`} className="hover:bg-slate-50/50">
                         <td className="px-3 py-3">
                           <VariantImageCell
                             value={v.image}
@@ -400,6 +404,12 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
                                 {val}
                               </span>
                             ))}
+                            {v.isActive === false && (
+                              <span title="Hidden on the shop. Saving keeps it hidden."
+                                className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[11px] font-bold rounded-full">
+                                Hidden
+                              </span>
+                            )}
                           </div>
                           <p className="text-[10px] text-slate-400 mt-0.5">{v.title}</p>
                         </td>
@@ -420,13 +430,17 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-mono outline-none focus:border-primary focus:ring-1 focus:ring-primary/10" />
                         </td>
                         <td className="px-3 py-3">
-                          <button type="button" onClick={() => {
-                            const next = [...variantsRef.current]; next.splice(i, 1)
-                            setVariants(next)
-                            onChange(options.filter(o => o.name.trim() && o.values.length), next)
-                          }} className="text-slate-300 hover:text-red-500 transition-colors cursor-pointer">
-                            <X size={14} />
-                          </button>
+                          {/* A hidden row is never deleted by a save, so it offers no remove. */}
+                          {v.isActive !== false && (
+                            <button type="button" aria-label={`Remove variant ${v.title}`} onClick={() => {
+                              const next = [...variantsRef.current]; next.splice(i, 1)
+                              variantsRef.current = next
+                              setVariants(next)
+                              onChange(options.filter(o => o.name.trim() && o.values.length), next)
+                            }} className="text-slate-300 hover:text-red-500 transition-colors cursor-pointer">
+                              <X size={14} />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -434,7 +448,7 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
                 </table>
               </div>
               <p className="text-[10px] text-slate-400 mt-2">
-                Total stock across all variants: {validVariants.reduce((s, v) => s + Number(v.stock || 0), 0)} units
+                Total stock across all variants: {validVariants.reduce((s, { v }) => s + Number(v.stock || 0), 0)} units
               </p>
             </div>
           )}

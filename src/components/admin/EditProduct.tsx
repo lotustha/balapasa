@@ -7,6 +7,7 @@ import SupplierReorderCard from '@/components/admin/SupplierReorderCard'
 import { Loader2, ShieldBan, ShieldOff } from 'lucide-react'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { PRODUCT_REASONS, type ProductReason } from '@/lib/catalog/blacklist'
+import type { SavedOption, SavedVariant } from '@/lib/admin/variant-edit'
 
 /** The product's active block, as the server page read it. `note` is filled for ADMIN only. */
 export interface EditBlock { blockId: string | null; reason: string | null; since: string; note: string | null }
@@ -55,6 +56,7 @@ function BlockStrip({ block, role }: { block: EditBlock; role: string }) {
 
 export default function EditProduct({ id, role, block }: { id: string; role: string; block: EditBlock | null }) {
   const [data,    setData]    = useState<Partial<ProductData> | null>(null)
+  const [saved,   setSaved]   = useState<{ options: SavedOption[]; variants: SavedVariant[] }>({ options: [], variants: [] })
   const [loading, setLoading] = useState(true)
   const [error,   setError]   = useState('')
 
@@ -63,6 +65,11 @@ export default function EditProduct({ id, role, block }: { id: string; role: str
       .then(r => r.json())
       .then(p => {
         if (p.error) { setError(p.error); return }
+        // Set before the form mounts (loading ends after this), so the editor starts from them.
+        setSaved({
+          options:  Array.isArray(p.options)  ? p.options  : [],
+          variants: Array.isArray(p.variants) ? p.variants : [],
+        })
         setData({
           name:              p.name,
           slug:              p.slug,
@@ -118,7 +125,8 @@ export default function EditProduct({ id, role, block }: { id: string; role: str
   return (
     <>
       {block && <BlockStrip block={block} role={role} />}
-      <ProductForm mode="edit" productId={id} initial={data ?? undefined} />
+      <ProductForm mode="edit" productId={id} initial={data ?? undefined}
+        initialVariantOptions={saved.options} initialVariants={saved.variants} />
       {/* Reorder card lives under the form's main column — same max-width,
           padding, grid and card chrome so it reads as another form section. */}
       <div className="max-w-5xl px-8 pb-8 -mt-1">
