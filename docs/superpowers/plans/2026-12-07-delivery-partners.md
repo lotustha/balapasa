@@ -179,6 +179,21 @@ src/components/admin/HelloServiceSettings.tsx
 
 ## Phase A3 — three-field form
 
+### Task 17: Pick & Drop "Request pickup" (owner, 2026-12-07; runs after Task 8)
+
+**Files:** Create `src/lib/delivery/pickup.ts`, `src/lib/delivery/pickup-rules.ts`, `pickup-rules.test.mjs`, `src/app/api/admin/logistics/pickup-request/route.ts`, `src/components/admin/RequestPickupButton.tsx`, fixture `scripts/vendor/fixtures/courier/pnd-pickup-notification.json`. Modify `src/lib/pickndrop.ts`, `scripts/vendor/fake-courier.mjs`, `fake-courier.test.mjs`, the admin orders list page.
+
+**Interfaces — Produces (the WhatsApp assistant project reuses `requestPickup`):**
+- `pickndrop.ts`: `pndRequestPickup(vendorAddress: string, shopId?: string | null): Promise<{ ok: boolean; message: string }>` — `POST {baseUrl}/api/v2/method/logi360.api.pickup_notification`, body `{ vendor_address }`, same auth header; request and response shape in `docs/reference/pickndrop-api/create-pickup-request-20060155e0.md`. Errors throw `Error("PnD pickup <status>: <message>")`.
+- `pickup-rules.ts` (pure): `pickupDecision(v: { waitingCount: number; lastRequestedAt: Date | null; now: Date; force: boolean }): { allow: boolean; reason?: 'nothing-waiting' | 'recently-requested' }` — refuses when no parcel is waiting; refuses a repeat within 30 minutes unless `force`.
+- `pickup.ts`: `requestPickup(v: { shopId: string | null; force?: boolean; actor: string }): Promise<{ ok: boolean; message: string; waitingCount: number }>` — counts orders of that shop (house when null) booked with Pick & Drop (`shippingProvider='PICKNDROP'`, `carrierTrackingId` or `pndOrderId` set) still CONFIRMED or PROCESSING; applies `pickupDecision`; takes `vendor_address` from the account's first business address (`business_address` call already in `pickndrop.ts`); calls `pndRequestPickup`; stores `lastPickupRequestAt` and `lastPickupRequestBy` in the account's `extra` (house `LogisticsSettings.extra`, or the shop's `ShopCourierAccount.extra`).
+
+- [ ] Tests first: `pickup-rules.test.mjs` — nothing waiting → refused `nothing-waiting`; 3 waiting, never requested → allowed; requested 10 minutes ago → refused `recently-requested`; same with `force` → allowed; requested 31 minutes ago → allowed.
+- [ ] Fake courier: the pickup route with an invented fixture; update the fixture count assertion. Client test against the fake (success, and a 4xx becomes the thrown error).
+- [ ] Route `POST /api/admin/logistics/pickup-request` `{ shopId?, force? }` (MANAGER guard as `/api/admin/logistics`) → `requestPickup`; `GET` returns `{ waitingCount, lastRequestedAt }`.
+- [ ] `RequestPickupButton` on the admin orders list beside the existing bulk actions: "Request pickup (N waiting)", disabled at 0, a confirm step naming the pickup address, shows the partner's answer, and on `recently-requested` offers "Request again anyway". No pickup is requested on booking; it is always this explicit action.
+- [ ] Full run; commit. No call to the real Pick & Drop server.
+
 ### Task 9: Address resolver
 
 **Files:** Create `src/lib/delivery/resolve-address.ts`, `resolve-address.test.mjs`, `resolve-address-server.ts`.

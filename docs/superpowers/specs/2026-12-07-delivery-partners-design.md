@@ -174,6 +174,11 @@ is what new code reads first.
     live price rises with weight (to Kalanki 100 at 1 kg, 150 at 3, 250 at 5, 500 at 10; to
     Pokhara 150, 300, 600, 1350) in `data.delivery_amount`, the field the code already
     reads; `rate_details.standard` does not change with weight and must not be used.
+    **Request pickup (owner, 2026-12-07):** admin gets a "Request pickup" button that calls
+    Pick & Drop's pickup-notification API for the account's business address, per shop. It
+    is never automatic on booking; it refuses when nothing is waiting and warns on a repeat
+    within 30 minutes. The same function is what the WhatsApp assistant (Project B) calls
+    when the owner or a shop asks for a pickup in chat. Hello Service has no pickup API.
     Pick & Drop also runs an MCP server for assistants (`mcp.pickndropnepal.com`, interactive
     sign-in); the shop does not use it. Whether they sign webhooks is still unknown.
 11. Rate cache key includes `baseUrl`.
