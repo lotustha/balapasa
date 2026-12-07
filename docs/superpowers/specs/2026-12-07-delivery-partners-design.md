@@ -168,6 +168,14 @@ is what new code reads first.
     `coverage/route.ts:54`), and merging them would change who gets Express and Pathao. New
     code uses `isKtmValley` / `isInValleyCoords` from `delivery-zone.ts` and nothing else.
     Admin shows a warning when the Pick & Drop base URL is the test server (`app-t.`).
+    Checked 2026-12-07 with the owner's live key (read-only calls): the live base URL is
+    `https://pickndropnepal.com` (same `/api/method/logi360.api.*` paths, `token key:secret`
+    header); that key is refused by `app-t.`. The warning text names this address. Their
+    live price rises with weight (to Kalanki 100 at 1 kg, 150 at 3, 250 at 5, 500 at 10; to
+    Pokhara 150, 300, 600, 1350) in `data.delivery_amount`, the field the code already
+    reads; `rate_details.standard` does not change with weight and must not be used.
+    Pick & Drop also runs an MCP server for assistants (`mcp.pickndropnepal.com`, interactive
+    sign-in); the shop does not use it. Whether they sign webhooks is still unknown.
 11. Rate cache key includes `baseUrl`.
 
 ### 4. Hello Service Nepal
