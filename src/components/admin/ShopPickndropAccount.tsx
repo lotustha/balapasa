@@ -184,7 +184,7 @@ export default function ShopPickndropAccount({ shopId }: { shopId: string }) {
           <p className="text-[11px] text-slate-400">
             Pick &amp; Drop posts to the same webhook address as the house account; each post is checked against the account of the order it names.{' '}
             {s.lastWebhookAt
-              ? `Last post ${new Date(s.lastWebhookAt).toLocaleString()}: ${s.lastWebhookSigned ? `signed (${s.lastWebhookHeader ?? 'header unknown'})` : 'unsigned'}.`
+              ? `Last post ${new Date(s.lastWebhookAt).toLocaleString()}: ${s.lastWebhookSigned ? 'secret verified' : 'not verified'}. Extra headers: ${s.lastWebhookHeader || 'none'}.`
               : 'No post received for this account yet.'}
           </p>
           {s.requireSignedWebhook && !s.lastWebhookSigned && (

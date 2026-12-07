@@ -4,7 +4,7 @@
  *
  *   node scripts/vendor/fake-courier.mjs                               (in another terminal)
  *   npx next dev --webpack                                              (in another terminal)
- *   node scripts/vendor/checkout-characterization.mjs --base http://localhost:3000 --out <file> [--like <before>] [--life | --delivery] [--port 4599]
+ *   node scripts/vendor/checkout-characterization.mjs --base http://localhost:3000 --out <file> [--like <before>] [--life | --delivery | --helloservice] [--port 4599]
  *   node scripts/vendor/checkout-characterization.mjs --compare <before> <after>
  *
  * --out records the checkout scenarios (or, with --life, the life of a house order) to <file>.
@@ -12,6 +12,13 @@
  * and with no partner active; estimate) and assign-delivery (GET, POST) and cancel-delivery for
  * Pick & Drop and for Pathao, in the old request format and in the new one (`{ provider, ... }`),
  * and the "change the customer's delivery charge" route.
+ * --helloservice books two orders with Hello Service on the fake and walks them through its
+ * webhook (bulk-status answers picked_up, then delivered: SHIPPED, then DELIVERED with COD paid;
+ * returned: the status is left alone and a flagged log added), a comment, a wrong secret, the
+ * setup test post, an unknown tracking id, and the delivery-status cron. For the run it makes or
+ * repoints the platform's Hello Service row (FAKE keys, a webhook secret made for the run, the
+ * fake's address) and deletes or restores it at the end; the cron step needs CRON_SECRET in
+ * .env.local and is left out when other house orders are due for a re-check.
  * --like reuses the products of an earlier record, so two runs buy the same things.
  * --compare prints every difference and exits 1 when there is one ("info:" lines are not).
  *
@@ -33,7 +40,7 @@
  * back. It never calls a payment gateway: the Khalti order is not placed, and the payment
  * callbacks recorded are the ones that answer before any gateway call.
  */
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { config } from 'dotenv'
@@ -68,11 +75,12 @@ const OUT = arg('--out')
 const LIKE = arg('--like')
 const LIFE = argv.includes('--life')
 const DELIVERY = argv.includes('--delivery')
+const HSN = argv.includes('--helloservice')
 const PORT = Number(arg('--port') ?? 4599)
 const FAKE = `http://127.0.0.1:${PORT}`
 
 assertLocalOnly('the checkout characterization')
-if (!OUT) { console.error('usage: --base <url> --out <file> [--like <before>] [--life | --delivery]'); process.exit(2) }
+if (!OUT) { console.error('usage: --base <url> --out <file> [--like <before>] [--life | --delivery | --helloservice]'); process.exit(2) }
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) { console.error('refusing: --base must be a local server'); process.exit(2) }
 const CAPTURE = (process.env.EMAIL_CAPTURE_DIR ?? '').trim()
 if (!CAPTURE || !existsSync(CAPTURE) || !statSync(CAPTURE).isDirectory()) {
@@ -150,6 +158,7 @@ async function putBack(s) {
     }
   }
   await restoreParked(db)
+  if (s.hsnRowMade) await db.query(`DELETE FROM logistics_settings WHERE provider = 'HELLOSERVICE'`)
   if (s.logistics) {
     const cols = (await q(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'logistics_settings' AND column_name <> 'id'`))
       .map(r => `"${r.column_name}"`).join(', ')
@@ -237,7 +246,7 @@ const fakeRequests = async () => (await (await fetch(`${FAKE}/_requests`)).json(
 const clearFake = () => fetch(`${FAKE}/_requests`, { method: 'DELETE' })
 
 // ── The record ──────────────────────────────────────────────────────────────
-const record = { kind: DELIVERY ? 'delivery' : LIFE ? 'life' : 'checkout', products: null, known: {}, scenarios: [] }
+const record = { kind: DELIVERY ? 'delivery' : HSN ? 'helloservice' : LIFE ? 'life' : 'checkout', products: null, known: {}, scenarios: [] }
 const know = (value, label) => { if (value && !(value in record.known)) record.known[value] = label }
 let orderCount = 0
 const knowOrder = row => {
@@ -361,6 +370,25 @@ for (const k of Object.keys(SETTINGS)) state.settings[k] = await setting(k)
 if (!['PATHAO', 'PICKNDROP'].every(p => state.logistics.some(r => r.provider === p))) { console.error('refusing: expected the Pick & Drop and Pathao rows in logistics_settings'); state = null; await finish(2) }
 await saveNote()
 
+// --helloservice: the platform's Hello Service row on, with FAKE keys, a pickup shop and parcel
+// type, and a webhook secret made for this run (an existing row is restored from the note, a
+// row made here is deleted). Its base URL is set to the fake below with the others.
+let hsnSecret = null
+if (HSN) {
+  hsnSecret = randomBytes(32).toString('hex')
+  know(hsnSecret, 'hsn-webhook-secret')
+  const extra = JSON.stringify({ shopId: 9100, parcelTypeId: 1, serviceType: 1 })
+  if (state.logistics.some(r => r.provider === 'HELLOSERVICE')) {
+    await db.query(`UPDATE logistics_settings SET is_active = true, api_key = 'FAKE-CHARTEST-KEY', api_secret = 'FAKE-CHARTEST-SECRET', webhook_secret = $1,
+                    extra = COALESCE(extra, '{}'::jsonb) || $2::jsonb, updated_at = now() WHERE provider = 'HELLOSERVICE'`, [hsnSecret, extra])
+  } else {
+    state.hsnRowMade = true
+    await saveNote()
+    await db.query(`INSERT INTO logistics_settings (id, provider, is_active, is_mock, api_key, api_secret, webhook_secret, extra, base_url, updated_at)
+                    VALUES ($1, 'HELLOSERVICE', true, false, 'FAKE-CHARTEST-KEY', 'FAKE-CHARTEST-SECRET', $2, $3::jsonb, $4, now())`, [randomUUID(), hsnSecret, extra, FAKE])
+  }
+}
+
 // Quiet: the WhatsApp token set aside, the two mail settings at a test address.
 await park(db, PARKED)
 for (const [key, value] of Object.entries(SETTINGS)) await putSetting(key, value)
@@ -406,6 +434,11 @@ if (DELIVERY) {
   await warm('POST', '/api/admin/orders/chartest-none/assign-delivery', { cookie: adminToken, body: { type: 'PATHAO' } })
   await warm('POST', '/api/admin/orders/chartest-none/cancel-delivery', { cookie: adminToken, body: {} })
   await warm('POST', '/api/admin/orders/chartest-none/delivery-charge', { cookie: adminToken, body: {} })
+}
+if (HSN) {
+  await warm('POST', '/api/admin/orders/chartest-none/assign-delivery', { cookie: adminToken, body: { provider: 'HELLOSERVICE' } })
+  await warm('POST', '/api/webhooks/helloservice/chartest-none', { body: {} })
+  await warm('GET', '/api/cron/delivery-status')
 }
 if (LIFE) {
   await warm('GET', '/api/admin/orders/chartest-none', { cookie: adminToken })
@@ -636,6 +669,70 @@ async function delivery() {
   } }), { orders: [pathaoNew] })
 }
 
+// ── Hello Service: booking, its webhook and the re-check cron ────────────────
+async function helloService() {
+  const c = await cart([{ id: P3, quantity: 1 }])
+  const body = {
+    ...c, ...ADDRESS, deliveryCharge: 150, paymentMethod: 'COD', shippingOption: 'Pick & Drop', shippingProvider: 'PICKNDROP',
+    name: buyer.name, phone: '9800000005', email: buyer.email,
+  }
+  const place = async label => (await step(label, PLACED, () => call('POST', '/api/orders', { cookie: buyer.token, body }))).created[0]
+  const dest = { text: 'Chartest street 1', inValley: true, hsn: { cityId: 9001, cityName: 'FAKE-KALANKI' } }
+  const book = (label, id) => step(label, ['delivery-dispatched'], () => call('POST', `/api/admin/orders/${id}/assign-delivery`, { cookie: adminToken, body: {
+    provider: 'HELLOSERVICE', dest, notes: 'Chartest Hello Service',
+  } }), { orders: [id], settleMs: 1500 })
+  const hook = (path, payload) => call('POST', `/api/webhooks/helloservice/${path}`, { body: payload })
+  const statusPost = status => ({ event: 'parcel.status.updated', timestamp: '2026-12-07T08:00:00+00:00', parcel: { tracking_id: 'HSFAKE0001', status, status_name: status, merchant_order_id: 'CHARTEST' } })
+  const fakeSays = async status => {
+    const r = await fetch(`${FAKE}/_hsn-status`, { method: 'POST', body: JSON.stringify({ HSFAKE0001: status }) })
+    if (!r.ok) throw new Error(`the fake courier does not take /_hsn-status (${r.status}): restart it from this checkout`)
+  }
+
+  try {
+    const first = await place('hsn 1: place an order for Hello Service')
+    await book('hsn 2: POST assign-delivery, new format, Hello Service', first)
+    // The post says delivered, bulk-status says picked_up: bulk-status wins.
+    await fakeSays('picked_up')
+    await step('hsn 3: status webhook, bulk-status answers picked_up', [], () => hook(hsnSecret, statusPost('delivered')), { orders: [first], settleMs: 1000 })
+    await step('hsn 4: the same status again', [], () => hook(hsnSecret, statusPost('picked_up')), { orders: [first], settleMs: 500 })
+    await step('hsn 4a: public tracking reads Hello Service', [], async () => {
+      const r = await call('GET', `/api/orders/track?id=${first}`)
+      return { ...r, json: { carrier: r.json?.carrier ?? null } }
+    }, { orders: [first] })
+    await fakeSays('delivered')
+    await step('hsn 5: status webhook, bulk-status answers delivered', ['shipment-update', 'payment-receipt'], () => hook(hsnSecret, statusPost('delivered')), { orders: [first], settleMs: 1500 })
+    await step('hsn 6: a staff comment', [], () => hook(hsnSecret, { event: 'parcel.comment.added', timestamp: '2026-12-07T09:00:00+00:00', parcel: {
+      tracking_id: 'HSFAKE0001', comment: 'Chartest comment', commented_by: 'Staff', merchant_order_id: 'CHARTEST' } }), { orders: [first] })
+
+    // The fake answers HSFAKE0001 for every booking: the delivered order is moved off that id so
+    // the second booking is the only order carrying it.
+    await db.query(`UPDATE orders SET carrier_tracking_id = 'HSFAKE-DONE-1' WHERE id = $1`, [first])
+    const second = await place('hsn 7: place a second order for Hello Service')
+    await book('hsn 8: POST assign-delivery, new format, Hello Service, the second order', second)
+    await fakeSays('returned')
+    await step('hsn 9: status webhook, bulk-status answers returned', [], () => hook(hsnSecret, statusPost('returned')), { orders: [second], settleMs: 1000 })
+
+    await step('hsn 10: a secret that matches no account', [], () => hook('f'.repeat(64), statusPost('delivered')), { orders: [second] })
+    await step('hsn 11: the setup test post', [], () => hook(hsnSecret, { test: true }))
+    await step('hsn 12: an unknown tracking id', [], () => hook(hsnSecret, { ...statusPost('delivered'), parcel: { tracking_id: 'HSFAKE9999', status: 'delivered' } }))
+
+    // The cron: the second order's logs are made 7 hours old so it is due; bulk-status answers
+    // in-transit. Left out when any other house order is due (the cron would ask about it).
+    const cron = (process.env.CRON_SECRET ?? '').trim()
+    const others = await one(`SELECT count(*)::int AS n FROM orders WHERE shop_id IS NULL AND carrier_tracking_id IS NOT NULL
+      AND status IN ('CONFIRMED', 'PROCESSING', 'SHIPPED') AND shipping_provider IN ('PICKNDROP', 'HELLOSERVICE') AND NOT (id = ANY($1::text[]))`, [state.orders])
+    if (!cron) console.log('hsn 13: left out (no CRON_SECRET in .env.local)')
+    else if (others.n > 0) console.log(`hsn 13: left out (${others.n} other house order(s) are due for a re-check)`)
+    else {
+      await db.query(`UPDATE order_status_logs SET created_at = created_at - interval '7 hours' WHERE order_id = $1`, [second])
+      await fakeSays('in-transit')
+      await step('hsn 13: the delivery-status cron', [], () => call('GET', '/api/cron/delivery-status', { bearer: cron }), { orders: [second], settleMs: 1000 })
+    }
+  } finally {
+    await fetch(`${FAKE}/_hsn-status`, { method: 'DELETE' }).catch(() => {})
+  }
+}
+
 /** Turns both courier rows on or off through the settings route, which also empties the app's caches. */
 async function setActive(on) {
   if (!(await pointedAtFake())) throw new Error('the courier rows do not point at the fake courier')
@@ -650,6 +747,7 @@ async function setActive(on) {
 let code = 0
 try {
   if (DELIVERY) await delivery()
+  else if (HSN) await helloService()
   else if (LIFE) await life()
   else await checkout()
   const missing = missingMails(record)

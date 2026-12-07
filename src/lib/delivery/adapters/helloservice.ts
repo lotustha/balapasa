@@ -11,6 +11,7 @@ import { hsnAddComment, hsnBulkStatus, hsnCreateParcel } from '@/lib/helloservic
 import { hsnCharge } from '../hsn-charge'
 import { hsnParcelBody } from '../hsn-booking'
 import { normaliseNepalMobile } from '../phone'
+import { mapHsnStatus } from '../hsn-status'
 import { positiveCharge } from '../booking-rules'
 import type {
   BookingChoice, BookingResult, DeliveryOption, DeliveryProvider, Destination, OrderForBooking, Parcel,
@@ -80,6 +81,9 @@ export const helloserviceProvider: DeliveryProvider = {
   book,
   cancel,
   fetchStatus,
-  // No status is mapped yet: the status table comes with the Hello Service webhook.
-  mapStatus: (raw: string) => ({ stage: null, label: raw }),
+  // The spec's four groups (hsn-status.ts). A flagged status maps to no stage: staff decide.
+  mapStatus: (raw: string) => {
+    const { stage, label } = mapHsnStatus(raw)
+    return { stage, label }
+  },
 }

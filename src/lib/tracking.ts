@@ -1,6 +1,6 @@
 import 'server-only'
 import { getParcel as getPathaoParcel } from '@/lib/pathao'
-import { getPndOrderStatus } from '@/lib/pickndrop'
+import { getProvider } from '@/lib/delivery/registry'
 import type { CarrierStatus } from '@/lib/tracking-shared'
 import { STAGE, mapPathaoStatus, mapPndStatus } from '@/lib/tracking-map'
 export { ACTIVE_STATES } from '@/lib/tracking-shared'
@@ -17,6 +17,8 @@ export interface FetchCarrierInput {
   trackingUrl: string | null
   internalStatus: string  // current OrderStatus enum value
   shippingProviderTrackingId?: string | null
+  /** The partner's id written by the delivery-partner layer; read before the old columns. */
+  carrierTrackingId?: string | null
   /** A seller's order (shopId set) answers its stored state and never calls the platform's courier. */
   shopId?: string | null
 }
@@ -60,18 +62,21 @@ export async function fetchCarrierStatus(orderId: string, input: FetchCarrierInp
   }
 
   try {
-    if (input.shippingProvider === 'PATHAO' && input.pathaoHash) {
+    // Pathao keeps its own read: the parcel answer also carries the rider, the ETA and the event
+    // log, which the partner layer's fetchStatus (a status string only) does not.
+    const pathaoHash = input.carrierTrackingId || input.pathaoHash
+    if (input.shippingProvider === 'PATHAO' && pathaoHash) {
       out.provider = 'PATHAO'
       out.label    = 'Pathao'
       // Detect mock by hash prefix; getParcel itself throws when called against the live API in mock mode
-      const isMockHash = input.pathaoHash.startsWith('mock-')
+      const isMockHash = pathaoHash.startsWith('mock-')
       out.isMock = isMockHash
       if (isMockHash) {
         // Synthesise a plausible status based on internal order status
         out.liveStatus  = humanForStage(out.mappedStage)
         out.events      = []
       } else {
-        const res = await getPathaoParcel(input.pathaoHash) as { data?: Record<string, unknown> } | null
+        const res = await getPathaoParcel(pathaoHash) as { data?: Record<string, unknown> } | null
         const data = res?.data ?? {}
         const raw = String(data.parcel_status ?? data.status ?? '')
         if (raw) {
@@ -95,15 +100,22 @@ export async function fetchCarrierStatus(orderId: string, input: FetchCarrierInp
           })
         }
       }
-    } else if (input.shippingProvider === 'PICKNDROP' && input.shippingProviderTrackingId) {
-      out.provider = 'PICKNDROP'
-      out.label    = 'Pick & Drop Nepal'
-      const data = await getPndOrderStatus(input.shippingProviderTrackingId) as Record<string, unknown> | null
-      if (data) {
-        const raw = String(data.status ?? data.current_status ?? '')
+    } else if (input.shippingProvider === 'PICKNDROP' || input.shippingProvider === 'HELLOSERVICE') {
+      // Through the partner layer: the house account (seller orders returned above).
+      const key = input.shippingProvider
+      const id = input.carrierTrackingId || (key === 'PICKNDROP' ? input.shippingProviderTrackingId : null)
+      const provider = getProvider(key)
+      if (id && provider) {
+        out.provider = key
+        out.label    = key === 'PICKNDROP' ? 'Pick & Drop Nepal' : 'Hello Service'
+        const raw = (await provider.fetchStatus([id], { shopId: null }))[id]
         if (raw) {
-          out.liveStatus  = raw
-          out.mappedStage = mapPndStatus(raw)
+          const mapped = provider.mapStatus(raw)
+          out.liveStatus  = key === 'PICKNDROP' ? raw : mapped.label
+          out.mappedStage = mapped.stage !== null
+            ? internalStatusToStage(mapped.stage)
+            // Pick & Drop's polled strings are not all in its webhook table: keep the old word match.
+            : key === 'PICKNDROP' ? mapPndStatus(raw) : out.mappedStage
         }
       }
     }

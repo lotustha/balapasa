@@ -1090,7 +1090,7 @@ function PndWebhookSection({ requireSigned, lastSigned, lastHeader, lastAt, savi
             </button>
           </div>
           <p className="text-[10px] text-slate-400 mt-1">
-            Paste the copied token into PnD&apos;s dashboard under Integration → Webhook Integration. Used to validate incoming webhook payloads (HMAC-SHA256).
+            Paste the copied token into PnD&apos;s dashboard under Integration → Webhook Integration. Used to validate incoming webhook payloads (an HMAC-SHA256 signature, or the secret itself in a header).
           </p>
         </div>
 
@@ -1104,7 +1104,7 @@ function PndWebhookSection({ requireSigned, lastSigned, lastHeader, lastAt, savi
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
             {lastAt
-              ? <>Last webhook: {lastSigned ? `signed with ${lastHeader ?? 'unknown header'}` : 'unsigned'}, {new Date(lastAt).toLocaleString('en-NP', { dateStyle: 'medium', timeStyle: 'short' })}</>
+              ? <>Last webhook: {lastSigned ? 'secret verified' : 'not verified'}, {new Date(lastAt).toLocaleString('en-NP', { dateStyle: 'medium', timeStyle: 'short' })}. Extra headers: {lastHeader || 'none'}</>
               : <>Last webhook: none received yet</>}
           </p>
         </div>

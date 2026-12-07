@@ -9,6 +9,9 @@
  *   GET    /_requests   every request so far: [{ method, path, body }] (headers, and with them the
  *                      platform's courier keys, are never kept)
  *   DELETE /_requests   forget them
+ *   POST   /_hsn-status { "<tracking id>": "<status>" }   Hello Service's bulk-status answers that
+ *                      status for that id from now on (a run walks a parcel through its statuses)
+ *   DELETE /_hsn-status back to the fixture's statuses
  *
  * It listens on 127.0.0.1 only. For now it answers what the house path calls: Pick & Drop's branch
  * list, rate, create, cancel and order details; Pathao's token, estimate, create, cancel and parcel;
@@ -75,6 +78,7 @@ const parse = text => {
 /** Starts the fake on 127.0.0.1. Resolves to { port, address, close }. */
 export function startFakeCourier({ port = 4599 } = {}) {
   const requests = []
+  const hsnStatus = {}   // tracking id -> the status bulk-status answers instead of the fixture's
   const server = createServer((req, res) => {
     const chunks = []
     req.on('data', c => chunks.push(c))
@@ -86,11 +90,24 @@ export function startFakeCourier({ port = 4599 } = {}) {
       const path = req.url ?? '/'
       if (path === '/_requests' && req.method === 'GET') return send(200, JSON.stringify(requests))
       if (path === '/_requests' && req.method === 'DELETE') { requests.length = 0; return send(200, '{"ok":true}') }
+      if (path === '/_hsn-status' && req.method === 'DELETE') { for (const k of Object.keys(hsnStatus)) delete hsnStatus[k]; return send(200, '{"ok":true}') }
+      if (path === '/_hsn-status' && req.method === 'POST') {
+        const set = parse(Buffer.concat(chunks).toString('utf8'))
+        const ok = set && typeof set === 'object' && !Array.isArray(set) && Object.values(set).every(v => typeof v === 'string' && v)
+        if (!ok) return send(400, JSON.stringify({ error: 'send { "<tracking id>": "<status>" }' }))
+        Object.assign(hsnStatus, set)
+        return send(200, '{"ok":true}')
+      }
       requests.push({ method: req.method, path, body: parse(Buffer.concat(chunks).toString('utf8')) })
       const name = fixtureFor(req.method, path, req.headers)
       if (!name) return send(404, JSON.stringify({ error: 'not in the fake courier' }))
       // Hello Service's label is an HTML page; its fixture keeps the page in "html".
       if (name === 'hsn-label') return send(200, JSON.parse(fixture(name)).html, 'text/html; charset=utf-8')
+      if (name === 'hsn-bulk-status' && Object.keys(hsnStatus).length) {
+        const answer = JSON.parse(fixture(name))
+        for (const p of answer.data.parcels) if (hsnStatus[p.tracking_id]) p.status = hsnStatus[p.tracking_id]
+        return send(200, JSON.stringify(answer))
+      }
       send(STATUS[name] ?? 200, fixture(name))
     })
   })

@@ -1,0 +1,1740 @@
+{
+  "kind": "helloservice",
+  "products": [
+    "s9h49ngopjp7mcd01vd8yf7q",
+    "uazxwldij1rlc7hxh4jqh9n5",
+    "b3ithhxkqiidhlnl383z07lu"
+  ],
+  "scenarios": [
+    {
+      "answer": {
+        "magicLinkToken": null,
+        "orderCode": "DZ-1517607883-<n>",
+        "orderId": "<order-1>",
+        "status": "success"
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [
+        {
+          "created_at": "<time>",
+          "id": "<id>",
+          "note": "Order <order-1-short>",
+          "product_id": "b3ithhxkqiidhlnl383z07lu",
+          "quantity": -1,
+          "reference_id": "<order-1>",
+          "stock_after": 917,
+          "type": "SALE"
+        }
+      ],
+      "keys": [
+        "magicLinkToken",
+        "orderCode",
+        "orderId",
+        "status"
+      ],
+      "mails": [
+        {
+          "event": "admin-new-order",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>New order #<order-1-short></title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Chartest buyer ordered Rs. 649</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:56px;height:56px;line-height:56px;background:#FEF3C7;border-radius:50%;font-size:26px;\">🛎️</div>\n      <h1 style=\"margin:14px 0 4px;font-size:22px;color:#0F172A;font-weight:800;\">New order received</h1>\n      <p style=\"margin:0;font-size:13px;color:#64748B;\">Action needed — review and confirm.</p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:8px;background:#F8FAFC;border-radius:14px;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 6px;font-size:11px;font-weight:800;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase;\">Order #<order-1-short></p>\n        <p style=\"margin:0 0 12px;font-size:22px;color:#16A34A;font-weight:800;\">Rs. 649</p>\n        <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Customer</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">Chartest buyer</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Phone</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">9800000005</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Email</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">chartest-buyer@example.invalid</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Items</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">1 item</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Payment</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">COD</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Shipping</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">Pick &amp; Drop</td></tr>\n        </table>\n      </td></tr>\n    </table>\n\n    <div style=\"text-align:center;margin-top:20px;\">\n      <a href=\"https://balapasa.com.np/admin/orders/<order-1>\" style=\"display:inline-block;padding:14px 28px;background:#0F172A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">Open in admin</a>\n    </div>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Premium electronics, gadgets &amp; beauty · Fast delivery</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "🛎️ New order #<order-1-short> · Rs. 649",
+          "to": [
+            "chartest-admin@example.invalid"
+          ]
+        },
+        {
+          "event": "order-confirmed",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Your Balapasa order #<order-1-short> is confirmed</title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Order #<order-1-short> — Rs. 649. We&#39;ll confirm shipping soon.</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DCFCE7;border-radius:50%;font-size:32px;color:#16A34A;\">✓</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Order confirmed!</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;\">Thank you, Chartest buyer. We&rsquo;ll let you know as soon as it ships.</p>\n      <p style=\"margin:12px 0 0;display:inline-block;padding:6px 14px;background:#F1F5F9;border-radius:999px;font-size:12px;font-weight:700;color:#475569;\">Order #<order-1-short></p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:8px;\">\n      \n    <tr>\n      <td style=\"padding:10px 0;border-bottom:1px solid #F1F5F9;\">\n        <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n          <tr>\n            <td width=\"56\" style=\"vertical-align:middle;padding-right:12px;\">\n              <img src=\"https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg\" width=\"48\" height=\"48\" alt=\"\" style=\"display:block;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;\" />\n            </td>\n            <td style=\"vertical-align:middle;\">\n              <p style=\"margin:0;font-size:14px;color:#0F172A;font-weight:600;\">3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag</p>\n              <p style=\"margin:2px 0 0;font-size:12px;color:#64748B;\">× 1</p>\n            </td>\n            <td align=\"right\" style=\"vertical-align:middle;\">\n              <p style=\"margin:0;font-size:14px;color:#0F172A;font-weight:700;\">Rs. 499</p>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  \n    </table>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:12px;\">\n      <tr>\n        <td style=\"padding:6px 0;font-size:14px;color:#64748B;\">Subtotal</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:14px;color:#0F172A;font-weight:600;\">Rs. 499</td>\n      </tr>\n      <tr>\n        <td style=\"padding:6px 0;font-size:14px;color:#64748B;\">Delivery</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:14px;color:#0F172A;font-weight:600;\">Rs. 150</td>\n      </tr>\n      \n      \n      <tr><td colspan=\"2\" style=\"border-top:1px solid #E2E8F0;padding-top:8px;\"></td></tr>\n      <tr>\n        <td style=\"padding:6px 0;font-size:16px;color:#0F172A;font-weight:800;\">Total</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:20px;color:#16A34A;font-weight:800;\">Rs. 649</td>\n      </tr>\n    </table>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:24px;background:#FAFBFF;border-radius:16px;border:1px solid #E2E8F0;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 4px;font-size:11px;font-weight:800;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase;\">Delivery to</p>\n        <p style=\"margin:0 0 8px;font-size:14px;color:#0F172A;font-weight:700;\">Chartest buyer · 9800000005</p>\n        <p style=\"margin:0 0 10px;font-size:13px;color:#475569;line-height:1.55;\">Chartest street 1</p>\n        <p style=\"margin:0;font-size:12px;color:#64748B;\"><strong style=\"color:#475569;\">Shipping:</strong> Pick &amp; Drop · <strong style=\"color:#475569;\">Payment:</strong> Cash on Delivery</p>\n      </td></tr>\n    </table>\n\n    \n\n    <div style=\"text-align:center;margin-top:28px;\">\n      <a href=\"https://balapasa.com.np/track-order?id=<order-1>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">Track this order</a>\n    </div>\n\n    <p style=\"margin:28px 0 0;font-size:12px;color:#94A3B8;text-align:center;\">\n      Questions? Reply to this email and we&rsquo;ll get back to you.\n    </p>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Your Balapasa order #<order-1-short> is confirmed",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        }
+      ],
+      "mustMail": [
+        "order-confirmed",
+        "admin-new-order"
+      ],
+      "name": "hsn 1: place an order for Hello Service",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": null,
+          "carrier_tracking_id": null,
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": null,
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Pick & Drop",
+          "shipping_provider": "PICKNDROP",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "PENDING",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 1,
+      "status": 201,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": -1,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "booking": {
+          "carrierCharge": 120,
+          "displayId": null,
+          "provider": "HELLOSERVICE",
+          "trackingId": "HSFAKE0001",
+          "trackingUrl": null
+        },
+        "ok": true,
+        "order": {
+          "address": "Chartest street 1",
+          "advanceMethod": null,
+          "advancePaid": null,
+          "autoDiscount": null,
+          "carrierCharge": 120,
+          "carrierTrackingId": "HSFAKE0001",
+          "checkoutId": null,
+          "city": "Kathmandu",
+          "codAmount": null,
+          "couponCode": null,
+          "couponDiscount": null,
+          "createdAt": "<time>",
+          "deliveryCharge": 150,
+          "deliveryDest": null,
+          "deliveryMode": "PAID",
+          "deliveryNote": null,
+          "email": "chartest-buyer@example.invalid",
+          "expressDelivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "orderId": "<order-1>",
+              "price": 499,
+              "productId": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variantId": null,
+              "variantTitle": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "orderCode": "DZ-1517607883-<n>",
+          "packageCount": null,
+          "packageNo": null,
+          "pathaoHash": null,
+          "pathaoOrderId": null,
+          "paymentMethod": "COD",
+          "paymentStatus": "UNPAID",
+          "phone": "9800000005",
+          "pndAttempts": 0,
+          "pndOrderId": null,
+          "quotedCharge": null,
+          "road": "Chartest road",
+          "shippingOption": "Hello Service — FAKE-KALANKI",
+          "shippingProvider": "HELLOSERVICE",
+          "shopId": null,
+          "source": "ONLINE",
+          "status": "CONFIRMED",
+          "storeCreditUsed": null,
+          "subtotal": 499,
+          "total": 649,
+          "trackingUrl": null,
+          "transactionId": null,
+          "updatedAt": "<time>",
+          "userId": "<customer-buyer>"
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "cash_collection": 649,
+            "city_id": 9001,
+            "customer_address": "12, Chartest road, Chartest street 1",
+            "customer_name": "Chartest buyer",
+            "customer_phone": "9800000005",
+            "external_order_id": "DZ-1517607883-<n>",
+            "parcel_type_id": 1,
+            "quantity": 1,
+            "service_type": 1,
+            "shop_id": 9100,
+            "weight": 1
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/store"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-1>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "booking",
+        "ok",
+        "order"
+      ],
+      "mails": [
+        {
+          "event": "delivery-dispatched",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Order DZ-1517607883-<n> dispatched</title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Your order DZ-1517607883-<n> has been dispatched</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DBEAFE;border-radius:50%;font-size:32px;color:#2563EB;\">📦</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Your order is on its way</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;line-height:1.55;\">\n        Chartest buyer, order <strong style=\"color:#0F172A;\">DZ-1517607883-<n></strong> has been handed off to\n        <strong style=\"color:#0F172A;\">Hello Service</strong>.\n      </p>\n      \n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#FAFBFF;border:1px solid #E2E8F0;border-radius:14px;margin-top:8px;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#94A3B8;font-weight:700;\">Courier</p>\n        <p style=\"margin:4px 0 0;font-size:18px;font-weight:800;color:#0F172A;\">Hello Service</p>\n        \n    <p style=\"margin:12px 0 0;font-size:12px;color:#94A3B8;\">Tracking ID</p>\n    <p style=\"margin:2px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:14px;font-weight:700;color:#0F172A;\">HSFAKE0001</p>\n      </td></tr>\n    </table>\n\n    <div style=\"text-align:center;margin-top:24px;\">\n      <a href=\"https://balapasa.com.np/track-order/DZ-1517607883-<n>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">\n        Track on our site\n      </a>\n    </div>\n\n    <p style=\"margin:18px 0 0;font-size:12px;color:#94A3B8;text-align:center;\">\n      We'll keep this page updated with live status — no need to check the courier's site.\n    </p>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Order DZ-1517607883-<n> is on its way",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        }
+      ],
+      "mustMail": [
+        "delivery-dispatched"
+      ],
+      "name": "hsn 2: POST assign-delivery, new format, Hello Service",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "CONFIRMED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "advanced": "SHIPPED",
+        "flagged": false,
+        "matched": true,
+        "ok": true,
+        "skipped": false,
+        "status": "picked_up"
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "tracking_ids": [
+              "HSFAKE0001"
+            ]
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/bulk-status"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-1>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "advanced",
+        "flagged",
+        "matched",
+        "ok",
+        "skipped",
+        "status"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 3: status webhook, bulk-status answers picked_up",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "SHIPPED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [
+        {
+          "comment": null,
+          "created_at": "<time>",
+          "epod_url": null,
+          "id": "<id>",
+          "mapped_status": "SHIPPED",
+          "order_id": "<order-1>",
+          "payload": {
+            "event": "parcel.status.updated",
+            "parcel": {
+              "merchant_order_id": "CHARTEST",
+              "status": "delivered",
+              "status_name": "delivered",
+              "tracking_id": "HSFAKE0001"
+            },
+            "timestamp": "<time>"
+          },
+          "raw_status": "picked_up",
+          "source": "HELLOSERVICE"
+        }
+      ],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "advanced": null,
+        "flagged": false,
+        "matched": true,
+        "ok": true,
+        "skipped": true,
+        "status": "picked_up"
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "tracking_ids": [
+              "HSFAKE0001"
+            ]
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/bulk-status"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-1>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "advanced",
+        "flagged",
+        "matched",
+        "ok",
+        "skipped",
+        "status"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 4: the same status again",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "SHIPPED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "carrier": {
+          "error": null,
+          "eta": null,
+          "events": [],
+          "fetchedAt": "<time>",
+          "isMock": false,
+          "label": "Hello Service",
+          "liveStatus": "picked up",
+          "mappedStage": 3,
+          "provider": "HELLOSERVICE",
+          "rider": null,
+          "trackingUrl": null
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "tracking_ids": [
+              "HSFAKE0001"
+            ]
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/bulk-status"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-1>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "carrier"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 4a: public tracking reads Hello Service",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "SHIPPED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "advanced": "DELIVERED",
+        "flagged": false,
+        "matched": true,
+        "ok": true,
+        "skipped": false,
+        "status": "delivered"
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "tracking_ids": [
+              "HSFAKE0001"
+            ]
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/bulk-status"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-1>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "advanced",
+        "flagged",
+        "matched",
+        "ok",
+        "skipped",
+        "status"
+      ],
+      "mails": [
+        {
+          "event": "payment-receipt",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Payment received — Rs. 649 for DZ-1517607883-<n></title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Payment received — Rs. 649 for DZ-1517607883-<n></div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DCFCE7;border-radius:50%;font-size:32px;color:#16A34A;\">✓</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Payment received</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;line-height:1.55;\">\n        Thanks Chartest buyer — we got your payment for order\n        <strong style=\"color:#0F172A;\">DZ-1517607883-<n></strong>.\n      </p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#FAFBFF;border:1px solid #E2E8F0;border-radius:14px;margin-top:8px;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#94A3B8;font-weight:700;\">Amount paid</p>\n        <p style=\"margin:0;font-size:28px;font-weight:800;color:#0F172A;\">Rs. 649</p>\n        <p style=\"margin:8px 0 0;font-size:13px;color:#64748B;\">\n          via <strong style=\"color:#475569;\">Cash on Delivery</strong>\n        </p>\n        \n      </td></tr>\n    </table>\n\n    <p style=\"margin:18px 0 0;font-size:13px;color:#475569;\">\n      <strong>What's next:</strong> 3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag — we're getting your order ready. You'll get another email when it's on its way.\n    </p>\n\n    <div style=\"text-align:center;margin-top:24px;\">\n      <a href=\"https://balapasa.com.np/track-order/DZ-1517607883-<n>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">\n        Track this order\n      </a>\n    </div>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Payment received — Rs. 649 for DZ-1517607883-<n>",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        },
+        {
+          "event": "shipment-update",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Order #<order-1-short> delivered — enjoy your purchase</title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Order #<order-1-short> — Your order has been delivered</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DCFCE7;border-radius:50%;font-size:32px;color:#16A34A;\">✓</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Your order has been delivered</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;line-height:1.55;\">\n        Chartest buyer, your order <strong style=\"color:#0F172A;\">#<order-1-short></strong> was delivered successfully. We hope you love it!\n      </p>\n      <p style=\"margin:8px 0 0;font-size:13px;color:#64748B;\">Shipped via <strong style=\"color:#475569;\">Hello Service — FAKE-KALANKI</strong></p>\n      <p style=\"margin:14px 0 0;display:inline-block;padding:6px 14px;background:#F1F5F9;border-radius:999px;font-size:12px;font-weight:700;color:#475569;\">Order #<order-1-short></p>\n    </div>\n\n    \n    <div style=\"text-align:center;margin-top:24px;\">\n      <a href=\"https://balapasa.com.np/track-order?id=<order-1>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">\n        Leave a review\n      </a>\n    </div>\n  \n\n    <p style=\"margin:24px 0 0;font-size:12px;color:#94A3B8;text-align:center;\">\n      Questions? Reply to this email and we&rsquo;ll get back to you.\n    </p>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Order #<order-1-short> delivered — enjoy your purchase",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        }
+      ],
+      "mustMail": [
+        "shipment-update",
+        "payment-receipt"
+      ],
+      "name": "hsn 5: status webhook, bulk-status answers delivered",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "PAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "DELIVERED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [
+        {
+          "comment": null,
+          "created_at": "<time>",
+          "epod_url": null,
+          "id": "<id>",
+          "mapped_status": "DELIVERED",
+          "order_id": "<order-1>",
+          "payload": {
+            "event": "parcel.status.updated",
+            "parcel": {
+              "merchant_order_id": "CHARTEST",
+              "status": "delivered",
+              "status_name": "delivered",
+              "tracking_id": "HSFAKE0001"
+            },
+            "timestamp": "<time>"
+          },
+          "raw_status": "delivered",
+          "source": "HELLOSERVICE"
+        }
+      ],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "logged": true,
+        "matched": true,
+        "ok": true
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-1>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "logged",
+        "matched",
+        "ok"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 6: a staff comment",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-1>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-1>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "PAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "DELIVERED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [
+        {
+          "comment": "Staff: Chartest comment",
+          "created_at": "<time>",
+          "epod_url": null,
+          "id": "<id>",
+          "mapped_status": null,
+          "order_id": "<order-1>",
+          "payload": {
+            "event": "parcel.comment.added",
+            "parcel": {
+              "comment": "Chartest comment",
+              "commented_by": "Staff",
+              "merchant_order_id": "CHARTEST",
+              "tracking_id": "HSFAKE0001"
+            },
+            "timestamp": "<time>"
+          },
+          "raw_status": "comment",
+          "source": "HELLOSERVICE"
+        }
+      ],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "magicLinkToken": null,
+        "orderCode": "DZ-1517607883-<n>",
+        "orderId": "<order-2>",
+        "status": "success"
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [
+        {
+          "created_at": "<time>",
+          "id": "<id>",
+          "note": "Order <order-2-short>",
+          "product_id": "b3ithhxkqiidhlnl383z07lu",
+          "quantity": -1,
+          "reference_id": "<order-2>",
+          "stock_after": 916,
+          "type": "SALE"
+        }
+      ],
+      "keys": [
+        "magicLinkToken",
+        "orderCode",
+        "orderId",
+        "status"
+      ],
+      "mails": [
+        {
+          "event": "admin-new-order",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>New order #<order-2-short></title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Chartest buyer ordered Rs. 649</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:56px;height:56px;line-height:56px;background:#FEF3C7;border-radius:50%;font-size:26px;\">🛎️</div>\n      <h1 style=\"margin:14px 0 4px;font-size:22px;color:#0F172A;font-weight:800;\">New order received</h1>\n      <p style=\"margin:0;font-size:13px;color:#64748B;\">Action needed — review and confirm.</p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:8px;background:#F8FAFC;border-radius:14px;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 6px;font-size:11px;font-weight:800;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase;\">Order #<order-2-short></p>\n        <p style=\"margin:0 0 12px;font-size:22px;color:#16A34A;font-weight:800;\">Rs. 649</p>\n        <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Customer</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">Chartest buyer</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Phone</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">9800000005</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Email</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">chartest-buyer@example.invalid</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Items</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">1 item</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Payment</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">COD</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Shipping</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">Pick &amp; Drop</td></tr>\n        </table>\n      </td></tr>\n    </table>\n\n    <div style=\"text-align:center;margin-top:20px;\">\n      <a href=\"https://balapasa.com.np/admin/orders/<order-2>\" style=\"display:inline-block;padding:14px 28px;background:#0F172A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">Open in admin</a>\n    </div>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Premium electronics, gadgets &amp; beauty · Fast delivery</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "🛎️ New order #<order-2-short> · Rs. 649",
+          "to": [
+            "chartest-admin@example.invalid"
+          ]
+        },
+        {
+          "event": "order-confirmed",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Your Balapasa order #<order-2-short> is confirmed</title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Order #<order-2-short> — Rs. 649. We&#39;ll confirm shipping soon.</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DCFCE7;border-radius:50%;font-size:32px;color:#16A34A;\">✓</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Order confirmed!</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;\">Thank you, Chartest buyer. We&rsquo;ll let you know as soon as it ships.</p>\n      <p style=\"margin:12px 0 0;display:inline-block;padding:6px 14px;background:#F1F5F9;border-radius:999px;font-size:12px;font-weight:700;color:#475569;\">Order #<order-2-short></p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:8px;\">\n      \n    <tr>\n      <td style=\"padding:10px 0;border-bottom:1px solid #F1F5F9;\">\n        <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n          <tr>\n            <td width=\"56\" style=\"vertical-align:middle;padding-right:12px;\">\n              <img src=\"https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg\" width=\"48\" height=\"48\" alt=\"\" style=\"display:block;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;\" />\n            </td>\n            <td style=\"vertical-align:middle;\">\n              <p style=\"margin:0;font-size:14px;color:#0F172A;font-weight:600;\">3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag</p>\n              <p style=\"margin:2px 0 0;font-size:12px;color:#64748B;\">× 1</p>\n            </td>\n            <td align=\"right\" style=\"vertical-align:middle;\">\n              <p style=\"margin:0;font-size:14px;color:#0F172A;font-weight:700;\">Rs. 499</p>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  \n    </table>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:12px;\">\n      <tr>\n        <td style=\"padding:6px 0;font-size:14px;color:#64748B;\">Subtotal</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:14px;color:#0F172A;font-weight:600;\">Rs. 499</td>\n      </tr>\n      <tr>\n        <td style=\"padding:6px 0;font-size:14px;color:#64748B;\">Delivery</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:14px;color:#0F172A;font-weight:600;\">Rs. 150</td>\n      </tr>\n      \n      \n      <tr><td colspan=\"2\" style=\"border-top:1px solid #E2E8F0;padding-top:8px;\"></td></tr>\n      <tr>\n        <td style=\"padding:6px 0;font-size:16px;color:#0F172A;font-weight:800;\">Total</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:20px;color:#16A34A;font-weight:800;\">Rs. 649</td>\n      </tr>\n    </table>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:24px;background:#FAFBFF;border-radius:16px;border:1px solid #E2E8F0;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 4px;font-size:11px;font-weight:800;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase;\">Delivery to</p>\n        <p style=\"margin:0 0 8px;font-size:14px;color:#0F172A;font-weight:700;\">Chartest buyer · 9800000005</p>\n        <p style=\"margin:0 0 10px;font-size:13px;color:#475569;line-height:1.55;\">Chartest street 1</p>\n        <p style=\"margin:0;font-size:12px;color:#64748B;\"><strong style=\"color:#475569;\">Shipping:</strong> Pick &amp; Drop · <strong style=\"color:#475569;\">Payment:</strong> Cash on Delivery</p>\n      </td></tr>\n    </table>\n\n    \n\n    <div style=\"text-align:center;margin-top:28px;\">\n      <a href=\"https://balapasa.com.np/track-order?id=<order-2>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">Track this order</a>\n    </div>\n\n    <p style=\"margin:28px 0 0;font-size:12px;color:#94A3B8;text-align:center;\">\n      Questions? Reply to this email and we&rsquo;ll get back to you.\n    </p>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Your Balapasa order #<order-2-short> is confirmed",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        }
+      ],
+      "mustMail": [
+        "order-confirmed",
+        "admin-new-order"
+      ],
+      "name": "hsn 7: place a second order for Hello Service",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": null,
+          "carrier_tracking_id": null,
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-2>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-2>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": null,
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Pick & Drop",
+          "shipping_provider": "PICKNDROP",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "PENDING",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 1,
+      "status": 201,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": -1,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "booking": {
+          "carrierCharge": 120,
+          "displayId": null,
+          "provider": "HELLOSERVICE",
+          "trackingId": "HSFAKE0001",
+          "trackingUrl": null
+        },
+        "ok": true,
+        "order": {
+          "address": "Chartest street 1",
+          "advanceMethod": null,
+          "advancePaid": null,
+          "autoDiscount": null,
+          "carrierCharge": 120,
+          "carrierTrackingId": "HSFAKE0001",
+          "checkoutId": null,
+          "city": "Kathmandu",
+          "codAmount": null,
+          "couponCode": null,
+          "couponDiscount": null,
+          "createdAt": "<time>",
+          "deliveryCharge": 150,
+          "deliveryDest": null,
+          "deliveryMode": "PAID",
+          "deliveryNote": null,
+          "email": "chartest-buyer@example.invalid",
+          "expressDelivery": false,
+          "house": "12",
+          "id": "<order-2>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "orderId": "<order-2>",
+              "price": 499,
+              "productId": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variantId": null,
+              "variantTitle": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "orderCode": "DZ-1517607883-<n>",
+          "packageCount": null,
+          "packageNo": null,
+          "pathaoHash": null,
+          "pathaoOrderId": null,
+          "paymentMethod": "COD",
+          "paymentStatus": "UNPAID",
+          "phone": "9800000005",
+          "pndAttempts": 0,
+          "pndOrderId": null,
+          "quotedCharge": null,
+          "road": "Chartest road",
+          "shippingOption": "Hello Service — FAKE-KALANKI",
+          "shippingProvider": "HELLOSERVICE",
+          "shopId": null,
+          "source": "ONLINE",
+          "status": "CONFIRMED",
+          "storeCreditUsed": null,
+          "subtotal": 499,
+          "total": 649,
+          "trackingUrl": null,
+          "transactionId": null,
+          "updatedAt": "<time>",
+          "userId": "<customer-buyer>"
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "cash_collection": 649,
+            "city_id": 9001,
+            "customer_address": "12, Chartest road, Chartest street 1",
+            "customer_name": "Chartest buyer",
+            "customer_phone": "9800000005",
+            "external_order_id": "DZ-1517607883-<n>",
+            "parcel_type_id": 1,
+            "quantity": 1,
+            "service_type": 1,
+            "shop_id": 9100,
+            "weight": 1
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/store"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-2>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "booking",
+        "ok",
+        "order"
+      ],
+      "mails": [
+        {
+          "event": "delivery-dispatched",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Order DZ-1517607883-<n> dispatched</title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Your order DZ-1517607883-<n> has been dispatched</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DBEAFE;border-radius:50%;font-size:32px;color:#2563EB;\">📦</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Your order is on its way</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;line-height:1.55;\">\n        Chartest buyer, order <strong style=\"color:#0F172A;\">DZ-1517607883-<n></strong> has been handed off to\n        <strong style=\"color:#0F172A;\">Hello Service</strong>.\n      </p>\n      \n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#FAFBFF;border:1px solid #E2E8F0;border-radius:14px;margin-top:8px;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#94A3B8;font-weight:700;\">Courier</p>\n        <p style=\"margin:4px 0 0;font-size:18px;font-weight:800;color:#0F172A;\">Hello Service</p>\n        \n    <p style=\"margin:12px 0 0;font-size:12px;color:#94A3B8;\">Tracking ID</p>\n    <p style=\"margin:2px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:14px;font-weight:700;color:#0F172A;\">HSFAKE0001</p>\n      </td></tr>\n    </table>\n\n    <div style=\"text-align:center;margin-top:24px;\">\n      <a href=\"https://balapasa.com.np/track-order/DZ-1517607883-<n>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">\n        Track on our site\n      </a>\n    </div>\n\n    <p style=\"margin:18px 0 0;font-size:12px;color:#94A3B8;text-align:center;\">\n      We'll keep this page updated with live status — no need to check the courier's site.\n    </p>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Order DZ-1517607883-<n> is on its way",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        }
+      ],
+      "mustMail": [
+        "delivery-dispatched"
+      ],
+      "name": "hsn 8: POST assign-delivery, new format, Hello Service, the second order",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-2>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-2>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "CONFIRMED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "advanced": null,
+        "flagged": true,
+        "matched": true,
+        "ok": true,
+        "skipped": false,
+        "status": "returned"
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "tracking_ids": [
+              "HSFAKE0001"
+            ]
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/bulk-status"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-2>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "advanced",
+        "flagged",
+        "matched",
+        "ok",
+        "skipped",
+        "status"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 9: status webhook, bulk-status answers returned",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-2>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-2>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "CONFIRMED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [
+        {
+          "comment": "Needs staff: Hello Service says \"returned\"",
+          "created_at": "<time>",
+          "epod_url": null,
+          "id": "<id>",
+          "mapped_status": null,
+          "order_id": "<order-2>",
+          "payload": {
+            "event": {
+              "event": "parcel.status.updated",
+              "parcel": {
+                "merchant_order_id": "CHARTEST",
+                "status": "returned",
+                "status_name": "returned",
+                "tracking_id": "HSFAKE0001"
+              },
+              "timestamp": "<time>"
+            },
+            "flagged": true
+          },
+          "raw_status": "returned",
+          "source": "HELLOSERVICE"
+        }
+      ],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "error": "Not found"
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-2>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "error"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 10: a secret that matches no account",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-2>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-2>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "CONFIRMED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 404,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "ok": true
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "ok"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 11: the setup test post",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "matched": false,
+        "ok": true
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [],
+      "keys": [
+        "matched",
+        "ok"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 12: an unknown tracking id",
+      "orders": [],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    },
+    {
+      "answer": {
+        "candidates": 1,
+        "due": 1,
+        "helloService": {
+          "asked": 1,
+          "changed": 1,
+          "errors": [],
+          "flagged": 0,
+          "logged": 1,
+          "noStatus": 0,
+          "unchanged": 0
+        },
+        "ok": true,
+        "pickndrop": {
+          "due": 0,
+          "polled": false
+        }
+      },
+      "couponUsed": 0,
+      "courier": [
+        {
+          "body": {
+            "tracking_ids": [
+              "HSFAKE0001"
+            ]
+          },
+          "method": "POST",
+          "path": "/api/service/v1/parcel/bulk-status"
+        }
+      ],
+      "dayRows": [
+        {
+          "buyer_key": "<customer-buyer>",
+          "counted": true,
+          "created_at": "<time>",
+          "day": "<time>",
+          "order_id": "<order-2>",
+          "shop_id": "okiop4nkuburvt9qxm6dth0d"
+        }
+      ],
+      "inventoryLogs": [],
+      "keys": [
+        "candidates",
+        "due",
+        "helloService",
+        "ok",
+        "pickndrop"
+      ],
+      "mails": [],
+      "mustMail": [],
+      "name": "hsn 13: the delivery-status cron",
+      "orders": [
+        {
+          "address": "Chartest street 1",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": 120,
+          "carrier_tracking_id": "HSFAKE0001",
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 150,
+          "delivery_dest": null,
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": "12",
+          "id": "<order-2>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-2>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 1,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": "[Delivery] Chartest Hello Service",
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": null,
+          "road": "Chartest road",
+          "shipping_option": "Hello Service — FAKE-KALANKI",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "SHIPPED",
+          "store_credit_used": null,
+          "subtotal": 499,
+          "total": 649,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 0,
+      "status": 200,
+      "statusLogs": [
+        {
+          "comment": null,
+          "created_at": "<time>",
+          "epod_url": null,
+          "id": "<id>",
+          "mapped_status": "SHIPPED",
+          "order_id": "<order-2>",
+          "payload": {
+            "source": "cron",
+            "status": "in-transit",
+            "tracking_id": "HSFAKE0001"
+          },
+          "raw_status": "in-transit",
+          "source": "HELLOSERVICE"
+        }
+      ],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": 0,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
+    }
+  ]
+}

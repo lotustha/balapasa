@@ -73,6 +73,7 @@ export async function GET(req: NextRequest) {
       trackingUrl:                order.trackingUrl ?? null,
       internalStatus:             order.status,
       shippingProviderTrackingId: order.pathaoOrderId ?? null,
+      carrierTrackingId:          order.carrierTrackingId ?? null,
     })
 
     return Response.json({ order, carrier })

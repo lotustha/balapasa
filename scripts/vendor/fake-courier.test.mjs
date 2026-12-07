@@ -56,6 +56,30 @@ test('Hello Service answers: 404 for no shop, HTML for a label', async () => {
   }
 })
 
+test('Hello Service bulk-status answers a status set through /_hsn-status until it is cleared', async () => {
+  const fake = await startFakeCourier({ port: 0 })
+  try {
+    const base = `http://127.0.0.1:${fake.port}`
+    const bulk = async () => {
+      const r = await fetch(`${base}/api/service/v1/parcel/bulk-status`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tracking_ids: ['HSFAKE0001', 'HSFAKE9999'] }) })
+      return Object.fromEntries((await r.json()).data.parcels.map(p => [p.tracking_id, p.status]))
+    }
+    assert.deepEqual(await bulk(), { HSFAKE0001: 'picked_up', HSFAKE9999: null })
+    assert.equal((await fetch(`${base}/_hsn-status`, { method: 'POST', body: JSON.stringify({ HSFAKE0001: 'delivered' }) })).status, 200)
+    assert.deepEqual(await bulk(), { HSFAKE0001: 'delivered', HSFAKE9999: null })
+    // Forgetting the requests keeps the status; only DELETE /_hsn-status clears it.
+    await fetch(`${base}/_requests`, { method: 'DELETE' })
+    assert.equal((await bulk()).HSFAKE0001, 'delivered')
+    assert.equal((await fetch(`${base}/_hsn-status`, { method: 'POST', body: '{"HSFAKE0001": 5}' })).status, 400)
+    assert.equal((await fetch(`${base}/_hsn-status`, { method: 'DELETE' })).status, 200)
+    assert.equal((await bulk()).HSFAKE0001, 'picked_up')
+    // The control calls are not courier requests.
+    assert.ok((await (await fetch(`${base}/_requests`)).json()).every(r => r.path === '/api/service/v1/parcel/bulk-status'))
+  } finally {
+    await fake.close()
+  }
+})
+
 test('anything else is not the fake\'s: the business address too, so a settings save writes nothing back', () => {
   assert.equal(fixtureFor('GET', '/api/method/logi360.api.business_address'), null)
   assert.equal(fixtureFor('DELETE', '/api/method/logi360.api.create_order'), null)

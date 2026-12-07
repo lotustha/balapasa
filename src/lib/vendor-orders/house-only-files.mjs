@@ -40,6 +40,9 @@ export const HOUSE = [
   'src/app/api/admin/danger/route.ts',
   // Helpers that act on the platform's orders: the filter, or an early return.
   'src/lib/pickndrop-webhook.ts',
+  'src/lib/delivery/apply-status.ts',
+  'src/app/api/webhooks/helloservice/[secret]/route.ts',
+  'src/app/api/cron/delivery-status/route.ts',
   'src/lib/loyalty.ts',
   'src/lib/referral.ts',
   'src/lib/notify-admin-status.ts',

@@ -8,7 +8,7 @@ export interface TrackingEvent {
 }
 
 export interface CarrierStatus {
-  provider:    'PATHAO' | 'PICKNDROP' | null
+  provider:    'PATHAO' | 'PICKNDROP' | 'HELLOSERVICE' | null
   label:       string | null
   liveStatus:  string | null
   mappedStage: number
