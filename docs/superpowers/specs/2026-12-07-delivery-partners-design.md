@@ -506,3 +506,8 @@ Webhook posts (no signature; setup sends a test post that must get a 2xx):
   phone, address, pin and email before a parcel is booked; the old values are kept in the
   order log; the customer's charge does not change (section 8). The vendor panel gets the
   same action in the vendor-selling work.
+- **Prefilled form:** signed-in customers get their details filled in; a signed
+  `?prefill=` link (made by the WhatsApp assistant project) fills mobile, name and address.
+- **Automatic account:** a guest who gives an email gets a passwordless account and a link
+  to set a password, without ticking anything. Accounts for customers with only a mobile
+  number, and password reset over WhatsApp, are a separate project (customer accounts).
