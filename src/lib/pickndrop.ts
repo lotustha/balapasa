@@ -6,7 +6,7 @@
 // via getPicknDropConfig() so admin saves take effect without a restart.
 
 import { getPicknDropConfig } from '@/lib/logistics-config'
-import { matchBranchForAddress, rankBranches, normPnd } from '@/lib/pndBranchMatch'
+import { matchBranchForAddress, rankBranches, normPnd, firstBranchForArea, addressAtoms } from '@/lib/pndBranchMatch'
 import {
   DEFAULT_PKG, pndRateCacheKey, livePndOption, fallbackPndOption, type PndServiceOption,
 } from '@/lib/pickndrop-rates'
@@ -55,14 +55,7 @@ export function invalidatePndBranchCache() { branchCache = null; branchCacheAt =
 // We match against the branch.name AND every entry in area[].
 export async function resolveBranchForArea(cityOrArea: string): Promise<PndBranch | null> {
   if (!cityOrArea) return null
-  const needle = norm(cityOrArea)
-  const branches = await getBranches()
-  for (const b of branches) {
-    if (b.status !== 'Active') continue
-    if (norm(b.branch_name) === needle || norm(b.name) === needle) return b
-    if (b.area.some(a => norm(a) === needle || norm(a).includes(needle) || needle.includes(norm(a)))) return b
-  }
-  return null
+  return firstBranchForArea(await getBranches(), cityOrArea)
 }
 
 function norm(s: string) { return s.toLowerCase().replace(/\s+/g, '') }
@@ -94,16 +87,9 @@ export async function resolveBranchForAddress(
   return { branch: null, score: m?.score ?? 0, candidates }
 }
 
-// Tokenise a free-text address string ("Sitapaila marga, Nagarjun, Kathmandu")
-// into matching atoms. Used when only the flattened Order.address is available
-// (the structured province/district/municipality atoms aren't persisted on the
-// Order row, only on the Address table).
-export function addressAtoms(address?: string | null, city?: string | null): string[] {
-  const out: string[] = []
-  if (address) for (const piece of address.split(/[,/]/)) { const p = piece.trim(); if (p) out.push(p) }
-  if (city && city.trim()) out.push(city.trim())
-  return out
-}
+// addressAtoms (tokenise a free-text address into matching atoms) lives in the
+// dependency-free pndBranchMatch.ts so pure code and tests can use it.
+export { addressAtoms }
 
 // Maps municipality names to the PnD branch/district name used as
 // `destination_branch` in the create_order API call. Valley municipalities map

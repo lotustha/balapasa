@@ -12,6 +12,35 @@ export function normPnd(s: string): string {
   return s.toLowerCase().replace(/\s+/g, '')
 }
 
+// The single-string lookup behind resolveBranchForArea() in pickndrop.ts:
+// in list order, the first Active branch whose branch_name or name equals the
+// city/area, or one of whose area[] entries equals, contains or is contained
+// in it. Unlike matchBranchForAddress there is no scoring, so list order wins.
+export function firstBranchForArea<T extends PndBranchLite & { name?: string; status?: string }>(
+  branches: T[],
+  cityOrArea: string,
+): T | null {
+  if (!cityOrArea) return null
+  const needle = normPnd(cityOrArea)
+  for (const b of branches) {
+    if (b.status !== 'Active') continue
+    if (normPnd(b.branch_name) === needle || (b.name !== undefined && normPnd(b.name) === needle)) return b
+    if (b.area.some(a => normPnd(a) === needle || normPnd(a).includes(needle) || needle.includes(normPnd(a)))) return b
+  }
+  return null
+}
+
+// Tokenise a free-text address string ("Sitapaila marga, Nagarjun, Kathmandu")
+// into matching atoms. Used when only the flattened Order.address is available
+// (the structured province/district/municipality atoms aren't persisted on the
+// Order row, only on the Address table).
+export function addressAtoms(address?: string | null, city?: string | null): string[] {
+  const out: string[] = []
+  if (address) for (const piece of address.split(/[,/]/)) { const p = piece.trim(); if (p) out.push(p) }
+  if (city && city.trim()) out.push(city.trim())
+  return out
+}
+
 // Returns the first branch whose name or any area[] entry matches the
 // supplied city/area. Loose match: bidirectional substring after normalising.
 export function matchBranchForArea<T extends PndBranchLite>(

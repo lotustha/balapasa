@@ -5,26 +5,16 @@
 import { getPicknDropConfig } from '@/lib/logistics-config'
 import { calculatePndRates, addressAtoms } from '@/lib/pickndrop'
 import { etaFromSeconds } from '../legacy-shapes'
+import { pndQuoteInputs } from './pnd-inputs'
 import type { DeliveryOption, DeliveryProvider, Destination, Parcel } from '../types'
 
 const LABEL = 'Pick & Drop'
 
-const clean = (s: unknown): string | undefined => (typeof s === 'string' && s.trim() ? s.trim() : undefined)
-
 async function quote(dest: Destination, parcel: Parcel): Promise<{ options: DeliveryOption[]; error?: string }> {
-  const p = dest.parts
-  const toCity = dest.district ?? dest.municipality ?? 'Kathmandu'
-  const destinationAtoms = p
-    ? [p.province, dest.district, dest.municipality, p.ward, p.street, p.tole, p.landmark]
-        .filter((s): s is string => typeof s === 'string' && !!s.trim())
-    : addressAtoms(dest.text)
+  const { toCity, ...where } = pndQuoteInputs(dest, addressAtoms)
 
   const { options, error } = await calculatePndRates('Kathmandu', toCity, {
-    destinationBranchOverride: clean(dest.pnd?.branch),
-    destinationAtoms,
-    // Per PnD spec: location = street/road, city_area = tole
-    location: clean(p?.street),
-    cityArea: clean(dest.pnd?.area) ?? clean(p?.tole),
+    ...where,
     weightKg: parcel.weightKg,
     lengthCm: parcel.lengthCm,
     widthCm:  parcel.widthCm,

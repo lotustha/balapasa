@@ -56,7 +56,14 @@ export async function POST(req: NextRequest) {
   const elig = expressEligibility(inValley)
 
   const value  = typeof subtotal === 'number' ? subtotal : Number(subtotal) || 0
-  const cart   = await cartPackage(items).catch(() => null)
+  // A failed product-size read falls back to the default parcel; say so in
+  // errors[] (short message; the detail goes to the server log).
+  let cartError: string | undefined
+  const cart = await cartPackage(items).catch((err: unknown) => {
+    console.warn('[shipping/coverage] cart size lookup failed; quoting the default parcel:', err)
+    cartError = 'Cart size: could not read product sizes; quoted with the default parcel'
+    return null
+  })
   const parcel = buildParcel({
     cart: cart?.pkg, given: { weightKg, lengthCm, widthCm, heightCm }, quantity: cart?.quantity,
     subtotal: value, codAmount: value,
@@ -75,7 +82,7 @@ export async function POST(req: NextRequest) {
   // ── 1. Partners (Pathao only when the district is in its service area) ──────
   const exclude: ProviderKey[] = pathaoCoversArea ? ['HELLOSERVICE'] : ['HELLOSERVICE', 'PATHAO']
   const quoted = await quoteAll(dest, parcel, { exclude })
-  const errors: string[] = quoted.errors
+  const errors: string[] = cartError ? [cartError, ...quoted.errors] : quoted.errors
 
   const options: CoverageOption[] = quoted.options.map(o => {
     const c = toCoverageOption(o)

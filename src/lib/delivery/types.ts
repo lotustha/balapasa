@@ -20,6 +20,12 @@ export interface Destination {
    * When absent, Pick & Drop matches on the pieces of `text`.
    */
   parts?: { province?: string; ward?: string; street?: string; tole?: string; landmark?: string }
+  /**
+   * Set by /api/shipping/estimate only: Pick & Drop finds the branch from the
+   * city (district) alone, by the single-string lookup, as that route always
+   * did. No address atoms are matched and no location/city_area is sent.
+   */
+  cityOnly?: boolean
 }
 
 export interface Parcel {

@@ -30,7 +30,9 @@ export async function POST(req: NextRequest) {
     lat: coords.lat, lng: coords.lng,
     district: typeof city === 'string' ? city : undefined,
     inValley: isKtmValley(city),
-    parts: {},   // no address fragments: Pick & Drop finds the branch from the city alone, as before
+    // Pick & Drop finds the branch from the city alone (single-string lookup,
+    // no address-atom matching), exactly as this route always did.
+    cityOnly: true,
   }
   const parcel = buildParcel({ subtotal: value, codAmount: isCodActive === false ? 0 : value })
 
