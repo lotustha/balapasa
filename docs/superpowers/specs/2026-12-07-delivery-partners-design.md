@@ -184,7 +184,8 @@ live answers differ from the PDF examples; the live ones win:
   (`KALANKI`, `BANESHWOR`, and so on); searching "lalitpur" or "bhaktapur" finds nothing and
   "kathmandu" finds only `KATHMANDU OUTSIDE`. `search` matches the name only, not
   `nearby_locations`. The full list is saved as the fixture
-  `scripts/vendor/fixtures/courier/hsn-cities.json`.
+  `scripts/delivery/hsn-cities.snapshot.json` (a real snapshot, kept out of the
+  invented-only fixtures folder).
 
 - **Client** `src/lib/helloservice.ts`, one function per call, 15 s timeout, throws
   `Error("HSN <call> <status>: <message>")`.
