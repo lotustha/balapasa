@@ -4,7 +4,6 @@ import { Bell, CheckCircle, Loader2, Minus, Package, Plus, Repeat, ShoppingCart,
 import { formatPrice } from '@/lib/utils'
 import { NOT_TAKING_TITLE, productHref } from '@/lib/catalog/shop-face'
 import NotTakingOrders from '@/components/shop/NotTakingOrders'
-import OrderOnWhatsApp from '@/components/product/OrderOnWhatsApp'
 import type { ClientProduct } from '@/app/(shop)/products/[slug]/types'
 import type { ProductDetail } from './useProductDetail'
 
@@ -192,7 +191,7 @@ export function RestockForm({ d }: { d: ProductDetail }) {
  * when sold out and the cash-on-delivery line.
  */
 export default function BuyBlock({ p, d }: { p: ClientProduct; d: ProductDetail }) {
-  const { notTaking, follow, setFollow, wished, setWished, variantStock, added, handleAdd, handleBuyNow, addToCartRef, cartName, effectivePrice, qty } = d
+  const { notTaking, follow, setFollow, wished, setWished, variantStock, added, handleAdd, handleBuyNow, addToCartRef } = d
   return notTaking ? (
                 /* ── The shop is not taking orders: follow it, or save this for later ── */
                 <NotTakingOrders
@@ -232,7 +231,6 @@ export default function BuyBlock({ p, d }: { p: ClientProduct; d: ProductDetail 
                       <Zap size={17} className="text-gold-bright" /> Buy Now
                     </button>
                   </div>
-                  <OrderOnWhatsApp name={cartName} price={effectivePrice} qty={qty} disabled={variantStock === 0} />
                   {variantStock === 0 && <RestockForm d={d} />}
                   <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-green-50 border border-green-100">
                     <div className="w-5 h-5 rounded-full bg-green-500 flex items-center justify-center shrink-0">

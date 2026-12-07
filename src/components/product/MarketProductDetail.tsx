@@ -24,7 +24,6 @@ import NotTakingOrders from '@/components/shop/NotTakingOrders'
 import { useProductDetail, colorHex, type ProductDetail } from '@/components/product/useProductDetail'
 import { VideoPlayer } from '@/components/product/Gallery'
 import { BundleContents, RestockForm, SubscriptionBlock } from '@/components/product/BuyBlock'
-import OrderOnWhatsApp from '@/components/product/OrderOnWhatsApp'
 import { formatPrice } from '@/lib/utils'
 import { DELIVERY_CITIES } from '@/lib/delivery-zone'
 import { getClaimedPercent } from '@/lib/sale-status'
@@ -463,10 +462,9 @@ export default function MarketProductDetail({
             )}
 
             {/* Kept from today, in this order under the buttons. */}
-            {buying && (
+            {buying && soldOut && (
               <div className="mk-pd-after">
-                <OrderOnWhatsApp name={d.cartName} price={d.effectivePrice} qty={d.qty} disabled={soldOut} />
-                {soldOut && <div id="mk-pd-restock"><RestockForm d={d} /></div>}
+                <div id="mk-pd-restock"><RestockForm d={d} /></div>
               </div>
             )}
             <div className="mk-pd-after"><BundleContents p={p} d={d} /></div>
