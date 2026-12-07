@@ -401,6 +401,21 @@ test('quote: an old-format order without a token is placed as before, with no qu
   assert.equal(o.total, o.subtotal + 150)
 })
 
+test('quote: over the free-delivery threshold the customer pays finalCharge 0 and the partner charge is kept as quoted_charge', () => {
+  const s = quoteStep('quote 11:')
+  assert.equal(s.status, 201)
+  const o = s.orders[0]
+  const p = s.option.token.payload
+  assert.equal(p.charge, 75)
+  assert.equal(p.finalCharge, 0)
+  assert.equal(s.option.freeReason, 'THRESHOLD')
+  assert.equal(o.delivery_charge, 0)
+  assert.equal(o.quoted_charge, 75)
+  assert.notEqual(o.quoted_charge, o.delivery_charge)
+  assert.equal(o.total, o.subtotal)
+  assert.equal(o.shipping_provider, 'HELLOSERVICE')
+})
+
 test('the quote record holds no credential and no real address', () => {
   // The order steps' mails and item images carry the store's own public URLs (as the delivery
   // record's do); everything else must point at the fake only.

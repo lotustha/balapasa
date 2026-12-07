@@ -819,6 +819,26 @@ async function quote() {
   await step('quote 10: an old-format order, no token', PLACED, () => call('POST', '/api/orders', { cookie: buyer.token, body: {
     ...order, city: 'Kathmandu', deliveryCharge: 150, shippingProvider: 'PICKNDROP', shippingOption: 'Pick & Drop',
   } }))
+
+  // A cart over the free-delivery threshold: the partner's charge and what the customer pays differ
+  // (charge 75, finalCharge 0), so the order shows which of the two went where.
+  const threshold = parseInt(await setting('FREE_DELIVERY_THRESHOLD') ?? '5000', 10) || 5000
+  const qty = Math.ceil(threshold / c.items[0].price)
+  await db.query('UPDATE products SET stock = $2 WHERE id = $1', [P3, qty + 10])
+  try {
+    const bigItems = [{ productId: P3, quantity: qty }]
+    const bigAnswer = await call('POST', '/api/shipping/quote', { body: { phone: '9800000005', name: buyer.name, items: bigItems, address } })
+    const free = (bigAnswer.json?.options ?? []).find(o => o.provider === 'HELLOSERVICE')
+    if (!free) throw new Error(`the quote offered no Hello Service option for the big cart: ${bigAnswer.status} ${bigAnswer.text.slice(0, 200)}`)
+    const big = await cart([{ id: P3, quantity: qty }])
+    await step('quote 11: an order with a valid token over the free-delivery threshold', PLACED, async () => ({
+      ...(await call('POST', '/api/orders', { cookie: buyer.token, body: { ...order, ...big, quoteToken: free.token } })),
+      extra: { option: { ...free, token: openToken(free.token) } },
+    }))
+  } finally {
+    const snap = state.products.find(p => p.id === P3)
+    await db.query('UPDATE products SET stock = $2 WHERE id = $1', [P3, snap.stock])
+  }
 }
 
 /** Turns both courier rows on or off through the settings route, which also empties the app's caches. */

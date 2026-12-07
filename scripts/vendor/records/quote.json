@@ -1190,6 +1190,184 @@
         "s9h49ngopjp7mcd01vd8yf7q": 0,
         "uazxwldij1rlc7hxh4jqh9n5": 0
       }
+    },
+    {
+      "answer": {
+        "magicLinkToken": null,
+        "orderCode": "DZ-1517607883-<n>",
+        "orderId": "<order-3>",
+        "status": "success"
+      },
+      "couponUsed": 0,
+      "courier": [],
+      "dayRows": [],
+      "inventoryLogs": [
+        {
+          "created_at": "<time>",
+          "id": "<id>",
+          "note": "Order <order-3-short>",
+          "product_id": "b3ithhxkqiidhlnl383z07lu",
+          "quantity": -11,
+          "reference_id": "<order-3>",
+          "stock_after": 10,
+          "type": "SALE"
+        }
+      ],
+      "keys": [
+        "magicLinkToken",
+        "orderCode",
+        "orderId",
+        "status"
+      ],
+      "mails": [
+        {
+          "event": "admin-new-order",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>New order #<order-3-short></title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Chartest buyer ordered Rs. 5,489</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:56px;height:56px;line-height:56px;background:#FEF3C7;border-radius:50%;font-size:26px;\">🛎️</div>\n      <h1 style=\"margin:14px 0 4px;font-size:22px;color:#0F172A;font-weight:800;\">New order received</h1>\n      <p style=\"margin:0;font-size:13px;color:#64748B;\">Action needed — review and confirm.</p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:8px;background:#F8FAFC;border-radius:14px;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 6px;font-size:11px;font-weight:800;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase;\">Order #<order-3-short></p>\n        <p style=\"margin:0 0 12px;font-size:22px;color:#16A34A;font-weight:800;\">Rs. 5,489</p>\n        <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Customer</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">Chartest buyer</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Phone</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">9800000005</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Email</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">chartest-buyer@example.invalid</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Items</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">1 item</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Payment</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">COD</td></tr>\n          <tr><td style=\"padding:3px 0;font-size:13px;color:#64748B;\">Shipping</td>\n              <td align=\"right\" style=\"padding:3px 0;font-size:13px;color:#0F172A;font-weight:600;\">Hello Service</td></tr>\n        </table>\n      </td></tr>\n    </table>\n\n    <div style=\"text-align:center;margin-top:20px;\">\n      <a href=\"https://balapasa.com.np/admin/orders/<order-3>\" style=\"display:inline-block;padding:14px 28px;background:#0F172A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">Open in admin</a>\n    </div>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Premium electronics, gadgets &amp; beauty · Fast delivery</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "🛎️ New order #<order-3-short> · Rs. 5,489",
+          "to": [
+            "chartest-admin@example.invalid"
+          ]
+        },
+        {
+          "event": "order-confirmed",
+          "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n<title>Your Balapasa order #<order-3-short> is confirmed</title>\n</head>\n<body style=\"margin:0;padding:0;background:#F4F6FF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;\">\n<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;color:transparent;\">Order #<order-3-short> — Rs. 5,489. We&#39;ll confirm shipping soon.</div>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#F4F6FF;padding:24px 0;\">\n  <tr>\n    <td align=\"center\">\n      <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"600\" style=\"max-width:600px;background:#FFFFFF;border-radius:24px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,0.06);\">\n        <tr>\n          <td style=\"padding:32px 32px 16px;text-align:left;\">\n            <a href=\"https://balapasa.com.np\" style=\"text-decoration:none;display:inline-block;\">\n              <img src=\"https://balapasa.com.np/uploads/images/1779301387385-gh3fxap3x2.png\" alt=\"Balapasa\" height=\"40\" style=\"height:40px;width:auto;max-width:200px;display:inline-block;vertical-align:middle;border:0;outline:none;\" />\n              <span style=\"vertical-align:middle;margin-left:10px;color:#16A34A;font-weight:800;font-size:20px;letter-spacing:-0.01em;\">Balapasa</span>\n            </a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:0 32px 24px;\">\n    <div style=\"text-align:center;padding:8px 0 16px;\">\n      <div style=\"display:inline-block;width:64px;height:64px;line-height:64px;background:#DCFCE7;border-radius:50%;font-size:32px;color:#16A34A;\">✓</div>\n      <h1 style=\"margin:16px 0 4px;font-size:24px;color:#0F172A;font-weight:800;\">Order confirmed!</h1>\n      <p style=\"margin:0;font-size:14px;color:#64748B;\">Thank you, Chartest buyer. We&rsquo;ll let you know as soon as it ships.</p>\n      <p style=\"margin:12px 0 0;display:inline-block;padding:6px 14px;background:#F1F5F9;border-radius:999px;font-size:12px;font-weight:700;color:#475569;\">Order #<order-3-short></p>\n    </div>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:8px;\">\n      \n    <tr>\n      <td style=\"padding:10px 0;border-bottom:1px solid #F1F5F9;\">\n        <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">\n          <tr>\n            <td width=\"56\" style=\"vertical-align:middle;padding-right:12px;\">\n              <img src=\"https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg\" width=\"48\" height=\"48\" alt=\"\" style=\"display:block;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;\" />\n            </td>\n            <td style=\"vertical-align:middle;\">\n              <p style=\"margin:0;font-size:14px;color:#0F172A;font-weight:600;\">3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag</p>\n              <p style=\"margin:2px 0 0;font-size:12px;color:#64748B;\">× 11</p>\n            </td>\n            <td align=\"right\" style=\"vertical-align:middle;\">\n              <p style=\"margin:0;font-size:14px;color:#0F172A;font-weight:700;\">Rs. 5,489</p>\n            </td>\n          </tr>\n        </table>\n      </td>\n    </tr>\n  \n    </table>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:12px;\">\n      <tr>\n        <td style=\"padding:6px 0;font-size:14px;color:#64748B;\">Subtotal</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:14px;color:#0F172A;font-weight:600;\">Rs. 5,489</td>\n      </tr>\n      <tr>\n        <td style=\"padding:6px 0;font-size:14px;color:#64748B;\">Delivery</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:14px;color:#0F172A;font-weight:600;\">FREE</td>\n      </tr>\n      \n      \n      <tr><td colspan=\"2\" style=\"border-top:1px solid #E2E8F0;padding-top:8px;\"></td></tr>\n      <tr>\n        <td style=\"padding:6px 0;font-size:16px;color:#0F172A;font-weight:800;\">Total</td>\n        <td align=\"right\" style=\"padding:6px 0;font-size:20px;color:#16A34A;font-weight:800;\">Rs. 5,489</td>\n      </tr>\n    </table>\n\n    <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"margin-top:24px;background:#FAFBFF;border-radius:16px;border:1px solid #E2E8F0;\">\n      <tr><td style=\"padding:18px 20px;\">\n        <p style=\"margin:0 0 4px;font-size:11px;font-weight:800;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase;\">Delivery to</p>\n        <p style=\"margin:0 0 8px;font-size:14px;color:#0F172A;font-weight:700;\">Chartest buyer · 9800000005</p>\n        <p style=\"margin:0 0 10px;font-size:13px;color:#475569;line-height:1.55;\">Fake Kalanki, Kathmandu</p>\n        <p style=\"margin:0;font-size:12px;color:#64748B;\"><strong style=\"color:#475569;\">Shipping:</strong> Hello Service · <strong style=\"color:#475569;\">Payment:</strong> Cash on Delivery</p>\n      </td></tr>\n    </table>\n\n    \n\n    <div style=\"text-align:center;margin-top:28px;\">\n      <a href=\"https://balapasa.com.np/track-order?id=<order-3>\" style=\"display:inline-block;padding:14px 28px;background:#16A34A;color:#FFFFFF;text-decoration:none;border-radius:14px;font-weight:700;font-size:14px;\">Track this order</a>\n    </div>\n\n    <p style=\"margin:28px 0 0;font-size:12px;color:#94A3B8;text-align:center;\">\n      Questions? Reply to this email and we&rsquo;ll get back to you.\n    </p>\n  </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 32px;background:#FAFBFF;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;line-height:1.6;\">\n            <p style=\"margin:0 0 6px;font-weight:700;color:#475569;\">Balapasa</p>\n            <p style=\"margin:0;\">Shop electronics, gadgets, skincare &amp; beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.</p>\n            <p style=\"margin:12px 0 0;\">\n              <a href=\"https://balapasa.com.np\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Visit store</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/account\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">My account</a>\n              &nbsp;·&nbsp;\n              <a href=\"https://balapasa.com.np/contact\" style=\"color:#16A34A;text-decoration:none;font-weight:600;\">Contact</a>\n            </p>\n          </td>\n        </tr>\n      </table>\n      <p style=\"margin:16px 0 0;font-size:11px;color:#94A3B8;max-width:600px;text-align:center;\">\n        You received this email because you placed an order at Balapasa. If this wasn&rsquo;t you, ignore this message.\n      </p>\n    </td>\n  </tr>\n</table>\n</body>\n</html>",
+          "subject": "Your Balapasa order #<order-3-short> is confirmed",
+          "to": [
+            "chartest-buyer@example.invalid"
+          ]
+        }
+      ],
+      "mustMail": [
+        "order-confirmed",
+        "admin-new-order"
+      ],
+      "name": "quote 11: an order with a valid token over the free-delivery threshold",
+      "option": {
+        "charge": 75,
+        "estimated": false,
+        "eta": "2-4 days",
+        "finalCharge": 0,
+        "free": true,
+        "freeReason": "THRESHOLD",
+        "id": "<id>",
+        "meta": {
+          "cityId": 9001
+        },
+        "name": "Hello Service",
+        "provider": "HELLOSERVICE",
+        "providerLabel": "Hello Service",
+        "token": {
+          "payload": {
+            "charge": 75,
+            "dest": {
+              "district": "Kathmandu",
+              "hsn": {
+                "cityId": 9001,
+                "cityName": "FAKE-KALANKI"
+              },
+              "inValley": true,
+              "municipality": "Kathmandu",
+              "pnd": {
+                "branch": "FAKE VALLEY HUB"
+              },
+              "text": "Fake Kalanki, Kathmandu"
+            },
+            "finalCharge": 0,
+            "itemsHash": "UZHgl5nnSOVsWsdI70wTSUQbbs2fbEzbrXBsMlhSoTM",
+            "name": "Hello Service",
+            "optionId": "HELLOSERVICE:door",
+            "provider": "HELLOSERVICE"
+          },
+          "signed": true
+        }
+      },
+      "orders": [
+        {
+          "address": "Fake Kalanki, Kathmandu",
+          "advance_method": null,
+          "advance_paid": null,
+          "auto_discount": null,
+          "carrier_charge": null,
+          "carrier_polled_at": null,
+          "carrier_tracking_id": null,
+          "checkout_id": null,
+          "city": "Kathmandu",
+          "cod_amount": null,
+          "coupon_code": null,
+          "coupon_discount": null,
+          "created_at": "<time>",
+          "delivery_charge": 0,
+          "delivery_dest": {
+            "district": "Kathmandu",
+            "hsn": {
+              "cityId": 9001,
+              "cityName": "FAKE-KALANKI"
+            },
+            "inValley": true,
+            "municipality": "Kathmandu",
+            "pnd": {
+              "branch": "FAKE VALLEY HUB"
+            },
+            "text": "Fake Kalanki, Kathmandu"
+          },
+          "delivery_mode": "PAID",
+          "delivery_note": null,
+          "email": "chartest-buyer@example.invalid",
+          "express_delivery": false,
+          "house": null,
+          "hsn_attempts": 0,
+          "id": "<order-3>",
+          "items": [
+            {
+              "id": "<id>",
+              "image": "https://static-01.daraz.com.np/p/4712cac3a574cdb138004d576db1d3b4.jpg",
+              "name": "3 Pcs Portable Travel Shoe Bag , Waterproof Shoe Bag For Gym ,Travel , Space-saving Dust-proof Storage Bag With Rope Non-woven Shoe Bag",
+              "order_id": "<order-3>",
+              "price": 499,
+              "product_id": "b3ithhxkqiidhlnl383z07lu",
+              "quantity": 11,
+              "variant_id": null,
+              "variant_title": null
+            }
+          ],
+          "lat": null,
+          "lng": null,
+          "name": "Chartest buyer",
+          "notes": null,
+          "order_code": "DZ-1517607883-<n>",
+          "package_count": null,
+          "package_no": null,
+          "pathao_hash": null,
+          "pathao_order_id": null,
+          "payment_method": "COD",
+          "payment_status": "UNPAID",
+          "phone": "9800000005",
+          "pnd_attempts": 0,
+          "pnd_order_id": null,
+          "quoted_charge": 75,
+          "road": null,
+          "shipping_option": "Hello Service",
+          "shipping_provider": "HELLOSERVICE",
+          "shop_id": null,
+          "source": "ONLINE",
+          "status": "PENDING",
+          "store_credit_used": null,
+          "subtotal": 5489,
+          "total": 5489,
+          "tracking_url": null,
+          "transaction_id": null,
+          "updated_at": "<time>",
+          "user_id": "<customer-buyer>"
+        }
+      ],
+      "ordersCreated": 1,
+      "status": 201,
+      "statusLogs": [],
+      "stock": {
+        "b3ithhxkqiidhlnl383z07lu": -11,
+        "s9h49ngopjp7mcd01vd8yf7q": 0,
+        "uazxwldij1rlc7hxh4jqh9n5": 0
+      }
     }
   ]
 }
