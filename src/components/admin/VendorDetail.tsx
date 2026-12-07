@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
+import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
@@ -60,6 +61,20 @@ function SellingControls({ shop, busy, patch }: { shop: Shop; busy: string | nul
     </div>
   )
 }
+/** The shop's own courier accounts, opened on demand so the page does not load them for every shop. */
+function CourierAccounts({ shopId }: { shopId: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="text-sm font-bold text-slate-700 hover:text-slate-900 cursor-pointer">
+        {open ? 'Hide' : 'Show'} courier accounts
+      </button>
+      {open && <HelloServiceSettings shopId={shopId} />}
+    </div>
+  )
+}
+
 /** An active shop or seller ban as this admin page shows it. */
 interface BanView { banId: string; reason: string; note: string; vendorNote: string | null; createdAt: string; createdBy: string | null; vendorBanId: string | null }
 type LookReset = 'remove-logo' | 'remove-banner' | 'reset-look'
@@ -507,6 +522,7 @@ export default function VendorDetail({ id }: { id: string }) {
                             save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
                           <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
                           {!vendor.isPlatform && <SellingControls shop={s} busy={busy} patch={patch} />}
+                          {!vendor.isPlatform && s.status !== 'ARCHIVED' && <CourierAccounts shopId={s.id} />}
                         </>
                       )}
                       {!vendor.isPlatform && (

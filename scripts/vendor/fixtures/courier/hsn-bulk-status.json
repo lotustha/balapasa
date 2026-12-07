@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "message": "Parcel Status",
+  "data": {
+    "parcels": [
+      { "tracking_id": "HSFAKE0001", "status": "picked_up" },
+      { "tracking_id": "HSFAKE9999", "status": null, "message": "Parcel not found" }
+    ]
+  }
+}

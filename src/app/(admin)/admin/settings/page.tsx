@@ -22,6 +22,7 @@ import {
 } from '@/lib/site-settings-shared'
 import { CONTROL_KEY, CONTROL_DEFAULTS, parseControls } from '../../../../../scripts/daraz/controls.mjs'
 import GalleryPickerModal from '@/components/admin/GalleryPickerModal'
+import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -961,6 +962,9 @@ function DeliverySettingsPanel() {
           <div className="flex justify-end pt-2 border-t border-slate-50"><ProviderSaveBtn provider="PICKNDROP" /></div>
         </div>
       </div>
+
+      {/* Hello Service Nepal (house account) */}
+      <HelloServiceSettings />
     </div>
   )
 }

@@ -34,6 +34,8 @@ export interface BookingOrderRow {
   pndOrderId: string | null
   pathaoOrderId: string | null
   pathaoHash: string | null
+  /** The order's vendor shop (null on a house order). Optional so older callers still fit. */
+  shopId?: string | null
 }
 
 /**
@@ -198,6 +200,7 @@ export function toOrderForBooking(
   return {
     id:              o.id,
     orderCode:       o.orderCode ?? o.id,
+    shopId:          o.shopId ?? null,
     name:            o.name,
     phone:           o.phone,
     address:         o.address,

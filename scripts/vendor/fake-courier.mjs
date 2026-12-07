@@ -1,7 +1,8 @@
 /**
- * A stand-in for Pick & Drop and Pathao on this machine, so that nothing a test or a local run does
- * reaches a real courier. It answers from invented fixtures (scripts/vendor/fixtures/courier/) in
- * each courier's documented shape, with ids that start FAKE, and keeps every request it receives.
+ * A stand-in for Pick & Drop, Pathao and Hello Service on this machine, so that nothing a test or a
+ * local run does reaches a real courier. It answers from invented fixtures
+ * (scripts/vendor/fixtures/courier/) in each courier's documented shape, with ids that start FAKE,
+ * and keeps every request it receives.
  *
  *   node scripts/vendor/fake-courier.mjs [--port 4599]
  *
@@ -10,9 +11,12 @@
  *   DELETE /_requests   forget them
  *
  * It listens on 127.0.0.1 only. For now it answers what the house path calls: Pick & Drop's branch
- * list, rate, create, cancel and order details; Pathao's token, estimate, create, cancel and parcel.
- * Anything else answers 404 (Pick & Drop's business address too, so a logistics settings save that
- * looks it up writes nothing back). Run it only on a developer machine (local-only.mjs).
+ * list, rate, create, cancel and order details; Pathao's token, estimate, create, cancel and parcel;
+ * Hello Service's ten calls under /api/service/v1 (cities in two pages, FAKE-KALANKI 9001 then
+ * FAKE-POKHARA 9002; shops answers 404 "Contact Hello Service Support" when the request carries
+ * the header X-FAKE-NOSHOP: 1; the label is HTML). Anything else answers 404 (Pick & Drop's business
+ * address too, so a logistics settings save that looks it up writes nothing back). Run it only on a
+ * developer machine (local-only.mjs).
  */
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -31,13 +35,33 @@ const ROUTES = [
   ['POST', /^\/api\/v1\/ondemand\/parcels$/, 'pathao-create'],
   ['POST', /^\/api\/v1\/ondemand\/parcels\/[^/]+\/cancel$/, 'pathao-cancel'],
   ['GET', /^\/api\/v1\/ondemand\/parcels\/[^/]+$/, 'pathao-parcel'],
+  ['GET', /^\/api\/service\/v1\/parcel-types$/, 'hsn-parcel-types'],
+  ['GET', /^\/api\/service\/v1\/statuses$/, 'hsn-statuses'],
+  ['GET', /^\/api\/service\/v1\/cities$/, 'hsn-cities'],
+  ['GET', /^\/api\/service\/v1\/shops$/, 'hsn-shops'],
+  ['POST', /^\/api\/service\/v1\/parcel\/store$/, 'hsn-create'],
+  ['POST', /^\/api\/service\/v1\/parcel\/bulk-status$/, 'hsn-bulk-status'],
+  ['GET', /^\/api\/service\/v1\/parcel\/comments$/, 'hsn-comments'],
+  ['POST', /^\/api\/service\/v1\/parcel\/comment$/, 'hsn-empty'],
+  ['POST', /^\/api\/service\/v1\/parcel\/webhook\/setup$/, 'hsn-empty'],
+  ['GET', /^\/api\/service\/v1\/parcel\/get-label\/[^/]+$/, 'hsn-label'],
 ]
 
-/** The fixture that answers a request, or null when the fake does not know it. Pure. */
-export function fixtureFor(method, path) {
-  const pathname = String(path).split('?')[0]
+/** Fixtures that answer with another status than 200. */
+const STATUS = { 'hsn-noshop': 404 }
+
+/**
+ * The fixture that answers a request, or null when the fake does not know it. Pure. Headers
+ * (lower-case names, as node gives them) only pick a variant; they are never kept.
+ */
+export function fixtureFor(method, path, headers = {}) {
+  const [pathname, query = ''] = String(path).split('?')
   const hit = ROUTES.find(([m, re]) => m === method && re.test(pathname))
-  return hit ? hit[2] : null
+  if (!hit) return null
+  const name = hit[2]
+  if (name === 'hsn-cities') return Number(new URLSearchParams(query).get('page')) > 1 ? 'hsn-cities-2' : 'hsn-cities-1'
+  if (name === 'hsn-shops' && headers['x-fake-noshop'] === '1') return 'hsn-noshop'
+  return name
 }
 
 const FIXTURES = new URL('./fixtures/courier/', import.meta.url)
@@ -55,17 +79,19 @@ export function startFakeCourier({ port = 4599 } = {}) {
     const chunks = []
     req.on('data', c => chunks.push(c))
     req.on('end', () => {
-      const send = (status, body) => {
-        res.writeHead(status, { 'content-type': 'application/json' })
+      const send = (status, body, type = 'application/json') => {
+        res.writeHead(status, { 'content-type': type })
         res.end(body)
       }
       const path = req.url ?? '/'
       if (path === '/_requests' && req.method === 'GET') return send(200, JSON.stringify(requests))
       if (path === '/_requests' && req.method === 'DELETE') { requests.length = 0; return send(200, '{"ok":true}') }
       requests.push({ method: req.method, path, body: parse(Buffer.concat(chunks).toString('utf8')) })
-      const name = fixtureFor(req.method, path)
+      const name = fixtureFor(req.method, path, req.headers)
       if (!name) return send(404, JSON.stringify({ error: 'not in the fake courier' }))
-      send(200, fixture(name))
+      // Hello Service's label is an HTML page; its fixture keeps the page in "html".
+      if (name === 'hsn-label') return send(200, JSON.parse(fixture(name)).html, 'text/html; charset=utf-8')
+      send(STATUS[name] ?? 200, fixture(name))
     })
   })
   return new Promise((ok, fail) => {

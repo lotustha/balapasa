@@ -357,7 +357,8 @@ state = {
   logistics: (await q('SELECT row_to_json(l) AS r FROM logistics_settings l ORDER BY provider')).map(r => r.r),
 }
 for (const k of Object.keys(SETTINGS)) state.settings[k] = await setting(k)
-if (state.logistics.length !== 2) { console.error('refusing: expected the Pick & Drop and Pathao rows in logistics_settings'); state = null; await finish(2) }
+// A Hello Service row may be there too; it is captured, pointed at the fake and restored like the others.
+if (!['PATHAO', 'PICKNDROP'].every(p => state.logistics.some(r => r.provider === p))) { console.error('refusing: expected the Pick & Drop and Pathao rows in logistics_settings'); state = null; await finish(2) }
 await saveNote()
 
 // Quiet: the WhatsApp token set aside, the two mail settings at a test address.

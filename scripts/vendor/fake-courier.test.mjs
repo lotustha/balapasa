@@ -19,6 +19,43 @@ test('the fake answers what the house path calls, each from its fixture', () => 
   for (const [method, path, name] of cases) assert.equal(fixtureFor(method, path), name, `${method} ${path}`)
 })
 
+test('the fake answers the ten Hello Service calls', () => {
+  const cases = [
+    ['GET', '/api/service/v1/parcel-types', 'hsn-parcel-types'],
+    ['GET', '/api/service/v1/statuses', 'hsn-statuses'],
+    ['GET', '/api/service/v1/cities?per_page=100&page=1', 'hsn-cities-1'],
+    ['GET', '/api/service/v1/cities?page=2&per_page=100', 'hsn-cities-2'],
+    ['GET', '/api/service/v1/shops', 'hsn-shops'],
+    ['POST', '/api/service/v1/parcel/store', 'hsn-create'],
+    ['POST', '/api/service/v1/parcel/bulk-status', 'hsn-bulk-status'],
+    ['GET', '/api/service/v1/parcel/comments?tracking_id=HSFAKE0001', 'hsn-comments'],
+    ['POST', '/api/service/v1/parcel/comment', 'hsn-empty'],
+    ['POST', '/api/service/v1/parcel/webhook/setup', 'hsn-empty'],
+    ['GET', '/api/service/v1/parcel/get-label/HSFAKE0001', 'hsn-label'],
+  ]
+  for (const [method, path, name] of cases) assert.equal(fixtureFor(method, path), name, `${method} ${path}`)
+  // The shops call answers 404 when the request asks for the merchant without an API shop.
+  assert.equal(fixtureFor('GET', '/api/service/v1/shops', { 'x-fake-noshop': '1' }), 'hsn-noshop')
+  assert.equal(fixtureFor('GET', '/api/service/v1/cities?page=3'), 'hsn-cities-2')
+})
+
+test('Hello Service answers: 404 for no shop, HTML for a label', async () => {
+  const fake = await startFakeCourier({ port: 0 })
+  try {
+    const base = `http://127.0.0.1:${fake.port}`
+    const shops = await fetch(`${base}/api/service/v1/shops`, { headers: { 'X-FAKE-NOSHOP': '1', 'X-API-SECRET': 'FAKE-SECRET' } })
+    assert.equal(shops.status, 404)
+    assert.deepEqual(await shops.json(), { success: false, message: 'Contact Hello Service Support' })
+    const label = await fetch(`${base}/api/service/v1/parcel/get-label/HSFAKE0001`)
+    assert.equal(label.status, 200)
+    assert.match(label.headers.get('content-type'), /text\/html/)
+    assert.match(await label.text(), /HSFAKE0001/)
+    assert.doesNotMatch(JSON.stringify(await (await fetch(`${base}/_requests`)).json()), /SECRET/)
+  } finally {
+    await fake.close()
+  }
+})
+
 test('anything else is not the fake\'s: the business address too, so a settings save writes nothing back', () => {
   assert.equal(fixtureFor('GET', '/api/method/logi360.api.business_address'), null)
   assert.equal(fixtureFor('DELETE', '/api/method/logi360.api.create_order'), null)
@@ -28,7 +65,7 @@ test('anything else is not the fake\'s: the business address too, so a settings 
 test('every fixture is invented: its ids say FAKE and it names no real address or phone', () => {
   const dir = new URL('./fixtures/courier/', import.meta.url)
   const files = readdirSync(dir).filter(f => f.endsWith('.json'))
-  assert.equal(files.length, 10)
+  assert.equal(files.length, 21)
   for (const f of files) {
     const text = readFileSync(new URL(f, dir), 'utf8')
     JSON.parse(text)
@@ -36,9 +73,11 @@ test('every fixture is invented: its ids say FAKE and it names no real address o
     assert.doesNotMatch(text, /@/, f)
     for (const phone of text.match(/\b9[78]\d{8}\b/g) ?? []) assert.equal(phone, '9800000000', f)
   }
-  const ids = readFileSync(new URL('pnd-create.json', dir), 'utf8') + readFileSync(new URL('pathao-create.json', dir), 'utf8')
+  const ids = readFileSync(new URL('pnd-create.json', dir), 'utf8') + readFileSync(new URL('pathao-create.json', dir), 'utf8') +
+    readFileSync(new URL('hsn-create.json', dir), 'utf8')
   assert.match(ids, /FAKE-PND-0001/)
   assert.match(ids, /FAKE001/)
+  assert.match(ids, /HSFAKE0001/)
 })
 
 test('it listens on 127.0.0.1 only, keeps every request, and forgets them on DELETE', async () => {

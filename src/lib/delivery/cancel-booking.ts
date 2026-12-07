@@ -11,7 +11,7 @@ import { providers } from './registry'
 import { bookedWith, bookingTrackingId, type BookingOrderRow } from './booking-rules'
 
 export type CancelOrderRow = Pick<BookingOrderRow,
-  'id' | 'orderCode' | 'shippingProvider' | 'shippingOption' | 'carrierTrackingId' | 'pndOrderId' | 'pathaoOrderId' | 'pathaoHash'>
+  'id' | 'orderCode' | 'shippingProvider' | 'shippingOption' | 'carrierTrackingId' | 'pndOrderId' | 'pathaoOrderId' | 'pathaoHash' | 'shopId'>
 
 export async function cancelBookings(order: CancelOrderRow): Promise<{ warnings: string[]; manualSteps: string[] }> {
   const warnings: string[] = []
@@ -25,7 +25,7 @@ export async function cancelBookings(order: CancelOrderRow): Promise<{ warnings:
       continue
     }
     try {
-      const r = await p.cancel({ id: order.id, orderCode: order.orderCode ?? order.id, trackingId })
+      const r = await p.cancel({ id: order.id, orderCode: order.orderCode ?? order.id, trackingId, shopId: order.shopId ?? null })
       if (r.manualStep) manualSteps.push(r.manualStep)
     } catch (e) {
       // Same text as the old routes, e.g. "Pathao cancel: Error: Pathao cancel 404: ..."

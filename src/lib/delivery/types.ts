@@ -36,6 +36,8 @@ export interface Parcel {
   quantity: number
   codAmount: number
   subtotal: number
+  /** The vendor shop the parcel ships from (null or absent = a house order); picks the courier account. */
+  shopId?: string | null
 }
 
 export interface DeliveryOption {
@@ -54,6 +56,8 @@ export interface OrderForBooking {
   id: string
   /** The order code, or the id when the order has none. */
   orderCode: string
+  /** The order's vendor shop, null for a house order: picks the courier account. */
+  shopId: string | null
   name: string
   phone: string
   address: string
@@ -117,7 +121,8 @@ export interface DeliveryProvider {
   limits?(): Promise<ParcelLimits>
   quote(dest: Destination, parcel: Parcel): Promise<{ options: DeliveryOption[]; error?: string }>
   book(order: OrderForBooking, choice: BookingChoice): Promise<BookingResult>
-  cancel?(order: Pick<OrderForBooking, 'id' | 'orderCode' | 'trackingId'>): Promise<{ ok: boolean; manualStep?: string }>
-  fetchStatus(trackingIds: string[]): Promise<Record<string, string | null>>
+  cancel?(order: Pick<OrderForBooking, 'id' | 'orderCode' | 'trackingId'> & { shopId?: string | null }): Promise<{ ok: boolean; manualStep?: string }>
+  /** `ctx.shopId` picks the courier account (null or absent = the house account). */
+  fetchStatus(trackingIds: string[], ctx?: { shopId: string | null }): Promise<Record<string, string | null>>
   mapStatus(raw: string): { stage: MappedStatus | null; label: string; failed?: boolean }
 }

@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "message": "Parcel Types",
+  "data": [[
+    { "id": 1, "name": "FAKE Clothing" },
+    { "id": 10, "name": "FAKE Electronics" },
+    { "id": 18, "name": "FAKE Other Items" }
+  ]]
+}

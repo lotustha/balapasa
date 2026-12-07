@@ -138,6 +138,9 @@ test('the order handed to a partner: cash from the unchanged total, the saved de
   assert.equal(prepaid.codAmount, 0)
   assert.equal(prepaid.isCod, false)
   assert.equal(prepaid.orderCode, 'ord-FAKE-1')
+  // The shop picks the courier account: null for a house order (and for a row without the column).
+  assert.equal(o.shopId, null)
+  assert.equal(toOrderForBooking(row({ shopId: 'shop_FAKE_1' }), { key: 'HELLOSERVICE', description: '', quantity: 1, pkg }).shopId, 'shop_FAKE_1')
 })
 
 test('a change to the customer charge needs a number of 0 or more and a reason', () => {

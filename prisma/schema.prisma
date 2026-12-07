@@ -537,6 +537,26 @@ model HsnCity {
   @@map("hsn_cities")
 }
 
+// A vendor shop's own courier merchant account (Hello Service first). House orders keep
+// using the LogisticsSettings row; a vendor shop never ships on the house account.
+// extra holds the provider's own settings (Hello Service: shopId, parcelTypeId, serviceType).
+model ShopCourierAccount {
+  id            String   @id @default(cuid())
+  shopId        String   @map("shop_id")
+  provider      String // 'HELLOSERVICE' | 'PICKNDROP'
+  apiKey        String   @default("") @map("api_key")
+  apiSecret     String   @default("") @map("api_secret") @db.Text
+  baseUrl       String?  @map("base_url")
+  extra         Json?
+  isActive      Boolean  @default(false) @map("is_active")
+  webhookSecret String?  @map("webhook_secret") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([shopId, provider])
+  @@map("shop_courier_accounts")
+}
+
 // Returns / RMA workflow for delivered orders. One ReturnRequest per
 // physical-return action; many ReturnRequestItems for the line items the
 // customer wants to send back.

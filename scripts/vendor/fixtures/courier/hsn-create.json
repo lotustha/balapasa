@@ -1,0 +1,5 @@
+{
+  "success": true,
+  "message": "Parcel Created Successfully",
+  "data": { "parcel": { "tracking_id": "HSFAKE0001", "delivery_charge": 120, "status": "pending", "cash_collection": 1500 } }
+}

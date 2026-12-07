@@ -1,0 +1,10 @@
+{
+  "success": true,
+  "message": "Statuses",
+  "data": [[
+    { "id": 1, "name": "Pending", "slug": "pending" },
+    { "id": 2, "name": "Picked Up", "slug": "picked_up" },
+    { "id": 3, "name": "Delivered", "slug": "delivered" },
+    { "id": 4, "name": "Returned", "slug": "returned" }
+  ]]
+}

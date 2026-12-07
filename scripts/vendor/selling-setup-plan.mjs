@@ -93,6 +93,8 @@ export const REQUIRED_SCHEMA = [
   { table: 'shop_bans' },
   { table: 'vendor_bans' },
   { table: 'blocked_identities' },
+  // A vendor shop's own courier account (delivery-partners plan, Task 6).
+  { table: 'shop_courier_accounts' },
 ]
 
 /**

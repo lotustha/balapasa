@@ -3,6 +3,7 @@
  * Admins can update all values from the admin dashboard without touching .env.
  */
 import { prisma } from './prisma'
+import { pickHsnAccount, type HelloServiceConfig } from './delivery/hsn-account'
 
 // Per-provider parcel ceilings used to warn on the product form and hide an
 // over-limit carrier on the order-assignment UI. Defaults reflect each
@@ -137,6 +138,38 @@ export async function getPicknDropConfig(): Promise<PicknDropConfig> {
 }
 
 export function invalidatePndCache() { _pndCache = null }
+
+// ── Hello Service ──────────────────────────────────────────────────────────────
+// Per shop: null = a house order (the LogisticsSettings row); a shop id = that vendor shop's
+// own active ShopCourierAccount, inactive without one (never the house account). Rates and
+// ETA text always come from the house row. The choice itself is pickHsnAccount (pure, tested).
+
+export type { HelloServiceConfig } from './delivery/hsn-account'
+
+const _hsnCache = new Map<string, { data: HelloServiceConfig; at: number }>()
+
+export async function getHelloServiceConfig(shopId: string | null): Promise<HelloServiceConfig> {
+  const key = shopId ?? 'house'
+  const hit = _hsnCache.get(key)
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.data
+
+  const house = await getRow('HELLOSERVICE')
+  let shopAccount: Awaited<ReturnType<typeof prisma.shopCourierAccount.findUnique>> = null
+  if (shopId !== null) {
+    try {
+      shopAccount = await prisma.shopCourierAccount.findUnique({ where: { shopId_provider: { shopId, provider: 'HELLOSERVICE' } } })
+    } catch {
+      shopAccount = null  // DB unavailable: no account, so inactive
+    }
+  }
+
+  const cfg = pickHsnAccount(house, shopAccount, shopId)
+  _hsnCache.set(key, { data: cfg, at: Date.now() })
+  return cfg
+}
+
+/** Call after saving Hello Service settings (any account: rates are shared). */
+export function invalidateHsnCache() { _hsnCache.clear() }
 
 // ── Seed defaults (called once on first admin settings page load) ──────────────
 
