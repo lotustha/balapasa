@@ -13,7 +13,8 @@ const JWT = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g
 const ISO_TIME = /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?/g
 // Columns whose value is a time or a fresh id on every run.
 const TIME_KEY = /(?:At|_at|Time|_time|^at|^time|^date|^day|expires|^iat|^exp)$/
-const SECRET_KEY = /^(?:signature|token|access_token|pidx|transaction_uuid_signature|sid)$/
+// Also the credentials the app sends a courier (the fake keeps request bodies): never written to a record.
+const SECRET_KEY = /^(?:signature|token|access_token|pidx|transaction_uuid_signature|sid|client_id|client_secret|username|password|api_key|api_secret|apikey|apisecret|secret)$/i
 
 function placeholder(label) {
   return label.includes('<') ? label : `<${label}>`

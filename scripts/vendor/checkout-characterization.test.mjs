@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { compareRecords, missingMails, normalize } from './checkout-characterization-rules.mjs'
 
 const ORDER = 'k7x2m9q4w8e5r1t6y3u0i2op'
@@ -142,4 +143,66 @@ test('a scenario missing from the after run is reported', () => {
   const after = raw()
   after.scenarios = []
   assert.ok(compareRecords(raw(), after).some(d => /guest-cod-one/.test(d) && /missing/.test(d)))
+})
+
+test('the credentials the app sends a courier never reach a record', () => {
+  const body = { client_id: 'dev_client', client_secret: 'very-secret-value', username: 'u@example.invalid', password: 'pw-value', api_key: 'k-value', api_secret: 's-value' }
+  const n = normalize(raw({ courier: [{ method: 'POST', path: '/api/v1/auth/generate-access-token', body }] }))
+  const text = JSON.stringify(n)
+  for (const v of Object.values(body)) assert.ok(!text.includes(v), `${v} was recorded`)
+  assert.deepEqual(n.scenarios[0].courier[0].body, Object.fromEntries(Object.keys(body).map(k => [k, '<secret>'])))
+})
+
+// The "before" for the delivery-partner work: recorded on the untouched code against the fake courier
+// (node scripts/vendor/checkout-characterization.mjs --delivery ...). Tasks 3 and 4 compare against it.
+const BEFORE = JSON.parse(readFileSync(new URL('./records/delivery-before.json', import.meta.url), 'utf8'))
+const scenario = prefix => {
+  const s = BEFORE.scenarios.find(x => x.name.startsWith(prefix))
+  assert.ok(s, `no scenario starts with "${prefix}"`)
+  return s
+}
+
+test('the delivery record pins coverage for a valley, an outside-valley and an uncovered address, and estimate', () => {
+  const ids = s => s.answer.options.map(o => `${o.provider}:${o.charge}`)
+  assert.deepEqual(ids(scenario('delivery 1:')), ['PICKNDROP:135', 'PATHAO:160', 'PATHAO:210'])
+  assert.deepEqual(ids(scenario('delivery 2:')), ['PICKNDROP:135'])
+  // A remote district still gets Pick & Drop's own fallback rate, and no courier call is made for it.
+  assert.deepEqual(ids(scenario('delivery 3:')), ['PICKNDROP:250'])
+  assert.deepEqual(scenario('delivery 3:').courier, [])
+  assert.deepEqual(ids(scenario('delivery 6:')), ['STORE_PICKUP:50'])
+  assert.deepEqual(ids(scenario('delivery 7:')), ['STORE_PICKUP:50'])
+  for (const n of [1, 2, 3, 6, 7]) assert.deepEqual(scenario(`delivery ${n}:`).keys, ['errors', 'options'])
+  for (const n of [4, 5]) {
+    const s = scenario(`delivery ${n}:`)
+    assert.deepEqual(s.keys, ['options'])
+    assert.ok(s.answer.options.every(o => o.provider === 'PATHAO' || o.provider === 'PICKNDROP'))
+  }
+})
+
+test('the delivery record pins assign-delivery and cancel-delivery for Pick & Drop and Pathao', () => {
+  for (const n of [9, 10, 11, 13, 14, 15]) assert.equal(scenario(`delivery ${n}:`).status, 200)
+  assert.equal(scenario('delivery 9:').answer.provider, 'PICKNDROP')
+  assert.ok(Array.isArray(scenario('delivery 13:').answer.data.service_options))
+  for (const n of [10, 14]) {
+    const s = scenario(`delivery ${n}:`)
+    assert.equal(s.answer.ok, true)
+    assert.equal(s.orders[0].status, 'CONFIRMED')
+    assert.deepEqual(s.mails.map(m => m.event), ['delivery-dispatched'])
+  }
+  assert.equal(scenario('delivery 10:').orders[0].shipping_provider, 'PICKNDROP')
+  assert.ok(scenario('delivery 10:').courier.some(c => c.path.endsWith('create_order')))
+  assert.ok(scenario('delivery 14:').courier.some(c => c.path === '/api/v1/ondemand/parcels?lang=en'))
+  for (const n of [11, 15]) assert.equal(scenario(`delivery ${n}:`).answer.ok, true)
+  assert.ok(scenario('delivery 11:').courier.some(c => c.path.endsWith('cancel_order')))
+  assert.deepEqual(scenario('delivery 15:').courier.map(c => c.path), [
+    '/api/v1/auth/generate-access-token', '/api/v1/ondemand/parcels/fakehash0001/cancel', '/api/method/logi360.api.cancel_order',
+  ])
+})
+
+test('the delivery record holds no credential and no real address', () => {
+  const text = JSON.stringify(BEFORE)
+  assert.doesNotMatch(text, /dev_[0-9a-f]{12}/)
+  assert.match(text, /"client_secret":"<secret>"/)
+  assert.doesNotMatch(text, /http:\/\/(?!127\.0\.0\.1)/)
+  assert.deepEqual(compareRecords(BEFORE, BEFORE), [])
 })

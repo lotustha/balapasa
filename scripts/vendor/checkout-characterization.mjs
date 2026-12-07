@@ -4,10 +4,13 @@
  *
  *   node scripts/vendor/fake-courier.mjs                               (in another terminal)
  *   npx next dev --webpack                                              (in another terminal)
- *   node scripts/vendor/checkout-characterization.mjs --base http://localhost:3000 --out <file> [--like <before>] [--life] [--port 4599]
+ *   node scripts/vendor/checkout-characterization.mjs --base http://localhost:3000 --out <file> [--like <before>] [--life | --delivery] [--port 4599]
  *   node scripts/vendor/checkout-characterization.mjs --compare <before> <after>
  *
  * --out records the checkout scenarios (or, with --life, the life of a house order) to <file>.
+ * --delivery records the shipping routes (coverage for a valley, an outside-valley, a remote address
+ * and with no partner active; estimate) and assign-delivery (GET, POST) and cancel-delivery for
+ * Pick & Drop and for Pathao.
  * --like reuses the products of an earlier record, so two runs buy the same things.
  * --compare prints every difference and exits 1 when there is one ("info:" lines are not).
  *
@@ -63,11 +66,12 @@ const BASE = (arg('--base') ?? 'http://localhost:3000').replace(/\/+$/, '')
 const OUT = arg('--out')
 const LIKE = arg('--like')
 const LIFE = argv.includes('--life')
+const DELIVERY = argv.includes('--delivery')
 const PORT = Number(arg('--port') ?? 4599)
 const FAKE = `http://127.0.0.1:${PORT}`
 
 assertLocalOnly('the checkout characterization')
-if (!OUT) { console.error('usage: --base <url> --out <file> [--like <before>] [--life]'); process.exit(2) }
+if (!OUT) { console.error('usage: --base <url> --out <file> [--like <before>] [--life | --delivery]'); process.exit(2) }
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) { console.error('refusing: --base must be a local server'); process.exit(2) }
 const CAPTURE = (process.env.EMAIL_CAPTURE_DIR ?? '').trim()
 if (!CAPTURE || !existsSync(CAPTURE) || !statSync(CAPTURE).isDirectory()) {
@@ -232,7 +236,7 @@ const fakeRequests = async () => (await (await fetch(`${FAKE}/_requests`)).json(
 const clearFake = () => fetch(`${FAKE}/_requests`, { method: 'DELETE' })
 
 // ── The record ──────────────────────────────────────────────────────────────
-const record = { kind: LIFE ? 'life' : 'checkout', products: null, known: {}, scenarios: [] }
+const record = { kind: DELIVERY ? 'delivery' : LIFE ? 'life' : 'checkout', products: null, known: {}, scenarios: [] }
 const know = (value, label) => { if (value && !(value in record.known)) record.known[value] = label }
 let orderCount = 0
 const knowOrder = row => {
@@ -394,6 +398,12 @@ await db.query(`INSERT INTO store_credit_transactions (id, credit_id, amount, ba
 const warm = async (method, path, opts) => { await call(method, path, opts).catch(() => {}) }
 await warm('POST', '/api/orders', { body: {} })
 await warm('POST', '/api/shipping/coverage', { body: { district: 'Kathmandu' } })
+if (DELIVERY) {
+  await warm('POST', '/api/shipping/estimate', { body: { address: 'x', city: 'Kathmandu', subtotal: 100, isCodActive: true } })
+  await warm('GET', '/api/admin/orders/chartest-none/assign-delivery?provider=PATHAO', { cookie: adminToken })
+  await warm('POST', '/api/admin/orders/chartest-none/assign-delivery', { cookie: adminToken, body: { type: 'PATHAO' } })
+  await warm('POST', '/api/admin/orders/chartest-none/cancel-delivery', { cookie: adminToken, body: {} })
+}
 if (LIFE) {
   await warm('GET', '/api/admin/orders/chartest-none', { cookie: adminToken })
   await warm('GET', '/api/admin/orders/chartest-none/assign-delivery?provider=PICKNDROP', { cookie: adminToken })
@@ -401,6 +411,12 @@ if (LIFE) {
   await warm('POST', '/api/account/orders/chartest-none/cancel', { cookie: buyer.token, body: {} })
   await warm('POST', '/api/webhooks/pickndrop', { body: {} })
   await warm('GET', '/api/payment/verify')
+}
+if (DELIVERY) {
+  // The warm-up requests filled the app's rate and token caches: empty them, so that every step
+  // starts from the same place and a record does not depend on what was asked before it.
+  await db.query('DELETE FROM pathao_tokens WHERE NOT (id = ANY($1::text[]))', [state.tokens])
+  await bustCourierCaches()
 }
 await clearFake()
 
@@ -540,10 +556,76 @@ async function life() {
   await step('life 5: payment callback, an id that is not an order', [], () => call('GET', '/api/payment/verify?method=subscription&id=chartest-not-an-order'))
 }
 
+// ── Delivery: what the shipping routes and the courier routes answer today ───
+async function delivery() {
+  // Coverage and estimate: the whole JSON answer is recorded. The charges come from the code and the
+  // fake courier, so they are the same every run.
+  const coverage = (name, body) => step(name, [], () => call('POST', '/api/shipping/coverage', { body }))
+  await coverage('delivery 1: coverage, a valley address', { ...ADDRESS, subtotal: 600 })
+  await coverage('delivery 2: coverage, an address outside the valley', {
+    province: 'Gandaki', district: 'Kaski', municipality: 'Pokhara', ward: '5', street: 'Chartest lake road', tole: 'Lakeside', landmark: 'Near the test lake', subtotal: 600,
+  })
+  await coverage('delivery 3: coverage, a remote district', {
+    province: 'Karnali', district: 'Humla', municipality: 'Simkot', ward: '1', street: 'Chartest hill road', subtotal: 600,
+  })
+  await step('delivery 4: estimate, Kathmandu', [], () => call('POST', '/api/shipping/estimate', { body: { address: 'Chartest street 1', city: 'Kathmandu', subtotal: 600, isCodActive: true } }))
+  await step('delivery 5: estimate, Pokhara', [], () => call('POST', '/api/shipping/estimate', { body: { address: 'Chartest lake road', city: 'Pokhara', subtotal: 600, isCodActive: true } }))
+
+  // No partner active: both rows off through the settings route (which also empties the app's
+  // caches), then back on. The rows are put back from the note on any exit.
+  await setActive(false)
+  await coverage('delivery 6: coverage with no partner active, a valley address', { ...ADDRESS, subtotal: 600 })
+  await coverage('delivery 7: coverage with no partner active, a remote district', { province: 'Karnali', district: 'Humla', subtotal: 600 })
+  await setActive(true)
+
+  const c = await cart([{ id: P3, quantity: 1 }])
+  const body = {
+    ...c, ...ADDRESS, deliveryCharge: 150, paymentMethod: 'COD', shippingOption: 'Pick & Drop', shippingProvider: 'PICKNDROP',
+    name: buyer.name, phone: '9800000005', email: buyer.email,
+  }
+  const place = async label => (await step(label, PLACED, () => call('POST', '/api/orders', { cookie: buyer.token, body }))).created[0]
+  const adminOrder = path => `/api/admin/orders/${path}`
+
+  const pnd = await place('delivery 8: place an order for Pick & Drop')
+  let option = null
+  await step('delivery 9: GET assign-delivery, Pick & Drop', [], async () => {
+    const r = await call('GET', `${adminOrder(pnd)}/assign-delivery?provider=PICKNDROP&fresh=1`, { cookie: adminToken })
+    option = r.json?.options?.[0] ?? null
+    return r
+  }, { orders: [pnd] })
+  await step('delivery 10: POST assign-delivery, Pick & Drop', [], () => call('POST', `${adminOrder(pnd)}/assign-delivery`, { cookie: adminToken, body: {
+    type: 'PICKNDROP', deliveryCharge: option?.charge ?? 150, destinationBranch: option?.meta?.destinationBranch,
+  } }), { orders: [pnd], settleMs: 1500 })
+  await step('delivery 11: cancel-delivery, Pick & Drop', [], () => call('POST', `${adminOrder(pnd)}/cancel-delivery`, { cookie: adminToken, body: {} }), { orders: [pnd], settleMs: 1000 })
+
+  const pathao = await place('delivery 12: place an order for Pathao')
+  let estimate = null
+  await step('delivery 13: GET assign-delivery, Pathao', [], async () => {
+    const r = await call('GET', `${adminOrder(pathao)}/assign-delivery?provider=PATHAO`, { cookie: adminToken })
+    estimate = r.json?.data ?? null
+    return r
+  }, { orders: [pathao] })
+  await step('delivery 14: POST assign-delivery, Pathao', [], () => call('POST', `${adminOrder(pathao)}/assign-delivery`, { cookie: adminToken, body: {
+    type: 'PATHAO', sid: estimate?.sid, serviceOptionId: estimate?.service_options?.[0]?.id, deliveryCharge: estimate?.service_options?.[0]?.charge ?? 150,
+  } }), { orders: [pathao], settleMs: 1500 })
+  await step('delivery 15: cancel-delivery, Pathao', [], () => call('POST', `${adminOrder(pathao)}/cancel-delivery`, { cookie: adminToken, body: {} }), { orders: [pathao], settleMs: 1000 })
+}
+
+/** Turns both courier rows on or off through the settings route, which also empties the app's caches. */
+async function setActive(on) {
+  if (!(await pointedAtFake())) throw new Error('the courier rows do not point at the fake courier')
+  for (const row of state.logistics) {
+    const r = await call('PATCH', '/api/admin/logistics', { body: { provider: row.provider, isActive: on && row.is_active }, cookie: adminToken })
+    if (r.status !== 200) throw new Error(`the logistics settings route answered ${r.status} for ${row.provider}`)
+  }
+  await sleep(500)
+}
+
 // ── Run ─────────────────────────────────────────────────────────────────────
 let code = 0
 try {
-  if (LIFE) await life()
+  if (DELIVERY) await delivery()
+  else if (LIFE) await life()
   else await checkout()
   const missing = missingMails(record)
   writeFileSync(OUT, JSON.stringify(normalize(record), null, 2))
