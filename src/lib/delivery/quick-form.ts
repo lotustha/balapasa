@@ -40,14 +40,44 @@ export function selectorAddressText(a: SelectorAddress): string {
   ].map(s => (s ?? '').trim()).filter(Boolean).join(', ')
 }
 
+export interface SavedAddressParts {
+  address: string
+  house?: string | null
+  road?: string | null
+  city?: string | null
+  municipality?: string | null
+  district?: string | null
+}
+
+/**
+ * A saved address as one line for the form. The account's address book keeps the street line in
+ * `address` and the city apart, so house, road, the municipality (else the city) and the district
+ * are added when the text does not already hold them (the old checkout saved the whole line).
+ */
+export function savedAddressText(a: SavedAddressParts): string {
+  const flat = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+  const parts: string[] = []
+  for (const raw of [a.address, a.house, a.road, a.municipality || a.city, a.district]) {
+    const part = (raw ?? '').trim()
+    if (!part) continue
+    if (flat(parts.join(', ')).includes(flat(part))) continue
+    parts.push(part)
+  }
+  return parts.join(', ')
+}
+
 /**
  * The option chosen after a new quote: the same one when it is still offered; otherwise the first
  * delivery option (they come sorted by what the customer pays), store pickup only when it is all
- * there is. After a REQUOTE refusal the customer chooses again, so nothing is chosen.
+ * there is. After a REQUOTE refusal the customer chooses again, so nothing is chosen. With
+ * `noAutoPick` (an address no partner could place) only the customer's own choice is kept.
  */
-export function choiceAfterQuote(options: { id: string; provider: string }[], previousId: string | null, mustPickAgain: boolean): string | null {
+export function choiceAfterQuote(
+  options: { id: string; provider: string }[], previousId: string | null, mustPickAgain: boolean, noAutoPick = false,
+): string | null {
   if (mustPickAgain) return null
   if (previousId && options.some(o => o.id === previousId)) return previousId
+  if (noAutoPick) return null
   return (options.find(o => o.provider !== 'STORE_PICKUP') ?? options[0])?.id ?? null
 }
 

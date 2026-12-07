@@ -29,7 +29,7 @@ import { formatPrice } from '@/lib/utils'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import {
-  canQuote, choiceAfterQuote, quoteKey, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
+  canQuote, choiceAfterQuote, quoteKey, savedAddressText, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
 } from '@/lib/delivery/quick-form'
 import type { QuotedOption } from '@/lib/delivery/quote'
 import type { Candidate } from '@/lib/delivery/resolve-address'
@@ -85,7 +85,7 @@ export interface DeliveryQuickFormProps {
   onChange: (v: QuickFormValue) => void
 }
 
-interface QuoteAnswer { resolved: Destination; needsArea: Candidate[]; options: QuotedOption[]; errors: string[] }
+interface QuoteAnswer { resolved: Destination; needsArea: Candidate[]; options: QuotedOption[]; errors: string[]; unresolved?: boolean }
 
 const PARTNER_LOGO: Record<string, { src: string; w: number } | undefined> = {
   PATHAO:    { src: '/pathao.webp', w: 46 },
@@ -132,7 +132,7 @@ export default function DeliveryQuickForm({
   const [newsOptIn, setNewsOptIn] = useState(false)
   const [structured, setStructured] = useState<NepalAddress | null>(null)
   const [district, setDistrict] = useState('')
-  const [savedId, setSavedId] = useState<string | null>(firstSaved && firstSaved.address === initial.address ? firstSaved.id : null)
+  const [savedId, setSavedId] = useState<string | null>(firstSaved && savedAddressText(firstSaved) === initial.address ? firstSaved.id : null)
   const [saveAddress, setSaveAddress] = useState(false)
   const [saveLabel, setSaveLabel] = useState<SaveLabel>(savedAddresses.length === 0 ? 'Home' : 'Other')
   const [touched, setTouched] = useState({ phone: false, name: false, address: false, buyerPhone: false })
@@ -169,7 +169,8 @@ export default function DeliveryQuickForm({
   const [editing, setEditing] = useState<SavedAddress | null>(null)
 
   function fillFromSaved(a: SavedAddress) {
-    setPhone(a.phone); setName(a.name); setAddress(a.address)
+    // The address book keeps the city apart from the street line: the quote needs both.
+    setPhone(a.phone); setName(a.name); setAddress(savedAddressText(a))
     setPin(isNum(a.lat) && isNum(a.lng) ? { lat: a.lat, lng: a.lng } : null)
     setStructured(null); setPick(null); setSavedId(a.id); setSaveAddress(false)
   }
@@ -301,7 +302,7 @@ export default function DeliveryQuickForm({
         }
         const a = data as QuoteAnswer
         setAnswer(a); setAnsweredKey(sentKey)
-        setChosenId(choiceAfterQuote(a.options, chosenRef.current, forced))
+        setChosenId(choiceAfterQuote(a.options, chosenRef.current, forced, a.unresolved === true))
       } catch (e) {
         if (e instanceof Error && e.name === 'AbortError') return
         if (mine !== seq.current) return
@@ -323,12 +324,15 @@ export default function DeliveryQuickForm({
   const option = fresh ? (options.find(o => o.id === chosenId) ?? null) : null
   const resolved = fresh ? answer!.resolved : null
   const needsArea = fresh ? answer!.needsArea : []
+  // No partner could place the address: only the flat courier price is there, and it is not chosen for the customer.
+  const unresolved = fresh && answer!.unresolved === true
   const stale = quotable && answeredKey !== key
 
   function choose(id: string) { setChosenId(id); setPickAgain(false) }
   function retry() { setAnsweredKey(''); setQuoteError(''); setRetryN(n => n + 1) }
 
   // ── Checks and the value handed up ────────────────────────────────────────
+  const emailValid = !email.trim() || normaliseEmail(email) !== null
   const phoneOk = normaliseNepalMobile(phone) !== null
   const buyerPhoneOk = deliverTo === 'self' || normaliseNepalMobile(buyerPhone) !== null
   const chosenDistrict = needsDistrict ? district : (resolved?.district ?? structured?.district ?? '')
@@ -341,7 +345,9 @@ export default function DeliveryQuickForm({
     : needsDistrict && !district ? 'Choose the district.'
     : houseDelivery && (loading || stale) ? 'Checking delivery for this address…'
     : houseDelivery && quoteError ? quoteError
-    : houseDelivery && !option ? 'Choose a delivery option.'
+    // A guest's mistyped email would lose the confirmation and the promised account (an account's own email is not editable here).
+    : !account && !emailValid ? 'Check the email address.'
+    : houseDelivery && !option ? (unresolved ? 'Add your city or district to the address, or choose a delivery option.' : 'Choose a delivery option.')
     : null
 
   // A boolean, not the account object: the parent may hand a new object on every render, and
@@ -374,10 +380,9 @@ export default function DeliveryQuickForm({
   }
   const phoneError = touched.phone && phone.trim() && !phoneOk ? 'Enter a 10-digit mobile number starting 98 or 97' : null
   const buyerPhoneError = touched.buyerPhone && !buyerPhoneOk ? 'Enter a 10-digit mobile number starting 98 or 97' : null
-  const addressHint = 'Area, street and a landmark, e.g. Kalanki, near Bafal chowk'
+  const addressHint = 'Area, city and a landmark, e.g. Kalanki, Kathmandu, near Bafal chowk'
   const guestAccountLine = 'We’ll create an account for you so you can track this order — set your password from the link we email you'
   const showSave = !!account && !savedId
-  const emailValid = !email.trim() || normaliseEmail(email) !== null
 
   // ── Pieces drawn in both looks ────────────────────────────────────────────
   const savedPicker = account && savedAddresses.length > 0 ? (
@@ -585,6 +590,13 @@ export default function DeliveryQuickForm({
     </fieldset>
   ) : null
 
+  const unresolvedNote = houseDelivery && unresolved && options.length > 0 ? (
+    <p role="status" className={market ? 'mk-co-sub' : 'mb-3 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800'}>
+      We could not find this area, so only the standard courier price is shown. Add your city or district to the address,
+      pin it on the map, or use &ldquo;Can&apos;t find your area?&rdquo; to see every delivery partner and its price.
+    </p>
+  ) : null
+
   const pickAgainNote = houseDelivery && pickAgain && !option && options.length > 0 ? (
     <p role="alert" className={market ? 'mk-co-err' : 'mb-3 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800'}>
       Delivery prices were updated. Please choose delivery again.
@@ -676,6 +688,7 @@ export default function DeliveryQuickForm({
           <div className="mk-co-opts mk-qf-opts">
             <h3 className="mk-co-h">Choose delivery</h3>
             {pickAgainNote}
+            {unresolvedNote}
             {partnerState}
             {partnerList}
             {loading && options.length > 0 && <p className="mk-co-sub" role="status">Updating prices…</p>}
@@ -870,6 +883,7 @@ export default function DeliveryQuickForm({
             )}
           </div>
           {pickAgainNote}
+          {unresolvedNote}
           {partnerState}
           {partnerList}
         </div>

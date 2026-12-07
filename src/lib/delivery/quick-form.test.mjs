@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  canQuote, quoteItems, quoteKey, selectorAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
+  canQuote, quoteItems, quoteKey, selectorAddressText, savedAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
 } from './quick-form.ts'
 import { normaliseNepalMobile } from './phone.ts'
 
@@ -65,6 +65,24 @@ test('choiceAfterQuote otherwise takes the first (cheapest) delivery option, not
 
 test('choiceAfterQuote after a REQUOTE leaves the choice to the customer', () => {
   assert.equal(choiceAfterQuote([opt('a'), opt('b')], 'b', true), null)
+})
+
+test('choiceAfterQuote: an unresolved address chooses nothing for the customer, but keeps their own choice', () => {
+  assert.equal(choiceAfterQuote([opt('fallback-courier', 'COURIER')], null, false, true), null)
+  assert.equal(choiceAfterQuote([opt('fallback-courier', 'COURIER')], 'fallback-courier', false, true), 'fallback-courier')
+  assert.equal(choiceAfterQuote([opt('fallback-courier', 'COURIER')], 'gone', false, true), null)
+})
+
+test('savedAddressText: an address-book row gets its city and district back; a full line is left alone', () => {
+  // Address book (AddressDialog): the street line in `address`, the city apart.
+  assert.equal(savedAddressText({ address: 'FAKE marga', house: '12', road: 'FAKE road', city: 'Kathmandu', municipality: null, district: null }),
+    'FAKE marga, 12, FAKE road, Kathmandu')
+  assert.equal(savedAddressText({ address: 'FAKE tole', city: 'Kathmandu', municipality: 'Kirtipur', district: 'Kathmandu' }), 'FAKE tole, Kirtipur, Kathmandu')
+  // The old checkout saved the whole line: nothing is added twice (case and spacing ignored).
+  assert.equal(savedAddressText({ address: 'FAKE Tole, Kirtipur, KATHMANDU, Bagmati', city: 'Kirtipur', municipality: 'Kirtipur', district: 'Kathmandu' }),
+    'FAKE Tole, Kirtipur, KATHMANDU, Bagmati')
+  assert.equal(savedAddressText({ address: '  FAKE tole ', city: '', house: ' ', road: null }), 'FAKE tole')
+  assert.equal(savedAddressText({ address: '', city: 'Pokhara', district: 'Kaski' }), 'Pokhara, Kaski')
 })
 
 test('needsDistrictFor: only a cart with seller items and no resolved district', () => {

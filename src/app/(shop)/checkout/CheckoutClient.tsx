@@ -23,7 +23,7 @@ const WeatherWidget = dynamic(() => import('@/components/checkout/WeatherWidget'
 import type { PaymentMethod as KnownPaymentMethod } from '@/lib/features'
 import type { SavedAddress } from '@/components/checkout/SavedAddressPicker'
 import DeliveryQuickForm, { type QuickFormValue } from '@/components/checkout/DeliveryQuickForm'
-import { quoteItems, needsDistrictFor } from '@/lib/delivery/quick-form'
+import { quoteItems, needsDistrictFor, savedAddressText } from '@/lib/delivery/quick-form'
 import type { PrefillValues } from '@/lib/delivery/prefill-token'
 import { cartNotice } from '@/lib/catalog/shop-state'
 import { useTheme } from '@/components/theme/ThemeProvider'
@@ -117,7 +117,8 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
     return {
       name:    defaultSaved?.name    || user?.name  || prefill?.name    || '',
       phone:   defaultSaved?.phone   || user?.phone || prefill?.phone   || '',
-      address: defaultSaved?.address || prefill?.address || '',
+      // The address book keeps the city apart from the street line: the form's text needs both.
+      address: (defaultSaved?.address ? savedAddressText(defaultSaved) : '') || prefill?.address || '',
       ...(typeof pinSource?.lat === 'number' && typeof pinSource?.lng === 'number' ? { lat: pinSource.lat, lng: pinSource.lng } : {}),
     }
   })
