@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useCart, cartLineKey } from '@/context/CartContext'
@@ -643,12 +643,14 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
   }
   void removeItem
 
+  // One object per signed-in user, so the form is not handed a new one on every render.
+  const formAccount = useMemo(() => (user ? { name: user.name, phone: user.phone ?? null, email: user.email } : null), [user])
   const deliveryForm = (look: 'classic' | 'market') => (
     <DeliveryQuickForm
       look={look}
       items={deliveryItems}
       initial={initialDelivery}
-      account={user ? { name: user.name, phone: user.phone ?? null, email: user.email } : null}
+      account={formAccount}
       needsDistrict={needsDistrict}
       houseDelivery={hasHouse}
       requoteNonce={requoteNonce}

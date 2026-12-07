@@ -13,6 +13,7 @@
 // "Can't find your area?".
 
 import { useEffect, useMemo, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import Link from 'next/link'
 import {
@@ -116,7 +117,8 @@ export default function DeliveryQuickForm({
   savedAddresses = [], onSavedAddressesChange, onChange,
 }: DeliveryQuickFormProps) {
   const market = look === 'market'
-  const firstSaved = account ? (savedAddresses.find(a => a.isDefault) ?? null) : null
+  // The address CheckoutClient fills in first (its default, else the first saved one).
+  const firstSaved = account ? (savedAddresses.find(a => a.isDefault) ?? savedAddresses[0] ?? null) : null
 
   // ── Fields ────────────────────────────────────────────────────────────────
   const [deliverTo, setDeliverTo] = useState<'self' | 'other'>('self')
@@ -334,6 +336,7 @@ export default function DeliveryQuickForm({
     !phoneOk ? 'Enter a 10-digit mobile number starting 98 or 97.'
     : !name.trim() ? (deliverTo === 'self' ? 'Add the name of the person receiving the parcel.' : 'Add their name.')
     : address.trim().length < MIN_ADDRESS_CHARS ? `Enter the address (at least ${MIN_ADDRESS_CHARS} characters).`
+    : deliverTo === 'other' && !buyerName.trim() ? 'Add your own name.'
     : !buyerPhoneOk ? 'Add your own mobile number so we can reach you.'
     : needsDistrict && !district ? 'Choose the district.'
     : houseDelivery && (loading || stale) ? 'Checking delivery for this address…'
@@ -341,6 +344,9 @@ export default function DeliveryQuickForm({
     : houseDelivery && !option ? 'Choose a delivery option.'
     : null
 
+  // A boolean, not the account object: the parent may hand a new object on every render, and
+  // `value` changing on every render would loop through onChange.
+  const signedIn = !!account
   const value: QuickFormValue = useMemo(() => ({
     deliverTo, phone, name, address,
     ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
@@ -350,10 +356,10 @@ export default function DeliveryQuickForm({
     buyerName: deliverTo === 'other' ? buyerName : '',
     buyerPhone: deliverTo === 'other' ? buyerPhone : '',
     structured, savedAddressId: savedId,
-    saveAddress: !!account && !savedId && saveAddress, saveLabel,
+    saveAddress: signedIn && !savedId && saveAddress, saveLabel,
     problem, quoting: loading,
   }), [deliverTo, phone, name, address, pin, chosenDistrict, resolved, option, email, newsOptIn, buyerName, buyerPhone,
-    structured, savedId, account, saveAddress, saveLabel, problem, loading])
+    structured, savedId, signedIn, saveAddress, saveLabel, problem, loading])
 
   const onChangeRef = useRef(onChange)
   useEffect(() => { onChangeRef.current = onChange }, [onChange])
@@ -380,7 +386,14 @@ export default function DeliveryQuickForm({
   ) : null
 
   const dialog = (
-    <AddressDialog open={!!editing} address={editing} onClose={() => setEditing(null)} onSaved={afterEdit} />
+    // The checkout is one <form>: the dialog's own form is drawn outside it (a portal), and its
+    // submit is stopped here, since React events still bubble to the checkout's onSubmit.
+    editing && createPortal(
+      <div onSubmit={e => e.stopPropagation()}>
+        <AddressDialog open address={editing} onClose={() => setEditing(null)} onSaved={afterEdit} />
+      </div>,
+      document.body,
+    )
   )
 
   const mapModal = mapOpen ? (
@@ -622,7 +635,7 @@ export default function DeliveryQuickForm({
           {districtField}
           {forOther && (
             <>
-              <Field id="mk-qf-buyer-name" label="Your name" autoComplete="name" value={buyerName} onChange={e => setBuyerName(e.target.value)} />
+              <Field id="mk-qf-buyer-name" label="Your name" autoComplete="name" required value={buyerName} onChange={e => setBuyerName(e.target.value)} />
               <Field id="mk-qf-buyer-phone" label="Your mobile number" type="tel" inputMode="tel" autoComplete="tel" required
                 value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} onBlur={() => setTouched(t => ({ ...t, buyerPhone: true }))}
                 hint="So the shop can reach you about the order" error={buyerPhoneError} />
@@ -773,7 +786,7 @@ export default function DeliveryQuickForm({
           {forOther && (
             <div className="grid sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
               <div>
-                <label htmlFor="qf-buyer-name" className={labelCls}>Your name</label>
+                <label htmlFor="qf-buyer-name" className={labelCls}>Your name <span className="text-red-400">*</span></label>
                 <div className="relative">
                   <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                   <input id="qf-buyer-name" type="text" autoComplete="name" value={buyerName} onChange={e => setBuyerName(e.target.value)}

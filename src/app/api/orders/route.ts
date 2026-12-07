@@ -579,6 +579,7 @@ export async function POST(req: NextRequest) {
     // (3) no existing Profile with that email.
     // Failures are non-blocking — the order is already created.
     let magicLinkToken: string | null = null
+    let guestProfileId: string | null = null
     if (!userId && normaliseEmail(email) && typeof email === 'string') {
       try {
         const trimmedEmail = email.trim().toLowerCase()
@@ -587,12 +588,14 @@ export async function POST(req: NextRequest) {
           const newProfile = await prisma.profile.create({
             data: {
               email:    trimmedEmail,
-              name:     name || null,
-              phone:    phone || null,
+              // The account is the buyer's: on an order for someone else, their own name and number.
+              name:     buyerName || name || null,
+              phone:    buyerPhone || phone || null,
               password: null,
               role:     'CUSTOMER',
             },
           })
+          guestProfileId = newProfile.id
           // Backfill the order with the new userId so order history shows up post-claim
           await prisma.order.update({ where: { id: order.id }, data: { userId: newProfile.id } }).catch(() => {})
 
@@ -634,7 +637,7 @@ export async function POST(req: NextRequest) {
     }
 
     // "Send me news and offers" (subscribeToNews logs and swallows its own failure).
-    if (newsOptIn) await subscribeToNews(email || userEmail, userId, 'checkout')
+    if (newsOptIn) await subscribeToNews(email || userEmail, userId ?? guestProfileId, 'checkout')
 
     // WhatsApp order confirmation (fire-and-forget)
     import('@/lib/notifications').then(({ sendOrderConfirmation }) =>

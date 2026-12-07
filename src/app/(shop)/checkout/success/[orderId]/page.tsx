@@ -87,7 +87,7 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
               <Btn href="/">Continue shopping</Btn>
             </>
           )}>
-          <p>Thank you, {order.name}. We will confirm your order shortly.</p>
+          <p>Thank you, {order.buyerName || order.name}. We will confirm your order shortly.</p>
           {packageLine && <p>{packageLine}</p>}
           {order.email && <p>The confirmation and receipt go to {order.email}.</p>}
         </OutcomeCard>
@@ -154,7 +154,7 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
             Order Placed!
           </h1>
           <p className="text-slate-600 text-sm sm:text-base">
-            Thank you, <span className="font-semibold text-slate-900">{order.name}</span>. We&apos;ll confirm your order shortly.
+            Thank you, <span className="font-semibold text-slate-900">{order.buyerName || order.name}</span>. We&apos;ll confirm your order shortly.
           </p>
           <div className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-full bg-surface/80 border border-slate-100 shadow-sm" style={{ backdropFilter: 'blur(8px)' }}>
             <Package size={13} className="text-primary" />
