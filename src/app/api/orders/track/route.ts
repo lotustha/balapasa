@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { fetchCarrierStatus } from '@/lib/tracking'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { projectVendorOrderPublic } from '@/app/api/track/route'
+import { withoutShopOnlyFields } from '@/lib/delivery/public-order'
 
 // The looser lookups (part of an id, part of a phone) look among house orders only. A seller's
 // order is found by its exact order code alone, and when a phone is sent with it, only when the
@@ -76,7 +77,9 @@ export async function GET(req: NextRequest) {
       carrierTrackingId:          order.carrierTrackingId ?? null,
     })
 
-    return Response.json({ order, carrier })
+    // No login here: the buyer of a "someone else" order, the resolved destination and what the
+    // partner charges the shop never leave with the row.
+    return Response.json({ order: withoutShopOnlyFields(order), carrier })
   } catch (e) {
     console.error('[track] DB error:', e)
     return Response.json({ error: 'DB unavailable' }, { status: 503 })

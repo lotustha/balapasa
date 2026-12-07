@@ -1,0 +1,15 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { withoutShopOnlyFields, SHOP_ONLY_ORDER_FIELDS } from './public-order.ts'
+
+test('the public order lookup never carries the buyer, the destination, the partner charge or the cron fields', () => {
+  const order = {
+    id: 'FAKE-order', status: 'SHIPPED', name: 'FAKE Recipient', carrierTrackingId: 'FAKE-TRACK', items: [{ name: 'FAKE item' }],
+    buyerName: 'FAKE Buyer', buyerPhone: '9800000001', deliveryDest: { text: 'FAKE street', lat: 27.7, lng: 85.3 },
+    carrierCharge: 95, quotedCharge: 100, carrierPolledAt: new Date(0), hsnAttempts: 2,
+  }
+  const out = withoutShopOnlyFields(order)
+  assert.deepEqual(out, { id: 'FAKE-order', status: 'SHIPPED', name: 'FAKE Recipient', carrierTrackingId: 'FAKE-TRACK', items: [{ name: 'FAKE item' }] })
+  for (const f of SHOP_ONLY_ORDER_FIELDS) assert.equal(f in out, false, f)
+  assert.equal(order.buyerPhone, '9800000001') // the row itself is not changed
+})
