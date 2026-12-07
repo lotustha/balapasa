@@ -1,0 +1,153 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  codToCollect, isNewFormatBody, asDestination, pndBookingBranch, pndVendorRef, pndParcelFields,
+  pickPathaoOption, positiveCharge, bookedWith, bookingTrackingId, bookingColumns, toOrderForBooking,
+  parseChargeChange, chargeChangeComment,
+} from './booking-rules.ts'
+
+// An order row as Prisma returns it, with only the fields the rules read.
+const row = (over = {}) => ({
+  id: 'ord-FAKE-1', orderCode: 'BLP-FAKE-0001', name: 'FAKE Buyer', phone: '+977 9800000000',
+  address: 'FAKE street 1', city: 'Kathmandu', house: '12', road: 'FAKE road', lat: null, lng: null,
+  total: 750, subtotal: 600, deliveryCharge: 150, codAmount: null, advancePaid: null,
+  paymentMethod: 'COD', expressDelivery: false, deliveryNote: null, deliveryDest: null,
+  pndAttempts: 0, shippingProvider: 'PICKNDROP', shippingOption: 'Pick & Drop',
+  carrierTrackingId: null, pndOrderId: null, pathaoOrderId: null, pathaoHash: null,
+  ...over,
+})
+
+test('cash to collect: whole total for COD, the remainder for part-paid, nothing for prepaid', () => {
+  assert.equal(codToCollect({ paymentMethod: 'COD', advancePaid: null }, 750), 750)
+  assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 200 }, 750), 550)
+  assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 900 }, 750), 0)
+  assert.equal(codToCollect({ paymentMethod: 'ESEWA', advancePaid: null }, 750), 0)
+})
+
+test('a body is new-format only with a provider and no type', () => {
+  assert.equal(isNewFormatBody({ provider: 'PICKNDROP' }), true)
+  assert.equal(isNewFormatBody({ provider: 'PATHAO', optionId: 'pathao-1', notes: 'x' }), true)
+  // Anything with `type` is the old format, whatever else it carries.
+  assert.equal(isNewFormatBody({ type: 'PICKNDROP', deliveryCharge: 135 }), false)
+  assert.equal(isNewFormatBody({ type: 'PATHAO', provider: 'PATHAO' }), false)
+  assert.equal(isNewFormatBody({ type: 'MANUAL' }), false)
+  assert.equal(isNewFormatBody({}), false)
+  assert.equal(isNewFormatBody(null), false)
+  assert.equal(isNewFormatBody({ provider: 42 }), false)
+})
+
+test('a destination from JSON keeps only well-typed fields', () => {
+  assert.equal(asDestination(null), null)
+  assert.equal(asDestination('Kathmandu'), null)
+  assert.equal(asDestination([1]), null)
+  const d = asDestination({ text: 'FAKE tole', inValley: true, lat: 27.7, lng: 'x', pnd: { branch: 'FAKE HUB', area: 7 }, hsn: { cityId: 3, cityName: 'FAKE' } })
+  assert.deepEqual(d, { text: 'FAKE tole', inValley: true, lat: 27.7, pnd: { branch: 'FAKE HUB' }, hsn: { cityId: 3, cityName: 'FAKE' } })
+  assert.deepEqual(asDestination({ pnd: { branch: '  ' } }), { text: '', inValley: false })
+})
+
+test('Pick & Drop books with the saved branch first, then the chosen destination, else nothing (the caller guesses)', () => {
+  const saved = { text: '', inValley: true, pnd: { branch: 'FAKE SAVED' } }
+  const chosen = { text: '', inValley: true, pnd: { branch: 'FAKE CHOSEN' } }
+  assert.equal(pndBookingBranch(saved, chosen), 'FAKE SAVED')
+  assert.equal(pndBookingBranch(null, chosen), 'FAKE CHOSEN')
+  assert.equal(pndBookingBranch({ text: '', inValley: true }, chosen), 'FAKE CHOSEN')
+  assert.equal(pndBookingBranch(null, undefined), undefined)
+  assert.equal(pndBookingBranch({ text: '', inValley: true }, { text: '', inValley: true }), undefined)
+})
+
+test('Pick & Drop vendor reference and parcel fields follow the old route', () => {
+  assert.equal(pndVendorRef('ord-1', 0), 'ord-1')
+  assert.equal(pndVendorRef('ord-1', 2), 'ord-1-2')
+  const p = { quantity: 1, codAmount: 0, subtotal: 0 }
+  assert.deepEqual(pndParcelFields({ ...p, weightKg: 0, lengthCm: 0, widthCm: 0, heightCm: 0 }), { weightKg: 1, dimWeight: undefined })
+  assert.deepEqual(pndParcelFields({ ...p, weightKg: 2.5, lengthCm: 30, widthCm: 0, heightCm: 5 }),
+    { weightKg: 2.5, dimWeight: { lengthCm: 30, widthCm: 1, heightCm: 5 } })
+})
+
+test('a Pathao option is the one named, or the first; a named option that is gone is an error', () => {
+  const opts = [{ id: 1, charge: 160 }, { id: 2, charge: 210 }]
+  assert.equal(pickPathaoOption(opts, 'pathao-2').id, 2)
+  assert.equal(pickPathaoOption(opts, undefined).id, 1)
+  assert.throws(() => pickPathaoOption(opts, 'pathao-9'), /no longer offers/)
+  assert.throws(() => pickPathaoOption([], undefined), /no service option/)
+})
+
+test('a partner charge is kept only when it is a positive number', () => {
+  assert.equal(positiveCharge(135), 135)
+  assert.equal(positiveCharge('210'), 210)
+  assert.equal(positiveCharge(0), null)
+  assert.equal(positiveCharge(undefined), null)
+  assert.equal(positiveCharge('abc'), null)
+})
+
+test('which partner an order is booked with: the old provider-or-option test', () => {
+  assert.equal(bookedWith('PICKNDROP', row()), true)
+  assert.equal(bookedWith('PATHAO', row()), false)
+  // An order placed for Pick & Drop and booked on Pathao by the old route answers both (pinned today).
+  assert.equal(bookedWith('PATHAO', row({ shippingOption: 'Pathao' })), true)
+  assert.equal(bookedWith('PICKNDROP', row({ shippingOption: 'Pathao' })), true)
+  assert.equal(bookedWith('HELLOSERVICE', row({ shippingProvider: 'HELLOSERVICE', shippingOption: 'Hello Service' })), true)
+  assert.equal(bookedWith('HELLOSERVICE', row()), false)
+})
+
+test("the booking's partner id: the new column for its own partner, else the old columns", () => {
+  assert.equal(bookingTrackingId('PICKNDROP', row({ pndOrderId: 'FAKE-PND-1', pathaoOrderId: 'FAKE-PND-1' })), 'FAKE-PND-1')
+  assert.equal(bookingTrackingId('PICKNDROP', row({ pathaoOrderId: 'FAKE-OLD' })), 'FAKE-OLD')
+  assert.equal(bookingTrackingId('PATHAO', row({ pathaoHash: 'fakehash', pathaoOrderId: 'FAKE001' })), 'fakehash')
+  assert.equal(bookingTrackingId('PICKNDROP', row({ carrierTrackingId: 'FAKE-NEW', pndOrderId: 'FAKE-OLD' })), 'FAKE-NEW')
+  // The new column belongs to the order's own partner only.
+  assert.equal(bookingTrackingId('PATHAO', row({ carrierTrackingId: 'FAKE-PND-1', pathaoHash: 'fakehash' })), 'fakehash')
+  assert.equal(bookingTrackingId('PATHAO', row()), null)
+  assert.equal(bookingTrackingId('HELLOSERVICE', row({ shippingProvider: 'HELLOSERVICE', carrierTrackingId: 'FAKE-HSN-1' })), 'FAKE-HSN-1')
+})
+
+test('booking columns write the tracking columns as today and never the money', () => {
+  const pnd = bookingColumns('PICKNDROP', { trackingId: 'FAKE-PND-1', trackingUrl: 'x/1', charge: 135, raw: {}, label: 'Pick & Drop — FAKE HUB' }, row({ pndAttempts: 1 }))
+  assert.deepEqual(pnd, {
+    status: 'CONFIRMED', shippingProvider: 'PICKNDROP', shippingOption: 'Pick & Drop — FAKE HUB',
+    carrierTrackingId: 'FAKE-PND-1', carrierCharge: 135, trackingUrl: 'x/1',
+    pathaoOrderId: 'FAKE-PND-1', pndOrderId: 'FAKE-PND-1', pathaoHash: 'FAKE-PND-1', pndAttempts: 2,
+  })
+  const pathao = bookingColumns('PATHAO', { trackingId: 'fakehash', displayId: 'FAKE001', trackingUrl: null, charge: null, raw: {}, label: 'Pathao' }, row())
+  assert.deepEqual(pathao, {
+    status: 'CONFIRMED', shippingProvider: 'PATHAO', shippingOption: 'Pathao',
+    carrierTrackingId: 'fakehash', carrierCharge: null, trackingUrl: null,
+    pathaoOrderId: 'FAKE001', pathaoHash: 'fakehash',
+  })
+  for (const cols of [pnd, pathao]) {
+    for (const k of ['deliveryCharge', 'total', 'codAmount', 'deliveryDest', 'quotedCharge']) assert.ok(!(k in cols), k)
+  }
+  const other = bookingColumns('HELLOSERVICE', { trackingId: 'FAKE-HSN-1', trackingUrl: null, charge: 100, raw: {} }, row())
+  assert.equal(other.shippingOption, null)
+  assert.equal(other.carrierTrackingId, 'FAKE-HSN-1')
+})
+
+test('the order handed to a partner: cash from the unchanged total, the saved destination, the old ids', () => {
+  const pkg = { weightKg: 0, lengthCm: 20, widthCm: 0, heightCm: 0 }
+  const o = toOrderForBooking(row({ paymentMethod: 'PARTIAL_COD', advancePaid: 200, deliveryDest: { text: 'FAKE', inValley: true, pnd: { branch: 'FAKE HUB' } }, pndOrderId: 'FAKE-PND-1' }),
+    { key: 'PICKNDROP', description: '1× FAKE thing', quantity: 1, pkg })
+  assert.equal(o.codAmount, 550)
+  assert.equal(o.isCod, true)
+  assert.equal(o.declaredValue, 750)
+  assert.equal(o.description, '1× FAKE thing')
+  assert.deepEqual(o.deliveryDest, { text: 'FAKE', inValley: true, pnd: { branch: 'FAKE HUB' } })
+  assert.equal(o.trackingId, 'FAKE-PND-1')
+  assert.equal(o.attempt, 0)
+  assert.deepEqual(o.parcel, { weightKg: 0, lengthCm: 20, widthCm: 0, heightCm: 0, quantity: 1, codAmount: 550, subtotal: 600 })
+  const prepaid = toOrderForBooking(row({ paymentMethod: 'KHALTI', orderCode: null }), { key: 'PATHAO', description: '', quantity: 0, pkg })
+  assert.equal(prepaid.codAmount, 0)
+  assert.equal(prepaid.isCod, false)
+  assert.equal(prepaid.orderCode, 'ord-FAKE-1')
+})
+
+test('a change to the customer charge needs a number of 0 or more and a reason', () => {
+  assert.deepEqual(parseChargeChange({ deliveryCharge: 200, reason: ' Customer asked ' }), { deliveryCharge: 200, reason: 'Customer asked' })
+  assert.deepEqual(parseChargeChange({ deliveryCharge: 0, reason: 'Free' }), { deliveryCharge: 0, reason: 'Free' })
+  for (const bad of [{ deliveryCharge: -1, reason: 'x' }, { deliveryCharge: '200', reason: 'x' }, { deliveryCharge: Number.NaN, reason: 'x' },
+    { deliveryCharge: Infinity, reason: 'x' }, { deliveryCharge: 200 }, { deliveryCharge: 200, reason: '  ' }, null]) {
+    assert.ok('error' in parseChargeChange(bad), JSON.stringify(bad))
+  }
+  assert.equal(chargeChangeComment(150, 200, 'Customer asked', 'FAKE Staff'),
+    "Customer's delivery charge changed from Rs 150 to Rs 200 by FAKE Staff: Customer asked")
+  assert.equal(chargeChangeComment(150, 0, 'Free', null), "Customer's delivery charge changed from Rs 150 to Rs 0: Free")
+})

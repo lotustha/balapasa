@@ -8,6 +8,12 @@ import { notifyDeliveryDispatched } from '@/lib/notify-delivery-dispatched'
 import { computeOrderTotal } from '@/lib/order-total'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
+import { providers } from '@/lib/delivery/registry'
+import {
+  asDestination, bookedWith, bookingColumns, bookingTrackingId, isNewFormatBody, toOrderForBooking,
+} from '@/lib/delivery/booking-rules'
+import type { BookingChoice } from '@/lib/delivery/types'
+import type { Order } from '@prisma/client'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -72,6 +78,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (!order) return Response.json({ error: 'Order not found' }, { status: 404 })
     const refused = vendorOrderRefusal(order)
     if (refused) return refused
+
+    // New format `{ provider, optionId?, dest?, charge?, notes? }`: booked through the
+    // delivery registry, and the customer's charge is left alone (spec section 8).
+    // Any body with `type` is the old format below and behaves as it always has.
+    if (isNewFormatBody(body)) return await bookThroughRegistry(order, body)
 
     // The customer's delivery was free (free-delivery mode/product/threshold, or
     // store pickup) ⇒ they were charged 0 at checkout. Assigning a courier is a
@@ -264,4 +275,70 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
   }
+}
+
+// Books a house order with a partner from the delivery registry. Writes the tracking
+// columns as the old route did, plus carrierTrackingId and carrierCharge (what the
+// partner charges the shop). deliveryCharge, total and codAmount are not touched: the
+// customer's charge was fixed when the order was placed. Errors are thrown to POST's catch.
+async function bookThroughRegistry(order: Order, body: Record<string, unknown>) {
+  const provider = providers.find(p => p.key === body.provider)
+  if (!provider) {
+    return Response.json({ error: `Unknown provider. Use one of: ${providers.map(p => p.key).join(', ')}` }, { status: 400 })
+  }
+  if (!(await provider.isActive())) {
+    return Response.json({ error: `${provider.label} is disabled` }, { status: 400 })
+  }
+
+  const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes : undefined
+  const choice: BookingChoice = {
+    optionId: typeof body.optionId === 'string' && body.optionId ? body.optionId : undefined,
+    dest:     asDestination(body.dest) ?? undefined,
+    charge:   typeof body.charge === 'number' && Number.isFinite(body.charge) ? body.charge : undefined,
+    notes,
+  }
+
+  // Re-assign hygiene, as the old route: an order that already has a Pick & Drop
+  // order has it cancelled on their side first. Best-effort; never blocks the new one.
+  if (provider.key === 'PICKNDROP' && provider.cancel && bookedWith('PICKNDROP', order)) {
+    const prior = bookingTrackingId('PICKNDROP', order)
+    if (prior) {
+      try { await provider.cancel({ id: order.id, orderCode: order.orderCode ?? order.id, trackingId: prior }) }
+      catch (e) { console.warn('[assign-delivery] prior PnD cancel failed (non-fatal):', String(e)) }
+    }
+  }
+
+  const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER } })
+  const description = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
+  const quantity = orderItems.reduce((n, i) => n + i.quantity, 0)
+  const pkg = await aggregateOrderPackage(order.id)
+
+  const booked = await provider.book(toOrderForBooking(order, { key: provider.key, description, quantity, pkg }), choice)
+
+  const updated = await prisma.order.update({
+    where: { id: order.id, ...HOUSE_ORDER },
+    data: {
+      ...bookingColumns(provider.key, booked, order),
+      notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
+    },
+    include: { items: true },
+  })
+  // Confirmed: the order now counts for its shop's day. Never throws.
+  await settleOrderCount(updated.id)
+  notifyDeliveryDispatched({
+    orderId:        updated.id,
+    courierName:    provider.label,
+    trackingNumber: booked.displayId || booked.trackingId || null,
+  })
+  return Response.json({
+    ok: true,
+    order: { ...updated, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
+    booking: {
+      provider:      provider.key,
+      trackingId:    booked.trackingId,
+      displayId:     booked.displayId ?? null,
+      trackingUrl:   booked.trackingUrl,
+      carrierCharge: booked.charge,
+    },
+  })
 }

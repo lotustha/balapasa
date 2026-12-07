@@ -52,34 +52,72 @@ export interface DeliveryOption {
 
 export interface OrderForBooking {
   id: string
+  /** The order code, or the id when the order has none. */
   orderCode: string
   name: string
   phone: string
   address: string
   city: string
+  house: string | null
+  road: string | null
   lat: number | null
   lng: number | null
+  /** Cash the partner collects: the whole total for COD, the remainder for PARTIAL_COD, 0 when prepaid. */
   codAmount: number
+  /** True for COD and PARTIAL_COD. */
+  isCod: boolean
+  /** The order total (the declared value of a prepaid parcel). */
+  declaredValue: number
+  expressDelivery: boolean
+  /** One line of what is in the parcel, e.g. "2× Mug, 1× Tray". */
+  description: string
   deliveryNote: string | null
   deliveryDest: Destination | null
+  /** Earlier booking attempts with this partner (Pick & Drop's vendor reference suffix). */
   attempt: number
+  /** The partner's id for the order's current booking, if any (used by cancel). */
+  trackingId: string | null
+  /** For booking, a side or weight of 0 means unknown (no product has it). */
   parcel: Parcel
 }
 
 export interface BookingChoice {
   optionId?: string
   dest?: Destination
+  /** What the partner quoted, used when its booking answer names no charge. */
   charge?: number
   notes?: string
+}
+
+export interface BookingResult {
+  trackingId: string
+  trackingUrl: string | null
+  /** What the partner charges the shop, or null when unknown. Never the customer's charge. */
+  charge: number | null
+  raw: unknown
+  /** The id shown to people when it differs from trackingId (Pathao's order_id). */
+  displayId?: string
+  /** What the order's shippingOption shows, e.g. "Pick & Drop — <branch>". */
+  label?: string
+}
+
+/** The same four limits as CarrierLimits in logistics-config. */
+export interface ParcelLimits {
+  maxWeightKg: number
+  maxLengthCm: number
+  maxWidthCm: number
+  maxHeightCm: number
 }
 
 export interface DeliveryProvider {
   key: ProviderKey
   label: string
   isActive(): Promise<boolean>
+  /** The parcel limits for this partner, when it has any. */
+  limits?(): Promise<ParcelLimits>
   quote(dest: Destination, parcel: Parcel): Promise<{ options: DeliveryOption[]; error?: string }>
-  book(order: OrderForBooking, choice: BookingChoice): Promise<{ trackingId: string; trackingUrl: string | null; charge: number | null; raw: unknown }>
-  cancel?(order: OrderForBooking): Promise<{ ok: boolean; manualStep?: string }>
+  book(order: OrderForBooking, choice: BookingChoice): Promise<BookingResult>
+  cancel?(order: Pick<OrderForBooking, 'id' | 'orderCode' | 'trackingId'>): Promise<{ ok: boolean; manualStep?: string }>
   fetchStatus(trackingIds: string[]): Promise<Record<string, string | null>>
   mapStatus(raw: string): { stage: MappedStatus | null; label: string; failed?: boolean }
 }

@@ -10,7 +10,8 @@
  * --out records the checkout scenarios (or, with --life, the life of a house order) to <file>.
  * --delivery records the shipping routes (coverage for a valley, an outside-valley, a remote address
  * and with no partner active; estimate) and assign-delivery (GET, POST) and cancel-delivery for
- * Pick & Drop and for Pathao.
+ * Pick & Drop and for Pathao, in the old request format and in the new one (`{ provider, ... }`),
+ * and the "change the customer's delivery charge" route.
  * --like reuses the products of an earlier record, so two runs buy the same things.
  * --compare prints every difference and exits 1 when there is one ("info:" lines are not).
  *
@@ -403,6 +404,7 @@ if (DELIVERY) {
   await warm('GET', '/api/admin/orders/chartest-none/assign-delivery?provider=PATHAO', { cookie: adminToken })
   await warm('POST', '/api/admin/orders/chartest-none/assign-delivery', { cookie: adminToken, body: { type: 'PATHAO' } })
   await warm('POST', '/api/admin/orders/chartest-none/cancel-delivery', { cookie: adminToken, body: {} })
+  await warm('POST', '/api/admin/orders/chartest-none/delivery-charge', { cookie: adminToken, body: {} })
 }
 if (LIFE) {
   await warm('GET', '/api/admin/orders/chartest-none', { cookie: adminToken })
@@ -609,6 +611,28 @@ async function delivery() {
     type: 'PATHAO', sid: estimate?.sid, serviceOptionId: estimate?.service_options?.[0]?.id, deliveryCharge: estimate?.service_options?.[0]?.charge ?? 150,
   } }), { orders: [pathao], settleMs: 1500 })
   await step('delivery 15: cancel-delivery, Pathao', [], () => call('POST', `${adminOrder(pathao)}/cancel-delivery`, { cookie: adminToken, body: {} }), { orders: [pathao], settleMs: 1000 })
+
+  // The new request format books through the delivery registry and leaves what the customer
+  // pays alone (spec section 8); the partner's charge is saved in carrier_charge.
+  const pndNew = await place('delivery 16: place an order for a new-format Pick & Drop booking')
+  await step('delivery 17: POST assign-delivery, new format, Pick & Drop', ['delivery-dispatched'], () => call('POST', `${adminOrder(pndNew)}/assign-delivery`, { cookie: adminToken, body: {
+    provider: 'PICKNDROP', notes: 'Chartest new format',
+  } }), { orders: [pndNew], settleMs: 1500 })
+  await step('delivery 18: cancel-delivery after a new-format Pick & Drop booking', [], () => call('POST', `${adminOrder(pndNew)}/cancel-delivery`, { cookie: adminToken, body: {} }), { orders: [pndNew], settleMs: 1000 })
+
+  const pathaoNew = await place('delivery 19: place an order for a new-format Pathao booking')
+  await step('delivery 20: POST assign-delivery, new format, Pathao', ['delivery-dispatched'], () => call('POST', `${adminOrder(pathaoNew)}/assign-delivery`, { cookie: adminToken, body: {
+    provider: 'PATHAO', optionId: `pathao-${estimate?.service_options?.[1]?.id ?? estimate?.service_options?.[0]?.id}`,
+  } }), { orders: [pathaoNew], settleMs: 1500 })
+  await step('delivery 21: cancel-delivery after a new-format Pathao booking', [], () => call('POST', `${adminOrder(pathaoNew)}/cancel-delivery`, { cookie: adminToken, body: {} }), { orders: [pathaoNew], settleMs: 1000 })
+
+  // The explicit way staff change what the customer pays.
+  await step("delivery 22: change the customer's delivery charge", [], () => call('POST', `${adminOrder(pathaoNew)}/delivery-charge`, { cookie: adminToken, body: {
+    deliveryCharge: 200, reason: 'Chartest charge change',
+  } }), { orders: [pathaoNew] })
+  await step("delivery 23: change the customer's delivery charge, a negative charge and no reason", [], () => call('POST', `${adminOrder(pathaoNew)}/delivery-charge`, { cookie: adminToken, body: {
+    deliveryCharge: -5,
+  } }), { orders: [pathaoNew] })
 }
 
 /** Turns both courier rows on or off through the settings route, which also empties the app's caches. */

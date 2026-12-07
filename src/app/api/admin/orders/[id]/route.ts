@@ -6,8 +6,7 @@ import { render as renderEmail } from '@/lib/emails/registry'
 import { getSiteSettings } from '@/lib/site-settings'
 import { notifyPaymentReceipt } from '@/lib/notify-payment-receipt'
 import { restoreStockForOrder } from '@/lib/restore-stock'
-import { cancelPndOrder } from '@/lib/pickndrop'
-import { cancelParcel } from '@/lib/pathao'
+import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import { notifyAdminStatusChange } from '@/lib/notify-admin-status'
 import { awardLoyaltyForOrder } from '@/lib/loyalty'
 import { rewardReferralForOrder } from '@/lib/referral'
@@ -116,15 +115,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       // leaves the parcel live on Pick & Drop / Pathao. (This is separate from
       // the "Cancel Delivery" action, which hits cancel-delivery; cancelling the
       // order via status must do the same.) Best-effort, non-blocking.
-      const isPnd = order.shippingProvider === 'PICKNDROP' || order.shippingOption?.toLowerCase().includes('pick')
-      const pndId = order.pndOrderId || order.pathaoOrderId
-      if (isPnd && pndId) {
-        cancelPndOrder(pndId).catch(e => console.warn('[orders PATCH] PnD cancel failed (non-fatal):', String(e)))
-      }
-      const isPathao = order.shippingProvider === 'PATHAO' || order.shippingOption?.toLowerCase().includes('pathao')
-      if (isPathao && order.pathaoHash) {
-        cancelParcel(order.pathaoHash).catch(e => console.warn('[orders PATCH] Pathao cancel failed (non-fatal):', String(e)))
-      }
+      cancelBookings(order)
+        .then(({ warnings, manualSteps }) => {
+          for (const w of [...warnings, ...manualSteps]) console.warn('[orders PATCH] delivery cancel (non-fatal):', w)
+        })
+        .catch(e => console.warn('[orders PATCH] delivery cancel failed (non-fatal):', String(e)))
     }
 
     // Opt-in admin alert on ANY status change (off by default; gated inside the

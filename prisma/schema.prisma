@@ -303,6 +303,14 @@ model Order {
   storeCreditUsed  Float?        @map("store_credit_used") // store credit redeemed at checkout (COD/Khalti only)
   deliveryNote     String?       @map("delivery_note") @db.Text
   deliveryMode     String        @default("PAID") @map("delivery_mode")
+  // Delivery-partner layer. carrierTrackingId is written alongside the old
+  // pathaoOrderId/pathaoHash/pndOrderId and is what new code reads first.
+  // carrierCharge is what the partner charges the shop; the customer's charge
+  // stays in deliveryCharge (fixed when the order is placed).
+  carrierTrackingId String?      @map("carrier_tracking_id")
+  carrierCharge    Float?        @map("carrier_charge")
+  quotedCharge     Float?        @map("quoted_charge")
+  deliveryDest     Json?         @map("delivery_dest")
   notes            String?
   // A seller's package. Null on a house order, so no existing row changes. Bare columns like
   // userId: no relation. checkoutId is shared by the packages of one checkout.
@@ -480,6 +488,16 @@ model LogisticsSettings {
   webhookSecret       String?   @map("webhook_secret") @db.Text
   webhookRegisteredAt DateTime? @map("webhook_registered_at")
 
+  // Signed-webhook switch (off by default) and what the last post looked like,
+  // so the owner turns the switch on only after seeing a signed post arrive.
+  requireSignedWebhook Boolean   @default(false) @map("require_signed_webhook")
+  lastWebhookSigned    Boolean?  @map("last_webhook_signed")
+  lastWebhookHeader    String?   @map("last_webhook_header")
+  lastWebhookAt        DateTime? @map("last_webhook_at")
+
+  // Provider-specific settings that have no column of their own.
+  extra Json?
+
   notes     String?  @db.Text
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -502,6 +520,21 @@ model OrderStatusLog {
 
   @@index([orderId, createdAt])
   @@map("order_status_logs")
+}
+
+// Hello Service Nepal's city list, synced from their API. inValley is the
+// computed tag; inValleyManual marks a row whose tag the admin set by hand
+// (a sync then leaves that tag alone).
+model HsnCity {
+  id              Int      @id
+  name            String
+  nearbyLocations String?  @map("nearby_locations") @db.Text
+  inValley        Boolean  @default(false) @map("in_valley")
+  inValleyManual  Boolean  @default(false) @map("in_valley_manual")
+  isActive        Boolean  @default(true) @map("is_active")
+  syncedAt        DateTime @map("synced_at")
+
+  @@map("hsn_cities")
 }
 
 // Returns / RMA workflow for delivered orders. One ReturnRequest per

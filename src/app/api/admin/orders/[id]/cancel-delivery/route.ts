@@ -1,8 +1,6 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { cancelParcel } from '@/lib/pathao'
-import { cancelPndOrder } from '@/lib/pickndrop'
-import { computeOrderTotal } from '@/lib/order-total'
+import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
@@ -15,52 +13,26 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const refused = vendorOrderRefusal(order)
     if (refused) return refused
 
-    const errors: string[] = []
+    // Cancel on the partner's side too, otherwise the parcel stays live on their
+    // dashboard and re-assigning piles up duplicates. A failure is non-fatal: local
+    // state is still cleared and the warning tells staff to cancel by hand.
+    const { warnings, manualSteps } = await cancelBookings(order)
 
-    // If Pathao parcel — cancel via Pathao API using the hashed_id
-    const isPathao = order.shippingOption?.toLowerCase().includes('pathao') ||
-                     order.shippingProvider === 'PATHAO'
-    if (isPathao && order.pathaoHash) {
-      try {
-        await cancelParcel(order.pathaoHash)
-      } catch (e) {
-        // Log but don't block DB cleanup — parcel may already be cancelled or expired
-        errors.push(`Pathao cancel: ${String(e)}`)
-      }
-    }
-
-    // If Pick & Drop — cancel on PnD's side too, otherwise the order stays live
-    // on their dashboard and re-assigning piles up duplicates. Use the PnD
-    // orderID (pndOrderId; pathaoOrderId holds the same value for PnD).
-    const isPnd = order.shippingProvider === 'PICKNDROP' ||
-                  order.shippingOption?.toLowerCase().includes('pick')
-    const pndId = order.pndOrderId || order.pathaoOrderId
-    if (isPnd && pndId) {
-      try {
-        await cancelPndOrder(pndId)
-      } catch (e) {
-        // Non-fatal: still clear local state. The warning surfaces in the UI so
-        // the admin knows to cancel manually on the PnD dashboard if needed.
-        errors.push(`Pick & Drop cancel: ${String(e)}`)
-      }
-    }
-
-    // Recompute the total with zero delivery (authoritative: subtotal − discounts).
-    // Self-heals any prior drift so a later re-assign starts from a clean figure.
-    const clearedTotal = await computeOrderTotal(order, 0)
-
-    // Clear delivery fields from the order, revert status to PENDING
+    // Clear the booking, revert status to PENDING. The customer's delivery charge,
+    // total and cash to collect are left as they are (spec section 8): the charge was
+    // fixed when the order was placed, and a later booking must not treat the order as
+    // free delivery.
     const updated = await prisma.order.update({
       where: { id, ...HOUSE_ORDER },
       data: {
-        pathaoOrderId:  null,
-        pndOrderId:     null,
-        pathaoHash:     null,
-        trackingUrl:    null,
-        deliveryCharge: 0,
-        total:          clearedTotal,
-        shippingOption: null,
-        status:         'PENDING',
+        pathaoOrderId:     null,
+        pndOrderId:        null,
+        pathaoHash:        null,
+        carrierTrackingId: null,
+        carrierCharge:     null,
+        trackingUrl:       null,
+        shippingOption:    null,
+        status:            'PENDING',
         notes: order.notes
           ? `${order.notes}\n[Delivery cancelled]`.trim()
           : '[Delivery cancelled]',
@@ -70,10 +42,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // Back to PENDING: unless it is paid, the order no longer counts for its shop's day.
     await settleOrderCount(updated.id)
 
+    const manualStep = manualSteps.length ? manualSteps.join(' ') : undefined
+    const shown = [...warnings, ...manualSteps]
     return Response.json({
       ok: true,
       order: { ...updated, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
-      warnings: errors.length ? errors : undefined,
+      warnings: shown.length ? shown : undefined,
+      manualStep,
     })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })

@@ -199,6 +199,81 @@ test('the delivery record pins assign-delivery and cancel-delivery for Pick & Dr
   ])
 })
 
+// Spec section 8: the customer's delivery charge is fixed when the order is placed.
+const MONEY = ['delivery_charge', 'total', 'cod_amount']
+const money = o => Object.fromEntries(MONEY.map(k => [k, o[k]]))
+
+test('cancelling a booking (old format) keeps what the customer pays and clears the partner fields', () => {
+  for (const [booked, cancelled] of [['delivery 10:', 'delivery 11:'], ['delivery 14:', 'delivery 15:']]) {
+    const b = scenario(booked).orders[0]
+    const c = scenario(cancelled).orders[0]
+    assert.deepEqual(money(c), money(b), `${cancelled} keeps the charge set by ${booked}`)
+    assert.ok(c.delivery_charge > 0)
+    assert.equal(c.status, 'PENDING')
+    for (const k of ['carrier_tracking_id', 'carrier_charge', 'pathao_order_id', 'pnd_order_id', 'pathao_hash', 'tracking_url']) assert.equal(c[k], null, k)
+  }
+})
+
+test('a new-format booking leaves what the customer pays alone and saves what the partner charges', () => {
+  const cases = [
+    { placed: 'delivery 16:', booked: 'delivery 17:', cancelled: 'delivery 18:', provider: 'PICKNDROP', charge: 135, id: 'FAKE-PND-0001' },
+    { placed: 'delivery 19:', booked: 'delivery 20:', cancelled: 'delivery 21:', provider: 'PATHAO', charge: 210, id: 'fakehash0001' },
+  ]
+  for (const c of cases) {
+    const placed = scenario(c.placed).orders[0]
+    const s = scenario(c.booked)
+    assert.equal(s.status, 200, c.booked)
+    assert.equal(s.answer.ok, true)
+    assert.deepEqual(s.answer.booking, { ...s.answer.booking, provider: c.provider, trackingId: c.id, carrierCharge: c.charge })
+    const b = s.orders[0]
+    assert.deepEqual(money(b), money(placed), `${c.booked} must not change what the customer pays`)
+    assert.equal(b.carrier_charge, c.charge)
+    assert.equal(b.carrier_tracking_id, c.id)
+    assert.equal(b.shipping_provider, c.provider)
+    assert.equal(b.status, 'CONFIRMED')
+    assert.deepEqual(s.mails.map(m => m.event), ['delivery-dispatched'])
+
+    const x = scenario(c.cancelled)
+    assert.equal(x.status, 200)
+    assert.deepEqual(money(x.orders[0]), money(placed), `${c.cancelled} must not change what the customer pays`)
+    assert.equal(x.orders[0].carrier_charge, null)
+    assert.equal(x.orders[0].carrier_tracking_id, null)
+  }
+  // Pick & Drop books with the old columns written as before.
+  const pnd = scenario('delivery 17:').orders[0]
+  assert.equal(pnd.pnd_order_id, 'FAKE-PND-0001')
+  assert.equal(pnd.pnd_attempts, 1)
+  assert.deepEqual(scenario('delivery 17:').courier.map(c => c.path), ['/api/method/logi360.api.create_order'])
+  assert.deepEqual(scenario('delivery 18:').courier.map(c => c.path), ['/api/method/logi360.api.cancel_order'])
+  // Pathao asks a fresh estimate for the session id, books it, and is cancelled alone now its provider says Pathao.
+  const pathao = scenario('delivery 20:').orders[0]
+  assert.equal(pathao.pathao_order_id, 'FAKE001')
+  assert.equal(pathao.pathao_hash, 'fakehash0001')
+  assert.deepEqual(scenario('delivery 20:').courier.map(c => c.path).filter(p => !p.includes('access-token')),
+    ['/api/v1/ondemand/parcels/estimation?lang=en', '/api/v1/ondemand/parcels?lang=en'])
+  assert.deepEqual(scenario('delivery 21:').courier.map(c => c.path).filter(p => !p.includes('access-token')),
+    ['/api/v1/ondemand/parcels/fakehash0001/cancel'])
+})
+
+test("changing the customer's delivery charge recalculates the total and writes a status-log line", () => {
+  const before = scenario('delivery 21:').orders[0]
+  const s = scenario('delivery 22:')
+  assert.equal(s.status, 200)
+  const o = s.orders[0]
+  assert.equal(o.delivery_charge, 200)
+  assert.equal(o.total, before.total - before.delivery_charge + 200)
+  assert.equal(o.cod_amount, before.cod_amount)   // a COD order keeps codAmount null: only PARTIAL_COD is kept in step
+  assert.equal(s.statusLogs.length, 1)
+  assert.equal(s.statusLogs[0].raw_status, 'delivery_charge_changed')
+  assert.match(s.statusLogs[0].comment, /from Rs 150 to Rs 200 .*: Chartest charge change$/)
+  assert.deepEqual(s.courier, [])
+
+  const bad = scenario('delivery 23:')
+  assert.equal(bad.status, 400)
+  assert.deepEqual(money(bad.orders[0]), money(o))
+  assert.deepEqual(bad.statusLogs, [])
+})
+
 test('the delivery record holds no credential and no real address', () => {
   const text = JSON.stringify(BEFORE)
   assert.doesNotMatch(text, /dev_[0-9a-f]{12}/)

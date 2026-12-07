@@ -1,0 +1,245 @@
+// Pure rules for booking and cancelling a delivery through the registry, and for the
+// explicit "change the customer's delivery charge" action. No imports but types, so
+// node --test can load this file.
+//
+// Spec section 8: the customer's delivery charge is fixed when the order is placed.
+// Booking writes what the partner charges into carrierCharge and leaves deliveryCharge,
+// total and codAmount alone.
+
+import type { BookingResult, Destination, OrderForBooking, ProviderKey } from './types'
+
+/** The order fields these rules read (a subset of the Prisma Order row). */
+export interface BookingOrderRow {
+  id: string
+  orderCode: string | null
+  name: string
+  phone: string
+  address: string
+  city: string
+  house: string | null
+  road: string | null
+  lat: number | null
+  lng: number | null
+  total: number
+  subtotal: number
+  advancePaid: number | null
+  paymentMethod: string
+  expressDelivery: boolean
+  deliveryNote: string | null
+  deliveryDest: unknown
+  pndAttempts: number | null
+  shippingProvider: string | null
+  shippingOption: string | null
+  carrierTrackingId: string | null
+  pndOrderId: string | null
+  pathaoOrderId: string | null
+  pathaoHash: string | null
+}
+
+/**
+ * Cash the courier collects (same formula as assign-delivery): PARTIAL_COD already paid
+ * `advancePaid` online, so only the remainder; plain COD the whole total; prepaid nothing.
+ */
+export function codToCollect(order: { paymentMethod: string; advancePaid: number | null }, total: number): number {
+  const isPartial = order.paymentMethod === 'PARTIAL_COD'
+  const isCod = order.paymentMethod === 'COD' || isPartial
+  return !isCod ? 0 : Math.max(0, total - (isPartial ? (order.advancePaid ?? 0) : 0))
+}
+
+/**
+ * assign-delivery's new body is `{ provider, optionId?, dest?, charge?, notes? }`. Any body
+ * with `type` is the old format (the staff Flutter app and today's admin page) and keeps
+ * today's behaviour.
+ */
+export function isNewFormatBody(body: unknown): body is { provider: string } {
+  if (!body || typeof body !== 'object') return false
+  const b = body as Record<string, unknown>
+  return b.type === undefined && typeof b.provider === 'string'
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+/** A Destination from untrusted JSON (a request body or the order's deliveryDest column). */
+export function asDestination(v: unknown): Destination | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const d: Destination = { text: typeof o.text === 'string' ? o.text : '', inValley: o.inValley === true }
+  if (num(o.lat) !== undefined) d.lat = num(o.lat)
+  if (num(o.lng) !== undefined) d.lng = num(o.lng)
+  if (str(o.district)) d.district = str(o.district)
+  if (str(o.municipality)) d.municipality = str(o.municipality)
+  const pnd = o.pnd as Record<string, unknown> | undefined
+  if (pnd && typeof pnd === 'object' && str(pnd.branch)) {
+    d.pnd = { branch: str(pnd.branch)! }
+    if (str(pnd.area)) d.pnd.area = str(pnd.area)
+  }
+  const hsn = o.hsn as Record<string, unknown> | undefined
+  if (hsn && typeof hsn === 'object' && num(hsn.cityId) !== undefined && str(hsn.cityName)) {
+    d.hsn = { cityId: num(hsn.cityId)!, cityName: str(hsn.cityName)! }
+  }
+  return d
+}
+
+/**
+ * Fix 1: Pick & Drop books with the branch saved when the customer was quoted, then the
+ * branch of the destination staff chose. Undefined means "guess from the address text"
+ * (resolveBranchForAddress, then cityToDistrict), as for orders that have neither.
+ */
+export function pndBookingBranch(saved: Destination | null | undefined, chosen: Destination | null | undefined): string | undefined {
+  return saved?.pnd?.branch || chosen?.pnd?.branch || undefined
+}
+
+/** Unique per dispatch attempt: attempt 0 is the bare id, attempt 1 is "<id>-1". */
+export function pndVendorRef(orderId: string, attempt: number): string {
+  return attempt > 0 ? `${orderId}-${attempt}` : orderId
+}
+
+/** Weight 1 kg when unknown; sides sent only when one is known, each unknown side as 1 cm. */
+export function pndParcelFields(p: { weightKg: number; lengthCm: number; widthCm: number; heightCm: number }): {
+  weightKg: number
+  dimWeight: { lengthCm: number; widthCm: number; heightCm: number } | undefined
+} {
+  return {
+    weightKg: p.weightKg > 0 ? p.weightKg : 1,
+    dimWeight: (p.lengthCm || p.widthCm || p.heightCm)
+      ? { lengthCm: p.lengthCm || 1, widthCm: p.widthCm || 1, heightCm: p.heightCm || 1 }
+      : undefined,
+  }
+}
+
+/** The Pathao service option to book: the one quoted as `pathao-<id>`, else the first. */
+export function pickPathaoOption<T extends { id: number }>(options: T[], optionId: string | undefined): T {
+  if (optionId) {
+    const found = options.find(o => `pathao-${o.id}` === optionId)
+    if (!found) throw new Error(`Pathao no longer offers the option "${optionId}": quote again`)
+    return found
+  }
+  if (!options.length) throw new Error('Pathao answered no service option for this address')
+  return options[0]
+}
+
+/** A partner's charge figure, or null when it is missing or not positive. */
+export function positiveCharge(v: unknown): number | null {
+  const n = typeof v === 'string' ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null
+}
+
+/**
+ * Whether an order is booked with a partner, by the test the cancel routes have always used:
+ * the shipping provider, or the option's name.
+ */
+export function bookedWith(key: ProviderKey, o: Pick<BookingOrderRow, 'shippingProvider' | 'shippingOption'>): boolean {
+  const option = o.shippingOption?.toLowerCase() ?? ''
+  if (o.shippingProvider === key) return true
+  if (key === 'PATHAO') return option.includes('pathao')
+  if (key === 'PICKNDROP') return option.includes('pick')
+  return false
+}
+
+/**
+ * The partner's id for the order's booking with `key`: carrierTrackingId when the order's
+ * provider is that partner, else the old columns (Pick & Drop: pndOrderId or pathaoOrderId;
+ * Pathao: the hash its cancel and parcel calls take).
+ */
+export function bookingTrackingId(
+  key: ProviderKey,
+  o: Pick<BookingOrderRow, 'shippingProvider' | 'carrierTrackingId' | 'pndOrderId' | 'pathaoOrderId' | 'pathaoHash'>,
+): string | null {
+  if (o.shippingProvider === key && o.carrierTrackingId) return o.carrierTrackingId
+  if (key === 'PICKNDROP') return o.pndOrderId || o.pathaoOrderId || null
+  if (key === 'PATHAO') return o.pathaoHash || null
+  return null
+}
+
+/**
+ * What a booking writes on the order: the tracking columns as the old route wrote them, plus
+ * carrierTrackingId and carrierCharge. Never deliveryCharge, total, codAmount or deliveryDest.
+ */
+export interface BookingColumns {
+  status:            'CONFIRMED'
+  shippingProvider:  ProviderKey
+  shippingOption:    string | null
+  carrierTrackingId: string | null
+  carrierCharge:     number | null
+  trackingUrl:       string | null
+  pathaoOrderId?:    string | null
+  pndOrderId?:       string | null
+  pathaoHash?:       string | null
+  pndAttempts?:      number
+}
+
+export function bookingColumns(key: ProviderKey, booked: BookingResult, order: Pick<BookingOrderRow, 'pndAttempts'>): BookingColumns {
+  const id = booked.trackingId || null
+  const base: BookingColumns = {
+    status:            'CONFIRMED',
+    shippingProvider:  key,
+    shippingOption:    booked.label ?? null,
+    carrierTrackingId: id,
+    carrierCharge:     booked.charge,
+    trackingUrl:       booked.trackingUrl || null,
+  }
+  if (key === 'PICKNDROP') {
+    return { ...base, pathaoOrderId: id, pndOrderId: id, pathaoHash: id, pndAttempts: (order.pndAttempts ?? 0) + 1 }
+  }
+  if (key === 'PATHAO') {
+    return { ...base, pathaoOrderId: booked.displayId || null, pathaoHash: id }
+  }
+  return base
+}
+
+/** The order as a partner adapter sees it. The cash to collect comes from the unchanged total. */
+export function toOrderForBooking(
+  o: BookingOrderRow,
+  extra: { key: ProviderKey; description: string; quantity: number; pkg: { weightKg: number; lengthCm: number; widthCm: number; heightCm: number } },
+): OrderForBooking {
+  const cash = codToCollect(o, o.total)
+  return {
+    id:              o.id,
+    orderCode:       o.orderCode ?? o.id,
+    name:            o.name,
+    phone:           o.phone,
+    address:         o.address,
+    city:            o.city,
+    house:           o.house,
+    road:            o.road,
+    lat:             o.lat,
+    lng:             o.lng,
+    codAmount:       cash,
+    isCod:           o.paymentMethod === 'COD' || o.paymentMethod === 'PARTIAL_COD',
+    declaredValue:   o.total,
+    expressDelivery: o.expressDelivery,
+    description:     extra.description,
+    deliveryNote:    o.deliveryNote,
+    deliveryDest:    asDestination(o.deliveryDest),
+    attempt:         extra.key === 'PICKNDROP' ? (o.pndAttempts ?? 0) : 0,
+    trackingId:      bookingTrackingId(extra.key, o),
+    parcel: {
+      weightKg:  extra.pkg.weightKg,
+      lengthCm:  extra.pkg.lengthCm,
+      widthCm:   extra.pkg.widthCm,
+      heightCm:  extra.pkg.heightCm,
+      quantity:  extra.quantity,
+      codAmount: cash,
+      subtotal:  o.subtotal,
+    },
+  }
+}
+
+/** The body of POST /api/admin/orders/[id]/delivery-charge. */
+export function parseChargeChange(body: unknown): { deliveryCharge: number; reason: string } | { error: string } {
+  if (!body || typeof body !== 'object') return { error: 'Send { deliveryCharge, reason }' }
+  const b = body as Record<string, unknown>
+  const charge = b.deliveryCharge
+  if (typeof charge !== 'number' || !Number.isFinite(charge) || charge < 0) {
+    return { error: 'deliveryCharge must be a number of 0 or more' }
+  }
+  const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
+  if (!reason) return { error: 'A reason is required' }
+  return { deliveryCharge: charge, reason }
+}
+
+/** The status-log line for a change to the customer's delivery charge. */
+export function chargeChangeComment(from: number, to: number, reason: string, by: string | null): string {
+  return `Customer's delivery charge changed from Rs ${from} to Rs ${to}${by ? ` by ${by}` : ''}: ${reason}`
+}

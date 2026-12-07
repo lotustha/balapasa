@@ -124,6 +124,7 @@ test('every staff door on one order refuses an order with a shop in each handler
     'src/app/api/admin/orders/[id]/route.ts',
     'src/app/api/admin/orders/[id]/assign-delivery/route.ts',
     'src/app/api/admin/orders/[id]/cancel-delivery/route.ts',
+    'src/app/api/admin/orders/[id]/delivery-charge/route.ts',
     'src/app/api/admin/orders/[id]/dispatch-retry/route.ts',
     'src/app/api/admin/orders/[id]/items/route.ts',
     'src/app/api/admin/orders/[id]/providers/route.ts',
