@@ -455,3 +455,59 @@ test('store-config\'s mode gives times in +05:45 and the holiday with its dispat
   assert.equal(ahead.backBy, null)
   assert.equal(ahead.holiday.dispatchFrom, null)
 })
+
+// ── The bot (Task 3) ──────────────────────────────────────────────────────
+
+test('maintenance off clears the schedule and the holiday', () => {
+  const m = base({ closed: true, title: 'Back soon', message: 'Stock count', backBy: '2027-10-06T22:00', startsAt: '2027-10-05T22:00', endsAt: '2027-10-06T08:00', holiday: dashain() })
+  const off = maintenanceNext(m, 'off')
+  assert.deepEqual(off, { ...m, closed: false, ordersPaused: false, startsAt: '', endsAt: '', holiday: null })
+  // Nothing is left that could close the store or block orders at any later moment.
+  assert.deepEqual(siteBoundaries(off), [])
+  for (const at of ['2027-10-05T18:00:00Z', '2027-10-06T00:00:00Z', '2027-10-10T00:00:00Z', '2027-10-20T00:00:00Z']) {
+    const mode = effectiveSiteMode(off, new Date(at))
+    assert.equal(mode.kind, 'open')
+    assert.equal(mode.strip, null)
+  }
+})
+
+test('maintenance on acts now even when a start time was set', () => {
+  const m = base({ ordersPaused: true, startsAt: '2027-10-12T22:00', endsAt: '2027-10-13T08:00', holiday: dashain() })
+  const now = new Date('2027-10-01T00:00:00Z')
+  assert.equal(effectiveSiteMode(m, now).kind, 'open')
+  const on = maintenanceNext(m, 'on')
+  assert.equal(effectiveSiteMode(on, now).kind, 'closed')
+  assert.equal(on.startsAt, '')
+  assert.equal(on.endsAt, '')
+  assert.deepEqual(on.holiday, m.holiday)                // "on" does not touch the holiday
+  const pause = maintenanceNext(m, 'pause')
+  assert.equal(effectiveSiteMode(pause, now).kind, 'paused')
+  assert.equal(pause.closed, false)
+})
+
+test('holiday off keeps the maintenance switches', () => {
+  const m = base({ closed: true, startsAt: '2027-10-12T22:00', endsAt: '2027-10-13T08:00', message: 'Stock count', holiday: dashain() })
+  assert.deepEqual(holidayNext(m, 'off'), { ...m, holiday: null })
+})
+
+test('the status names a scheduled closing', () => {
+  const m = base({ closed: true, startsAt: '2027-10-06T22:00', endsAt: '2027-10-07T06:00' })
+  assert.equal(
+    statusText(m, new Date('2027-10-01T00:00:00Z')),
+    'Store open\nStore closes at Wednesday 6 October, 10:00 pm\nStore reopens at Thursday 7 October, 6:00 am',
+  )
+  assert.equal(statusText(m, new Date('2027-10-06T18:00:00Z')), 'Store closed for maintenance\nStore reopens at Thursday 7 October, 6:00 am')
+})
+
+test('the bot writes what maintenanceNext and holidayNext give, and reports statusText', () => {
+  const text = readFileSync(fileURLToPath(new URL('./bot-commands.ts', import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
+  assert.match(text, /import \{ maintenanceNext, holidayNext, statusText \} from '@\/lib\/site-mode'/)
+  assert.match(text, /const next = maintenanceNext\(current, want\)\n\s+await writeMaintenance\(next\)/)
+  assert.match(text, /const next = holidayNext\(current, 'off'\)\n\s+await writeMaintenance\(next\)/)
+  // Both changes ask first, and both rebuild the storefront.
+  assert.equal(text.match(/Send "yes" within 2 minutes to do it\.`, confirm: true \}/g).length, 3)   // maintenance, holiday, order status
+  assert.match(text, /async function writeMaintenance[\s\S]*?revalidatePath\('\/', 'layout'\)\n\}/)
+  assert.match(text, /case 'holiday': return holidayCommand\(arg, confirmed\)/)
+  // The raw switches are not spread by hand any more.
+  assert.doesNotMatch(text, /closed: want === 'on'/)
+})

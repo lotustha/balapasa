@@ -8,7 +8,8 @@ import type { OrderStatus } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { signToken } from '@/lib/auth'
 import { searchProductIds } from '@/lib/product-search'
-import { parseMaintenance } from '@/lib/site-settings-shared'
+import { parseMaintenance, type Maintenance } from '@/lib/site-settings-shared'
+import { maintenanceNext, holidayNext, statusText } from '@/lib/site-mode'
 import { getHeldPrices, getPlatformShops } from '@/lib/daraz-admin'
 import { HOUSE_ORDER, VENDOR_ORDER_STAFF } from '@/lib/vendor-orders/house'
 
@@ -113,26 +114,51 @@ async function stockCommand(arg: string): Promise<string> {
   }).join('\n')
 }
 
-async function maintenanceCommand(arg: string, confirmed: boolean): Promise<BotReply> {
+async function readMaintenance(): Promise<Maintenance> {
   const row = await prisma.appSetting.findUnique({ where: { key: 'MAINTENANCE_JSON' } })
-  const current = parseMaintenance(row?.value)
-  const state = current.closed ? 'CLOSED (maintenance screen)' : current.ordersPaused ? 'open, ordering PAUSED' : 'open and taking orders'
-  const want = arg.toLowerCase()
-  if (!['on', 'off', 'pause'].includes(want)) {
-    return { text: `The store is ${state}.\nSend "maintenance on" to close it, "maintenance pause" to stop orders only, "maintenance off" to reopen.` }
-  }
-  const next = { ...current, closed: want === 'on', ordersPaused: want === 'pause' }
-  const effect = want === 'on' ? 'CLOSE the store: customers will see only the maintenance screen'
-    : want === 'pause' ? 'PAUSE ordering: customers can browse but not check out'
-    : 'REOPEN the store and take orders again'
-  if (!confirmed) return { text: `The store is ${state}.\nThis will ${effect}.\nSend "yes" within 2 minutes to do it.`, confirm: true }
+  return parseMaintenance(row?.value)
+}
+
+async function writeMaintenance(next: Maintenance): Promise<void> {
   await prisma.appSetting.upsert({
     where: { key: 'MAINTENANCE_JSON' },
     update: { value: JSON.stringify(next) },
     create: { key: 'MAINTENANCE_JSON', value: JSON.stringify(next) },
   })
   revalidatePath('/', 'layout')
-  return { text: `Done. The store is now ${want === 'on' ? 'CLOSED' : want === 'pause' ? 'open with ordering PAUSED' : 'open'}. It can take up to a minute to reach every visitor.` }
+}
+
+// The rules are maintenanceNext, holidayNext and statusText in site-mode.ts: "on" and "pause" act
+// now (a start or end time set in Settings is cleared), and "off" also clears the schedule and the
+// site holiday, so nothing closes the store again later.
+async function maintenanceCommand(arg: string, confirmed: boolean): Promise<BotReply> {
+  const current = await readMaintenance()
+  const state = statusText(current, new Date())
+  const want = arg.toLowerCase()
+  if (want !== 'on' && want !== 'off' && want !== 'pause') {
+    return { text: `${state}\nSend "maintenance on" to close the store, "maintenance pause" to stop orders only, "maintenance off" to reopen.` }
+  }
+  const effect = want === 'on' ? 'CLOSE the store now: customers will see only the maintenance screen'
+    : want === 'pause' ? 'PAUSE ordering now: customers can browse but not check out'
+    : `REOPEN the store and take orders again${current.holiday ? `. It also removes the ${current.holiday.title.trim() || 'site'} holiday` : ''}`
+  if (!confirmed) return { text: `${state}\nThis will ${effect}.\nSend "yes" within 2 minutes to do it.`, confirm: true }
+  const next = maintenanceNext(current, want)
+  await writeMaintenance(next)
+  return { text: `Done.\n${statusText(next, new Date())}\nIt can take up to a minute to reach every visitor.` }
+}
+
+// Reports the site holiday; "holiday off" removes it. A holiday is never created by chat: dates
+// typed into WhatsApp are too easy to get wrong, so that is done in Settings, Store status.
+async function holidayCommand(arg: string, confirmed: boolean): Promise<BotReply> {
+  const current = await readMaintenance()
+  const state = statusText(current, new Date())
+  if (!current.holiday) return { text: `${state}\nNo site holiday is set. Set one in Settings, Store status.` }
+  if (arg.toLowerCase() !== 'off') return { text: `${state}\nSend "holiday off" to remove the holiday. Set or change one in Settings, Store status.` }
+  const name = current.holiday.title.trim() || 'site'
+  if (!confirmed) return { text: `${state}\nThis will REMOVE the ${name} holiday. The maintenance switches stay as they are.\nSend "yes" within 2 minutes to do it.`, confirm: true }
+  const next = holidayNext(current, 'off')
+  await writeMaintenance(next)
+  return { text: `Done. The ${name} holiday is removed.\n${statusText(next, new Date())}\nIt can take up to a minute to reach every visitor.` }
 }
 
 const STATUS_FOR: Record<string, OrderStatus> = { confirm: 'CONFIRMED', ship: 'SHIPPED', deliver: 'DELIVERED', cancel: 'CANCELLED' }
@@ -232,6 +258,7 @@ export const BOT_HELP = [
   'daraz - Daraz orders, held prices, failed jobs',
   'confirm <code>, ship <code>, deliver <code>, cancel <code> - change an order (asks first)',
   'maintenance on | pause | off - close, pause or reopen the store (asks first)',
+  'holiday / holiday off - the site holiday; "holiday off" removes it (asks first)',
   'summary - the daily summary now; "summary off" / "summary on" for the 8 pm message',
 ].join('\n')
 
@@ -248,6 +275,7 @@ export async function runBotCommand(command: string, arg: string, confirmed: boo
     case 'stock': return { text: await stockCommand(arg) }
     case 'daraz': return { text: await darazCommand() }
     case 'maintenance': return maintenanceCommand(arg, confirmed)
+    case 'holiday': return holidayCommand(arg, confirmed)
     case 'confirm': case 'ship': case 'deliver': case 'cancel': return statusCommand(command, arg, confirmed, origin)
     case 'summary': {
       const want = arg.toLowerCase()
