@@ -75,5 +75,32 @@ jobs:
               rm -rf .next-old
               echo "::endgroup::"
             }
+            # ffmpeg makes the web copy of a product video (src/lib/video). It is installed once, when
+            # it is missing, without asking anything. A server that refuses (no root, no package
+            # manager, no network) is left as it is: the deploy goes on, videos are stored as
+            # uploaded, and the admin's product form says so.
+            ensure_ffmpeg() {
+              if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+                echo "ffmpeg is installed"
+                return 0
+              fi
+              AS_ROOT=""
+              if [ "$(id -u)" != "0" ]; then
+                AS_ROOT="sudo -n"
+              fi
+              if command -v apt-get >/dev/null 2>&1; then
+                $AS_ROOT env DEBIAN_FRONTEND=noninteractive timeout 300 apt-get update -q </dev/null
+                $AS_ROOT env DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q --no-install-recommends ffmpeg </dev/null
+              elif command -v dnf >/dev/null 2>&1; then
+                $AS_ROOT timeout 900 dnf install -y -q ffmpeg </dev/null
+              elif command -v yum >/dev/null 2>&1; then
+                $AS_ROOT timeout 900 yum install -y -q ffmpeg </dev/null
+              else
+                echo "no package manager this script knows"
+                return 1
+              fi
+              command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1
+            }
+            ensure_ffmpeg || echo "::warning::ffmpeg is not installed and could not be installed; product videos are stored as uploaded. Install it by hand (for example: apt-get install -y ffmpeg)."
             deploy_app /www/wwwroot/balapasa               balapasa
             deploy_app /www/wwwroot/dinesh.mugenstream.fun dinesh.mugenstream.fun

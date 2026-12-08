@@ -105,6 +105,42 @@ test('deploy_app is still called for both sites', () => {
     [['/www/wwwroot/balapasa', 'balapasa'], ['/www/wwwroot/dinesh.mugenstream.fun', 'dinesh.mugenstream.fun']])
 })
 
+// ── ffmpeg, for product videos ──────────────────────────────────────────────
+// Installed when it is missing, without a question, and never a reason for a deploy to stop:
+// without it the shop stores videos as uploaded and the admin says so.
+
+test('ffmpeg is installed when missing, once, before the sites, and a refusal only warns', () => {
+  const open = at('ensure_ffmpeg() {')
+  const close = lines.findIndex((l, i) => i > open && l === '}')
+  assert.ok(open > 0 && close > open)
+  const call = lines.findIndex(l => l.startsWith('ensure_ffmpeg ||'))
+  assert.equal(lines.filter(l => l.startsWith('ensure_ffmpeg ')).length, 1, 'called once')
+  assert.match(lines[call], /^ensure_ffmpeg \|\| echo "::warning::ffmpeg is not installed/, 'a failed install is a warning, not a stop')
+  assert.ok(close < call && call < lines.findIndex(l => l.startsWith('deploy_app /')), 'after its definition, before the first site')
+  // Outside deploy_app: one install serves both sites.
+  const deployOpen = at('deploy_app() {')
+  const deployClose = lines.findIndex((l, i) => i > deployOpen && l === '}')
+  assert.ok(deployClose < open)
+
+  const body = lines.slice(open + 1, close)
+  // Idempotent: the first thing it does is look, and it leaves when both programs are there.
+  assert.equal(body[0], 'if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then')
+  assert.equal(body[2], 'return 0')
+  assert.equal(body.at(-1), 'command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1', 'it answers by what is there afterwards')
+  assert.equal(body.filter(l => /^if\b/.test(l)).length, body.filter(l => l === 'fi').length)
+  // Non-interactive: every install says yes by itself, reads no terminal, has a time limit, and sudo never asks for a password.
+  const installs = body.filter(l => /\b(apt-get|dnf|yum) (install|update)\b/.test(l))
+  assert.equal(installs.length, 4)
+  for (const l of installs) {
+    assert.ok(l.endsWith('</dev/null'), l)
+    assert.match(l, /\btimeout \d+ /, l)
+    assert.ok(l.startsWith('$AS_ROOT '), l)
+    if (/ install /.test(l)) assert.match(l, / install -y /, l)
+  }
+  assert.ok(body.includes('AS_ROOT="sudo -n"'))
+  assert.ok(installs.filter(l => l.includes('apt-get')).every(l => l.includes('DEBIAN_FRONTEND=noninteractive')))
+})
+
 test('the workflow never names a developer-only script or the opt-in', () => {
   for (const word of ['ALLOW_SEED_DB', 'seed-catalog', 'isolation-check', 'storefront-snapshot', '--fixture', 'hide-vendor-products']) {
     assert.ok(!text.includes(word), word)
