@@ -109,14 +109,17 @@ test('deploy_app is still called for both sites', () => {
 // Installed when it is missing, without a question, and never a reason for a deploy to stop:
 // without it the shop stores videos as uploaded and the admin says so.
 
-test('ffmpeg is installed when missing, once, before the sites, and a refusal only warns', () => {
+test('ffmpeg is installed when missing, once, after the sites, and a refusal only warns', () => {
   const open = at('ensure_ffmpeg() {')
   const close = lines.findIndex((l, i) => i > open && l === '}')
   assert.ok(open > 0 && close > open)
   const call = lines.findIndex(l => l.startsWith('ensure_ffmpeg ||'))
   assert.equal(lines.filter(l => l.startsWith('ensure_ffmpeg ')).length, 1, 'called once')
   assert.match(lines[call], /^ensure_ffmpeg \|\| echo "::warning::ffmpeg is not installed/, 'a failed install is a warning, not a stop')
-  assert.ok(close < call && call < lines.findIndex(l => l.startsWith('deploy_app /')), 'after its definition, before the first site')
+  // After both sites: an install that is slow or refused takes nothing from the deploy's time.
+  const lastSite = lines.findLastIndex(l => l.startsWith('deploy_app /'))
+  assert.ok(close < lines.findIndex(l => l.startsWith('deploy_app /')), 'defined before the sites')
+  assert.ok(lastSite > 0 && call > lastSite, 'called after the last site')
   // Outside deploy_app: one install serves both sites.
   const deployOpen = at('deploy_app() {')
   const deployClose = lines.findIndex((l, i) => i > deployOpen && l === '}')
@@ -128,15 +131,26 @@ test('ffmpeg is installed when missing, once, before the sites, and a refusal on
   assert.equal(body[2], 'return 0')
   assert.equal(body.at(-1), 'command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1', 'it answers by what is there afterwards')
   assert.equal(body.filter(l => /^if\b/.test(l)).length, body.filter(l => l === 'fi').length)
-  // Non-interactive: every install says yes by itself, reads no terminal, has a time limit, and sudo never asks for a password.
-  const installs = body.filter(l => /\b(apt-get|dnf|yum) (install|update)\b/.test(l))
+  // Non-interactive: every install says yes by itself, reads no terminal, and sudo never asks for a password.
+  const installs = body.filter(l => /\b(apt-get|dnf|yum) \S+.* (install|update) /.test(l))
   assert.equal(installs.length, 4)
   for (const l of installs) {
     assert.ok(l.endsWith('</dev/null'), l)
-    assert.match(l, /\btimeout \d+ /, l)
     assert.ok(l.startsWith('$AS_ROOT '), l)
     if (/ install /.test(l)) assert.match(l, / install -y /, l)
+    // Never killed part-way: a package manager stopped in the middle of an install leaves its
+    // database locked or broken. Each one is given its own limits instead.
+    assert.doesNotMatch(l, /\btimeout \d/, l)
+    assert.match(l, /\b(apt-get \$APT_LIMITS|dnf \$RPM_LIMITS|yum \$RPM_LIMITS) /, l)
   }
+  assert.ok(!body.some(l => /\b(timeout|kill|pkill)\b \S/.test(l) && !l.includes('Timeout=') && !l.includes('timeout=')), 'nothing in it kills a process')
+  const apt = body.find(l => l.startsWith('APT_LIMITS='))
+  assert.match(apt, /DPkg::Lock::Timeout=\d+/, "apt waits for another install's lock itself, for a stated time")
+  assert.match(apt, /Acquire::http::Timeout=\d+/)
+  assert.match(apt, /Acquire::Retries=\d/)
+  const waits = [...apt.matchAll(/Timeout=(\d+)/g)].map(m => Number(m[1]))
+  assert.ok(waits.every(s => s <= 120), 'short waits: a dead mirror costs seconds, not the deploy')
+  assert.match(body.find(l => l.startsWith('RPM_LIMITS=')), /--setopt=timeout=\d+ --setopt=retries=\d/)
   assert.ok(body.includes('AS_ROOT="sudo -n"'))
   assert.ok(installs.filter(l => l.includes('apt-get')).every(l => l.includes('DEBIAN_FRONTEND=noninteractive')))
 })

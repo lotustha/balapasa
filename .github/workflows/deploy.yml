@@ -76,9 +76,13 @@ jobs:
               echo "::endgroup::"
             }
             # ffmpeg makes the web copy of a product video (src/lib/video). It is installed once, when
-            # it is missing, without asking anything. A server that refuses (no root, no package
-            # manager, no network) is left as it is: the deploy goes on, videos are stored as
-            # uploaded, and the admin's product form says so.
+            # it is missing, without asking anything, and only after both sites are deployed: the
+            # sites never wait for it (they look for ffmpeg again every minute, so no restart is
+            # needed). A server that refuses (no root, no package manager, no network) is left as it
+            # is: videos are stored as uploaded, and the admin's product form says so.
+            # No `timeout` around a package manager: one killed part-way through an install leaves
+            # its database locked or half-written. Each is told its own limits instead: how long to
+            # wait for another install's lock, and how long for a mirror that does not answer.
             ensure_ffmpeg() {
               if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
                 echo "ffmpeg is installed"
@@ -88,19 +92,21 @@ jobs:
               if [ "$(id -u)" != "0" ]; then
                 AS_ROOT="sudo -n"
               fi
+              APT_LIMITS="-o DPkg::Lock::Timeout=60 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1"
+              RPM_LIMITS="--setopt=timeout=20 --setopt=retries=1"
               if command -v apt-get >/dev/null 2>&1; then
-                $AS_ROOT env DEBIAN_FRONTEND=noninteractive timeout 300 apt-get update -q </dev/null
-                $AS_ROOT env DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q --no-install-recommends ffmpeg </dev/null
+                $AS_ROOT env DEBIAN_FRONTEND=noninteractive apt-get $APT_LIMITS update -q </dev/null
+                $AS_ROOT env DEBIAN_FRONTEND=noninteractive apt-get $APT_LIMITS install -y -q --no-install-recommends ffmpeg </dev/null
               elif command -v dnf >/dev/null 2>&1; then
-                $AS_ROOT timeout 900 dnf install -y -q ffmpeg </dev/null
+                $AS_ROOT dnf $RPM_LIMITS install -y -q ffmpeg </dev/null
               elif command -v yum >/dev/null 2>&1; then
-                $AS_ROOT timeout 900 yum install -y -q ffmpeg </dev/null
+                $AS_ROOT yum $RPM_LIMITS --setopt=exit_on_lock=1 install -y -q ffmpeg </dev/null
               else
                 echo "no package manager this script knows"
                 return 1
               fi
               command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1
             }
-            ensure_ffmpeg || echo "::warning::ffmpeg is not installed and could not be installed; product videos are stored as uploaded. Install it by hand (for example: apt-get install -y ffmpeg)."
             deploy_app /www/wwwroot/balapasa               balapasa
             deploy_app /www/wwwroot/dinesh.mugenstream.fun dinesh.mugenstream.fun
+            ensure_ffmpeg || echo "::warning::ffmpeg is not installed and could not be installed; product videos are stored as uploaded. Install it by hand (for example: apt-get install -y ffmpeg)."
