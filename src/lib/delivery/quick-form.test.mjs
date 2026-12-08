@@ -2,8 +2,59 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   canQuote, quoteItems, quoteKey, selectorAddressText, savedAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
+  cityKey, pinAddressText, pinFoundText, addressAfterPin, cityChoices, MIN_CITY_CHARS,
+  pinAfterAddressEdit, pinAfterCityPick, pinInNepal, shippingLookupBucket, usablePin, pinToHandUp,
 } from './quick-form.ts'
+import { NEPAL_DISTRICT_NAMES } from '../../data/nepal-districts.ts'
 import { normaliseNepalMobile } from './phone.ts'
+
+// ── The city line, the pin and the city chooser (owner's additions of 2026-12-08) ──────────────
+
+test('cityKey: the text (trimmed), the pin and the pick; nothing else', () => {
+  assert.equal(cityKey({ address: ' Bafal ' }), cityKey({ address: 'Bafal' }))
+  assert.notEqual(cityKey({ address: 'Bafal' }), cityKey({ address: 'Bafal', pick: 'place:Kaski' }))
+  assert.notEqual(cityKey({ address: 'Bafal' }), cityKey({ address: 'Bafal', lat: 27.7, lng: 85.3 }))
+  assert.equal(MIN_CITY_CHARS, 3)
+})
+
+test('pinAddressText: suburb or neighbourhood, road, city; nothing twice', () => {
+  assert.equal(pinAddressText({ suburb: 'Bafal', street: 'FAKE marga', city: 'Kathmandu', district: 'Kathmandu' }), 'Bafal, FAKE marga, Kathmandu')
+  assert.equal(pinAddressText({ neighbourhood: 'FAKE tole', city: 'Pokhara' }), 'FAKE tole, Pokhara')
+  assert.equal(pinAddressText({ street: 'FAKE road', district: 'Kaski' }), 'FAKE road, Kaski')
+  assert.equal(pinAddressText({ suburb: 'Kathmandu', city: 'kathmandu' }), 'Kathmandu')
+  assert.equal(pinAddressText({ suburb: 'Dallu', street: 'FAKE marg', city: 'Kathmandu Metropolitan City', district: 'Kathmandu' }), 'Dallu, FAKE marg, Kathmandu')
+  assert.equal(pinFoundText({ suburb: 'FAKE tole', city: 'Fake Rural Municipality' }), 'FAKE tole, Fake')
+  assert.equal(pinAddressText({}), '')
+  assert.equal(pinFoundText({ suburb: 'Bafal', street: 'FAKE marga', city: 'Kathmandu' }), 'Bafal, Kathmandu')
+  assert.equal(pinFoundText({ street: 'FAKE road', district: 'Kaski' }), 'FAKE road, Kaski')
+  assert.equal(pinFoundText({}), null)
+})
+
+test('addressAfterPin: a pin writes an empty field or one a pin wrote; what the customer typed is kept', () => {
+  const pinText = 'Bafal, FAKE marga, Kathmandu'
+  // Empty (or only spaces): the pin writes it.
+  assert.equal(addressAfterPin('', null, pinText), pinText)
+  assert.equal(addressAfterPin('   ', null, pinText), pinText)
+  // Still what an earlier pin wrote: the new pin replaces it.
+  assert.equal(addressAfterPin('FAKE tole, Lalitpur', 'FAKE tole, Lalitpur', pinText), pinText)
+  assert.equal(addressAfterPin(' FAKE tole, Lalitpur ', 'FAKE tole, Lalitpur', pinText), pinText)
+  // Typed by the customer, or a pin's text they went on to edit: kept.
+  assert.equal(addressAfterPin('House 12, FAKE tole', null, pinText), 'House 12, FAKE tole')
+  assert.equal(addressAfterPin('FAKE tole, Lalitpur, house 12', 'FAKE tole, Lalitpur', pinText), 'FAKE tole, Lalitpur, house 12')
+  // The lookup found nothing: nothing is written.
+  assert.equal(addressAfterPin('', null, ''), '')
+  assert.equal(addressAfterPin('FAKE tole', 'FAKE tole', '  '), 'FAKE tole')
+})
+
+test('cityChoices: the candidates, then the valley, then the rest by name; filtered as typed', () => {
+  const districts = ['Morang', 'Bhaktapur', 'Kaski', 'Kathmandu', 'Jhapa', 'Lalitpur']
+  const candidates = [{ id: 'hsn:3', label: 'Fake Bazar, Kaski' }, { id: 'hsn:1', label: 'Kathmandu' }]
+  assert.deepEqual(cityChoices(candidates, districts, '').map(c => c.id),
+    ['hsn:3', 'hsn:1', 'place:Lalitpur', 'place:Bhaktapur', 'place:Jhapa', 'place:Kaski', 'place:Morang'])
+  assert.deepEqual(cityChoices([], districts, '').map(c => c.label), ['Kathmandu', 'Lalitpur', 'Bhaktapur', 'Jhapa', 'Kaski', 'Morang'])
+  assert.deepEqual(cityChoices(candidates, districts, ' kas ').map(c => c.label), ['Fake Bazar, Kaski', 'Kaski'])
+  assert.deepEqual(cityChoices(candidates, districts, 'zzz'), [])
+})
 
 test('constants match the quote endpoint and spec section 7', () => {
   assert.equal(MIN_ADDRESS_CHARS, 6)
@@ -90,4 +141,91 @@ test('needsDistrictFor: only a cart with seller items and no resolved district',
   assert.equal(needsDistrictFor(true, null), true)
   assert.equal(needsDistrictFor(true, { district: 'Kaski' }), false)
   assert.equal(needsDistrictFor(false, null), false)
+})
+
+// ── Review fixes ────────────────────────────────────────────────────────────────────────────────
+
+test('pinAfterAddressEdit: adding detail keeps the pin; deleting or replacing its place words removes it', () => {
+  const pin = { lat: 27.71, lng: 85.29 }
+  const pinText = 'Kalimati, Kathmandu'
+  // A house number in front, a landmark behind, any case: every word the pin wrote is still there.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'House 12, Kalimati, Kathmandu near the temple' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'kathmandu KALIMATI ward 13' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'Kalimati, Kathmandu ' }), pin)
+  // Another place, one of the words gone, or the field cleared: the pin said where the old text was.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'Lakeside, Pokhara' }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'House 12, Kalimati' }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'Kalimatis, Kathmandu' }), null) // whole words
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: '' }), null)
+  // A saved address that came with its own pin: the saved text is the pin's text.
+  const saved = 'Bafal chowk, Kathmandu'
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: saved, to: 'Bafal chowk, Kathmandu, opposite the pharmacy' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: saved, to: 'Birtamod, Jhapa' }), null)
+  // A pin with no text of its own (the lookup found nothing): nothing to compare, it stays.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: null, to: 'Kalanki' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: '', to: '' }), pin)
+  // A suggestion is another place.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'suggestion' }), null)
+  // The text the pin wrote does not remove the pin.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'pin' }), pin)
+  // The dropdown form: its own coordinates when it has both, otherwise no pin at all.
+  assert.deepEqual(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: 28.2, lng: 83.98 } }), { lat: 28.2, lng: 83.98 })
+  assert.equal(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: 28.2 } }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: null, lng: null } }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'selector' }), null)
+  // No pin stays no pin.
+  assert.equal(pinAfterAddressEdit(null, { by: 'typed', pinText: 'a', to: 'a b' }), null)
+  assert.equal(pinAfterAddressEdit(null, { by: 'pin' }), null)
+})
+
+test('pinAfterCityPick: choosing against the pin removes it; any other choice keeps it', () => {
+  const pin = { lat: 27.71, lng: 85.29 }
+  // The typed place against the pinned one: only the pinned candidate carries the coordinates.
+  const conflict = [
+    { id: 'hsn:1340', dest: { text: 'Lakeside, Pokhara' } },
+    { id: 'hsn:1454', dest: { text: 'Lakeside, Pokhara', lat: 27.71, lng: 85.29 } },
+  ]
+  assert.equal(pinAfterCityPick(pin, conflict, 'hsn:1340'), null)
+  assert.equal(pinAfterCityPick(pin, conflict, 'hsn:1454'), pin)
+  assert.equal(pinAfterCityPick(pin, conflict, 'place:Morang'), null) // another district from the full list
+  // An ordinary question (every candidate is at the pin, or there is no question): the pin stays.
+  const all = conflict.map(c => ({ ...c, dest: { ...c.dest, lat: 27.71, lng: 85.29 } }))
+  assert.equal(pinAfterCityPick(pin, all, 'hsn:1340'), pin)
+  assert.equal(pinAfterCityPick(pin, all, 'place:Morang'), pin)
+  assert.equal(pinAfterCityPick(pin, [], 'place:Morang'), pin)
+  assert.equal(pinAfterCityPick(null, conflict, 'hsn:1454'), null)
+})
+
+test('pinInNepal: a box around the country; the two shipping routes share one bucket', () => {
+  for (const [lat, lng] of [[27.7172, 85.324], [28.2096, 83.9856], [26.4525, 87.2718], [29.9, 80.6], [28.6, 81.6]]) assert.equal(pinInNepal(lat, lng), true)
+  for (const [lat, lng] of [[0, 0], [85.324, 27.7172], [28.6139, 77.209], [22.5726, 88.3639], [39.9, 116.4], [NaN, 85], [27, Infinity]]) assert.equal(pinInNepal(lat, lng), false)
+  assert.equal(shippingLookupBucket('1.2.3.4'), 'shipping-quote:1.2.3.4')
+})
+
+test('the city chooser lists all 77 districts', () => {
+  const all = cityChoices([], NEPAL_DISTRICT_NAMES, '')
+  assert.equal(all.length, 77)
+  assert.deepEqual(all.slice(0, 3).map(c => c.label), ['Kathmandu', 'Lalitpur', 'Bhaktapur'])
+  for (const name of ['Humla', 'Kavre', 'Chitwan', 'Rukum East', 'Nawalparasi East']) assert.ok(all.some(c => c.id === `place:${name}`), name)
+  assert.deepEqual(cityChoices([], NEPAL_DISTRICT_NAMES, 'nawal').map(c => c.label), ['Nawalparasi (Bardaghat Susta West)', 'Nawalparasi East'])
+})
+
+test('usablePin: a pin outside Nepal is ignored and flagged, never refused', () => {
+  assert.deepEqual(usablePin(27.7172, 85.324), { pin: { lat: 27.7172, lng: 85.324 }, pinIgnored: false })
+  assert.deepEqual(usablePin(0, 0), { pinIgnored: true })
+  assert.deepEqual(usablePin(85.324, 27.7172), { pinIgnored: true }) // the numbers swapped
+  // No pin, or half of one: nothing to ignore.
+  assert.deepEqual(usablePin(undefined, undefined), { pinIgnored: false })
+  assert.deepEqual(usablePin(27.7, undefined), { pinIgnored: false })
+  assert.deepEqual(usablePin('27.7', '85.3'), { pinIgnored: false })
+})
+
+test('pinToHandUp: a pin the server ignored is not handed up; any other pin is', () => {
+  const bad = { lat: 0, lng: 0 }
+  const good = { lat: 27.7172, lng: 85.324 }
+  assert.equal(pinToHandUp(bad, { lat: 0, lng: 0 }), null)
+  assert.equal(pinToHandUp(good, null), good)
+  assert.equal(pinToHandUp(good, bad), good) // the customer moved the pin since: the new one counts
+  assert.equal(pinToHandUp(null, bad), null)
+  assert.equal(pinToHandUp(null, null), null)
 })

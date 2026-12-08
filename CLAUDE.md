@@ -46,6 +46,7 @@ src/app/
   api/orders/             POST (create + payment initiation), GET (user orders)
   api/pathao/estimate/    POST delivery cost estimate
   api/shipping/quote/     POST delivery options + signed quote token (checkout quick form)
+  api/shipping/city/      POST the city an address resolves to, before a quote is possible (no prices)
   api/shipping/coverage/  POST old-shape options (Flutter apps); estimate/ likewise
   api/payment/verify/     GET payment verification callback (eSewa + Khalti)
 ```

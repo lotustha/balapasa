@@ -4,11 +4,15 @@ import { useEffect, useRef, useState } from 'react'
 import { X, Crosshair, MapPin, Check, Loader2, AlertCircle, Search } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 
-interface PickedAddress {
+/** The confirmed pin and what the reverse lookup found there (any name may be missing). */
+export interface PickedAddress {
   lat:     number
   lng:     number
   street?: string
   suburb?: string
+  neighbourhood?: string
+  city?:     string
+  district?: string
 }
 
 interface Props {
@@ -59,11 +63,11 @@ export default function MapPicker({
       if (initialLat != null && initialLng != null) {
         center = [initialLat, initialLng]
         zoom   = 17
-      } else if (municipality) {
+      } else if (municipality || district) {
         // Forward-geocode the municipality (cheap — server-cached)
         try {
           const params = new URLSearchParams({
-            q:            district ? `${municipality}, ${district}` : municipality,
+            q:            [municipality, district].filter(Boolean).join(", "),
             limit:        '1',
           })
           const res = await fetch(`/api/geocode/search?${params}`)
@@ -142,7 +146,8 @@ export default function MapPicker({
 
   // ── Reverse-geocode whenever the pin moves ────────────────────────────────
   useEffect(() => {
-    if (!coords) { setReverseAddress(null); return }
+    // No reset here: the names are only read for the coordinates they were looked up for (`current`).
+    if (!coords) return
     const ctrl = new AbortController()
     const t = setTimeout(async () => {
       setReverseLoading(true)
@@ -154,7 +159,7 @@ export default function MapPicker({
         const res = await fetch(`/api/geocode/reverse?${params}`, { signal: ctrl.signal })
         if (!res.ok) return
         const data = await res.json() as {
-          result: null | { road?: string; suburb?: string; displayName?: string }
+          result: null | { road?: string; suburb?: string; neighbourhood?: string; city?: string; district?: string; displayName?: string }
         }
         if (data.result) {
           setReverseAddress({
@@ -162,6 +167,9 @@ export default function MapPicker({
             lng:    coords[1],
             street: data.result.road,
             suburb: data.result.suburb,
+            neighbourhood: data.result.neighbourhood,
+            city:     data.result.city,
+            district: data.result.district,
           })
         }
       } catch (e: unknown) {
@@ -208,13 +216,22 @@ export default function MapPicker({
     )
   }
 
+  // The names are only used when they belong to the pin as it is now (a lookup may still be on its way).
+  const current = reverseAddress && coords && reverseAddress.lat === coords[0] && reverseAddress.lng === coords[1] ? reverseAddress : null
+  const found = current
+    ? [current.suburb || current.neighbourhood, current.street, current.city || current.district].filter(Boolean).join(", ")
+    : ""
+
   function confirm() {
     if (!coords) return
     onConfirm({
       lat:    coords[0],
       lng:    coords[1],
-      street: reverseAddress?.street,
-      suburb: reverseAddress?.suburb,
+      street: current?.street,
+      suburb: current?.suburb,
+      neighbourhood: current?.neighbourhood,
+      city:     current?.city,
+      district: current?.district,
     })
   }
 
@@ -289,8 +306,8 @@ export default function MapPicker({
                 <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
                   {reverseLoading ? (
                     <><Loader2 size={10} className="animate-spin" /> Looking up address…</>
-                  ) : reverseAddress?.street || reverseAddress?.suburb ? (
-                    <><Search size={10} /> {[reverseAddress.street, reverseAddress.suburb].filter(Boolean).join(' · ')}</>
+                  ) : found ? (
+                    <><Search size={10} /> {found}</>
                   ) : (
                     'Drag the pin to adjust if needed.'
                   )}

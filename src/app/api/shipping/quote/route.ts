@@ -14,13 +14,16 @@ import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { applyDeliveryRules } from '@/lib/delivery/rules'
 import { hashItems, signQuote } from '@/lib/delivery/quote-token'
 import { quoteSecret } from '@/lib/delivery/quote-secret'
-import { buildQuote } from '@/lib/delivery/quote'
+import { buildQuote, cityChoicesOf } from '@/lib/delivery/quote'
+import {
+  SHIPPING_LOOKUPS_PER_WINDOW, SHIPPING_LOOKUP_WINDOW_MS, shippingLookupBucket, usablePin,
+} from '@/lib/delivery/quick-form'
 
 // POST /api/shipping/quote (spec section 6): the delivery options for a mobile number, a free-text
 // address and the cart, each with what the customer pays and a signed token for /api/orders.
 //
 //   in  { phone, name, address, lat?, lng?, items: [{ productId, variantId?, quantity }], pick? }
-//   out { resolved, needsArea, options: (DeliveryOption & { finalCharge, free, freeReason, token })[], errors, unresolved }
+//   out { resolved, city, needsArea, options: (DeliveryOption & { finalCharge, free, freeReason, token })[], errors, unresolved }
 //
 // The parcel (weight and sides, summed the way aggregateOrderPackage does) and the subtotal come
 // from the database, for the house package only: seller packages are priced by
@@ -28,22 +31,20 @@ import { buildQuote } from '@/lib/delivery/quote'
 
 // The form asks again after every pause in typing, and customers behind one mobile-carrier
 // address share a bucket, so the limit is generous: it is there to stop a script, not a shopper.
-const QUOTES_PER_WINDOW = 300
-const WINDOW_MS = 5 * 60 * 1000
+// The bucket and its size are shared with /api/shipping/city (shippingLookupBucket).
 const MIN_ADDRESS = 6
 
 const bad = (error: string) => Response.json({ error }, { status: 400 })
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
 export async function POST(req: Request) {
   // No address from the proxy: every visitor would share one bucket and lock each other out of
   // the checkout, so nothing is counted.
   const ip = clientIp(req)
   if (ip !== 'unknown') {
-    const key = `shipping-quote:${ip}`
-    const wait = blockedFor(key, QUOTES_PER_WINDOW)
+    const key = shippingLookupBucket(ip)
+    const wait = blockedFor(key, SHIPPING_LOOKUPS_PER_WINDOW)
     if (wait > 0) return tooManyAttempts(wait)
-    recordAttempt(key, WINDOW_MS)
+    recordAttempt(key, SHIPPING_LOOKUP_WINDOW_MS)
   }
 
   let body: Record<string, unknown>
@@ -60,6 +61,9 @@ export async function POST(req: Request) {
   }
   const address = typeof body.address === 'string' ? body.address.trim() : ''
   if (address.length < MIN_ADDRESS) return bad(`Enter your address (at least ${MIN_ADDRESS} characters)`)
+  // A pin outside Nepal is not used (the answer says `pinIgnored`): the text alone resolves, so
+  // a saved address with bad coordinates still checks out.
+  const { pin, pinIgnored } = usablePin(body.lat, body.lng)
 
   // The cart as sent: its hash goes into every token, and /api/orders compares it.
   const items = Array.isArray(body.items) ? body.items : []
@@ -79,17 +83,16 @@ export async function POST(req: Request) {
   if (!priced.ok) return bad(priced.error)
   const house = planSplit(priced.lines, scope.platformShopIds, {}).house
 
-  const lat = num(body.lat), lng = num(body.lng)
   const resolved = await resolveAddress(
     address,
-    lat !== undefined && lng !== undefined ? { lat, lng } : undefined,
+    pin,
     typeof body.pick === 'string' && body.pick ? body.pick : undefined,
   )
 
   // A cart with only seller items: no house package to deliver, but the resolved address still
   // tells the page the district for the seller quote.
   if (!house) {
-    return Response.json({ resolved: resolved.dest, needsArea: resolved.confident ? [] : resolved.candidates, options: [], errors: [], unresolved: false })
+    return Response.json({ resolved: resolved.dest, city: resolved.city, needsArea: cityChoicesOf(resolved), options: [], errors: [], unresolved: false, ...(pinIgnored ? { pinIgnored } : {}) })
   }
 
   const products = await prisma.product.findMany({
@@ -139,5 +142,5 @@ export async function POST(req: Request) {
     now:              Date.now(),
   }, { quoteAll, applyDeliveryRules, signQuote })
 
-  return Response.json(answer)
+  return Response.json(pinIgnored ? { ...answer, pinIgnored } : answer)
 }

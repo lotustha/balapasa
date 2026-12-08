@@ -6,7 +6,7 @@
 // Pure: type imports only. quoteAll, applyDeliveryRules and signQuote come in through `deps`
 // (a .ts value import would need allowImportingTsExtensions); the route passes the real ones.
 
-import type { Candidate, Resolved } from './resolve-address'
+import type { Candidate, Resolved, ResolvedCity } from './resolve-address'
 import type { DeliveryRulesInput, DeliveryRulesResult, FreeReason } from './rules'
 import type { QuotePayload } from './quote-token'
 import type { DeliveryOption, Destination, Parcel, ProviderKey } from './types'
@@ -31,7 +31,15 @@ export type QuotedOption = DeliveryOption & {
 
 export interface QuoteAnswer {
   resolved: Destination
-  /** The "Which area is closest?" choices; empty when the address was resolved confidently. */
+  /**
+   * The place the address was resolved to, as the customer reads it ("Kathmandu", "Birtamod, Jhapa"),
+   * and what decided it: the text, a map pin or the customer's own pick. Null while undecided.
+   */
+  city: ResolvedCity | null
+  /**
+   * The "Which city is this?" choices: empty when the address or a pin decided the place. They
+   * stay after the customer picks one (city.source 'pick'), so the page can keep the choice shown.
+   */
   needsArea: Candidate[]
   options: QuotedOption[]
   errors: string[]
@@ -98,9 +106,18 @@ function fallback(anyPartnerActive: boolean, storeAddress: string): DeliveryOpti
       }
 }
 
+/**
+ * The choices to show for a resolved address: none when the text or a pin decided the place, the
+ * resolver's candidates when it is undecided or the customer picked one of them.
+ */
+export function cityChoicesOf(r: Pick<Resolved, 'confident' | 'candidates'> & { city?: ResolvedCity | null }): Candidate[] {
+  return r.confident && r.city?.source !== 'pick' ? [] : r.candidates
+}
+
 export async function buildQuote(i: BuildQuoteInput, deps: BuildQuoteDeps): Promise<QuoteAnswer> {
-  const { dest, confident, candidates } = i.resolved
-  const needsArea = confident ? [] : candidates
+  const { dest, confident } = i.resolved
+  const city = i.resolved.city ?? null
+  const needsArea = cityChoicesOf(i.resolved)
 
   let exclude = quoteFilter(dest)
   if (i.pndBranchesUnavailable && !dest.pnd && (dest.district || dest.inValley)) exclude = exclude.filter(k => k !== 'PICKNDROP')
@@ -139,5 +156,5 @@ export async function buildQuote(i: BuildQuoteInput, deps: BuildQuoteDeps): Prom
   })
   priced.sort((a, b) => a.finalCharge - b.finalCharge || a.charge - b.charge)
 
-  return { resolved: dest, needsArea, options: priced, errors: quoted.errors, unresolved: unresolved && i.anyPartnerActive }
+  return { resolved: dest, city, needsArea, options: priced, errors: quoted.errors, unresolved: unresolved && i.anyPartnerActive }
 }

@@ -12,7 +12,7 @@ import { AlertCircle, Check, Loader2, MapPin, RefreshCw, Truck } from 'lucide-re
 import DeliveryChargeEditor from '@/components/admin/DeliveryChargeEditor'
 import { formatPrice } from '@/lib/utils'
 import { canBook, quoteShift } from '@/lib/delivery/admin-panel'
-import { canCorrectAddress, correctionRefusal } from '@/lib/delivery/address-correction'
+import { canCorrectAddress, correctionRefusal, pinFieldsAfterAddressEdit } from '@/lib/delivery/address-correction'
 import type { Candidate } from '@/lib/delivery/resolve-address'
 import type { DeliveryOption, Destination } from '@/lib/delivery/types'
 
@@ -61,6 +61,8 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
   const [saving, setSaving] = useState(false)
   const [booking, setBooking] = useState(false)
   const [error, setError] = useState('')
+  // The correction was refused because the address and the pin name two places: the two, to choose from.
+  const [conflict, setConflict] = useState<Candidate[]>([])
   const [corrected, setCorrected] = useState(false)   // the address was saved in this visit
 
   // A quote request is "wanted" for one key; its answer is stored with the key it answered, so
@@ -97,7 +99,7 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
     : { differs: false, text: null }
 
   async function saveAddress(pick?: string) {
-    setSaving(true); setError('')
+    setSaving(true); setError(''); setConflict([])
     try {
       const lat = draft.lat.trim() === '' ? undefined : Number(draft.lat)
       const lng = draft.lng.trim() === '' ? undefined : Number(draft.lng)
@@ -106,7 +108,11 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
         body: JSON.stringify({ name: draft.name, phone: draft.phone, address: draft.address, email: draft.email, lat, lng, pick }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(body.error ?? 'Could not save the address'); setSaving(false); return }
+      if (!res.ok) {
+        setError(body.error ?? 'Could not save the address')
+        if (res.status === 409 && Array.isArray(body.needsArea)) setConflict(body.needsArea as Candidate[])
+        setSaving(false); return
+      }
       onOrderChange(body.order)
       const o = body.order as PanelOrder   // the saved values: the phone and email come back normalised
       setDraft({ phone: o.phone, name: o.name, address: o.address, email: o.email ?? '', lat: o.lat === null ? '' : String(o.lat), lng: o.lng === null ? '' : String(o.lng) })
@@ -136,7 +142,17 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
     setBooking(false)
   }
 
-  const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft(d => ({ ...d, [k]: e.target.value }))
+  // Any change to the draft makes the "Save as" places of a refused correction stale: they go.
+  const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => { setConflict([]); setDraft(d => ({ ...d, [k]: e.target.value })) }
+  // The stored pin says where the OLD address is: once the text changes it would outvote the
+  // correction, so it leaves the fields with the first changed character (staff may type a new one).
+  const setAddressText = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const address = e.target.value
+    setConflict([])
+    setDraft(d => ({ ...d, address, ...pinFieldsAfterAddressEdit({ lat: d.lat, lng: d.lng }, order, address) }))
+  }
+  const pinDropped = order.lat !== null && order.lng !== null && draft.lat === '' && draft.lng === ''
+    && draft.address.trim() !== order.address.trim()
   const dirty = draft.phone !== order.phone || draft.name !== order.name || draft.address !== order.address
     || draft.email !== (order.email ?? '') || draft.lat !== (order.lat === null ? '' : String(order.lat))
     || draft.lng !== (order.lng === null ? '' : String(order.lng))
@@ -162,7 +178,12 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
         </div>
         <div className="sm:col-span-2">
           <label className={labelCls} htmlFor="dp-address">Address</label>
-          <input id="dp-address" value={draft.address} onChange={set('address')} disabled={!can.ok} className={inputCls} />
+          <input id="dp-address" value={draft.address} onChange={setAddressText} disabled={!can.ok} className={inputCls} />
+          {pinDropped && (
+            <p className="mt-1 text-[11px] text-slate-500" role="status">
+              The map pin belonged to the old address, so it was removed. Enter new coordinates if you have them.
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="dp-lat">Pin latitude</label>
@@ -279,6 +300,19 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
       )}
 
       {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
+      {conflict.length > 0 && (
+        <div className="space-y-1.5" role="group" aria-label="Choose the place to save">
+          <p className="text-[11px] text-slate-500">Or choose the right place. The map pin is only kept when it is in that place.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {conflict.map(c => (
+              <button key={c.id} type="button" onClick={() => saveAddress(c.id)} disabled={saving}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-slate-200 bg-white hover:border-primary text-slate-700 cursor-pointer disabled:opacity-50">
+                Save as {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <DeliveryChargeEditor orderId={orderId} order={order} onSaved={onOrderChange} />
     </div>
