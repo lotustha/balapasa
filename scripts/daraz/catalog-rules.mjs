@@ -230,7 +230,7 @@ function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
   // The highest price among a product's options that carry their own: what a new option of a MANUAL product takes.
   const highestOwn = new Map()
   for (const v of pricing.variants) {
-    if (v.price == null) continue
+    if (v.price == null || v.isActive === false) continue
     const top = highestOwn.get(v.productSku)
     if (top == null || Number(v.price) > top) highestOwn.set(v.productSku, Number(v.price))
   }
@@ -248,10 +248,12 @@ function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
         salePriceStartsAt: r.salePriceStartsAt ?? null,
         salePriceExpiresAt: r.salePriceExpiresAt ?? null,
         // An option Daraz added since: never Daraz's raw price beside prices the seller typed. It takes the
-        // highest of the options' own prices, or, when they carry none, the product's (null = the product's).
+        // highest of the (active) options' own prices, or, when they carry none, the product's (null = the
+        // product's). The same for an option Daraz brings back (its row is switched off: the price on it is from
+        // before the seller's) and one that moves here from another product (its row is that product's).
         variants: (m.variants ?? []).map(v => {
           const h = variantRows.get(v.sku)
-          return h && h.productSku === m.sku ? { ...v, price: money(h.price) } : { ...v, price: highestOwn.get(m.sku) ?? null }
+          return h && h.productSku === m.sku && h.isActive !== false ? { ...v, price: money(h.price) } : { ...v, price: highestOwn.get(m.sku) ?? null }
         }),
       }
     }
@@ -280,7 +282,7 @@ function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
  * The house shop's margin for one run. Pure.
  *   all          mapDaraz's output: Daraz's own figures, before any rule
  *   pricing      { products: [{ sku, priceRule, priceRuleValue, darazPrice, darazSalePrice, price, salePrice,
- *                  salePriceStartsAt, salePriceExpiresAt }], variants: [{ sku, productSku, price, darazPrice }] },
+ *                  salePriceStartsAt, salePriceExpiresAt }], variants: [{ sku, productSku, price, darazPrice, isActive }] },
  *                the stored rows of this shop
  *   shopDefault  { mode, value } from the controls (marginMode, marginValue)
  * → { reprice, noHold, summary }

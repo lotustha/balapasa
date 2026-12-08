@@ -357,3 +357,30 @@ test('previewDefault (the house default margin): an ended sale prices the option
   assert.equal(r.planned[0].plan.product.price, 900)
   assert.deepEqual(r.planned[0].plan.variants, [{ id: 'v1', price: 900 }, { id: 'v2', price: 1080 }])
 })
+
+test('planReprice: an option\'s own special price is kept when the product has no sale (the sync writes the same)', () => {
+  const now = new Date('2026-12-08T06:00:00Z')
+  const product = { price: 500, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null, darazPrice: 500, darazSalePrice: null }
+  const options = [
+    variant({ id: 'S', darazPrice: 500, darazRegularPrice: 500, price: 500 }),
+    variant({ id: 'L', darazPrice: 700, darazRegularPrice: 900, price: 700 }),
+  ]
+  const plan = planReprice(product, options, { mode: 'PERCENT', value: -10 }, now)
+  assert.equal(plan.product.price, 450)
+  assert.deepEqual(plan.variants, [{ id: 'S', price: 450 }, { id: 'L', price: 630 }], 'L from its special 700, not its regular 900 (810)')
+  // Already where the sync put it: a rule save changes nothing.
+  const settled = planReprice({ ...product, price: 450 }, [{ ...options[0], price: 450 }, { ...options[1], price: 630 }], { mode: 'PERCENT', value: -10 }, now)
+  assert.equal(settled.changed, false)
+})
+
+test('planReprice: a product with no sale moves with its options before any regular price is stored', () => {
+  const now = new Date('2026-12-08T06:00:00Z')
+  const product = { price: 1000, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null, darazPrice: 1000, darazSalePrice: null }
+  const options = [
+    variant({ id: 'v1', darazPrice: 1000, darazRegularPrice: null, price: 1000 }),
+    variant({ id: 'v2', darazPrice: 1400, darazRegularPrice: undefined, price: 1400 }),
+  ]
+  const plan = planReprice(product, options, { mode: 'PERCENT', value: 10 }, now)
+  assert.equal(plan.product.price, 1100)
+  assert.deepEqual(plan.variants, [{ id: 'v1', price: 1100 }, { id: 'v2', price: 1540 }])
+})

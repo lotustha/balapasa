@@ -122,6 +122,7 @@ export const REQUIRED_SCHEMA = [
   // Rule saves that are safe beside the morning copy: an option's regular Daraz price, and when a seller last
   // saved a product's price.
   { table: 'product_variants', column: 'daraz_regular_price' },
+  { table: 'product_variants', column: 'attached_at' },
   { table: 'products', column: 'price_rule_at' },
 ]
 

@@ -101,7 +101,7 @@ async function loadPricing(db, scope) {
             price, sale_price AS "salePrice", sale_price_starts_at AS "salePriceStartsAt", sale_price_expires_at AS "salePriceExpiresAt"
        FROM products WHERE ${scope.sql('', 1)}`, scope.params)).rows
   const variants = (await db.query(
-    `SELECT v.sku, p.sku AS "productSku", v.price, v.daraz_price AS "darazPrice"
+    `SELECT v.sku, p.sku AS "productSku", v.price, v.daraz_price AS "darazPrice", v.is_active AS "isActive"
        FROM product_variants v JOIN products p ON p.id = v.product_id WHERE ${scope.sql('p.', 1)}`, scope.params)).rows
   return { products, variants }
 }
@@ -449,7 +449,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
       for (const vc of plan.variantChanges) {
         for (const u of vc.priceUpdates) if (!u.held) await db.query('UPDATE product_variants SET price = $1 WHERE id = $2', [u.new, u.id])
         for (const d of vc.deactivate) await db.query('UPDATE product_variants SET is_active = false WHERE id = $1', [d.id])
-        for (const r of vc.reactivate) await db.query('UPDATE product_variants SET is_active = true WHERE id = $1', [r.id])
+        for (const r of vc.reactivate) await db.query(`UPDATE product_variants SET is_active = true, attached_at = now() AT TIME ZONE 'UTC' WHERE id = $1`, [r.id])
         for (const v of vc.create) await insertVariant(db, vc.productId, v, { ...variantShop, itemId: itemOfSku.get(v.sku) })
         if (vc.structural) {
           // Option names are derived from the full set of values, so every variant's labels are rewritten with them.

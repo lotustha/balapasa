@@ -66,11 +66,13 @@ export function buildState({ product, variants, shopDefault, saleLive, listed = 
  *       variants: [{ id, price }]   only the variants whose price moves,
  *       history: { oldPrice, newPrice, oldSalePrice, newSalePrice, changePercent } | null   when price or sale moved,
  *       changed: boolean }          anything to write at all
- * Only active variants with a stored Daraz figure are priced. While the sale is kept that figure is what the
- * shopper pays for the option on Daraz (darazPrice, sale included). When the sale is not kept it is the option's
- * regular Daraz price (darazRegularPrice): the sale-inclusive figure would put a price from a sale that has
- * ended under a product priced without it. An option whose regular price is not stored yet (a row no sync has
- * written since that column was added) is then left as it is; the next sync prices it.
+ * Only active variants with a stored Daraz figure are priced. That figure is what the shopper pays for the
+ * option on Daraz (darazPrice, the option's own special price included), as the sync prices it. One exception:
+ * the product has a stored Daraz sale that is not being kept (it has ended on the website). The options' stored
+ * figures may then be that sale's, so they are priced from their regular Daraz price (darazRegularPrice); an
+ * option whose regular price is not stored yet (a row no sync has written since that column was added) is left
+ * as it is, and the next sync prices it. A product with no stored sale never takes this path: an option's own
+ * special price is independent of the product's sale and stays.
  * A sale that remains keeps its dates; a sale that goes takes its dates with it.
  * A website sale whose end has passed is not brought back from the stored figures: they may be as old as that
  * sale (the sync keeps them while it holds the sale's removal), and a sale with its dates cleared would be live
@@ -83,7 +85,8 @@ export function planReprice(product, variants, effective, now = new Date(), { fr
   // A sale is only re-priced, never started, from the stored figures: with no sale running on the website (none,
   // or one that has ended and was dropped by an earlier apply) the stored sale may be stale and has no dates.
   const keepSale = fresh || (product.salePrice != null && !expired)
-  const figureOf = v => (keepSale ? v.darazPrice : v.darazRegularPrice)
+  const droppedSale = !keepSale && product.darazSalePrice != null
+  const figureOf = v => (droppedSale ? v.darazRegularPrice : v.darazPrice)
   const priced = variants.filter(v => v.isActive !== false && figureOf(v) != null)
   const r = priceWith(effective, {
     price: Number(product.darazPrice),

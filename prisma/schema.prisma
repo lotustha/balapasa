@@ -247,6 +247,9 @@ model ProductVariant {
   // Its regular Daraz price, sale or no sale. A rule applied after the sale has ended prices the option from
   // this one. Empty on a row no sync has written since the column was added.
   darazRegularPrice Float? @map("daraz_regular_price")
+  // When the catalog job last switched this option back on, or moved it here from another product. With
+  // created_at it tells an option that is new to its product since the seller last saved a typed price.
+  attachedAt DateTime? @map("attached_at")
   createdAt DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)

@@ -927,3 +927,37 @@ test('a new Daraz option on a product the seller priced takes a typed price, nev
   assert.deepEqual(plan.priceChanges, [])
   assert.deepEqual(plan.variantChanges.map(vc => [vc.create.map(v => [v.sku, v.price]), vc.priceUpdates.length]), [[[['DZ-73', 1750]], 0]])
 })
+
+test('an option Daraz brings back, or moves here from another product, is priced like a new one on a seller-priced product', () => {
+  const m = dz({ variants: [...dzVariants(), { sku: 'DZ-73', title: 'Green', price: 400, stock: 3 }] })
+  const typed = stored({ priceRule: 'MANUAL', price: 1500, salePrice: null })
+  const shop = shopOf({ priceRule: 'PERCENT', pricePercent: -8 })
+  const own = [{ sku: 'DZ-71', productSku: 'DZ-9900000701', price: 1500, darazPrice: 800, isActive: true }, { sku: 'DZ-72', productSku: 'DZ-9900000701', price: 1750, darazPrice: 950, isActive: true }]
+  // Switched off on the site, with a price from before the seller's (and higher than any of theirs).
+  const off = { sku: 'DZ-73', productSku: 'DZ-9900000701', price: 5000, darazPrice: 400, isActive: false }
+  const back = vendorPricing([m], { products: [typed], variants: [...own, off] }, shop).reprice(m)
+  assert.deepEqual(back.variants.map(v => [v.sku, v.price]), [['DZ-71', 1500], ['DZ-72', 1750], ['DZ-73', 1750]], 'not its old 5000, and not counted as the highest')
+  // Held by another product of the shop: the upsert on sku will move it here.
+  const elsewhere = { sku: 'DZ-73', productSku: 'DZ-9900000999', price: 300, darazPrice: 400, isActive: true }
+  const moved = vendorPricing([m], { products: [typed], variants: [...own, elsewhere] }, shop).reprice(m)
+  assert.deepEqual(moved.variants.map(v => v.price), [1500, 1750, 1750])
+  // The plan switches the old row on at the typed price.
+  const row = { id: 'site-1', sku: m.sku, name: m.name, price: 1500, salePrice: null, salePriceExpiresAt: null, isActive: true, variants: [
+    { id: 'v71', sku: 'DZ-71', price: 1500, isActive: true }, { id: 'v72', sku: 'DZ-72', price: 1750, isActive: true }, { id: 'v73', sku: 'DZ-73', price: 5000, isActive: false }] }
+  const [vc] = planSync([back], [row], { holdOver: Infinity, applyHeld: true }).variantChanges
+  assert.deepEqual(vc.reactivate, [{ id: 'v73', sku: 'DZ-73' }])
+  assert.deepEqual(vc.priceUpdates.map(u => [u.id, u.new]), [['v73', 1750]])
+})
+
+test('the catalog job stamps an option it switches back on or moves to another product', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = f => readFileSync(new URL(f, import.meta.url), 'utf8')
+  // Switched back on.
+  assert.match(read('./catalog-lib.mjs'), /UPDATE product_variants SET is_active = true, attached_at = now\(\) AT TIME ZONE 'UTC' WHERE id = \$1/)
+  // The upsert on sku: an existing row (of this product, switched off, or of another product) is stamped; a fresh insert is not (created_at says it).
+  const store = read('./store.mjs')
+  assert.match(store, /ON CONFLICT \(sku\) DO UPDATE SET product_id = EXCLUDED\.product_id,[\s\S]*?is_active = true, attached_at = now\(\) AT TIME ZONE 'UTC',/)
+  assert.doesNotMatch(store.slice(store.indexOf('INSERT INTO product_variants'), store.indexOf('ON CONFLICT (sku)')), /attached_at/)
+  // The run reads whether each stored option is switched on.
+  assert.match(read('./catalog-lib.mjs'), /v\.daraz_price AS "darazPrice", v\.is_active AS "isActive"/)
+})

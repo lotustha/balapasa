@@ -205,7 +205,13 @@ test('applyShopRule: a large shop is a few statements, not three per product', (
   assert.doesNotMatch(apply, /writePlan\(|tx\.product\.update\(|tx\.productVariant\.update\(|tx\.priceHistory\.create\(/)
   // Every statement names the shop, and the history rows are the rule's.
   assert.equal([...apply.matchAll(/p\.shop_id = \$\{shopId\}/g)].length, 2)
-  assert.match(apply, /'APPLIED', \$\{RULE_SOURCE\}, now\(\), \$\{shopId\}/)
+  assert.match(apply, /'APPLIED', \$\{RULE_SOURCE\}, now\(\) AT TIME ZONE 'UTC', \$\{shopId\}/)
+  // The casts are the columns' types: sale dates are timestamp (Prisma DateTime), never timestamptz.
+  assert.match(apply, /AS d\(id text, price float8, sale float8, starts timestamp, expires timestamp\)/)
+  assert.doesNotMatch(apply, /timestamptz/)
+  const schema = src('prisma/schema.prisma')
+  assert.match(schema, /salePriceStartsAt\s+DateTime\?\s+@map\("sale_price_starts_at"\)/)
+  assert.doesNotMatch(schema, /@db\.Timestamptz/)
   assert.match(apply, /where: \{ shopId, darazPrice: \{ not: null \} \}/)
   assert.match(apply, /return \{ total: batch\.total, changes: batch\.changes \}/)
 })
@@ -270,6 +276,10 @@ test('a new Daraz option on a seller-priced product is named until the seller sa
   // Only for a typed price: a product under a rule prices a new option by that rule.
   for (const priceRule of [null, 'SAME', 'PERCENT', 'AMOUNT']) assert.deepEqual(newOptionIds({ priceRule, priceRuleAt: saved }, variants), [])
   assert.deepEqual(newOptionIds({ priceRule: 'MANUAL', priceRuleAt: null }, variants), [])
+  // An old option Daraz brought back, or one that moved here from another product: attached after the save.
+  const back = [...variants, { id: 'v4', isActive: true, createdAt: new Date('2026-10-01T00:00:00Z'), attachedAt: new Date('2026-12-06T01:00:00Z') },
+    { id: 'v5', isActive: true, createdAt: new Date('2026-10-01T00:00:00Z'), attachedAt: new Date('2026-11-20T01:00:00Z') }]
+  assert.deepEqual(newOptionIds({ priceRule: 'MANUAL', priceRuleAt: saved }, back), ['v2', 'v4'])
   assert.equal(NEW_OPTION_NOTE, 'New option from Daraz: check its price')
 
   // The list says it on the product's row; the dialog marks the option; any save of the dialog moves priceRuleAt.

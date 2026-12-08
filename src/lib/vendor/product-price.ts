@@ -51,7 +51,7 @@ const PRODUCT_SELECT = {
   price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
   darazPrice: true, darazSalePrice: true, darazPriceAt: true, priceRule: true, priceRuleValue: true, priceRuleAt: true,
   variants: {
-    select: { id: true, title: true, sku: true, isActive: true, price: true, darazPrice: true, darazRegularPrice: true, createdAt: true },
+    select: { id: true, title: true, sku: true, isActive: true, price: true, darazPrice: true, darazRegularPrice: true, createdAt: true, attachedAt: true },
     orderBy: { createdAt: 'asc' },
   },
 } satisfies Prisma.ProductSelect
@@ -143,14 +143,18 @@ const PRODUCT_SAVE_TIMEOUT_MS = 20_000
  * of theirs that is not banned.
  * Three statements per 500 rows, not three per product: a shop of thousands is one read and a few writes.
  */
+// The casts below are the columns' own types: Prisma's Float is double precision and its DateTime is timestamp
+// (without time zone, holding UTC). A sale date arrives as ISO text ending in Z, which `timestamp` reads as that
+// UTC wall time whatever the session's time zone; `timestamptz` would shift it by the session's offset on the way
+// into the column. now() is brought to UTC for the same reason.
 export async function applyShopRule(tx: Tx, shopId: string, rule: ShopRule, now = new Date()): Promise<Repriced> {
   const rows = await tx.product.findMany({ where: { shopId, darazPrice: { not: null } }, select: PRODUCT_SELECT, orderBy: { name: 'asc' } })
   const batch = shopRuleBatch(rows, rule, { now, newId: createId })
   for (const part of chunks(batch.products)) {
     await tx.$executeRaw`
       UPDATE products p
-         SET price = d.price, sale_price = d.sale, sale_price_starts_at = d.starts, sale_price_expires_at = d.expires, updated_at = now()
-        FROM jsonb_to_recordset(${JSON.stringify(part)}::jsonb) AS d(id text, price float8, sale float8, starts timestamptz, expires timestamptz)
+         SET price = d.price, sale_price = d.sale, sale_price_starts_at = d.starts, sale_price_expires_at = d.expires, updated_at = now() AT TIME ZONE 'UTC'
+        FROM jsonb_to_recordset(${JSON.stringify(part)}::jsonb) AS d(id text, price float8, sale float8, starts timestamp, expires timestamp)
        WHERE p.id = d.id AND p.shop_id = ${shopId}`
   }
   for (const part of chunks(batch.variants)) {
@@ -162,7 +166,7 @@ export async function applyShopRule(tx: Tx, shopId: string, rule: ShopRule, now 
   for (const part of chunks(batch.history)) {
     await tx.$executeRaw`
       INSERT INTO price_history (id, product_id, sku, name, old_price, new_price, old_sale_price, new_sale_price, change_percent, status, source, created_at, shop_id)
-      SELECT d.id, d."productId", d.sku, d.name, d."oldPrice", d."newPrice", d."oldSalePrice", d."newSalePrice", d."changePercent", 'APPLIED', ${RULE_SOURCE}, now(), ${shopId}
+      SELECT d.id, d."productId", d.sku, d.name, d."oldPrice", d."newPrice", d."oldSalePrice", d."newSalePrice", d."changePercent", 'APPLIED', ${RULE_SOURCE}, now() AT TIME ZONE 'UTC', ${shopId}
         FROM jsonb_to_recordset(${JSON.stringify(part)}::jsonb)
           AS d(id text, "productId" text, sku text, name text, "oldPrice" float8, "newPrice" float8, "oldSalePrice" float8, "newSalePrice" float8, "changePercent" float8)`
   }

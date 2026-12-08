@@ -667,7 +667,7 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
   // The options of the page's seller-priced products, to say which of them Daraz has added to since (newOptionIds).
   const typedIds = rows.filter(r => r.priceRule === 'MANUAL' && r.priceRuleAt !== null).map(r => r.id)
   const options = typedIds.length ? await prisma.productVariant.findMany({
-    where: { productId: { in: typedIds }, isActive: true }, select: { id: true, productId: true, isActive: true, createdAt: true },
+    where: { productId: { in: typedIds }, isActive: true }, select: { id: true, productId: true, isActive: true, createdAt: true, attachedAt: true },
   }) : []
   const products = rows.map(({ images, _count, shopId, blockedAt, priceRule, priceRuleValue, priceRuleAt, ...p }) => ({
     ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',

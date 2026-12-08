@@ -83,12 +83,13 @@ export const NEW_OPTION_NOTE = 'New option from Daraz: check its price'
  * options' own, or the product's), which the seller has not seen. Saving the dialog again moves priceRuleAt
  * past them, so the list is empty.
  *   product   { priceRule, priceRuleAt }
- *   variants  [{ id, isActive, createdAt }]
+ *   variants  [{ id, isActive, createdAt, attachedAt }]   attachedAt: when the catalog job last switched the
+ *             option back on or moved it here from another product (product_variants.attached_at), or null
  */
 export function newOptionIds(product, variants) {
   if (product?.priceRule !== 'MANUAL' || product.priceRuleAt == null) return []
   const saved = new Date(product.priceRuleAt).getTime()
   return (variants ?? [])
-    .filter(v => v.isActive !== false && v.createdAt != null && new Date(v.createdAt).getTime() > saved)
+    .filter(v => v.isActive !== false && [v.createdAt, v.attachedAt].some(at => at != null && new Date(at).getTime() > saved))
     .map(v => v.id)
 }
