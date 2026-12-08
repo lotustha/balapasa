@@ -68,7 +68,11 @@ export default function MiniMap({ pin, municipality, district, areaCentre, pinCl
       }
     }
 
+    // apply() runs again when the map is ready and whenever the box changes size: the place is
+    // looked up once per effect, and never before there is a map to show it on.
+    let asked = false
     const apply = () => {
+      if (!mapRef.current) return
       if (pinLat !== undefined && pinLng !== undefined) return show([pinLat, pinLng], PIN_ZOOM, true)
       if (areaLat !== undefined && areaLng !== undefined) return show([areaLat, areaLng], AREA_ZOOM, false)
       const q = [municipality, district].filter(Boolean).join(', ')
@@ -78,6 +82,8 @@ export default function MiniMap({ pin, municipality, district, areaCentre, pinCl
       // The same lookup MapPicker centres with (the server caches it). The marker goes at once.
       markerRef.current?.remove()
       markerRef.current = null
+      if (asked) return
+      asked = true
       timer = setTimeout(async () => {
         try {
           const res = await fetch(`/api/geocode/search?${new URLSearchParams({ q, limit: '1' })}`, { signal: ctrl.signal })

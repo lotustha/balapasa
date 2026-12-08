@@ -2471,7 +2471,7 @@
 [data-shell="marketplace"] .mk-qf-who > legend { grid-column: 1 / -1; margin-bottom: 4px; }
 [data-shell="marketplace"] .mk-qf-addr { position: relative; display: grid; gap: 8px; min-width: 0; }
 [data-shell="marketplace"] .mk-qf-addr-tools { justify-content: flex-start; }
-[data-shell="marketplace"] .mk-qf-sugg { position: absolute; z-index: 30; left: 0; right: 0; top: 74px; display: grid; padding: 6px 0; border: 1px solid var(--mk-line-strong); border-radius: var(--mk-r-md); background: var(--th-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+[data-shell="marketplace"] .mk-qf-sugg { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; display: grid; padding: 6px 0; border: 1px solid var(--mk-line-strong); border-radius: var(--mk-r-md); background: var(--th-surface); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
 [data-shell="marketplace"] .mk-qf-sugg > p { margin: 0; padding: 4px 12px; }
 [data-shell="marketplace"] .mk-qf-sugg-item { min-height: 44px; padding: 8px 12px; text-align: left; font-size: 14px; color: var(--th-ink); cursor: pointer; }
 [data-shell="marketplace"] .mk-qf-sugg-item:hover, [data-shell="marketplace"] .mk-qf-sugg-item:focus-visible { background: var(--mk-tint); }
@@ -2497,8 +2497,8 @@
 [data-shell="marketplace"] .mk-qf-map-note > p { margin: 0; }
 [data-shell="marketplace"] .mk-qf-pin { color: var(--mk-accent-text); }
 @media (min-width: 1024px) {
-  [data-shell="marketplace"] .mk-qf-addr-grid { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto 1fr; }
-  [data-shell="marketplace"] .mk-qf-addr-grid > .mk-qf-map { grid-column: 2; grid-row: 1 / span 2; }
+  [data-shell="marketplace"] .mk-qf-addr-grid { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+  [data-shell="marketplace"] .mk-qf-addr-grid > .mk-qf-map { grid-column: 2; grid-row: 1; }
   [data-shell="marketplace"] .mk-qf-addr-grid > .mk-qf-addr-below { grid-column: 1 / -1; }
   [data-shell="marketplace"] .mk-qf-map-box { height: 220px; }
 }

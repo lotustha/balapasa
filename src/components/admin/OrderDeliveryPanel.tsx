@@ -12,7 +12,7 @@ import { AlertCircle, Check, Loader2, MapPin, RefreshCw, Truck } from 'lucide-re
 import DeliveryChargeEditor from '@/components/admin/DeliveryChargeEditor'
 import { formatPrice } from '@/lib/utils'
 import { canBook, quoteShift } from '@/lib/delivery/admin-panel'
-import { canCorrectAddress, correctionRefusal } from '@/lib/delivery/address-correction'
+import { canCorrectAddress, correctionRefusal, pinFieldsAfterAddressEdit } from '@/lib/delivery/address-correction'
 import type { Candidate } from '@/lib/delivery/resolve-address'
 import type { DeliveryOption, Destination } from '@/lib/delivery/types'
 
@@ -137,6 +137,14 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
   }
 
   const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft(d => ({ ...d, [k]: e.target.value }))
+  // The stored pin says where the OLD address is: once the text changes it would outvote the
+  // correction, so it leaves the fields with the first changed character (staff may type a new one).
+  const setAddressText = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const address = e.target.value
+    setDraft(d => ({ ...d, address, ...pinFieldsAfterAddressEdit({ lat: d.lat, lng: d.lng }, order, address) }))
+  }
+  const pinDropped = order.lat !== null && order.lng !== null && draft.lat === '' && draft.lng === ''
+    && draft.address.trim() !== order.address.trim()
   const dirty = draft.phone !== order.phone || draft.name !== order.name || draft.address !== order.address
     || draft.email !== (order.email ?? '') || draft.lat !== (order.lat === null ? '' : String(order.lat))
     || draft.lng !== (order.lng === null ? '' : String(order.lng))
@@ -162,7 +170,12 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
         </div>
         <div className="sm:col-span-2">
           <label className={labelCls} htmlFor="dp-address">Address</label>
-          <input id="dp-address" value={draft.address} onChange={set('address')} disabled={!can.ok} className={inputCls} />
+          <input id="dp-address" value={draft.address} onChange={setAddressText} disabled={!can.ok} className={inputCls} />
+          {pinDropped && (
+            <p className="mt-1 text-[11px] text-slate-500" role="status">
+              The map pin belonged to the old address, so it was removed. Enter new coordinates if you have them.
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls} htmlFor="dp-lat">Pin latitude</label>

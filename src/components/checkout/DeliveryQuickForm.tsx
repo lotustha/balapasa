@@ -32,12 +32,13 @@ import AddressDialog from '@/components/account/AddressDialog'
 import LoginPromptLink from '@/components/checkout/LoginPromptLink'
 import { Btn, Field, SelectField } from '@/components/market/ui'
 import { NEPAL_PROVINCES } from '@/data/nepal-addresses'
+import { NEPAL_DISTRICT_NAMES } from '@/data/nepal-districts'
 import { formatPrice } from '@/lib/utils'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import {
   canQuote, choiceAfterQuote, quoteKey, savedAddressText, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
-  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, MIN_CITY_CHARS, type PinPlace,
+  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, pinAfterAddressEdit, pinAfterCityPick, MIN_CITY_CHARS, type PinPlace,
 } from '@/lib/delivery/quick-form'
 import type { QuotedOption } from '@/lib/delivery/quote'
 import type { Candidate, ResolvedCity } from '@/lib/delivery/resolve-address'
@@ -130,6 +131,8 @@ const PARTNER_LOGO: Record<string, { src: string; w: number } | undefined> = {
   PICKNDROP: { src: '/pick_n_drop.webp', w: 52 },
 }
 
+// The seller's district dropdown: the districts the address data (and a seller's delivery terms) know.
+// The city chooser lists all 77 (NEPAL_DISTRICT_NAMES).
 const ALL_DISTRICTS = [...new Set(NEPAL_PROVINCES.flatMap(p => p.districts.map(d => d.name)))].sort((a, b) => a.localeCompare(b))
 
 const EMPTY_SELECTOR: NepalAddress = { province: '', district: '', municipality: '', ward: '', street: '', tole: '' }
@@ -199,7 +202,11 @@ export default function DeliveryQuickForm({
   }
 
   // Typing makes it a new address: the saved card is no longer the one in use.
-  const editAddress = (v: string) => { setAddress(v); setSavedId(null); setStructured(null); setPick(null) }
+  // It also takes the map pin away: the pin said where the old text was (pinAfterAddressEdit).
+  const editAddress = (v: string) => {
+    setAddress(v); setSavedId(null); setStructured(null); setPick(null)
+    if (pin && !pinAfterAddressEdit(pin, { by: 'typed', from: address, to: v })) removePin()
+  }
   const editPhone = (v: string) => { setPhone(v); setSavedId(null) }
   const editName = (v: string) => { setName(v); setSavedId(null) }
 
@@ -318,7 +325,7 @@ export default function DeliveryQuickForm({
       .catch(() => { /* aborted or offline */ })
   }
 
-  function removePin() { pinLookup.current?.abort(); setPin(null); setPinFound(null) }
+  function removePin() { pinLookup.current?.abort(); pinWrote.current = null; setPin(null); setPinFound(null) }
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [selector, setSelector] = useState<NepalAddress>(EMPTY_SELECTOR)
   const selectorText = selectorAddressText(selector)
@@ -327,7 +334,9 @@ export default function DeliveryQuickForm({
     if (selectorText.length < MIN_ADDRESS_CHARS) return
     setAddress(selectorText); setSavedId(null); setPick(null)
     setStructured(selector)
-    if (isNum(selector.lat) && isNum(selector.lng)) setPin({ lat: selector.lat, lng: selector.lng })
+    // The dropdown form's own coordinates when it has them; otherwise the old pin goes with the old text.
+    const next = pinAfterAddressEdit(pin, { by: 'selector', coords: selector })
+    if (next) { pinLookup.current?.abort(); pinWrote.current = null; setPin(next) } else removePin()
     if (selector.district) setDistrict(selector.district)
     setSelectorOpen(false)
   }
@@ -428,6 +437,8 @@ export default function DeliveryQuickForm({
   // Before a quote is possible (no valid mobile yet, or a short address) the city is asked for on
   // its own, so it shows as soon as the address says enough. A failure is silent: it is a hint.
   const cityAbort = useRef<AbortController | null>(null)
+  // The key a lookup failed for (refused, rate-limited, offline): no "Finding your city" for it.
+  const [cityFailedKey, setCityFailedKey] = useState('')
   const canAskCity = address.trim().length >= MIN_CITY_CHARS || !!pin
   useEffect(() => {
     cityAbort.current?.abort()
@@ -443,9 +454,13 @@ export default function DeliveryQuickForm({
           body: JSON.stringify({ address, ...(pin ? { lat: pin.lat, lng: pin.lng } : {}), ...(pick ? { pick } : {}) }),
         })
         const data = await res.json().catch(() => null)
-        if (ctrl.signal.aborted || !res.ok || !data) return
+        if (ctrl.signal.aborted) return
+        if (!res.ok || !data) { setCityFailedKey(cKey); return }
         setPlace(placeOf(address, data)); setPlaceKey(cKey)
-      } catch { /* aborted or offline: no city line */ }
+      } catch {
+        // Aborted: a newer lookup is on its way. Offline or a broken answer: no city line.
+        if (!ctrl.signal.aborted) setCityFailedKey(cKey)
+      }
     }, QUOTE_DEBOUNCE_MS)
     return () => clearTimeout(t)
     // cKey covers the address, the pin and the pick.
@@ -457,7 +472,7 @@ export default function DeliveryQuickForm({
   // A pick just cleared: its city is not shown while the next answer is on its way.
   const city = placeNow?.city && !(placeNow.city.source === 'pick' && !pick) ? placeNow.city : null
   const cityOptions = placeNow?.candidates ?? []
-  const cityPending = canAskCity && cKey !== placeKey && !quoteError
+  const cityPending = canAskCity && cKey !== placeKey && cKey !== cityFailedKey && !quoteError
   const cityUnknown = !cityPending && !!placeNow && !city && cityOptions.length === 0
   const isPicked = (c: { id: string; label: string }) =>
     !!pick && (pick === c.id || (city?.source === 'pick' && sameLabel(city.label, c.label)))
@@ -467,14 +482,19 @@ export default function DeliveryQuickForm({
   const chooserInput = useRef<HTMLInputElement>(null)
   const changeBtn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (chooserOpen) chooserInput.current?.focus() }, [chooserOpen])
-  const choices = chooserOpen ? cityChoices(cityOptions, ALL_DISTRICTS, chooserQuery) : []
+  const choices = chooserOpen ? cityChoices(cityOptions, NEPAL_DISTRICT_NAMES, chooserQuery) : []
 
   function closeChooser() {
     setChooserOpen(false); setChooserQuery('')
     // Back to where the keyboard was, once the list is gone.
     setTimeout(() => changeBtn.current?.focus(), 0)
   }
-  function pickCity(id: string) { setPick(id); closeChooser() }
+  /** Choose a city. Choosing against the pin (the typed place, or another district) removes the pin. */
+  function choosePick(id: string | null) {
+    setPick(id)
+    if (id && pin && !pinAfterCityPick(pin, cityOptions, id)) removePin()
+  }
+  function pickCity(id: string) { choosePick(id); closeChooser() }
 
   // ── The small map ─────────────────────────────────────────────────────────
   // Its code and tiles are fetched only once the address block has come on screen.
@@ -577,7 +597,7 @@ export default function DeliveryQuickForm({
 
   const suggestions = suggOpen && sugg.length > 0 ? (
     <div role="listbox" aria-label="Address suggestions"
-      className={market ? 'mk-qf-sugg' : 'absolute left-0 right-0 top-full mt-1 z-30 rounded-2xl overflow-hidden shadow-xl bg-surface border border-slate-200'}>
+      className={market ? 'mk-qf-sugg' : 'absolute left-0 right-0 top-full z-30 rounded-2xl overflow-hidden shadow-xl bg-surface border border-slate-200'}>
       <p className={market ? 'mk-co-sub' : 'px-3 pt-2 pb-1 text-[11px] font-bold text-slate-500 flex items-center gap-1'}>
         {!market && <Search size={11} aria-hidden="true" />} Suggestions from OpenStreetMap
       </p>
@@ -658,7 +678,7 @@ export default function DeliveryQuickForm({
         {cityOptions.map(c => {
           const on = isPicked(c)
           return (
-            <button key={c.id} type="button" aria-pressed={on} onClick={() => setPick(on ? null : c.id)} className={chipCls(on)}>
+            <button key={c.id} type="button" aria-pressed={on} onClick={() => choosePick(on ? null : c.id)} className={chipCls(on)}>
               {on && <Check size={13} aria-hidden="true" />}{c.label}
             </button>
           )
@@ -897,10 +917,11 @@ export default function DeliveryQuickForm({
                 onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
                 onFocus={() => sugg.length > 0 && setSuggOpen(true)} hint={addressHint}
                 onKeyDown={e => { if (e.key === 'Escape') setSuggOpen(false) }} />
+              {cityLine}
+              {/* After the city line: the list opens under it, never over it. */}
               {suggestions}
             </div>
             {miniMap}
-            {cityLine}
             <div className="mk-qf-addr mk-qf-addr-below">
               {cityButtons}
               {chooser}
@@ -1024,8 +1045,9 @@ export default function DeliveryQuickForm({
             </div>
           </div>
 
-          <div className="grid gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1fr)_288px] lg:grid-rows-[auto_1fr]">
-            <div className="min-w-0">
+          <div className="grid gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1fr)_288px]">
+            {/* The suggestions are placed against this cell, so they open under the city line, never over it. */}
+            <div className="relative min-w-0">
               <label htmlFor="qf-address" className={labelCls}>{L.address} <span className="text-red-400">*</span></label>
               <div className="relative">
                 <MapPin size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
@@ -1035,12 +1057,12 @@ export default function DeliveryQuickForm({
                   onKeyDown={e => { if (e.key === 'Escape') setSuggOpen(false) }}
                   placeholder="Kalanki, Kathmandu, near Bafal chowk" aria-describedby="qf-address-hint"
                   className={inputCls} style={inputStyle} />
-                {suggestions}
               </div>
               <p id="qf-address-hint" className="mt-1 text-[11px] text-slate-500">{addressHint}</p>
+              {cityLine}
+              {suggestions}
             </div>
-            <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">{miniMap}</div>
-            <div className="min-w-0">{cityLine}</div>
+            <div className="min-w-0 lg:col-start-2 lg:row-start-1">{miniMap}</div>
             <div className="min-w-0 lg:col-span-2 empty:hidden">
               {cityButtons}
               {chooser}
