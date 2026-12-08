@@ -278,3 +278,22 @@ test('previewDefault: NONE puts every follower back on the Daraz price', () => {
   assert.equal(r.changes, 1)
   assert.equal(r.planned[0].plan.product.price, 1000)
 })
+
+test('planReprice: a second apply after an ended sale was dropped does not bring the sale back', () => {
+  const plus = value => ({ mode: 'PERCENT', value, own: false })
+  const ended = product({ price: 1000, salePrice: 600, salePriceStartsAt: null, salePriceExpiresAt: new Date('2026-12-07T06:00:00Z'), darazPrice: 1000, darazSalePrice: 600 })
+  const first = planReprice(ended, [], plus(10), now)
+  assert.deepEqual(first.product, { price: 1100, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null })
+  // The row as the first apply left it: the stored Daraz sale is still there, the website has none.
+  const second = planReprice({ ...ended, ...first.product }, [], plus(12), now)
+  assert.deepEqual(second.product, { price: 1120, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null })
+})
+
+test('planReprice: stored figures never start a sale the website is not running; Check now does', () => {
+  const noSale = product({ price: 1000, salePrice: null, darazPrice: 1000, darazSalePrice: 600 })
+  const SAME = { mode: 'SAME', value: 0, own: false }
+  const stored = planReprice(noSale, [], SAME, now)
+  assert.equal(stored.product.salePrice, null)
+  assert.equal(stored.changed, false)
+  assert.equal(planReprice(noSale, [], SAME, now, { fresh: true }).product.salePrice, 600)
+})

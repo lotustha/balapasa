@@ -76,10 +76,13 @@ export function buildState({ product, variants, shopDefault, saleLive, listed = 
 export function planReprice(product, variants, effective, now = new Date(), { fresh = false } = {}) {
   if (effective?.mode === 'MANUAL' || product.darazPrice == null) return null
   const expired = product.salePriceExpiresAt != null && new Date(product.salePriceExpiresAt) <= now
+  // A sale is only re-priced, never started, from the stored figures: with no sale running on the website (none,
+  // or one that has ended and was dropped by an earlier apply) the stored sale may be stale and has no dates.
+  const keepSale = fresh || (product.salePrice != null && !expired)
   const priced = variants.filter(v => v.isActive !== false && v.darazPrice != null)
   const r = priceWith(effective, {
     price: Number(product.darazPrice),
-    salePrice: expired && !fresh ? null : money(product.darazSalePrice),
+    salePrice: keepSale ? money(product.darazSalePrice) : null,
     variants: priced.map(v => ({ key: v.id, price: Number(v.darazPrice) })),
   })
   if (!r || r.price == null) return null
