@@ -38,7 +38,7 @@ export async function insertVariant(db, productId, v, extra = {}) {
   await db.query(
     `INSERT INTO product_variants (id, product_id, title, sku, price, stock, image, options, is_active, created_at, daraz_sku_id, daraz_item_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,now(),$9,$10)
      ON CONFLICT (sku) DO UPDATE SET product_id = EXCLUDED.product_id, title = EXCLUDED.title, price = EXCLUDED.price,
-       image = EXCLUDED.image, options = EXCLUDED.options, is_active = true,
+       image = EXCLUDED.image, options = EXCLUDED.options, is_active = true, attached_at = now() AT TIME ZONE 'UTC',
        daraz_sku_id = COALESCE(product_variants.daraz_sku_id, EXCLUDED.daraz_sku_id),
        daraz_item_id = COALESCE(EXCLUDED.daraz_item_id, product_variants.daraz_item_id)${sameShop}`,
     params)

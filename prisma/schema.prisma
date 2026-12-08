@@ -139,6 +139,9 @@ model Product {
   darazPriceAt         DateTime?   @map("daraz_price_at")
   priceRule            String?     @map("price_rule")
   priceRuleValue       Float?      @map("price_rule_value")
+  // When a seller last saved this product's price dialog. An option Daraz adds after that to a product whose
+  // price the seller typed (MANUAL) is shown as "New option from Daraz: check its price".
+  priceRuleAt          DateTime?   @map("price_rule_at")
   createdAt            DateTime    @default(now()) @map("created_at")
   updatedAt            DateTime    @updatedAt @map("updated_at")
 
@@ -241,6 +244,12 @@ model ProductVariant {
   darazItemId String? @map("daraz_item_id")
   // What the shopper pays for this variant on Daraz, as the last sync read it (margin over Daraz).
   darazPrice  Float?  @map("daraz_price")
+  // Its regular Daraz price, sale or no sale. A rule applied after the sale has ended prices the option from
+  // this one. Empty on a row no sync has written since the column was added.
+  darazRegularPrice Float? @map("daraz_regular_price")
+  // When the catalog job last switched this option back on, or moved it here from another product. With
+  // created_at it tells an option that is new to its product since the seller last saved a typed price.
+  attachedAt DateTime? @map("attached_at")
   createdAt DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -1263,6 +1272,10 @@ model Shop {
   catalogSync         Boolean   @default(false) @map("catalog_sync") // copy its Daraz catalog; off until someone turns it on
   catalogBackfilledAt DateTime? @map("catalog_backfilled_at") // house shop: existing products were moved across
   pricePercent        Float     @default(0) @map("price_percent") // the shop's price rule over its Daraz prices
+  // The seller's rule (scripts/daraz/shop-rule.mjs). priceRule null = a shop never given one: price_percent is
+  // applied as it always was. Else SAME / PERCENT (in price_percent) / AMOUNT (whole rupees, in price_amount).
+  priceRule           String?   @map("price_rule")
+  priceAmount         Int?      @map("price_amount")
   tier                ShopTier  @default(NEW)
   dailyOrderLimit     Int?      @default(10) @map("daily_order_limit") // null = no limit
   featured            Boolean   @default(false)

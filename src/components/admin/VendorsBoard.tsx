@@ -8,6 +8,7 @@ import {
 } from '@/components/vendor/ui'
 import { CHECKOUT_KEY, LIVE_KEY } from '@/lib/catalog/shop-state'
 import SellingSettings from '@/components/admin/SellingSettings'
+import SellerPriceDefault from '@/components/admin/SellerPriceDefault'
 
 const AREAS = [
   { href: '/admin/vendors/orders', icon: ClipboardList, label: 'Vendor orders' },
@@ -171,6 +172,8 @@ export default function VendorsBoard() {
           ))}
         </ul>
       ))}
+
+      <SellerPriceDefault />
 
       <SellingSettings />
 

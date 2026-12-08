@@ -90,7 +90,12 @@ test('the required schema names the margin over Daraz columns', () => {
     'products.daraz_price', 'products.daraz_sale_price', 'products.daraz_price_at', 'products.price_rule', 'products.price_rule_value',
     'product_variants.daraz_price',
   ]) assert.ok(names.includes(name), name)
-  assert.equal(REQUIRED_SCHEMA.length, 42)
+})
+
+test('the required schema names a seller shop\'s price rule columns', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  for (const name of ['shops.price_rule', 'shops.price_amount', 'product_variants.daraz_regular_price', 'product_variants.attached_at', 'products.price_rule_at']) assert.ok(names.includes(name), name)
+  assert.equal(REQUIRED_SCHEMA.length, 47)
 })
 
 test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {

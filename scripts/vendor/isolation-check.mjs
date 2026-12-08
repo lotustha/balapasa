@@ -4,8 +4,8 @@
  * a member takes effect on the very next request. The same for printing: labels, invoices, pick
  * lists, the printed marks and the "Not printed" list.
  *
- * And for catalogs: a seller's products are read only by that seller's people, the price rule and
- * the admin's shop settings are held to who may write them, staff tools leave sellers' products
+ * And for catalogs: a seller's products are read only by that seller's people, the price rule, one
+ * product's own price and the admin's shop settings are held to who may write them, staff tools leave sellers' products
  * alone, and nothing of a seller's is visible while "Vendor listings" is off, or can be ordered at
  * all. With the switch on: unlisting, suspending, the daily limit and a stale catalog each take
  * effect on the next request.
@@ -793,6 +793,91 @@ try {
   const housePercent = await percentOf(house.id)
   const houseRule = await rule(admin, house.id, 10, asPlatform)
   check('the house shop takes no price rule', houseRule.status === 400 && /managed in Settings/.test(houseRule.json?.error ?? '') && (await percentOf(house.id)) === housePercent, `${houseRule.status} ${houseRule.text.slice(0, 80)}`)
+
+  // ── 11b. One product's price is its seller's owner's; the rule's new body is held the same ──
+  // Two products made for this section alone and removed at its end, so the counts and sums around it stand.
+  const priced = await product(A1.id, category.id, 'A1 Priced', { price: 300 })
+  const follower = await product(A2.id, category.id, 'A2 Follower', { price: 500 })
+  await db.query('UPDATE products SET daraz_price = 500 WHERE id = $1', [follower.id])
+  const priceOf = (who, id, headers) => call(who, 'GET', `/api/vendor/products/${id}/price`, undefined, headers)
+  const setPrice = (who, id, body, headers) => call(who, 'PUT', `/api/vendor/products/${id}/price`, body, headers)
+  const ruleBody = (who, shopId, body, headers) => call(who, 'PATCH', `/api/vendor/shops/${shopId}/price-rule`, body, headers)
+  const priceRow = async id => JSON.stringify(await one('SELECT price, sale_price, price_rule, price_rule_value, price_rule_at FROM products WHERE id = $1', [id]))
+  const ruleRow = async id => JSON.stringify(await one('SELECT price_rule, price_percent, price_amount FROM shops WHERE id = $1', [id]))
+  const historyOf = async id => (await q('SELECT source, shop_id, new_price FROM price_history WHERE product_id = $1 ORDER BY created_at', [id]))
+  const typed = { mode: 'MANUAL', price: 275 }
+
+  const ownRead = await priceOf(aOwner, priced.id)
+  check('owner of A reads the price of their own product, with their shop\'s rule',
+    ownRead.status === 200 && ownRead.json?.id === priced.id && ownRead.json.shopRule?.mode === 'PERCENT' && ownRead.json.shopRule.value === -5 && ownRead.json.rule?.mode === 'DEFAULT',
+    `${ownRead.status} ${ownRead.text.slice(0, 80)}`)
+  const b12Before = await priceRow(b12.id), pricedBefore = await priceRow(priced.id)
+  for (const [name, who, id] of [['owner of A on B\'s product', aOwner, b12.id], ['a manager of A1 on A1\'s product', aManager, priced.id], ['a packer', aPacker2, priced.id], ['a customer with no vendor', outsider, priced.id]]) {
+    const read = await priceOf(who, id), write = await setPrice(who, id, typed)
+    check(`${name} cannot read or set a product's price`, refused(read) && refused(write) && !read.text.includes('shopRule'), `${read.status} then ${write.status}`)
+  }
+  check('nobody refused changed a product\'s price or rule', (await priceRow(b12.id)) === b12Before && (await priceRow(priced.id)) === pricedBefore)
+  const houseDaraz = await one(`SELECT id FROM products WHERE shop_id = $1 AND sku ~ '^DZ-[0-9]+$' ORDER BY id LIMIT 1`, [house.id])
+  if (houseDaraz) {
+    const houseBefore = await priceRow(houseDaraz.id)
+    const read = await priceOf(admin, houseDaraz.id, asPlatform), write = await setPrice(admin, houseDaraz.id, typed, asPlatform)
+    check('the platform vendor cannot read or set a product price through the seller route', read.status === 404 && write.status === 404 && (await priceRow(houseDaraz.id)) === houseBefore, `${read.status} then ${write.status}`)
+  } else notes.push('this database has no Daraz product in the house shop: "the platform vendor cannot set a product price through the seller route" was not checked')
+  for (const bad of [{ mode: 'PERCENT', value: 500 }, { mode: 'MANUAL', price: '12.5' }, { mode: 'NOPE' }, {}]) {
+    const r = await setPrice(aOwner, priced.id, bad)
+    check('a product price that cannot be read is refused and writes nothing', r.status === 400 && (await priceRow(priced.id)) === pricedBefore, `${JSON.stringify(bad)}: ${r.status}`)
+  }
+  const ownSet = await setPrice(aOwner, priced.id, typed)
+  const pricedRow = await one('SELECT price, price_rule, price_rule_at FROM products WHERE id = $1', [priced.id])
+  const pricedHistory = await historyOf(priced.id)
+  check('owner of A sets a price of their own on their product',
+    ownSet.status === 200 && ownSet.json?.applied === true && ownSet.json.rule?.mode === 'MANUAL' && pricedRow.price === 275 && pricedRow.price_rule === 'MANUAL' && pricedRow.price_rule_at !== null
+    && pricedHistory.length === 1 && pricedHistory[0].source === 'seller-price' && pricedHistory[0].shop_id === A1.id, `${ownSet.status} ${ownSet.text.slice(0, 80)}`)
+
+  // The rule's new body: rupees below Daraz, applied at once to the products that follow it and have a Daraz price.
+  const a2Rule = await ruleBody(aOwner, A2.id, { mode: 'PERCENT', value: -10 })
+  const followerHistory = await historyOf(follower.id)
+  check('owner of A sets a rule with the new body, and it reprices the follower from its stored Daraz price',
+    a2Rule.status === 200 && a2Rule.json?.repriced?.total === 1 && a2Rule.json.repriced.changes === 1 && (await ruleRow(A2.id)) === JSON.stringify({ price_rule: 'PERCENT', price_percent: -10, price_amount: null })
+    && (await one('SELECT price FROM products WHERE id = $1', [follower.id])).price === 450 && followerHistory.length === 1 && followerHistory[0].source === 'margin-rule' && followerHistory[0].shop_id === A2.id,
+    `${a2Rule.status} ${a2Rule.text.slice(0, 80)}`)
+  const a1Amount = await ruleBody(aOwner, A1.id, { mode: 'AMOUNT', value: -10 })
+  check('a rule in rupees is stored as rupees, and leaves the product its seller priced alone',
+    a1Amount.status === 200 && (await ruleRow(A1.id)) === JSON.stringify({ price_rule: 'AMOUNT', price_percent: 0, price_amount: -10 }) && (await one('SELECT price FROM products WHERE id = $1', [priced.id])).price === 275, `${a1Amount.status}`)
+  const a1Rule = await ruleRow(A1.id), b1Rule = await ruleRow(B1.id)
+  for (const [name, who, shopId] of [['a manager', aManager, A1.id], ['a packer', aPacker2, A1.id], ['owner of A on B\'s shop', aOwner, B1.id], ['a customer with no vendor', outsider, A1.id]]) {
+    check(`${name} cannot set a rule with the new body`, refused(await ruleBody(who, shopId, { mode: 'SAME' })) && (await ruleRow(A1.id)) === a1Rule && (await ruleRow(B1.id)) === b1Rule)
+  }
+  for (const bad of [{ mode: 'PERCENT', value: 500 }, { mode: 'AMOUNT', value: 1.5 }, { mode: 'MANUAL' }, { mode: 'DEFAULT' }]) {
+    const r = await ruleBody(aOwner, A1.id, bad)
+    check('a rule body that cannot be read is refused', r.status === 400 && (await ruleRow(A1.id)) === a1Rule, `${JSON.stringify(bad)}: ${r.status}`)
+  }
+  const houseRuleRow = await ruleRow(house.id)
+  const houseBody = await ruleBody(admin, house.id, { mode: 'PERCENT', value: 10 }, asPlatform)
+  check('the house shop takes no rule with the new body either', houseBody.status === 400 && (await ruleRow(house.id)) === houseRuleRow, `${houseBody.status}`)
+  if (bala) {
+    const balaRuleRow = await ruleRow(bala.id)
+    const balaBody = await ruleBody(admin, bala.id, { mode: 'PERCENT', value: 10 }, asPlatform)
+    check('no other shop of the platform vendor takes a rule', balaBody.status === 400 && /platform/.test(balaBody.json?.error ?? '') && (await ruleRow(bala.id)) === balaRuleRow, `${balaBody.status} ${balaBody.text.slice(0, 80)}`)
+  } else notes.push('this database has no balapasa shop: "no other shop of the platform vendor takes a rule" was not checked')
+
+  // A banned shop is looked at, never changed. The ban is put on the check's own shop and taken off again.
+  await db.query('UPDATE shops SET banned_at = now() WHERE id = $1', [A2.id])
+  try {
+    const followerBefore = await priceRow(follower.id), a2Before = await ruleRow(A2.id)
+    const bannedPrice = await setPrice(aOwner, follower.id, typed), bannedRule = await ruleBody(aOwner, A2.id, { mode: 'SAME' })
+    check('a banned shop\'s product price and rule cannot be changed', bannedPrice.status === 403 && bannedRule.status === 403 && (await priceRow(follower.id)) === followerBefore && (await ruleRow(A2.id)) === a2Before, `${bannedPrice.status} then ${bannedRule.status}`)
+  } finally {
+    await db.query('UPDATE shops SET banned_at = NULL WHERE id = $1', [A2.id])
+  }
+
+  // Put back: the two products go, and both shops return to the rules the checks around this section expect.
+  await db.query('DELETE FROM price_history WHERE product_id = ANY($1::text[])', [[priced.id, follower.id]])
+  await db.query('DELETE FROM products WHERE id = ANY($1::text[])', [[priced.id, follower.id]])
+  await db.query('UPDATE shops SET price_rule = NULL, price_percent = 0, price_amount = NULL WHERE id = $1', [A2.id])
+  await db.query('UPDATE shops SET price_rule = NULL, price_percent = -5, price_amount = NULL WHERE id = $1', [A1.id])
+  check('the price checks left A\'s shops as they found them', (await percentOf(A1.id)) === -5 && (await percentOf(A2.id)) === 0 && (await q('SELECT 1 FROM products WHERE shop_id = ANY($1::text[])', [[A1.id, A2.id]])).length === 4)
+
   const a1Catalog = await shopRow(A1.id)
   const smuggled = await call(aOwner, 'PATCH', `/api/vendor/shops/${A1.id}`, { pricePercent: 50, listed: false, tier: 'TOP', dailyOrderLimit: 9999, featured: true, catalogSync: false })
   check('the shop details route writes none of the catalog settings', smuggled.status === 200 && (await shopRow(A1.id)) === a1Catalog, `${smuggled.status}`)

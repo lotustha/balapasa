@@ -24,6 +24,7 @@ import { recordRun } from './runs.mjs'
 import { houseShop, listCatalogShops, catalogShopBySlug } from './connections.mjs'
 import { pickCatalogShops } from './catalog-rules.mjs'
 import { withShopLock, syncShopCatalog, syncShopStock, fixtureReads, recordShopResult } from './catalog-lib.mjs'
+import { RUN_LOCK_TRIES, RUN_LOCK_WAIT_MS } from './shop-lock.mjs'
 import { assertLocalOnly } from '../vendor/local-only.mjs'
 import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
 
@@ -87,10 +88,11 @@ for (const shop of shops) {
       const reads = FIXTURE ? fixtureReads(FIXTURE) : await liveReads(db, shop)
       // A stock-only run applies the two stock statements and nothing else, and leaves the shop's own result alone.
       if (STOCK_ONLY) return syncShopStock(db, shop, { controls, dryRun: DRY_RUN, ...reads })
+      // The shop was listed before the first run began: its rule is read again inside (syncShopCatalog), under this lock.
       return syncShopCatalog(db, { ...shop, houseShopId: house.shopId }, { controls, dryRun: DRY_RUN, acceptShrink: ACCEPT_SHRINK, ...reads })
-    })
+    }, { tries: RUN_LOCK_TRIES, waitMs: RUN_LOCK_WAIT_MS }) // a seller's price save holds the lock for a moment: wait for it
     if (!got.locked) {
-      console.log(`${shop.slug}: another catalog run for this shop is in progress`)
+      console.log(`${shop.slug}: another catalog run or a price save for this shop is in progress`)
       continue
     }
     const { lines, changed } = got.result

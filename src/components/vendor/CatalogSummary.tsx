@@ -3,9 +3,10 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, CircleSlash } from 'lucide-react'
 import PriceRuleForm from '@/components/vendor/PriceRuleForm'
+import PriceRuleText from '@/components/vendor/PriceRuleText'
 import { ago, card, Pill, when } from '@/components/vendor/ui'
 import {
-  blockedLine, copyStatus, HOUSE_PRICES, listedLine, NOT_COPIED_TO_SITE, notCopied, priceRuleMode, RULE_APPLIES, ruleExample, ruleText, tierLine, websiteOrdersLine,
+  blockedLine, copyStatus, HOUSE_PRICES, listedLine, NOT_COPIED_TO_SITE, notCopied, priceRuleMode, tierLine, websiteOrdersLine,
   type CatalogShop,
 } from '@/lib/vendor/catalog-view'
 
@@ -24,12 +25,12 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /**
  * What the store knows about one shop's catalog: the last copy from Daraz, whether the shop is
- * listed, its tier and limit, website orders, and the price rule. Only the price rule can be
- * changed here, and only by an owner; the rest is set by the platform.
+ * listed, its tier and limit, website orders, and the price rule against Daraz. Only the price
+ * rule can be changed here, and only by an owner; the rest is set by the platform.
  */
-export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform, onSaved }: { shop: T; isPlatform: boolean; onSaved: (shop: T) => void }) {
+export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform, onSaved, onFailed }: { shop: T; isPlatform: boolean; onSaved: (shop: T) => void; onFailed?: () => void }) {
   const copy = copyStatus(shop, isPlatform)
-  const rule = priceRuleMode(shop)
+  const rule = priceRuleMode(shop, isPlatform)
   const left = copy ? notCopied(shop.catalogNote) : []
 
   return (
@@ -70,21 +71,16 @@ export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform
         </dl>
       </div>
 
-      {/* A shop that is not copied has said so above, once; it has no rule to show. */}
+      {/* A shop of the platform vendor other than the house shop takes no seller's rule: it has none to show. */}
       {rule !== 'not-copied' && <div className="px-4 sm:px-5 py-5 border-t border-slate-100">
         {rule === 'form' ? (
-          <PriceRuleForm key={shop.id} shop={shop} onSaved={onSaved} />
+          <PriceRuleForm key={shop.id} shop={shop} onSaved={onSaved} onFailed={onFailed} />
+        ) : rule === 'text' ? (
+          <PriceRuleText rule={shop.rule} />
         ) : (
           <>
             <h3 className="text-sm font-bold text-slate-800">Price rule</h3>
-            {rule === 'house' && <p className="mt-1 text-sm text-slate-700">{HOUSE_PRICES}</p>}
-            {rule === 'text' && (
-              <>
-                <p className="mt-1 text-sm font-semibold text-slate-900">{ruleText(shop.pricePercent)}</p>
-                <p className="mt-1 text-sm text-slate-700">{ruleExample(shop.pricePercent)}</p>
-                <p className="mt-1 text-sm text-slate-600">{RULE_APPLIES}. Only an owner of this account can change it.</p>
-              </>
-            )}
+            <p className="mt-1 text-sm text-slate-700">{HOUSE_PRICES}</p>
           </>
         )}
       </div>}

@@ -1,7 +1,6 @@
 // What the vendor panel's Products page says about a shop's catalog. Pure: no imports, so
-// `node --test` loads it and the browser bundle gets no server code. The price rule's reading and
-// arithmetic are twins of scripts/daraz/catalog-rules.mjs (parsePercent, applyPriceRule); a test
-// holds them equal, so the example a seller sees is the price the catalog job writes.
+// `node --test` loads it and the browser bundle gets no server code. The price rule's own reading,
+// words and worked example are scripts/daraz/shop-rule.mjs (the catalog job's own file).
 
 export interface CatalogShop {
   catalogSync: boolean
@@ -18,6 +17,8 @@ export interface CatalogShop {
   dailyOrderLimit: number | null
   websiteOrdersToday: number
   pricePercent: number
+  /** The shop's price rule against Daraz: SAME, PERCENT or AMOUNT (rupees), negative = below Daraz. */
+  rule: { mode: string; value: number }
   isHouse: boolean
   /** When the shop started selling on the website; null or absent while it has not. */
   sellingSince?: string | null
@@ -26,47 +27,41 @@ export interface CatalogShop {
 
 // ── The price rule ───────────────────────────────────────────────────────────
 
-const PERCENT_MIN = -50
-const PERCENT_MAX = 100
-export const RULE_ERROR = `Enter a percentage between ${PERCENT_MIN} and ${PERCENT_MAX}`
-export const RULE_APPLIES = 'Applies the next time your catalog is copied (every morning)'
+export const RULE_APPLIES = 'For every product copied from Daraz, except the ones you gave a price of their own. Prices change as soon as you save, and keep following Daraz every morning.'
+export const RULE_WAITS = 'It is used from the first time your Daraz catalog is copied to the website.'
 export const HOUSE_PRICES = 'Website prices for this shop are managed in Settings, Daraz.'
 export const NOT_COPIED_TO_SITE = "This shop's Daraz catalog is not copied to the website."
 
-/** What was typed, as the server will read it: a percentage with one decimal place, or null. */
-export function readPercent(typed: string): number | null {
-  const text = typed.trim()
-  if (!/^[+-]?\d+(\.\d+)?$/.test(text)) return null
-  const n = Number(text)
-  if (!Number.isFinite(n) || n < PERCENT_MIN || n > PERCENT_MAX) return null
-  return Math.round(n * 10) / 10 || 0
+/** What saving a shop's rule did. `repriced`: the products that follow it and have a stored Daraz price, and how many moved. */
+export function ruleSavedNote(repriced: { total: number; changes: number } | null | undefined): string {
+  if (!repriced || repriced.total === 0) return 'Saved. Prices change the next time your catalog is copied from Daraz (every morning).'
+  if (repriced.changes === 0) return 'Saved. No price had to change.'
+  return `Saved. ${repriced.changes} of ${repriced.total} product${repriced.total === 1 ? '' : 's'} changed price.`
 }
 
-const EXAMPLE_PRICE = 1000
-const rupees = (n: number) => `Rs ${Math.round(n).toLocaleString('en-US')}`
-
-/** "A Rs 1,000 item on Daraz shows here at Rs 950." */
-export function ruleExample(percent: number): string {
-  const shown = percent === 0 ? EXAMPLE_PRICE : Math.max(1, Math.round(EXAMPLE_PRICE * (1 + percent / 100)))
-  return `A ${rupees(EXAMPLE_PRICE)} item on Daraz shows here at ${rupees(shown)}.`
-}
-
-/** The rule for someone who cannot change it. */
-export function ruleText(percent: number): string {
-  if (!percent) return 'Same as the Daraz price'
-  return `Daraz price ${percent < 0 ? 'minus' : 'plus'} ${Math.abs(percent)}%`
+/**
+ * How old the stored Daraz prices are, said only when they are old (two days or more: a shop whose copying is
+ * paused, or whose copies have been failing). A rule saved now is worked out from those figures.
+ * → "Daraz prices last copied 12 days ago", or null when they are fresh or were never copied.
+ */
+export function figuresAgeNote(copiedAt: string | Date | null | undefined, now: number = Date.now()): string | null {
+  if (!copiedAt) return null
+  const days = Math.floor((now - new Date(copiedAt).getTime()) / 86_400_000)
+  return Number.isFinite(days) && days >= 2 ? `Daraz prices last copied ${days} days ago` : null
 }
 
 export type PriceRuleMode = 'form' | 'text' | 'house' | 'not-copied'
 
 /**
  * Which of the four price rule lines a shop gets. The house shop's prices are managed in
- * Settings; a shop whose catalog is not copied has no rule to show, whoever asks (the platform
- * owner holds the ability on Bala Pasa, where a percentage would do nothing).
+ * Settings. Any other shop of the platform vendor has no rule to show: a seller's rule is never
+ * set on it (setPriceRule refuses). A seller's shop always shows its rule, before its first copy
+ * too: a new shop starts on the platform's rule, and its owner can set it before any product
+ * arrives.
  */
-export function priceRuleMode(shop: Pick<CatalogShop, 'isHouse' | 'catalogSync' | 'abilities'>): PriceRuleMode {
+export function priceRuleMode(shop: Pick<CatalogShop, 'isHouse' | 'catalogSync' | 'abilities'>, isPlatform = false): PriceRuleMode {
   if (shop.isHouse) return 'house'
-  if (!shop.catalogSync) return 'not-copied'
+  if (isPlatform) return 'not-copied'
   return shop.abilities.priceRule ? 'form' : 'text'
 }
 

@@ -12,7 +12,7 @@ import {
   validateBlockInput, validateLiftInput, validateKeepInput,
   _phoneDigits, normalizeIdentity, identitiesOf, identityHit,
   banRefusal, sellerBanRefusal, banActionRefusal, vendorMayEnter,
-  reviewRefusal, reviewOpen, vendorBlockLine, liftEmail, liftPlan,
+  reviewRefusal, reviewStamp, reviewOpen, vendorBlockLine, liftEmail, liftPlan,
   BLOCK_MATCH_SQL, RECONCILE_BLOCKED_SQL,
 } from './blacklist.ts'
 import { buyerKeyOf } from './shop-state.ts'
@@ -443,4 +443,18 @@ test('the review request email names up to 20 entries and quotes the message, fo
   const seller = reviewRequestEmail({ kind: 'seller', names: ['SEED Seller'], message: 'x' })
   assert.equal(seller.subject, 'A seller asked for a review of their seller ban')
   assert.equal(seller.path, '/admin/blacklist?tab=sellers&state=review')
+})
+
+test('two review requests of one vendor never share a time, so each counts toward the five a day', () => {
+  const now = new Date('2026-12-08T06:00:00.123Z')
+  assert.equal(reviewStamp(now, null), now)
+  assert.equal(reviewStamp(now, new Date('2026-12-08T05:59:59.000Z')), now)
+  // The same millisecond as the vendor's latest request, or a clock that went back: one millisecond after it.
+  assert.equal(reviewStamp(now, new Date(now)).toISOString(), '2026-12-08T06:00:00.124Z')
+  assert.equal(reviewStamp(now, new Date('2026-12-08T06:00:00.130Z')).toISOString(), '2026-12-08T06:00:00.131Z')
+  // Five requests that all arrive in one millisecond are five distinct times.
+  let latest = null
+  const times = new Set()
+  for (let i = 0; i < 5; i++) { latest = reviewStamp(now, latest); times.add(latest.getTime()) }
+  assert.equal(times.size, 5)
 })

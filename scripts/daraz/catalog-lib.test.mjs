@@ -433,8 +433,12 @@ test('a house run moves nothing', async () => {
 const IS_FIGURES = {
   products: sql => /UPDATE products p SET daraz_price = /.test(sql),
   variants: sql => /UPDATE product_variants v SET daraz_price = /.test(sql),
-  reads: sql => /price_rule|daraz_price/.test(sql) && /^\s*SELECT/.test(sql),
+  reads: sql => /price_rule|daraz_price/.test(sql) && /^\s*SELECT/.test(sql) && !/FROM shops WHERE id = \$1/.test(sql),
+  // The shop's own rule, read again under the lock just before the plan.
+  shopRule: sql => /^\s*SELECT price_rule AS "priceRule"[\s\S]*FROM shops WHERE id = \$1/.test(sql),
 }
+// A seller saved this while the run was waiting for Daraz: the shops row as it is now.
+const savedRule = row => [[/FROM shops WHERE id = \$1/, () => [row]]]
 const paidOf = m => (m.salePrice != null && m.salePrice < m.price ? m.salePrice : m.price)
 const heldSkus = new Set([
   ...golden.plans.default.plan.priceChanges.filter(c => c.held).map(c => c.sku),
@@ -473,13 +477,146 @@ test('a house run stores Daraz\'s own prices after the plan commits, scoped like
   }
 })
 
-test('a vendor run reads no rule and stores no Daraz price; a dry run stores nothing', async () => {
-  const vendor = fakeDb()
-  await run(vendor, VENDOR)
-  assert.equal(vendor.calls.filter(c => /price_rule|daraz_price/.test(c.sql)).length, 0)
-  const dry = houseDb()
-  await run(dry, HOUSE, { dryRun: true })
-  assert.equal(pick(dry, IS_FIGURES.products).length + pick(dry, IS_FIGURES.variants).length, 0)
+test('a dry run stores no Daraz price', async () => {
+  for (const [db, shop] of [[houseDb(), HOUSE], [fakeDb(), VENDOR]]) {
+    await run(db, shop, { dryRun: true })
+    assert.equal(pick(db, IS_FIGURES.products).length + pick(db, IS_FIGURES.variants).length, 0)
+  }
+})
+
+// ── A seller shop's price rule ───────────────────────────────────────────────
+
+const pricingRows = rows => [[/^\s*SELECT sku, price_rule/, () => rows]]
+const pricingRow = (sku, over = {}) => ({
+  sku, priceRule: null, priceRuleValue: null, darazPrice: null, darazSalePrice: null,
+  price: 100, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null, ...over,
+})
+const priceOf = (db, name) => inserts(db).find(c => c.params[P.name] === name).params[P.price]
+
+test('a vendor run stores Daraz\'s own prices, not the shop\'s, under its shop and after the plan commits', async () => {
+  const db = fakeDb()
+  await run(db, VENDOR)
+  const [products] = pick(db, IS_FIGURES.products), [variants] = pick(db, IS_FIGURES.variants)
+  assert.ok(products && variants)
+  const commit = db.calls.findIndex(c => c.sql === 'COMMIT')
+  assert.ok(db.calls.indexOf(products) > commit && db.calls.indexOf(variants) > commit)
+  for (const c of [products, variants, ...pick(db, IS_FIGURES.reads)]) {
+    assert.ok(/shop_id = \$/.test(c.sql) && c.params.includes('shop-v') && !c.sql.includes('DZ-%'), c.sql)
+  }
+  assert.equal(pick(db, IS_FIGURES.reads).length, 2)
+  assert.equal(pick(db, IS_FIGURES.shopRule).length, 1)
+  // The board is Rs 950 on Daraz and Rs 903 in this shop (5% below): 950 is what is stored.
+  const at = products.params[0].indexOf('DZ-9910000001')
+  assert.equal(products.params[1][at], 950)
+  assert.equal(priceOf(db, 'Bamboo Cutting Board'), 903)
+})
+
+test('a rule saved after the run was handed its shop is the rule the run prices with', async () => {
+  // catalog-sync.mjs reads every shop before the first run: this shop object still says 5% below.
+  const db = fakeDb(savedRule({ priceRule: 'AMOUNT', pricePercent: 0, priceAmount: -50 }))
+  const order = []
+  const out = await run(db, VENDOR, { fetchRaw: async () => { order.push('daraz'); return vendorRaw } })
+  assert.equal(priceOf(db, 'Bamboo Cutting Board'), 900, 'Rs 50 below Daraz 950, not 5% below')
+  assert.ok(out.lines.includes('price rule: Rs 50 below Daraz | 0 with own rule | 0 set by the seller'))
+  // Read once, by the shop's id, after Daraz answered and before anything is written.
+  const [read] = pick(db, IS_FIGURES.shopRule)
+  assert.equal(pick(db, IS_FIGURES.shopRule).length, 1)
+  assert.deepEqual(read.params, ['shop-v'])
+  assert.deepEqual(order, ['daraz'])
+  const firstWrite = db.calls.findIndex(c => c.sql === 'BEGIN')
+  const pricingReads = pick(db, IS_FIGURES.reads).map(c => db.calls.indexOf(c))
+  assert.ok(db.calls.indexOf(read) < firstWrite && pricingReads.every(i => i > db.calls.indexOf(read) && i < firstWrite))
+  // Saved back to "the old percent" (no rule row values) is read as well: nothing is remembered from the stale object.
+  const back = fakeDb(savedRule({ priceRule: null, pricePercent: 0, priceAmount: null }))
+  await run(back, VENDOR)
+  assert.equal(priceOf(back, 'Bamboo Cutting Board'), 950)
+})
+
+test('the house run reads no shop rule: its margin is the admin\'s setting', async () => {
+  const db = fakeDb()
+  await run(db, HOUSE)
+  assert.equal(pick(db, IS_FIGURES.shopRule).length, 0)
+})
+
+test('a price the seller typed before the run planned is never overwritten by that run', async () => {
+  // The product is on the site at the typed Rs 777; the rule rows say MANUAL when the run reads them under its lock.
+  const sku = `DZ-${vendorRaw[0].item_id}`
+  const site = [{ id: 'site-1', sku, name: 'Typed', price: 777, salePrice: null, salePriceExpiresAt: null, isActive: true, contentHash: null }]
+  const db = fakeDb([
+    [/^\s*SELECT id, sku, name, price/, () => site],
+    [/^\s*SELECT sku, price_rule AS "priceRule"/, () => [{ sku, priceRule: 'MANUAL', priceRuleValue: null, darazPrice: null, darazSalePrice: null, price: 777, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null }]],
+  ])
+  const out = await run(db, VENDOR)
+  const priceWrites = db.calls.filter(c => /^\s*UPDATE products SET price = /.test(c.sql) && c.params.includes('site-1'))
+  assert.deepEqual(priceWrites, [])
+  assert.ok(out.lines.some(l => l.endsWith('1 set by the seller')))
+})
+
+test('each option\'s regular Daraz price is stored beside what the shopper pays for it', async () => {
+  const db = fakeDb()
+  await run(db, VENDOR)
+  const [variants] = pick(db, IS_FIGURES.variants)
+  assert.match(variants.sql, /SET daraz_price = d\.price, daraz_regular_price = d\.regular/)
+  const [skus, paid, regular] = variants.params
+  assert.ok(skus.length > 0 && paid.length === skus.length && regular.length === skus.length)
+  const bySkuId = new Map(vendorRaw.flatMap(i => i.skus ?? []).map(s => [`DZ-${s.SkuId}`, Number(s.price)]))
+  for (const [i, s] of skus.entries()) {
+    assert.equal(regular[i], bySkuId.get(s), s)
+    assert.ok(paid[i] <= regular[i], s)
+  }
+  assert.equal(variants.params[3], 'shop-v')
+})
+
+test('a shop that was never given a rule is priced as before and its run says nothing about one', async () => {
+  const before = fakeDb(), after = fakeDb()
+  const old = await run(before, VENDOR)
+  const now = await run(after, { ...VENDOR, priceRule: null, priceAmount: null })
+  assert.deepEqual(inserts(after).map(c => c.params[P.price]), inserts(before).map(c => c.params[P.price]))
+  assert.deepEqual(now.lines.slice(1), old.lines.slice(1))
+  assert.ok(!now.lines.some(l => l.startsWith('price rule:')))
+})
+
+test('a shop\'s rule prices its products: a percent, rupees off, or the Daraz price', async () => {
+  const cases = [
+    [{ priceRule: 'PERCENT', pricePercent: -8, priceAmount: null }, 874, 'price rule: 8% below Daraz | 0 with own rule | 0 set by the seller'],
+    [{ priceRule: 'AMOUNT', pricePercent: 0, priceAmount: -50 }, 900, 'price rule: Rs 50 below Daraz | 0 with own rule | 0 set by the seller'],
+    [{ priceRule: 'AMOUNT', pricePercent: 0, priceAmount: 25 }, 975, 'price rule: Rs 25 above Daraz | 0 with own rule | 0 set by the seller'],
+    // The percent column is not read once the shop has a rupee rule or Same as Daraz.
+    [{ priceRule: 'SAME', pricePercent: -5, priceAmount: null }, 950, 'price rule: Same as Daraz | 0 with own rule | 0 set by the seller'],
+  ]
+  for (const [rule, price, line] of cases) {
+    const db = fakeDb()
+    const out = await run(db, { ...VENDOR, ...rule })
+    assert.equal(priceOf(db, 'Bamboo Cutting Board'), price, JSON.stringify(rule))
+    assert.ok(out.lines.includes(line), out.lines.join('\n'))
+    // What is stored as the Daraz price is still Daraz's own.
+    const stored = pick(db, IS_FIGURES.products)[0].params
+    assert.equal(stored[1][stored[0].indexOf('DZ-9910000001')], 950)
+  }
+})
+
+test('a product\'s own rule replaces the shop\'s, and a price the seller set is left alone', async () => {
+  const board = siteRow(1, { sku: 'DZ-9910000001', name: 'Bamboo Cutting Board', price: 903 })
+  const priceWrites = db => db.calls.filter(c => /^\s*UPDATE products SET price = \$1/.test(c.sql) && c.params.includes(board.id))
+
+  // Its own rule: Rs 100 below Daraz (950), in a shop that is 5% below.
+  const own = fakeDb([...existing([board]), ...pricingRows([pricingRow(board.sku, { priceRule: 'AMOUNT', priceRuleValue: -100, price: 903 })])])
+  const out = await run(own, VENDOR)
+  assert.equal(priceWrites(own).length, 1)
+  assert.equal(priceWrites(own)[0].params[0], 850)
+  assert.ok(out.lines.includes('price rule: 5% below Daraz | 1 with own rule | 0 set by the seller'), out.lines.join('\n'))
+  // The move is written to the price history under the shop.
+  const history = own.calls.find(c => /INSERT INTO price_history/.test(c.sql))
+  assert.equal(history.params.at(-1), 'shop-v')
+
+  // Set by the seller: Rs 777 stays, whatever Daraz and the shop's rule say.
+  const manual = fakeDb([...existing([{ ...board, price: 777 }]), ...pricingRows([pricingRow(board.sku, { priceRule: 'MANUAL', price: 777 })])])
+  const kept = await run(manual, VENDOR)
+  assert.equal(priceWrites(manual).length, 0)
+  assert.ok(kept.lines.includes('price rule: 5% below Daraz | 0 with own rule | 1 set by the seller'), kept.lines.join('\n'))
+  // Daraz's own price is stored for it all the same, so a later rule can be applied at once.
+  const stored = pick(manual, IS_FIGURES.products)[0].params
+  assert.equal(stored[1][stored[0].indexOf(board.sku)], 950)
 })
 
 test('with no margin the house run says nothing about one; with a default it prices new products over Daraz and says so', async () => {
@@ -564,4 +701,20 @@ test('when the lock is not obtained nothing else is asked of the database', asyn
 
 test('no catalog test reached the network', () => {
   assert.equal(fetchCalls, 0)
+})
+
+test('a run that finds a price save holding the lock asks again, a wait apart, and then gives up', async () => {
+  const waits = []
+  const sleep = async ms => { waits.push(ms) }
+  let asked = 0
+  const freed = fakeDb([[/pg_try_advisory_lock/, () => [{ locked: ++asked === 3 }]]])
+  assert.deepEqual(await withShopLock(freed, 'shop-v', async () => 'ran', { tries: 5, waitMs: 10_000, sleep }), { locked: true, result: 'ran' })
+  assert.deepEqual([asked, waits], [3, [10_000, 10_000]])
+  assert.match(freed.calls.at(-1).sql, /pg_advisory_unlock/)
+
+  let ran = false
+  waits.length = 0
+  const held = fakeDb([[/pg_try_advisory_lock/, () => [{ locked: false }]]])
+  assert.deepEqual(await withShopLock(held, 'shop-v', async () => { ran = true }, { tries: 4, waitMs: 10_000, sleep }), { locked: false })
+  assert.deepEqual([ran, held.calls.length, waits.length], [false, 4, 3])
 })

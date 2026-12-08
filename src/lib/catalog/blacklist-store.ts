@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { LIVE_KEY, typedNameMatches } from '@/lib/catalog/shop-state'
 import {
   APPLY_BLOCKS_SQL, BLACKLIST_PAGE_SIZE, LIFT_SELLER_BAN_FIRST, RECONCILE_BLOCKED_SQL, REVIEW_BATCH_MAX, REVIEW_COOLDOWN_DAYS, REVIEW_MAX, REVIEW_VENDOR_DAILY_MAX,
-  banRefusal, identitiesOf, identityHit, liftPlan, reviewOpen, reviewRefusal, sellerBanRefusal, stillHiddenBecause,
+  banRefusal, identitiesOf, identityHit, liftPlan, reviewOpen, reviewRefusal, reviewStamp, sellerBanRefusal, stillHiddenBecause,
   type BlacklistKind, type BlockInput, type IdentityKind,
 } from '@/lib/catalog/blacklist'
 
@@ -533,10 +533,13 @@ function nepalDayStart(now: Date): Date {
   return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - offset)
 }
 
-/** The vendor's review requests since `since`: one request writes one time to every entry, so distinct times count once. */
-async function requestsSince(vendorId: string, since: Date, db: Tx = prisma): Promise<number> {
-  const rows = await db.$queryRaw<{ n: bigint }[]>`
-    SELECT count(*) AS n FROM (
+/**
+ * The vendor's review requests since `since`: one request writes one time to every entry, so distinct times count
+ * once. `latest` is the newest of those times (reviewStamp keeps the next request's time apart from it).
+ */
+async function requestsSince(vendorId: string, since: Date, db: Tx = prisma): Promise<{ count: number; latest: Date | null }> {
+  const rows = await db.$queryRaw<{ n: bigint; latest: Date | null }[]>`
+    SELECT count(*) AS n, max(t.t) AS latest FROM (
       SELECT b.review_requested_at AS t FROM product_blocks b
         LEFT JOIN products p ON p.id = b.product_id
         LEFT JOIN shops ps ON ps.id = p.shop_id
@@ -547,7 +550,7 @@ async function requestsSince(vendorId: string, since: Date, db: Tx = prisma): Pr
       UNION
       SELECT review_requested_at FROM vendor_bans WHERE vendor_id = ${vendorId} AND review_requested_at >= ${since}
     ) t`
-  return Number(rows[0]?.n ?? 0)
+  return { count: Number(rows[0]?.n ?? 0), latest: rows[0]?.latest ?? null }
 }
 
 /**
@@ -572,7 +575,9 @@ export async function requestReview(kind: BlacklistKind, ids: string[], vendorId
     const entries = await entriesOf(kind, unique, tx)
     if (entries.length !== unique.length || entries.some(e => e.vendorId !== vendorId)) return { status: 404, error: 'Not found.' }
 
-    const today = await requestsSince(vendorId, nepalDayStart(now), tx)
+    const { count: today, latest } = await requestsSince(vendorId, nepalDayStart(now), tx)
+    // Two requests that reached the server in one millisecond would share a time and count as one request.
+    const stamp = reviewStamp(now, latest)
     const asked: Entry[] = []
     const tooSoon: string[] = []
     let first: string | null = null
@@ -589,7 +594,7 @@ export async function requestReview(kind: BlacklistKind, ids: string[], vendorId
       `UPDATE ${TABLE[kind]} SET review_requested_at = $1, review_message = $2
         WHERE id = ANY($3::text[]) AND lifted_at IS NULL AND (review_requested_at IS NULL OR review_requested_at <= $4)
         RETURNING id`,
-      now, text, asked.map(e => e.id), new Date(now.getTime() - REVIEW_COOLDOWN_DAYS * 24 * 60 * 60 * 1000),
+      stamp, text, asked.map(e => e.id), new Date(now.getTime() - REVIEW_COOLDOWN_DAYS * 24 * 60 * 60 * 1000),
     )
     const done = new Set(written.map(w => w.id))
     const kept = asked.filter(e => done.has(e.id))
