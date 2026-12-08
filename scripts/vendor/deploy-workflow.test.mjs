@@ -133,17 +133,34 @@ test('ffmpeg is installed when missing, once, after the sites, and a refusal onl
   assert.equal(body.filter(l => /^if\b/.test(l)).length, body.filter(l => l === 'fi').length)
   // Non-interactive: every install says yes by itself, reads no terminal, and sudo never asks for a password.
   const installs = body.filter(l => /\b(apt-get|dnf|yum) \S+.* (install|update) /.test(l))
-  assert.equal(installs.length, 4)
+  assert.equal(installs.length, 7)
+  // One limit for the whole step. What only uses the network runs under `timeout` with the
+  // seconds that are left; the install from the downloaded files is never killed (a package
+  // manager stopped part-way through configuring leaves its database locked or broken) and
+  // is not started once the time is used up.
+  assert.ok(body.includes('FFMPEG_LIMIT=240') && body.includes('FFMPEG_DEADLINE=$((SECONDS + FFMPEG_LIMIT))'))
+  const LIMITED = 'timeout -k 10 "$((FFMPEG_DEADLINE - SECONDS))" $AS_ROOT '
+  const networkOnly = l => / update /.test(l) || /--download-only|--downloadonly/.test(l)
   for (const l of installs) {
-    assert.ok(l.endsWith('</dev/null'), l)
-    assert.ok(l.startsWith('$AS_ROOT '), l)
+    assert.match(l, /<\/dev\/null( \|\| (return 1|echo "[^"]*"))?$/, l)
     if (/ install /.test(l)) assert.match(l, / install -y /, l)
-    // Never killed part-way: a package manager stopped in the middle of an install leaves its
-    // database locked or broken. Each one is given its own limits instead.
-    assert.doesNotMatch(l, /\btimeout \d/, l)
     assert.match(l, /\b(apt-get \$APT_LIMITS|dnf \$RPM_LIMITS|yum \$RPM_LIMITS) /, l)
+    if (networkOnly(l)) assert.ok(l.startsWith(LIMITED), `limited: ${l}`)
+    else {
+      assert.ok(l.startsWith('$AS_ROOT '), `never killed: ${l}`)
+      assert.match(l, /--no-download|--cacheonly/, `made from what was downloaded, with no network: ${l}`)
+      assert.ok(l.endsWith('|| return 1'), l)
+      // Straight before it: the time is checked, so the remaining seconds above are never zero or less.
+      assert.equal(body[body.indexOf(l) - 1], '[ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1')
+    }
   }
-  assert.ok(!body.some(l => /\b(timeout|kill|pkill)\b \S/.test(l) && !l.includes('Timeout=') && !l.includes('timeout=')), 'nothing in it kills a process')
+  assert.equal(installs.filter(l => !networkOnly(l)).length, 3, 'one real install per package manager')
+  // `timeout 0` would mean no limit: every limited line but the first follows a check of the time.
+  for (const l of installs.filter(networkOnly).filter(l => !/ update /.test(l) && l.includes('apt-get'))) {
+    assert.equal(body[body.indexOf(l) - 1], '[ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1')
+  }
+  assert.ok(!body.some(l => /\b(kill|pkill)\b \S/.test(l)), 'nothing else in it kills a process')
+  assert.equal(body.filter(l => /\btimeout -k/.test(l)).length, 4)
   const apt = body.find(l => l.startsWith('APT_LIMITS='))
   assert.match(apt, /DPkg::Lock::Timeout=\d+/, "apt waits for another install's lock itself, for a stated time")
   assert.match(apt, /Acquire::http::Timeout=\d+/)
