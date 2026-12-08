@@ -22,7 +22,7 @@ import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } 
 import { cleanHtml } from './clean-html.mjs'
 import { ensureSupplier, insertOptions, insertProduct, insertVariant, slugify } from './store.mjs'
 import { SELLING_SCHEMA_SQL, vendorStockSql } from './stock-plan.mjs'
-import { darazVideoOf } from '../../src/lib/video/rules.mjs'
+import { darazVideoOf, videoKey } from '../../src/lib/video/rules.mjs'
 
 // ── The lock ─────────────────────────────────────────────────────────────────
 
@@ -259,13 +259,17 @@ async function queueVideos(db, scope, raw) {
   const named = raw.map(p => ({ sku: `DZ-${p.item_id}`, video: darazVideoOf(p) })).filter(v => v.video)
   const wanted = named.filter(v => v.video.url)
   if (wanted.length === 0) return { queued: 0, unread: named.length }
+  // The addresses are compared without their query string (videoKey): Daraz signs its media
+  // addresses, and a new signature on the same file is not a new video. REMOVED: taken off by
+  // hand, and never brought back.
   const res = await db.query(
-    `UPDATE products p SET video_source = d.url, video_status = 'QUEUED'
-       FROM unnest($1::text[], $2::text[]) AS d(sku, url)
-      WHERE p.sku = d.sku AND ${scope.sql('p.', 3)}
-        AND p.video_source IS DISTINCT FROM d.url
+    `UPDATE products p SET video_source = d.url, video_status = 'QUEUED', video_attempts = 0, video_attempt_at = NULL
+       FROM unnest($1::text[], $2::text[], $3::text[]) AS d(sku, url, key)
+      WHERE p.sku = d.sku AND ${scope.sql('p.', 4)}
+        AND split_part(COALESCE(p.video_source, ''), '?', 1) IS DISTINCT FROM d.key
+        AND p.video_status IS DISTINCT FROM 'REMOVED'
         AND (p.video_url IS NULL OR p.video_source IS NOT NULL) AND p.video_pending IS NULL`,
-    [wanted.map(v => v.sku), wanted.map(v => v.video.url), ...scope.params])
+    [wanted.map(v => v.sku), wanted.map(v => v.video.url), wanted.map(v => videoKey(v.video.url)), ...scope.params])
   return { queued: res.rowCount, unread: named.length - wanted.length }
 }
 
@@ -485,7 +489,8 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     const flags = switches.homepageFlags ? await refreshFlags(db, scope, mapped) : { changed: 0, redated: 0 }
     if (flags.changed || flags.redated) lines.push(`homepage flags updated on ${flags.changed} products, listing dates aligned on ${flags.redated}`)
     await fillDarazIds(db, scope, raw, mapped)
-    const videos = await queueVideos(db, scope, raw)
+    // The video queue is an extra: a failure in it is logged and the copy of prices and stock stands.
+    const videos = await queueVideos(db, scope, raw).catch(err => { console.error(`video queue failed: ${err.message}`); return { queued: 0, unread: 0 } })
     if (videos.queued) lines.push(`videos to copy from Daraz: ${videos.queued}`)
     if (videos.unread) lines.push(`Daraz names a video on ${videos.unread} products, but not as an address on a Daraz host: not copied`)
     // Title, description, brand and pictures follow Daraz for a vendor shop. The slug never changes.

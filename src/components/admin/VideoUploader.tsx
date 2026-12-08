@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { Video, X, Play, Link, Loader2, AlertCircle, AlertTriangle, Library } from 'lucide-react'
 import GalleryPickerModal from './GalleryPickerModal'
+import { nextPollMs } from '@/lib/video/rules.mjs'
 
 interface Props {
   value:    string
@@ -18,8 +19,6 @@ interface ServerState {
   poster:  string | null
   warning?: string
 }
-
-const CHECK_EVERY_MS = 4000
 
 function NoFfmpeg({ text }: { text: string }) {
   return (
@@ -43,11 +42,12 @@ function formatDuration(sec: number) {
 export default function VideoUploader({ value, onChange, name }: Props) {
   const [server, setServer] = useState<ServerState | null>(null)
 
-  // Where the video stands on the server: asked when the address changes, and again every few
-  // seconds while it is being converted. With no video it still says whether ffmpeg is there.
+  // Where the video stands on the server: asked when the address changes, and again (5 s, then
+  // slower, for five minutes) while it is being converted. With no video it still says whether ffmpeg is there.
   useEffect(() => {
     let stop = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    const began = Date.now()
     const ask = async () => {
       try {
         const res = await fetch(`/api/admin/video-status?url=${encodeURIComponent(value)}`)
@@ -55,7 +55,9 @@ export default function VideoUploader({ value, onChange, name }: Props) {
         const data = await res.json() as ServerState
         if (stop) return
         setServer(data)
-        if (data.state === 'processing') timer = setTimeout(ask, CHECK_EVERY_MS)
+        // Asked again while it is being converted: less often each time, and not for ever.
+        const wait = data.state === 'processing' ? nextPollMs(Date.now() - began) : null
+        if (wait !== null) timer = setTimeout(ask, wait)
       } catch { /* the form works without it */ }
     }
     ask()
@@ -74,9 +76,8 @@ export default function VideoUploader({ value, onChange, name }: Props) {
 
   function uploadWithProgress(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
-      const formData = new FormData()
-      formData.append('file', file)
-      if (name?.trim()) formData.append('name', name.trim())
+      // The file itself is the request body (not a form): the server writes it to the disk as it arrives.
+      const query = name?.trim() ? `?name=${encodeURIComponent(name.trim())}` : ''
       const xhr = new XMLHttpRequest()
       xhr.upload.onprogress = e => {
         if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100))
@@ -92,8 +93,9 @@ export default function VideoUploader({ value, onChange, name }: Props) {
       }
       xhr.onerror  = () => reject(new Error('Network error'))
       xhr.onabort  = () => reject(new Error('Upload cancelled'))
-      xhr.open('POST', '/api/admin/upload')
-      xhr.send(formData)
+      xhr.open('POST', `/api/admin/upload${query}`)
+      xhr.setRequestHeader('Content-Type', file.type || 'video/mp4')
+      xhr.send(file)
     })
   }
 
@@ -125,7 +127,12 @@ export default function VideoUploader({ value, onChange, name }: Props) {
 
   function addUrl() {
     const u = urlInput.trim()
-    if (u) { onChange(u); setUrlInput(''); setShowUrl(false) }
+    if (!u) return
+    // The server stores a file uploaded here or one of these links, nothing else.
+    if (!/^https:\/\/((www|m|player)\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com)\//i.test(u)) {
+      setUploadError('Paste an https YouTube or Vimeo link.'); return
+    }
+    setUploadError(''); onChange(u); setUrlInput(''); setShowUrl(false)
   }
 
   function remove() { onChange(''); setFileInfo(null); setProgress(0) }
@@ -259,13 +266,13 @@ export default function VideoUploader({ value, onChange, name }: Props) {
         {!showUrl ? (
           <button type="button" onClick={() => setShowUrl(true)}
             className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-primary transition-colors cursor-pointer">
-            <Link size={11} /> Add YouTube, Vimeo, or direct video URL instead
+            <Link size={11} /> Add a YouTube or Vimeo link instead
           </button>
         ) : (
         <div className="flex gap-2">
           <input autoFocus value={urlInput} onChange={e => setUrlInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addUrl())}
-            placeholder="https://youtube.com/watch?v=... or https://..."
+            placeholder="https://youtube.com/watch?v=... or https://vimeo.com/..."
             className="flex-1 px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all" />
           <button type="button" onClick={addUrl}
             className="px-3 py-2 bg-primary text-white text-sm font-bold rounded-xl hover:bg-primary-dark cursor-pointer transition-colors">Add</button>

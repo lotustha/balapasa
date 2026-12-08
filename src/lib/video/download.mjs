@@ -1,7 +1,6 @@
 // Downloads one video from Daraz to a file, inside the limits of rules.mjs. Node built-ins only:
 // the Daraz copy (scripts/daraz/video-copy-lib.mjs) and "Import from URL" share it.
-import { createWriteStream } from 'node:fs'
-import { unlink } from 'node:fs/promises'
+import { open, unlink } from 'node:fs/promises'
 import { REMOTE_MAX_BYTES, REMOTE_MAX_REDIRECTS, REMOTE_TIMEOUT_MS, isDarazMediaUrl, remoteRefusal } from './rules.mjs'
 
 /**
@@ -39,20 +38,25 @@ export async function downloadDarazVideo(address, file, { fetchImpl = fetch } = 
     return { ok: false, error: `download failed: ${err?.message ?? err}`, permanent: false }
   }
 
-  // The stated length can be absent or wrong: the bytes are counted as they arrive.
-  const out = createWriteStream(file)
+  // The stated length can be absent or wrong: the bytes are counted as they arrive. Every write
+  // is awaited, so a disk that refuses (no folder, no room) is an answer here, never an
+  // exception somewhere else, and nothing is read faster than it is written.
+  let handle = null
   let bytes = 0
   let failure = null
   try {
+    handle = await open(file, 'w')
     for await (const chunk of res.body) {
       bytes += chunk.byteLength
       if (bytes > REMOTE_MAX_BYTES) { failure = { ok: false, error: 'larger than the limit', permanent: true }; break }
-      if (!out.write(chunk)) await new Promise(resolve => out.once('drain', resolve))
+      await handle.write(chunk)
     }
   } catch (err) {
-    failure = { ok: false, error: `download failed: ${err?.message ?? err}`, permanent: false }
+    const disk = typeof err?.code === 'string' && /^E[A-Z]+$/.test(err.code) && err?.syscall
+    failure = { ok: false, error: `${disk ? 'could not write the file' : 'download failed'}: ${err?.message ?? err}`, permanent: false }
+    await res.body?.cancel?.().catch(() => {})
   }
-  await new Promise(resolve => out.end(resolve))
+  await handle?.close().catch(() => {})
   if (!failure && bytes === 0) failure = { ok: false, error: 'empty file', permanent: false }
   if (failure) { await unlink(file).catch(() => {}); return failure }
   return { ok: true, bytes }

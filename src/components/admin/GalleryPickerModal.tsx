@@ -153,9 +153,12 @@ export default function GalleryPickerModal({
     const newUrls: string[] = []
     try {
       for (let i = 0; i < list.length; i++) {
+        // A video is sent as the request body itself (the server streams it to the disk); a picture in a form.
         const fd = new FormData()
         fd.append('file', list[i])
-        const res  = await fetch('/api/admin/upload', { method: 'POST', body: fd })
+        const res  = list[i].type.startsWith('video/')
+          ? await fetch('/api/admin/upload', { method: 'POST', headers: { 'Content-Type': list[i].type }, body: list[i] })
+          : await fetch('/api/admin/upload', { method: 'POST', body: fd })
         const data = await res.json()
         if (!res.ok || !data.url) throw new Error(data.error || 'Upload failed')
         newUrls.push(data.url)

@@ -1227,6 +1227,9 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
       faqs: form.faqs.filter(f => f.q.trim() || f.a.trim()).map(f => ({ q: f.q.trim(), a: f.a.trim() })),
       brand: form.brand || null, tags: form.tags,
       videoUrl: form.videoUrl || null,
+      // The video this form was opened with: the server changes the video only when the form did,
+      // so a save from a page opened before the Daraz run attached a video cannot clear it.
+      videoUrlWas: mode === 'edit' ? (initial?.videoUrl ?? '') : undefined,
       sku: form.sku || null, isActive: form.isActive,
       isFeatured: form.isFeatured, isNew: form.isNew, freeDelivery: form.freeDelivery,
       boughtTogetherIds: form.boughtTogetherIds,

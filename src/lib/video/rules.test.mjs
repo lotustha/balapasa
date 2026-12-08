@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   AUDIO_KBPS, CRF, MAX_SECONDS, OUTPUT_MAX_BYTES, REMOTE_MAX_BYTES, STALE_LOCK_MS, UPLOAD_MAX_BYTES, NOT_A_VIDEO,
-  checkProbe, convertArgs, darazVideoOf, extOfKind, fileState, isDarazMediaUrl, outputRefusal, outputSize, pageVideoOf,
+  checkProbe, containerOf, convertArgs, darazVideoOf, demuxerOfKind, extOfKind, fileState, removeDecision, isDarazMediaUrl, outputRefusal, outputSize, pageVideoOf,
   parseRange, pendingWork, posterAddress, posterArgs, posterTime, probeArgs, remoteRefusal, saveDecision, sniffVideo,
   stemOfAddress, videoAddress, videoStem, videoSummary, videosOf,
 } from './rules.mjs'
@@ -38,7 +38,13 @@ const probe = (over = {}, format = {}) => ({
 })
 
 test("ffprobe's answer is a video only with a real picture stream, a size and a length", () => {
-  assert.deepEqual(checkProbe(probe()), { ok: true, info: { width: 1920, height: 1080, duration: 12.5, fps: 60, hasAudio: true } })
+  assert.deepEqual(checkProbe(probe()), { ok: true, info: { width: 1920, height: 1080, duration: 12.5, demuxer: 'mov', fps: 60, hasAudio: true } })
+  assert.equal(checkProbe(probe({}, { format_name: 'matroska,webm' })).info.demuxer, 'matroska')
+  assert.equal(checkProbe(probe({}, { format_name: 'avi' })).info.demuxer, 'avi')
+  // 4K is the largest picture taken; anything larger is refused before ffmpeg decodes a frame.
+  assert.equal(checkProbe(probe({ width: 4096, height: 2160 })).ok, true)
+  assert.equal(checkProbe(probe({ width: 4097, height: 2160 })).ok, false)
+  assert.equal(checkProbe(probe({ width: 7680, height: 4320 })).ok, false)
   assert.equal(checkProbe(probe({ avg_frame_rate: '30000/1001' })).info.fps.toFixed(2), '29.97')
   assert.equal(checkProbe(probe({ avg_frame_rate: '0/0', r_frame_rate: '25/1' })).info.fps, 25)
   const silent = probe(); silent.streams.pop()
@@ -71,6 +77,32 @@ test('ffprobe is told to read the file and nothing else', () => {
   assert.equal(args.at(-1), '/srv/in.mp4')
   assert.equal(args[args.indexOf('-protocol_whitelist') + 1], 'file')
   assert.ok(args.includes('-show_streams') && args.includes('-show_format') && args.includes('json'))
+  assert.ok(!args.includes('-f'))
+})
+
+test('the check and the conversion open the file with the one reader its first bytes name', () => {
+  assert.deepEqual(['mp4', 'webm', 'avi', 'other'].map(demuxerOfKind), ['mov', 'matroska', 'avi', null])
+  const args = probeArgs('/srv/in.mp4', 'mov')
+  assert.equal(args[args.indexOf('-f') + 1], 'mov')
+  assert.ok(args.indexOf('-f') < args.indexOf('/srv/in.mp4'))
+  // The conversion is given the reader the check reported: ffmpeg never guesses a second time.
+  const convert = convertArgs({ input: '/in/a.webm', output: '/out/a.part', info: { width: 640, height: 360, fps: 30, hasAudio: false, demuxer: 'matroska' } })
+  const i = convert.indexOf('-i')
+  assert.deepEqual(convert.slice(i - 2, i + 2), ['-f', 'matroska', '-i', '/in/a.webm'])
+  // The cover is cut from our own MP4.
+  const shot = posterArgs({ input: '/out/a.part', output: '/img/a.jpg.part', at: 1 })
+  assert.equal(shot[shot.indexOf('-f') + 1], 'mov')
+  assert.ok(shot.indexOf('-f') < shot.indexOf('-i'))
+})
+
+test('a real MP4 is told from a QuickTime file by its brand (asked when ffmpeg is missing)', () => {
+  assert.equal(containerOf(bytes([0, 0, 0, 0x20], 'ftypisom', [0, 0, 2, 0])), 'mp4')
+  assert.equal(containerOf(bytes([0, 0, 0, 0x20], 'ftypmp42', [0, 0, 0, 0])), 'mp4')
+  assert.equal(containerOf(bytes([0, 0, 0, 0x14], 'ftypqt  ', [0, 0, 0, 0])), 'mov')
+  assert.equal(containerOf(bytes([0, 0, 0, 8], 'wide', [0, 0, 0, 0], 'mdat')), 'mov')
+  assert.equal(containerOf(bytes([0x1A, 0x45, 0xDF, 0xA3], [1, 0, 0, 0, 0, 0, 0, 0x1F])), 'webm')
+  assert.equal(containerOf(bytes('RIFF', [0, 0, 0, 0], 'AVI LIST')), 'avi')
+  assert.equal(containerOf(bytes('#EXTM3U\n#EXTINF:1')), null)
 })
 
 // ── The conversion ───────────────────────────────────────────────────────────
@@ -97,7 +129,12 @@ test('ffmpeg is asked for H.264 and AAC in a fast-start MP4, inside every limit'
   assert.ok(Array.isArray(args) && args.every(a => typeof a === 'string'), 'an argument array of strings: no shell ever sees it')
   assert.equal(value(args, '-i'), '/in/a.mov')
   assert.equal(args.at(-1), '/out/a.mp4.part')
-  assert.equal(value(args, '-f'), 'mp4')
+  assert.equal(args[args.lastIndexOf('-f') + 1], 'mp4')
+  assert.equal(args.filter(a => a === '-f').length, 1, 'no reader is forced when the check reported none')
+  // Bounded: two threads for the decoder and for x264, one for the filters.
+  assert.deepEqual(args.flatMap((a, i) => (a === '-threads' ? [args[i + 1]] : [])), ['2', '2'])
+  assert.ok(args.indexOf('-threads') < args.indexOf('-i'), 'the first limit is on the decoder')
+  assert.equal(value(args, '-filter_threads'), '1')
   assert.equal(value(args, '-c:v'), 'libx264')
   assert.equal(value(args, '-c:a'), 'aac')
   assert.equal(value(args, '-b:a'), `${AUDIO_KBPS}k`)
@@ -106,7 +143,8 @@ test('ffmpeg is asked for H.264 and AAC in a fast-start MP4, inside every limit'
   assert.equal(value(args, '-movflags'), '+faststart')
   assert.equal(value(args, '-t'), String(MAX_SECONDS))
   assert.equal(value(args, '-fs'), String(OUTPUT_MAX_BYTES))
-  assert.equal(value(args, '-vf'), 'scale=1280:720,fps=30,format=yuv420p')
+  // Frames are dropped before they are scaled: half the pictures of a 60 fps clip are never resized.
+  assert.equal(value(args, '-vf'), 'fps=30,scale=1280:720:flags=bilinear,format=yuv420p')
   assert.equal(value(args, '-protocol_whitelist'), 'file')
   assert.ok(args.indexOf('-protocol_whitelist') < args.indexOf('-i'), 'the whitelist is an input option')
   assert.equal(value(args, '-map_metadata'), '-1', 'where and on what it was filmed is not published')
@@ -119,7 +157,7 @@ test('ffmpeg is asked for H.264 and AAC in a fast-start MP4, inside every limit'
 test('a silent clip gets no audio track, a 30 fps clip keeps its frame rate, a path is never an option', () => {
   const args = convertArgs({ input: '/in/b.mp4', output: '/out/b.part', info: { width: 720, height: 1280, fps: 29.97, hasAudio: false } })
   assert.ok(args.includes('-an') && !args.includes('-c:a') && !args.includes('0:a:0'))
-  assert.equal(value(args, '-vf'), 'scale=720:1280,format=yuv420p')
+  assert.equal(value(args, '-vf'), 'scale=720:1280:flags=bilinear,format=yuv420p')
   // Both paths sit right after the flag that takes them, so a name cannot be read as a flag.
   assert.equal(args[args.indexOf('/in/b.mp4') - 1], '-i')
   assert.equal(args[args.indexOf('/out/b.part') - 2], '-f')
@@ -211,17 +249,25 @@ test('a save that did not touch the video writes nothing about it', () => {
   assert.equal(saveDecision({ submitted: undefined, current: null, state: 'PLAIN' }), null)
 })
 
-test('taking a video off keeps the Daraz address, so the same video is not copied back', () => {
+test('taking a video off keeps the Daraz address and marks the product, so no video is copied back', () => {
   const cleared = saveDecision({ submitted: '', current: { videoUrl: ours, videoPending: null }, state: 'PLAIN' })
-  assert.deepEqual(cleared, { videoUrl: null, videoPending: null, videoPoster: null, videoStatus: null })
+  assert.deepEqual(cleared, { videoUrl: null, videoPending: null, videoPoster: null, videoStatus: 'REMOVED' })
   assert.ok(!('videoSource' in cleared))
+  // The seller's Remove on a row that is only queued, or failed: the same write, whatever was there.
+  assert.deepEqual(removeDecision(), cleared)
+  assert.equal(videoSummary({ videoUrl: null, videoPending: null, videoStatus: 'REMOVED', videoSource: 'https://video.daraz.com.np/a.mp4' }).state, 'none')
   // Replacing it with one's own does drop the Daraz address: it is no longer Daraz's video.
   assert.equal(saveDecision({ submitted: 'https://vimeo.com/1', current: { videoUrl: ours, videoPending: null }, state: 'PLAIN' }).videoSource, null)
 })
 
 test('what the admin and the seller are told about a video', () => {
   assert.deepEqual(videoSummary({ videoUrl: null, videoPending: ours, videoStatus: 'PROCESSING' }), { state: 'processing', url: ours, poster: null })
-  assert.deepEqual(videoSummary({ videoUrl: null, videoPending: null, videoStatus: 'QUEUED' }), { state: 'processing', url: null, poster: null })
+  // Queued to be copied from Daraz is not "processing": nothing happens to it while a page is open.
+  assert.deepEqual(videoSummary({ videoUrl: null, videoPending: null, videoStatus: 'QUEUED' }), { state: 'queued', url: null, poster: null })
+  // Daraz changed its video: the copy that plays is still what the product has until the new one is in.
+  assert.deepEqual(videoSummary({ videoUrl: ours, videoPoster: cover, videoPending: null, videoStatus: 'QUEUED' }), { state: 'ready', url: ours, poster: cover })
+  // A Daraz copy that was given up is nothing the seller did: the row says "none", not "failed".
+  assert.equal(videoSummary({ videoUrl: null, videoPending: null, videoStatus: 'FAILED' }).state, 'none')
   assert.deepEqual(videoSummary({ videoUrl: null, videoPending: ours, videoStatus: 'FAILED' }), { state: 'failed', url: ours, poster: null })
   assert.deepEqual(videoSummary({ videoUrl: ours, videoPoster: cover, videoStatus: 'READY' }), { state: 'ready', url: ours, poster: cover })
   // A Daraz copy that failed over an older working copy: the older one is still what plays.
@@ -320,9 +366,9 @@ test('a player may ask for any part of a video', () => {
 test('the rules import nothing, and the runner imports only Node and the rules', () => {
   const here = name => readFileSync(new URL(name, import.meta.url), 'utf8')
   assert.ok(!/^\s*import\s/m.test(here('./rules.mjs')), 'rules.mjs has an import')
-  for (const file of ['./ffmpeg.mjs', './download.mjs']) {
+  for (const file of ['./ffmpeg.mjs', './download.mjs', './machine-lock.mjs', './receive.mjs', './worker.mjs']) {
     const from = [...here(file).matchAll(/from\s+'([^']+)'/g)].map(m => m[1])
-    assert.ok(from.every(f => f.startsWith('node:') || f === './rules.mjs'), `${file} imports ${from.join(', ')}`)
+    assert.ok(from.every(f => f.startsWith('node:') || f === './rules.mjs' || f === './machine-lock.mjs'), `${file} imports ${from.join(', ')}`)
   }
   // ffmpeg is only ever started with an argument array.
   const runner = here('./ffmpeg.mjs')

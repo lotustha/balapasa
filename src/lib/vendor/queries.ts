@@ -546,7 +546,7 @@ export interface VendorProduct {
   /** "Sold out on the website": the seller's own switch (setSoldOutHere). */
   soldOutHereAt: Date | null
   /** The product's video as the seller is told about it (src/lib/video). */
-  video: { state: 'none' | 'processing' | 'failed' | 'ready'; url: string | null; poster: string | null }
+  video: { state: 'none' | 'processing' | 'failed' | 'queued' | 'ready'; url: string | null; poster: string | null }
   /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
   blocked: VendorProductBlock | null
 }

@@ -5,6 +5,7 @@
  *   node scripts/video/try-convert.mjs <input> <output.mp4> <poster.jpg>
  */
 import { stat } from 'node:fs/promises'
+import path from 'node:path'
 import { haveFfmpeg, probeFile, optimiseVideo } from '../../src/lib/video/ffmpeg.mjs'
 
 const [input, output, poster] = process.argv.slice(2)
@@ -15,7 +16,8 @@ const probed = await probeFile(input)
 if (!probed.ok) { console.error(`refused: ${probed.error}`); process.exit(1) }
 const before = (await stat(input)).size
 const started = Date.now()
-const done = await optimiseVideo({ input, output, poster, info: probed.info })
+// ffmpeg's unfinished output goes beside the result, not beside the input.
+const done = await optimiseVideo({ input, output, poster, info: probed.info, workDir: path.dirname(path.resolve(output)) })
 if (!done.ok) { console.error(`failed: ${done.error}`); process.exit(1) }
 const after = await probeFile(output)
 const mb = n => `${(n / 1048576).toFixed(2)} MB`

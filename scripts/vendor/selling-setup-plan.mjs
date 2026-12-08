@@ -121,6 +121,8 @@ export const REQUIRED_SCHEMA = [
   { table: 'products', column: 'video_status' },
   { table: 'products', column: 'video_pending' },
   { table: 'products', column: 'video_source' },
+  { table: 'products', column: 'video_attempts' },
+  { table: 'products', column: 'video_attempt_at' },
 ]
 
 /**

@@ -94,14 +94,18 @@ test('the required schema names the margin over Daraz columns', () => {
 
 test('the required schema names the product video columns, and nothing else was added', () => {
   const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
-  for (const name of ['products.video_poster', 'products.video_status', 'products.video_pending', 'products.video_source']) assert.ok(names.includes(name), name)
+  for (const name of ['products.video_poster', 'products.video_status', 'products.video_pending', 'products.video_source', 'products.video_attempts', 'products.video_attempt_at']) assert.ok(names.includes(name), name)
   // Every one is in schema.prisma under that column name, nullable: an additive push.
   const schema = fs.readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8')
   for (const column of ['video_poster', 'video_status', 'video_pending', 'video_source']) {
     const line = schema.split(/\r?\n/).find(l => l.includes(`@map("${column}")`)) ?? ''
     assert.match(line, /^ {2}video[A-Z][a-z]+ +String\? +@map\(/, column)
   }
-  assert.equal(REQUIRED_SCHEMA.length, 46)
+  // The Daraz copy's tries: nullable too, with no default, so adding them rewrites no row.
+  const lineOf = column => schema.split(/\r?\n/).find(l => l.includes(`@map("${column}")`)) ?? ''
+  assert.match(lineOf('video_attempts'), /^ {2}videoAttempts +Int\? +@map\(/)
+  assert.match(lineOf('video_attempt_at'), /^ {2}videoAttemptAt +DateTime\? +@map\(/)
+  assert.equal(REQUIRED_SCHEMA.length, 48)
 })
 
 test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {

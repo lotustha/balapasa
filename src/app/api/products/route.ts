@@ -8,6 +8,7 @@ import { FEATURED_WHERE, getShopScope, listWhere, platformProductWhere, visibleW
 import { blockFor } from '@/lib/catalog/shop-state'
 import { applyBlocks } from '@/lib/catalog/blacklist-store'
 import { videoColumnsFor } from '@/lib/video/store'
+import { allowedVideoAddress, BAD_VIDEO_ADDRESS } from '@/lib/video/rules.mjs'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
@@ -240,6 +241,8 @@ export async function POST(req: NextRequest) {
     // A product made by hand belongs to the house shop (none before that shop exists).
     const scope = await getShopScope()
     // The video the form holds: playable now, or still being converted (then video_url stays empty).
+    // One of ours, or a YouTube / Vimeo link: no other address is stored.
+    if (!allowedVideoAddress(videoUrl)) return Response.json({ error: BAD_VIDEO_ADDRESS }, { status: 400 })
     const video = await videoColumnsFor(videoUrl, null)
 
     // The insert and the blacklist in one transaction: a blocked item created again comes back blocked.

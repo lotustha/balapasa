@@ -497,8 +497,8 @@ const ALLOWED = {
   'scripts/look/quiet.mjs': { unfiltered: 1, reason: 'parks and restores stock around a test order' },
   'scripts/daraz/import-website.mjs': { unfiltered: 1, reason: 'one-off replace-everything import run by staff; it inserts through store.mjs' },
   'scripts/daraz/localize-images.mjs': { unfiltered: 2, reason: 'staff maintenance tool that copies image files; changes no visibility' },
-  'scripts/daraz/video-copy-lib.mjs': { unfiltered: 3, reason: 'copies the video files the catalog run queued, and asks whether a file is still used; changes no visibility' },
-  'src/lib/video/store.ts': { unfiltered: 2, reason: 'the video worker finds the products waiting for a converted file, and asks whether a file is still used; changes no visibility' },
+  'scripts/daraz/video-copy-lib.mjs': { unfiltered: 4, reason: 'counts and claims the videos the catalog run queued, finds a copy another product already has, and asks whether a file is still used; changes no visibility' },
+  'src/lib/video/store.ts': { unfiltered: 3, reason: 'the video worker finds the products waiting for a converted file (to point them at it, and to settle rows a crash left), and asks whether a file is still used; changes no visibility' },
   'scripts/daraz/regroup-categories.mjs': { unfiltered: 2, reason: 'one-off category regrouping run by staff' },
 }
 
