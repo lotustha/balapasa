@@ -107,6 +107,53 @@ never the platform's own shops, never a banned shop. Staff see the rule and cann
 - Admin, Vendors: "Sellers' prices against Daraz", the starting rule and each shop's rule. The
   vendor's own page shows each shop's rule in words.
 
+## After review
+
+- **Two more columns**, both nullable: `product_variants.daraz_regular_price` (an option's Daraz price without Daraz's sale; written by both syncs and by Check now) and `products.price_rule_at` (when a seller last saved the product's price).
+- **Ended sale**: when a sale is not kept, `planReprice` prices options from `daraz_regular_price`; an option that has none stored yet is left untouched. Shared by the house shop.
+- **Lock**: the run reads the shop's rule (`freshShopRule`) and the product rules inside `withShopLock`, just before planning. Both seller saves take `pg_try_advisory_xact_lock` on the same key first (`scripts/daraz/shop-lock.mjs`), wait about 3 seconds, then answer 409. The run waits up to 130 seconds for a save.
+- **Batches**: `applyShopRule` reads once and writes 500 rows per statement (`shopRuleBatch` in `src/lib/vendor/price-save.mjs`). A timeout rolls everything back and answers 503; the panel reloads the shop after any failed save.
+- **New option under MANUAL**: priced at the product's typed price, or the highest of its options' typed prices; `newOptionIds` (options created after `price_rule_at`) drives the note on the row and in the dialog.
+- **Platform shops**: `setPriceRule` refuses every shop of the platform vendor, and the panel shows no rule form there.
+- **Old figures**: when the stored Daraz prices are two days old or more, the rule form and the price dialog say "Daraz prices last copied N days ago".
+
+## Rollback
+
+**Do not revert this release once a seller has saved a rule or typed a price. Fix forward.**
+
+`.github/workflows/deploy.yml` runs `npx prisma db push --accept-data-loss` whenever `prisma/schema.prisma` differs between the old and the new commit. A revert is such a difference, so deploying a revert drops the four columns this work added, with what is in them, and asks nobody:
+
+| Column | What is lost |
+|---|---|
+| `shops.price_rule` | Which kind of rule each shop is on. Every shop becomes a legacy shop again, priced by `price_percent` alone. |
+| `shops.price_amount` | Every rule in rupees. Such a shop has `price_percent` 0, so its next copy puts it back at Daraz's own prices. |
+| `products.price_rule_at` | When a seller last saved a product's price: the "New option from Daraz" note. |
+| `product_variants.daraz_regular_price` | Each option's regular Daraz price. The next copy would store it again under the new code. |
+
+What is not dropped, and still goes wrong: `products.price_rule` and `price_rule_value` belong to the house margin work and stay, but the older code does not read them for a seller's shop. At the first copy after a revert every product a seller priced by hand, or gave its own rule, is priced by the shop's percent again. The typed prices are overwritten and only `price_history` remembers them.
+
+No price moves at the moment of the revert: the damage is done by the next morning's copy.
+
+### What to do instead
+
+1. Fix the fault in a new commit on top and deploy that. The schema does not change, so nothing is pushed.
+2. To stop sellers' prices moving while a fix is written, switch "Update prices and sale dates" off in Settings, Daraz (the catalog job then copies everything but prices, for every shop), or pause the shop's copying on the admin's vendor page. Neither touches a stored rule.
+3. To put every seller's shop back on Daraz's own prices by hand, without reverting, keep a copy of the rules first and then clear them. On the server, inside one transaction, and only after reading the first query's output:
+
+```sql
+-- 1. Keep what is there.
+CREATE TABLE IF NOT EXISTS seller_rules_backup AS
+  SELECT s.id, s.slug, s.price_rule, s.price_percent, s.price_amount, now() AS taken_at
+  FROM shops s JOIN vendors v ON v.id = s.vendor_id WHERE NOT v.is_platform;
+
+-- 2. Every seller's shop: "Same as Daraz".
+UPDATE shops s SET price_rule = 'SAME', price_percent = 0, price_amount = NULL
+  FROM vendors v WHERE v.id = s.vendor_id AND NOT v.is_platform;
+```
+
+   The products' own rules and typed prices stay as they are (they are the sellers' own decisions). The prices themselves move at the next copy, or at once when the owner of a shop saves its rule in the panel. To put a shop back, copy its three columns from `seller_rules_backup`.
+4. If the release truly has to come out, take out the code and leave `prisma/schema.prisma` as it is, so that the workflow has no schema difference and pushes nothing. The columns then sit unused and nothing is lost.
+
 ## Not done
 
 - No commission calculator.

@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs'
 import { createId } from '@paralleldrive/cuid2'
 import { chooseFlags } from './flags.mjs'
 import {
-  blockedSkus, catalogGuard, contentHash, darazFigures, darazIds, housePricing, mapDaraz, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls,
+  blockedSkus, catalogGuard, contentHash, darazFigures, darazIds, darazRegularPrices, housePricing, mapDaraz, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls,
   splitConflicts, vendorPricing, withoutBlocked,
 } from './catalog-rules.mjs'
 import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
@@ -25,9 +25,18 @@ import { SELLING_SCHEMA_SQL, vendorStockSql } from './stock-plan.mjs'
 
 // ── The lock ─────────────────────────────────────────────────────────────────
 
-/** One catalog run per shop at a time. lockKey: the shop id, or 'house'. Not obtained: { locked: false }, and fn is not called. */
-export async function withShopLock(db, lockKey, fn) {
-  const got = (await db.query(`SELECT pg_try_advisory_lock(hashtext('daraz-catalog:' || $1)) AS locked`, [lockKey])).rows[0]?.locked
+/**
+ * One catalog run per shop at a time. lockKey: the shop id, or 'house'. Not obtained: { locked: false }, and fn is not called.
+ * A seller's price save takes the same lock for its transaction (shop-lock.mjs), so a run and a save never
+ * interleave. `tries` above 1 asks again, `waitMs` apart: a save is short, and a run that gave up at once would
+ * skip the shop's copy.
+ */
+export async function withShopLock(db, lockKey, fn, { tries = 1, waitMs = 10_000, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  let got = false
+  for (let i = 0; i < tries && !got; i++) {
+    if (i > 0) await sleep(waitMs)
+    got = Boolean((await db.query(`SELECT pg_try_advisory_lock(hashtext('daraz-catalog:' || $1)) AS locked`, [lockKey])).rows[0]?.locked)
+  }
   if (!got) return { locked: false }
   try {
     return { locked: true, result: await fn() }
@@ -97,6 +106,16 @@ async function loadPricing(db, scope) {
   return { products, variants }
 }
 
+// A seller shop's rule as its row holds it now. The shop object a run is handed was read before the run began
+// (catalog-sync.mjs lists every shop first, and Daraz's answer can take minutes), and a seller may have saved a
+// rule since. Read under the shop's lock, which a rule save also takes, so the rule planned with is the saved one.
+async function freshShopRule(db, shop) {
+  if (shop.isHouse || !shop.shopId) return shop
+  const row = (await db.query(
+    `SELECT price_rule AS "priceRule", price_percent AS "pricePercent", price_amount AS "priceAmount" FROM shops WHERE id = $1`, [shop.shopId])).rows[0]
+  return row ? { ...shop, priceRule: row.priceRule ?? null, pricePercent: Number(row.pricePercent) || 0, priceAmount: row.priceAmount ?? null } : shop
+}
+
 // Daraz's own prices of this run (darazFigures), one statement per table. Written after the plan commits, so a
 // product inserted by this run has its row.
 async function storeDarazFigures(db, scope, figures) {
@@ -107,10 +126,10 @@ async function storeDarazFigures(db, scope, figures) {
       WHERE p.sku = d.sku AND ${scope.sql('p.', 4)}`,
     [products.map(p => p.sku), products.map(p => p.price), products.map(p => p.salePrice), ...scope.params])
   await db.query(
-    `UPDATE product_variants v SET daraz_price = d.price
-       FROM unnest($1::text[], $2::float8[]) AS d(sku, price), products p
-      WHERE v.sku = d.sku AND p.id = v.product_id AND ${scope.sql('p.', 3)}`,
-    [variants.map(v => v.sku), variants.map(v => v.price), ...scope.params])
+    `UPDATE product_variants v SET daraz_price = d.price, daraz_regular_price = d.regular
+       FROM unnest($1::text[], $2::float8[], $3::float8[]) AS d(sku, price, regular), products p
+      WHERE v.sku = d.sku AND p.id = v.product_id AND ${scope.sql('p.', 4)}`,
+    [variants.map(v => v.sku), variants.map(v => v.price), variants.map(v => v.regularPrice ?? null), ...scope.params])
 }
 
 // Who already holds the SKUs of this Daraz answer, in any shop. A product with no shop is the house shop's.
@@ -357,10 +376,14 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   // and noHold is empty: the plan is today's.
   // A seller's shop: its own rule (shop-rule.mjs) and each product's own rule. A shop still on its old percent,
   // with no product rules, is priced by applyPriceRule as every run before priced it.
+  // Both are read here, after Daraz has answered and just before the plan, never earlier: a rule or a typed
+  // price saved while this run waited for Daraz is the one it plans with. The saves take this shop's lock
+  // (shop-lock.mjs), so none can land between these reads and the prices written below.
+  const ruled = await freshShopRule(db, shop)
   const pricing = await loadPricing(db, scope)
   const margin = isHouse
     ? housePricing(all, pricing, { mode: controls.marginMode ?? 'NONE', value: controls.marginValue ?? 0 })
-    : vendorPricing(all, pricing, shop)
+    : vendorPricing(all, pricing, ruled)
   const { mapped, plan, off, full } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, reprice: margin.reprice, noHold: margin.noHold })
 
   // A blacklisted product with no row on the site is never created again, for every shop, the house shop too.
@@ -457,7 +480,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
       throw err
     }
     // For every shop: a rule saved later is applied at once from these figures, without asking Daraz.
-    await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices }))
+    await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices, regular: darazRegularPrices(raw) }))
   }
 
   if (!dryRun) {

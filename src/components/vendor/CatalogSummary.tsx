@@ -28,7 +28,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * listed, its tier and limit, website orders, and the price rule against Daraz. Only the price
  * rule can be changed here, and only by an owner; the rest is set by the platform.
  */
-export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform, onSaved }: { shop: T; isPlatform: boolean; onSaved: (shop: T) => void }) {
+export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform, onSaved, onFailed }: { shop: T; isPlatform: boolean; onSaved: (shop: T) => void; onFailed?: () => void }) {
   const copy = copyStatus(shop, isPlatform)
   const rule = priceRuleMode(shop, isPlatform)
   const left = copy ? notCopied(shop.catalogNote) : []
@@ -71,10 +71,10 @@ export default function CatalogSummary<T extends SummaryShop>({ shop, isPlatform
         </dl>
       </div>
 
-      {/* A platform shop that is not copied has said so above, once; it has no rule to show. */}
+      {/* A shop of the platform vendor other than the house shop takes no seller's rule: it has none to show. */}
       {rule !== 'not-copied' && <div className="px-4 sm:px-5 py-5 border-t border-slate-100">
         {rule === 'form' ? (
-          <PriceRuleForm key={shop.id} shop={shop} onSaved={onSaved} />
+          <PriceRuleForm key={shop.id} shop={shop} onSaved={onSaved} onFailed={onFailed} />
         ) : rule === 'text' ? (
           <PriceRuleText rule={shop.rule} />
         ) : (

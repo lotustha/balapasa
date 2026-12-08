@@ -136,9 +136,10 @@ const NEW_FILES = [
   'scripts/vendor/assign-products.mjs',
   'scripts/vendor/local-only.mjs',
 ]
-// Older than this work and not edited by it: a revert leaves them as they are.
-// margin.mjs came later (the margin over Daraz, which controls.mjs and catalog-rules.mjs import), and shop-rule.mjs
-// after it (a seller shop's price rule, which catalog-rules.mjs imports): a revert of this work leaves them too.
+// Not part of this work (the vendor catalog), so a revert of it leaves them as they are. Four are older than
+// it. Two are newer and belong to later work, each with its own rollback note: margin.mjs (the margin over
+// Daraz, docs/product-daraz-margin-deploy.md), which controls.mjs and catalog-rules.mjs import, and shop-rule.mjs
+// (a seller shop's price rule, docs/seller-default-margin-deploy.md), which catalog-rules.mjs imports.
 const OLD_FILES = [
   'scripts/daraz/controls.mjs', 'scripts/daraz/families.mjs', 'scripts/daraz/map.mjs', 'scripts/daraz/margin.mjs', 'scripts/daraz/plan-sync.mjs',
   'scripts/daraz/shop-rule.mjs', 'scripts/daraz/utc.mjs',

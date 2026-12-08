@@ -39,18 +39,29 @@ export function ruleSavedNote(repriced: { total: number; changes: number } | nul
   return `Saved. ${repriced.changes} of ${repriced.total} product${repriced.total === 1 ? '' : 's'} changed price.`
 }
 
+/**
+ * How old the stored Daraz prices are, said only when they are old (two days or more: a shop whose copying is
+ * paused, or whose copies have been failing). A rule saved now is worked out from those figures.
+ * → "Daraz prices last copied 12 days ago", or null when they are fresh or were never copied.
+ */
+export function figuresAgeNote(copiedAt: string | Date | null | undefined, now: number = Date.now()): string | null {
+  if (!copiedAt) return null
+  const days = Math.floor((now - new Date(copiedAt).getTime()) / 86_400_000)
+  return Number.isFinite(days) && days >= 2 ? `Daraz prices last copied ${days} days ago` : null
+}
+
 export type PriceRuleMode = 'form' | 'text' | 'house' | 'not-copied'
 
 /**
  * Which of the four price rule lines a shop gets. The house shop's prices are managed in
- * Settings. A platform shop whose catalog is not copied has no rule to show (the platform owner
- * holds the ability on Bala Pasa, where a rule would do nothing). A seller's shop always shows its
- * rule, before its first copy too: a new shop starts on the platform's rule, and its owner can
- * set it before any product arrives.
+ * Settings. Any other shop of the platform vendor has no rule to show: a seller's rule is never
+ * set on it (setPriceRule refuses). A seller's shop always shows its rule, before its first copy
+ * too: a new shop starts on the platform's rule, and its owner can set it before any product
+ * arrives.
  */
 export function priceRuleMode(shop: Pick<CatalogShop, 'isHouse' | 'catalogSync' | 'abilities'>, isPlatform = false): PriceRuleMode {
   if (shop.isHouse) return 'house'
-  if (!shop.catalogSync && isPlatform) return 'not-copied'
+  if (isPlatform) return 'not-copied'
   return shop.abilities.priceRule ? 'form' : 'text'
 }
 

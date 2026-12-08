@@ -72,3 +72,23 @@ export function planManual(product, variants, input, now = new Date()) {
   const datesMoved = product.salePriceStartsAt != null || product.salePriceExpiresAt != null
   return { product: next, variants: writes, history, changed: priceMoved || datesMoved || writes.length > 0 }
 }
+
+// ── A new option on a product the seller priced ──────────────────────────────
+
+export const NEW_OPTION_NOTE = 'New option from Daraz: check its price'
+
+/**
+ * The active options Daraz added after the seller last saved this product's price dialog. Only for a product
+ * whose price the seller typed (MANUAL): the catalog job gives such an option a typed price (the highest of the
+ * options' own, or the product's), which the seller has not seen. Saving the dialog again moves priceRuleAt
+ * past them, so the list is empty.
+ *   product   { priceRule, priceRuleAt }
+ *   variants  [{ id, isActive, createdAt }]
+ */
+export function newOptionIds(product, variants) {
+  if (product?.priceRule !== 'MANUAL' || product.priceRuleAt == null) return []
+  const saved = new Date(product.priceRuleAt).getTime()
+  return (variants ?? [])
+    .filter(v => v.isActive !== false && v.createdAt != null && new Date(v.createdAt).getTime() > saved)
+    .map(v => v.id)
+}

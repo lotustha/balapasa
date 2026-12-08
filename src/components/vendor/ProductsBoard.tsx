@@ -7,6 +7,7 @@ import CatalogSummary, { type SummaryShop } from '@/components/vendor/CatalogSum
 import { api, Button, card, ErrorNote, inputClass, Loading, OkNote, PageHeader, Pill, Select, Switch, useLoad } from '@/components/vendor/ui'
 import BlacklistCard, { AskReviewDialog, type CardEntry } from '@/components/vendor/BlacklistCard'
 import ProductPriceDialog from '@/components/vendor/ProductPriceDialog'
+import { NEW_OPTION_NOTE } from '@/lib/vendor/manual-price.mjs'
 import { REVIEW_BATCH_MAX } from '@/lib/catalog/blacklist'
 import { useVendor } from '@/components/vendor/VendorShell'
 import { NOT_COPIED_TO_SITE, PRODUCT_STATES, shownPrice, stockText } from '@/lib/vendor/catalog-view'
@@ -19,6 +20,8 @@ interface Product {
   soldOutHereAt?: string | null
   /** The product's own price rule in words; null when it follows the shop's rule. */
   ownRule?: string | null
+  /** Daraz added an option since the seller last saved a price they typed for this product. */
+  newOption?: boolean
   /** The block that hides it, as the seller may read it. */
   blocked: (CardEntry & { blockId: string; since: string }) | null
 }
@@ -104,7 +107,7 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
         </div>
       )}
 
-      {shop && <CatalogSummary key={shop.id} shop={shop} isPlatform={vendor.isPlatform} onSaved={saved} />}
+      {shop && <CatalogSummary key={shop.id} shop={shop} isPlatform={vendor.isPlatform} onSaved={saved} onFailed={() => { reloadShops(); reload() }} />}
 
       {shop && (
         <div className="space-y-3">
@@ -206,6 +209,7 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                         <div className="mt-1 sm:mt-0 sm:col-span-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
                           <p className="text-sm text-slate-600">
                             {p.ownRule ? <>This product&apos;s own price: <span className="font-bold text-slate-800">{p.ownRule}</span></> : 'Price follows your shop rule'}
+                            {p.newOption && <span className="mt-0.5 block font-bold text-amber-800">{NEW_OPTION_NOTE}</span>}
                           </p>
                           <Button variant="quiet" icon={Tag} onClick={() => { setSent(null); setPricing(p.id) }} aria-label={`Change the price of ${p.name}`}>Change price</Button>
                         </div>

@@ -227,6 +227,13 @@ function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
   const rows = new Map(pricing.products.map(r => [r.sku, r]))
   const variantRows = new Map(pricing.variants.map(v => [v.sku, v]))
   const ruleOf = sku => { const r = rows.get(sku); return r ? ruleOfRow(r.priceRule, r.priceRuleValue) : null }
+  // The highest price among a product's options that carry their own: what a new option of a MANUAL product takes.
+  const highestOwn = new Map()
+  for (const v of pricing.variants) {
+    if (v.price == null) continue
+    const top = highestOwn.get(v.productSku)
+    if (top == null || Number(v.price) > top) highestOwn.set(v.productSku, Number(v.price))
+  }
 
   const reprice = m => {
     const rule = ruleOf(m.sku)
@@ -240,9 +247,11 @@ function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
         salePrice: money(r.salePrice),
         salePriceStartsAt: r.salePriceStartsAt ?? null,
         salePriceExpiresAt: r.salePriceExpiresAt ?? null,
+        // An option Daraz added since: never Daraz's raw price beside prices the seller typed. It takes the
+        // highest of the options' own prices, or, when they carry none, the product's (null = the product's).
         variants: (m.variants ?? []).map(v => {
           const h = variantRows.get(v.sku)
-          return h && h.productSku === m.sku ? { ...v, price: money(h.price) } : v
+          return h && h.productSku === m.sku ? { ...v, price: money(h.price) } : { ...v, price: highestOwn.get(m.sku) ?? null }
         }),
       }
     }
@@ -276,7 +285,8 @@ function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
  *   shopDefault  { mode, value } from the controls (marginMode, marginValue)
  * → { reprice, noHold, summary }
  *   reprice  SAME: the product itself. AMOUNT/PERCENT: applyMargin. MANUAL: the site row's prices, sale dates and
- *            variant prices (a variant with no row of this product keeps Daraz's).
+ *            variant prices (a variant with no row of this product, new from Daraz, takes the highest of the
+ *            options' own prices, or the product's when they carry none).
  *   noHold   products under a rule (their own, or a default margin) whose stored Daraz figures (the product's,
  *            and every variant's that has one) equal this run's: the move then comes from the rule, not Daraz.
  *            With no default and no product rules it is empty, so the price hold is today's.
@@ -327,9 +337,11 @@ export function vendorPricing(all, pricing, shop) {
  * One exception, so a rule saved before the first run after deploy is not held for ever: nothing is stored yet
  * and the website's prices equal Daraz's own of this run. The whole move then comes from the rule; the figures
  * are stored and the next run releases it (housePricing's noHold).
- * → { products: [{ sku, price, salePrice }], variants: [{ sku, price }] }
+ *   regular        darazRegularPrices(raw): each option's regular Daraz price, stored beside the price the
+ *                  shopper pays for it, so a rule applied after a sale has ended does not price from the sale
+ * → { products: [{ sku, price, salePrice }], variants: [{ sku, price, regularPrice }] }
  */
-export function darazFigures(all, planned, full, pricing, { pricesApplied = true } = {}) {
+export function darazFigures(all, planned, full, pricing, { pricesApplied = true, regular = null } = {}) {
   const pending = new Set([
     ...full.priceChanges.filter(c => c.held || (!pricesApplied && c.priceChanged !== false)).map(c => c.sku),
     ...full.variantChanges.filter(vc => vc.priceUpdates.some(u => u.held || !pricesApplied)).map(vc => vc.productSku),
@@ -353,9 +365,21 @@ export function darazFigures(all, planned, full, pricing, { pricesApplied = true
     if (!m) continue
     if (pending.has(m.sku) && !inStep(m)) continue
     products.push({ sku: m.sku, price: m.price, salePrice: m.salePrice ?? null })
-    for (const v of m.variants ?? []) variants.push({ sku: v.sku, price: darazVariantPrice(m, v) })
+    for (const v of m.variants ?? []) variants.push({ sku: v.sku, price: darazVariantPrice(m, v), regularPrice: regular?.get(v.sku) ?? null })
   }
   return { products, variants }
+}
+
+/** raw → Map from a variant's SKU (DZ-<SkuId>) to its regular Daraz price: `price`, whatever sale is running. */
+export function darazRegularPrices(raw) {
+  const out = new Map()
+  for (const item of raw) {
+    for (const s of item.skus ?? []) {
+      if (s.SkuId == null || s.SkuId === '' || !(Number(s.price) > 0)) continue
+      out.set(`DZ-${s.SkuId}`, Number(s.price))
+    }
+  }
+  return out
 }
 
 /** Daraz's own ids for the rows of this answer. Products from the mapped list; variants from the raw answer,

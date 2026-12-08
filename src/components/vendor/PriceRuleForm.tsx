@@ -5,7 +5,7 @@ import { api, Button, ErrorNote, OkNote } from '@/components/vendor/ui'
 import RuleControl, { type RuleDraft } from '@/components/vendor/RuleControl'
 import { draftOf, ruleOfDraft } from '@/lib/daraz-price-card.mjs'
 import { EXAMPLE_PRICES, ruleWords, workedExample } from '../../../scripts/daraz/shop-rule.mjs'
-import { RULE_APPLIES, RULE_WAITS, ruleSavedNote } from '@/lib/vendor/catalog-view'
+import { RULE_APPLIES, RULE_WAITS, figuresAgeNote, ruleSavedNote } from '@/lib/vendor/catalog-view'
 
 export interface ShopRule { mode: string; value: number }
 
@@ -28,8 +28,12 @@ function draftFor(rule: ShopRule): RuleDraft {
  * The owner's price rule for a shop: the same as Daraz, or a percent or a number of rupees below or above it.
  * The example lines follow what is chosen, with the arithmetic the catalog job uses. Saving applies the rule
  * at once to the products whose Daraz price is already stored. Calls `onSaved` with the server's copy of the shop.
+ * A save that fails, or whose answer never arrives, calls `onFailed`: the parent reads the shop again, so the
+ * "Now:" line is the rule that is really stored and not the one that was being saved.
  */
-export default function PriceRuleForm<T extends { id: string; rule: ShopRule; catalogSync?: boolean }>({ shop, onSaved }: { shop: T; onSaved: (shop: T) => void }) {
+export default function PriceRuleForm<T extends { id: string; rule: ShopRule; catalogSync?: boolean; catalogSyncedAt?: string | Date | null }>({ shop, onSaved, onFailed }: {
+  shop: T; onSaved: (shop: T) => void; onFailed?: () => void
+}) {
   const [draft, setDraft] = useState<RuleDraft>(() => draftFor(shop.rule))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -40,6 +44,7 @@ export default function PriceRuleForm<T extends { id: string; rule: ShopRule; ca
   const rule: ShopRule | null = 'error' in read ? null : read.value === 0 ? { mode: 'SAME', value: 0 } : read
   const changed = rule !== null && (rule.mode !== shop.rule.mode || rule.value !== shop.rule.value)
   const needsNumber = draft.choice === 'PERCENT' || draft.choice === 'AMOUNT'
+  const age = figuresAgeNote(shop.catalogSyncedAt)
   const edit = (patch: Partial<RuleDraft>) => { setDraft(d => ({ ...d, ...patch })); setSaved(null); setError(null) }
 
   async function submit(e: FormEvent) {
@@ -49,10 +54,11 @@ export default function PriceRuleForm<T extends { id: string; rule: ShopRule; ca
     try {
       const next = await api<T & { repriced?: { total: number; changes: number } }>(`/api/vendor/shops/${shop.id}/price-rule`, { method: 'PATCH', body: rule })
       setDraft(draftFor(next.rule))
-      setSaved(ruleSavedNote(next.repriced))
+      setSaved(`${ruleSavedNote(next.repriced)}${age && next.repriced?.total ? ` ${age}.` : ''}`)
       onSaved(next)
     } catch (err) {
       setError((err as Error).message)
+      onFailed?.()
     } finally {
       setBusy(false)
     }
@@ -81,6 +87,7 @@ export default function PriceRuleForm<T extends { id: string; rule: ShopRule; ca
         )}
       </div>
       <p className="mt-2 text-sm text-slate-600">{shop.catalogSync === false ? RULE_WAITS : RULE_APPLIES}</p>
+      {age && <p className="mt-2 text-sm font-semibold text-amber-800">{age}. Saving works your prices out from those until the next copy.</p>}
 
       {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
       {saved && <div className="mt-3"><OkNote>{saved}</OkNote></div>}

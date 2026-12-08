@@ -139,6 +139,9 @@ model Product {
   darazPriceAt         DateTime?   @map("daraz_price_at")
   priceRule            String?     @map("price_rule")
   priceRuleValue       Float?      @map("price_rule_value")
+  // When a seller last saved this product's price dialog. An option Daraz adds after that to a product whose
+  // price the seller typed (MANUAL) is shown as "New option from Daraz: check its price".
+  priceRuleAt          DateTime?   @map("price_rule_at")
   createdAt            DateTime    @default(now()) @map("created_at")
   updatedAt            DateTime    @updatedAt @map("updated_at")
 
@@ -241,6 +244,9 @@ model ProductVariant {
   darazItemId String? @map("daraz_item_id")
   // What the shopper pays for this variant on Daraz, as the last sync read it (margin over Daraz).
   darazPrice  Float?  @map("daraz_price")
+  // Its regular Daraz price, sale or no sale. A rule applied after the sale has ended prices the option from
+  // this one. Empty on a row no sync has written since the column was added.
+  darazRegularPrice Float? @map("daraz_regular_price")
   createdAt DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)

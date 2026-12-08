@@ -4,7 +4,7 @@ import { NOT_COPIED_BLOCKED as JOB_BLOCKED, NOT_COPIED_LOOKALIKE as JOB_LOOKALIK
 import { NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE } from '../catalog/blacklist.ts'
 import {
   HELD_BACK, HOUSE_PRICES, NOT_COPIED_TO_SITE, NOT_OPEN_YET, PAUSE_PLATFORM, PAUSE_VENDOR, PRODUCT_STATES, RULE_APPLIES, RULE_WAITS,
-  NOT_COPIED_REASONS, blockedLine, copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, ruleSavedNote, shownPrice, stockText, tierLine, websiteOrdersLine,
+  NOT_COPIED_REASONS, blockedLine, copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, ruleSavedNote, figuresAgeNote, shownPrice, stockText, tierLine, websiteOrdersLine,
   SOLD_OUT_HERE, sellingClosedLine,
 } from './catalog-view.ts'
 
@@ -25,7 +25,9 @@ test('the price rule is a form for an owner, text for everyone else, and never o
   // A seller's shop shows its rule before its first copy too: a new shop starts on the platform's rule.
   assert.equal(priceRuleMode(shop({ catalogSync: false, abilities: { priceRule: true } })), 'form')
   assert.equal(priceRuleMode(shop({ catalogSync: false, abilities: { priceRule: false } }), false), 'text')
-  assert.equal(priceRuleMode(shop(), true), 'form')
+  // No other shop of the platform vendor takes a seller's rule, copied or not, whatever ability it is sent with.
+  assert.equal(priceRuleMode(shop(), true), 'not-copied')
+  assert.equal(priceRuleMode(shop({ abilities: { priceRule: false } }), true), 'not-copied')
   assert.equal(HOUSE_PRICES, 'Website prices for this shop are managed in Settings, Daraz.')
   assert.equal(NOT_COPIED_TO_SITE, "This shop's Daraz catalog is not copied to the website.")
   assert.ok(RULE_APPLIES.includes('as soon as you save') && RULE_APPLIES.includes('every morning'))
@@ -249,4 +251,11 @@ test('a product the seller marked sold out on the website says so in place of it
   assert.equal(stockText({ trackInventory: true, stock: 4, soldOutHereAt: null }), '4 in stock')
   assert.equal(stockText({ trackInventory: true, stock: 0 }), 'Sold out')
   assert.equal(stockText({ trackInventory: false, stock: 0 }), 'Always available')
+})
+
+test('old Daraz prices are named with their age; fresh ones and none are not', () => {
+  const now = Date.parse('2026-12-08T06:00:00Z')
+  assert.equal(figuresAgeNote('2026-11-26T01:00:00Z', now), 'Daraz prices last copied 12 days ago')
+  assert.equal(figuresAgeNote(new Date('2026-12-06T05:00:00Z'), now), 'Daraz prices last copied 2 days ago')
+  for (const fresh of ['2026-12-08T01:00:00Z', '2026-12-06T07:00:00Z', null, undefined, '', 'not a date']) assert.equal(figuresAgeNote(fresh, now), null, String(fresh))
 })

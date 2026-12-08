@@ -1008,5 +1008,5 @@ test('the vendor shops and me carry the ban without the note', () => {
   assert.match(queries, /prisma\.shopBan\.findMany\(\{ where: \{ shopId: \{ in: ids \}, liftedAt: null \}, select: \{/)
   // A shop-only ban leaves the vendor-wide abilities standing: the shop's own controls fold the ban in.
   assert.match(queries, /manage: access\.can\('shops\.manage'\) && !s\.bannedAt/)
-  assert.match(queries, /priceRule: access\.can\('shops\.manage'\) && !isHouse && !s\.bannedAt/)
+  assert.match(queries, /priceRule: access\.can\('shops\.manage'\) && !access.isPlatform && !s\.bannedAt/)
 })

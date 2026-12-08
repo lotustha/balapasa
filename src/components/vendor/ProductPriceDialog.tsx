@@ -5,6 +5,8 @@ import { api, Button, Dialog, ErrorNote, inputClass, Loading, useLoad, when } fr
 import RuleControl, { type RuleDraft } from '@/components/vendor/RuleControl'
 import type { SellerPriceState } from '@/lib/vendor/product-price'
 import { draftOfState, priceChoices, readDraft, savedNote } from '@/lib/vendor/product-price-view.mjs'
+import { NEW_OPTION_NOTE } from '@/lib/vendor/manual-price.mjs'
+import { figuresAgeNote } from '@/lib/vendor/catalog-view'
 
 // One product's price against Daraz, for the owner of its shop: follow the shop's rule, a rule of its own, or
 // "I set this price myself". The state comes from /api/vendor/products/[id]/price; a save may reprice the
@@ -37,6 +39,7 @@ function PriceForm({ state, onClose, onSaved }: { state: SellerPriceState; onClo
   const read = readDraft(draft, state) as Read
   const needsNumber = draft.choice === 'PERCENT' || draft.choice === 'AMOUNT'
   const manual = draft.choice === 'MANUAL'
+  const age = figuresAgeNote(state.daraz.checkedAt)
 
   async function save() {
     if ('error' in read) return setError(read.error)
@@ -53,12 +56,18 @@ function PriceForm({ state, onClose, onSaved }: { state: SellerPriceState; onClo
   return (
     <div className="space-y-4">
       <p className="font-semibold text-slate-900 break-words">{state.name}</p>
+      {state.newOptions > 0 && (
+        <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm font-semibold text-amber-900">
+          {NEW_OPTION_NOTE}. It was given {state.options.length ? 'the highest of your option prices' : 'the price you set for this product'}. Saving here marks it as checked.
+        </p>
+      )}
 
       <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 px-4 py-3 text-sm">
         <div>
           <dt className="text-slate-600">On Daraz</dt>
           <dd className="mt-0.5 font-bold text-slate-900 tabular-nums">{rs(state.daraz.visible)}</dd>
           {state.daraz.checkedAt && <dd className="text-xs text-slate-500">copied {when(state.daraz.checkedAt)}</dd>}
+          {age && <dd className="text-xs font-semibold text-amber-800">{age}</dd>}
         </div>
         <div>
           <dt className="text-slate-600">Here now</dt>
@@ -97,7 +106,7 @@ function PriceForm({ state, onClose, onSaved }: { state: SellerPriceState; onClo
               {state.options.map(o => (
                 <li key={o.id} className="flex items-center justify-between gap-3 px-3 py-2">
                   <label htmlFor={`product-price-${o.id}`} className="min-w-0 text-sm text-slate-800">
-                    <span className="block font-semibold break-words">{o.title}</span>
+                    <span className="block font-semibold break-words">{o.title}{o.isNew && <span className="ml-2 rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900">New from Daraz</span>}</span>
                     <span className="block text-xs text-slate-500 tabular-nums">On Daraz {rs(o.darazPrice)}</span>
                   </label>
                   <div className="relative w-32 shrink-0">

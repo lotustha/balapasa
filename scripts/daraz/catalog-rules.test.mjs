@@ -12,6 +12,8 @@ import {
   housePricing, darazFigures, vendorPricing, mapDaraz,
 } from './catalog-rules.mjs'
 import { applyMargin } from './margin.mjs'
+import { darazRegularPrices } from './catalog-rules.mjs'
+import { planSync } from './plan-sync.mjs'
 
 const NOW = new Date('2026-12-01T00:00:00Z')
 const read = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))
@@ -687,14 +689,15 @@ test('housePricing: the default applies to products with no rule; own rules repl
   assert.equal(hp.summary, 'margin: default +10% | 2 with own rule | 0 manual')
 })
 
-test('housePricing: MANUAL keeps the site\'s prices, sale dates and variant prices; a new variant keeps Daraz\'s', () => {
+test('housePricing: MANUAL keeps the site\'s prices, sale dates and variant prices; a new variant never takes Daraz\'s', () => {
   const starts = new Date('2026-11-01T00:00:00Z'), ends = new Date('2026-12-30T00:00:00Z')
   const rows = [stored({ priceRule: 'MANUAL', price: 1500, salePrice: 1299, salePriceStartsAt: starts, salePriceExpiresAt: ends })]
   const variants = [{ sku: 'DZ-71', productSku: 'DZ-9900000701', price: 1299, darazPrice: 800 }]
   const hp = housePricing([], { products: rows, variants }, { mode: 'PERCENT', value: 10 })
   const out = hp.reprice(dz({ variants: [...dzVariants(), { sku: 'DZ-73', price: 990, stock: 1 }] }))
   assert.deepEqual([out.price, out.salePrice, out.salePriceStartsAt, out.salePriceExpiresAt], [1500, 1299, starts, ends])
-  assert.deepEqual(out.variants.map(v => [v.sku, v.price]), [['DZ-71', 1299], ['DZ-72', 950], ['DZ-73', 990]])
+  // DZ-72 and DZ-73 have no row of this product: the highest of the options' own prices, not Daraz's 950 and 990.
+  assert.deepEqual(out.variants.map(v => [v.sku, v.price]), [['DZ-71', 1299], ['DZ-72', 1299], ['DZ-73', 1299]])
   assert.equal(hp.summary, 'margin: default +10% | 0 with own rule | 1 manual')
 })
 
@@ -739,13 +742,18 @@ test('darazFigures: this run\'s Daraz prices for the planned products, except a 
   const rows = [stored({ sku: 'DZ-9900000702', darazPrice: 450 }), stored({ sku: 'DZ-9900000703', darazPrice: null })]
   const out = darazFigures(all, planned, plan, { products: rows, variants: [] })
   assert.deepEqual(out.products, [{ sku: 'DZ-9900000701', price: 1000, salePrice: 800 }])
-  assert.deepEqual(out.variants, [{ sku: 'DZ-71', price: 800 }, { sku: 'DZ-72', price: 950 }])
+  assert.deepEqual(out.variants, [{ sku: 'DZ-71', price: 800, regularPrice: null }, { sku: 'DZ-72', price: 950, regularPrice: null }])
+  // With the raw answer's regular prices: stored beside the price the shopper pays.
+  const regular = darazRegularPrices([{ item_id: 9900000701, skus: [{ SkuId: 71, price: '1000.00', special_price: 800 }, { SkuId: 72, price: 1200 }, { SkuId: '', price: 5 }, { SkuId: 73, price: 0 }] }])
+  assert.deepEqual([...regular], [['DZ-71', 1000], ['DZ-72', 1200]])
+  assert.deepEqual(darazFigures(all, planned, plan, { products: rows, variants: [] }, { regular }).variants,
+    [{ sku: 'DZ-71', price: 800, regularPrice: 1000 }, { sku: 'DZ-72', price: 950, regularPrice: 1200 }])
   // A held variant move counts as held for its product.
   const vplan = { priceChanges: [], variantChanges: [{ productSku: 'DZ-9900000701', priceUpdates: [{ sku: 'DZ-72', held: true }] }] }
   const vout = darazFigures(all, planned, vplan, { products: [stored()], variants: [] })
   assert.equal(vout.products.some(p => p.sku === 'DZ-9900000701'), false)
   assert.equal(vout.variants.some(v => v.sku === 'DZ-71'), false)
-  assert.deepEqual(vout.variants, [{ sku: 'DZ-81', price: 500 }])
+  assert.deepEqual(vout.variants, [{ sku: 'DZ-81', price: 500, regularPrice: null }])
 })
 
 // The whole first-run story, through planShop as the job runs it: site rows, then two runs.
@@ -893,4 +901,29 @@ test('saving the percent a shop already had moves no price: the old percent and 
       }
     }
   }
+})
+
+test('a new Daraz option on a product the seller priced takes a typed price, never Daraz\'s raw one', () => {
+  const m = dz({ variants: [...dzVariants(), { sku: 'DZ-73', title: 'Green', price: 400, stock: 3 }] })
+  const typed = stored({ priceRule: 'MANUAL', price: 1500, salePrice: null })
+  const shop = shopOf({ priceRule: 'PERCENT', pricePercent: -8 })
+  // The options carry their own typed prices: the new one takes the highest of them.
+  const own = [{ sku: 'DZ-71', productSku: 'DZ-9900000701', price: 1500, darazPrice: 800 }, { sku: 'DZ-72', productSku: 'DZ-9900000701', price: 1750, darazPrice: 950 }]
+  const priced = vendorPricing([m], { products: [typed], variants: own }, shop).reprice(m)
+  assert.deepEqual(priced.variants.map(v => [v.sku, v.price]), [['DZ-71', 1500], ['DZ-72', 1750], ['DZ-73', 1750]])
+  assert.equal(priced.price, 1500)
+  // The options carry none (one typed price for the product): the new one carries none either, so it shows the product's.
+  const flat = own.map(v => ({ ...v, price: null }))
+  assert.deepEqual(vendorPricing([m], { products: [typed], variants: flat }, shop).reprice(m).variants.map(v => v.price), [null, null, null])
+  // A product that had no options at all when it was priced.
+  assert.deepEqual(vendorPricing([m], { products: [typed], variants: [] }, shop).reprice(m).variants.map(v => v.price), [null, null, null])
+  // Another product's option prices are not this product's.
+  const other = [{ sku: 'DZ-99', productSku: 'DZ-9900000999', price: 9999, darazPrice: 1 }]
+  assert.deepEqual(vendorPricing([m], { products: [typed], variants: other }, shop).reprice(m).variants.map(v => v.price), [null, null, null])
+  // The plan creates the new option at that price and moves no existing one.
+  const row = { id: 'site-1', sku: m.sku, name: m.name, price: 1500, salePrice: null, salePriceExpiresAt: null, isActive: true, variants: [
+    { id: 'v71', sku: 'DZ-71', price: 1500, isActive: true }, { id: 'v72', sku: 'DZ-72', price: 1750, isActive: true }] }
+  const plan = planSync([priced], [row], { holdOver: Infinity, applyHeld: true })
+  assert.deepEqual(plan.priceChanges, [])
+  assert.deepEqual(plan.variantChanges.map(vc => [vc.create.map(v => [v.sku, v.price]), vc.priceUpdates.length]), [[[['DZ-73', 1750]], 0]])
 })

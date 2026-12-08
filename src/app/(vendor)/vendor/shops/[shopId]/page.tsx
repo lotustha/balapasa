@@ -20,7 +20,7 @@ export interface ShopFull {
   ordersToday: number; ordersOpen: number
   abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean; products?: boolean; priceRule?: boolean }
   /** The shop's price rule against Daraz, and whether its Daraz catalog is copied to the website. */
-  rule: ShopRule; catalogSync: boolean; isHouse: boolean
+  rule: ShopRule; catalogSync: boolean; isHouse: boolean; catalogSyncedAt?: string | null
   /** The shop's active ban, as the seller may read it. */
   ban: (CardEntry & { banId: string; since: string }) | null
 }
@@ -83,12 +83,12 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
 
           <DarazConnection shop={shop} onChanged={reload} />
 
-          {/* The shop's prices against Daraz: an owner sets the rule, everyone who sees products reads it. Never the
-              house shop (Settings, Daraz) or a platform shop whose catalog is not copied. */}
-          {!shop.isHouse && (shop.catalogSync || !vendor.isPlatform) && (shop.abilities.priceRule || shop.abilities.products) && (
+          {/* The shop's prices against Daraz: an owner sets the rule, everyone who sees products reads it. Never a
+              shop of the platform vendor: the house shop's prices are in Settings, Daraz, and its others take no rule. */}
+          {!vendor.isPlatform && (shop.abilities.priceRule || shop.abilities.products) && (
             <section className={`${card} p-5`} aria-label="Prices against Daraz">
               {shop.abilities.priceRule
-                ? <PriceRuleForm<ShopFull> key={`${shop.id}:${shop.rule.mode}:${shop.rule.value}`} shop={shop} onSaved={saved => { setData(saved); setFailed(null) }} />
+                ? <PriceRuleForm<ShopFull> key={`${shop.id}:${shop.rule.mode}:${shop.rule.value}`} shop={shop} onSaved={saved => { setData(saved); setFailed(null) }} onFailed={reload} />
                 : <PriceRuleText rule={shop.rule} />}
             </section>
           )}

@@ -14,7 +14,11 @@ const product = (over = {}) => ({
   priceRule: null, priceRuleValue: null, sku: 'DZ-111', name: 'Lamp',
   ...over,
 })
-const variant = (over = {}) => ({ id: 'v1', title: 'Black', sku: 'DZ-9001', isActive: true, darazPrice: null, price: null, ...over })
+// A variant's regular Daraz price is its Daraz price unless a test says a sale separates them.
+const variant = (over = {}) => {
+  const v = { id: 'v1', title: 'Black', sku: 'DZ-9001', isActive: true, darazPrice: null, price: null, ...over }
+  return 'darazRegularPrice' in over ? v : { ...v, darazRegularPrice: v.darazPrice }
+}
 
 // ── state ────────────────────────────────────────────────────────────────────
 
@@ -213,7 +217,7 @@ test('readListing: every recorded item reads as map.mjs prices it', () => {
 test('readListing: cheapest active SKU is the product, sale by special price, variants matched by SkuId', () => {
   const item = { item_id: 111, status: 'Active', skus: [sku(9001, 1500, 1200), sku(9002, 1000), sku(9003, 500, 0, { Status: 'inactive' })] }
   const r = readListing([item], [variant(), variant({ id: 'v2', sku: 'DZ-9002' }), variant({ id: 'v3', sku: 'DZ-9003' })], now)
-  assert.deepEqual(r, { listed: true, price: 1000, salePrice: null, variants: [{ id: 'v1', darazPrice: 1200 }, { id: 'v2', darazPrice: 1000 }] })
+  assert.deepEqual(r, { listed: true, price: 1000, salePrice: null, variants: [{ id: 'v1', darazPrice: 1200, darazRegularPrice: 1500 }, { id: 'v2', darazPrice: 1000, darazRegularPrice: 1000 }] })
 })
 
 test('readListing: a live sale on the cheapest SKU is the sale price; a future one is not', () => {
@@ -228,7 +232,7 @@ test('readListing: a merged family reads every item; a variant matches by its da
     [{ item_id: 1, status: 'Active', skus: [sku(11, 900)] }, { item_id: 2, status: 'Active', skus: [sku(22, 700)] }],
     [variant({ id: 'a', sku: 'X', darazSkuId: '11' }), variant({ id: 'b', sku: 'DZ-22' })], now)
   assert.equal(r.price, 700)
-  assert.deepEqual(r.variants, [{ id: 'a', darazPrice: 900 }, { id: 'b', darazPrice: 700 }])
+  assert.deepEqual(r.variants, [{ id: 'a', darazPrice: 900, darazRegularPrice: 900 }, { id: 'b', darazPrice: 700, darazRegularPrice: 700 }])
 })
 
 test('readListing: not listed when no item is active or no SKU is active', () => {
@@ -296,4 +300,60 @@ test('planReprice: stored figures never start a sale the website is not running;
   assert.equal(stored.product.salePrice, null)
   assert.equal(stored.changed, false)
   assert.equal(planReprice(noSale, [], SAME, now, { fresh: true }).product.salePrice, 600)
+})
+
+// ── Options after a Daraz sale has ended ─────────────────────────────────────
+
+const MINUS10 = { mode: 'PERCENT', value: -10, own: false }
+// Daraz 1000 with a sale at 800 that has ended on the website; the stored option figures still carry the sale.
+const endedSale = (over = {}) => product({
+  price: 1000, salePrice: 800, salePriceStartsAt: new Date('2026-11-20T00:00:00Z'), salePriceExpiresAt: new Date('2026-12-07T06:00:00Z'),
+  darazPrice: 1000, darazSalePrice: 800, ...over,
+})
+
+test('planReprice: after a sale has ended the options are priced from their regular Daraz price, never the sale', () => {
+  const options = [
+    variant({ id: 'v1', darazPrice: 800, darazRegularPrice: 1000, price: 800 }),
+    variant({ id: 'v2', darazPrice: 960, darazRegularPrice: 1200, price: 960 }),
+  ]
+  const plan = planReprice(endedSale(), options, MINUS10, now)
+  assert.deepEqual(plan.product, { price: 900, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null })
+  // 10% below 1000 and 1200. The sale-inclusive figures would have given 720 and 864, under a product at 900.
+  assert.deepEqual(plan.variants, [{ id: 'v1', price: 900 }, { id: 'v2', price: 1080 }])
+  // Options that all cost what the product costs carry no price of their own.
+  const flat = planReprice(endedSale(), [variant({ darazPrice: 800, darazRegularPrice: 1000, price: 800 })], MINUS10, now)
+  assert.deepEqual(flat.variants, [{ id: 'v1', price: null }])
+  // The same with no sale on the website at all: a sale is never started from the stored figures.
+  const none = planReprice(endedSale({ salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null }), options, MINUS10, now)
+  assert.deepEqual(none.variants, [{ id: 'v1', price: 900 }, { id: 'v2', price: 1080 }])
+})
+
+test('planReprice: an option whose regular Daraz price is not stored yet is left as it is when the sale is not kept', () => {
+  const old = [
+    variant({ id: 'v1', darazPrice: 800, darazRegularPrice: null, price: 800 }),
+    variant({ id: 'v2', darazPrice: 960, darazRegularPrice: undefined, price: 960 }),
+  ]
+  const plan = planReprice(endedSale(), old, MINUS10, now)
+  assert.equal(plan.product.price, 900)
+  assert.deepEqual(plan.variants, [], 'no sale-based price is written')
+  // One option stored since, one not: only the stored one moves.
+  const mixed = planReprice(endedSale(), [old[0], variant({ id: 'v2', darazPrice: 960, darazRegularPrice: 1200, price: 960 })], MINUS10, now)
+  assert.deepEqual(mixed.variants, [{ id: 'v2', price: 1080 }])
+})
+
+test('planReprice: while the sale runs the options follow what the shopper pays on Daraz, regular price stored or not', () => {
+  const live = endedSale({ salePriceExpiresAt: new Date('2026-12-20T00:00:00Z') })
+  for (const darazRegularPrice of [1000, null]) {
+    const plan = planReprice(live, [variant({ id: 'v1', darazPrice: 800, darazRegularPrice, price: 800 }), variant({ id: 'v2', darazPrice: 960, darazRegularPrice: 1200, price: 960 })], MINUS10, now)
+    assert.deepEqual([plan.product.price, plan.product.salePrice], [900, 720])
+    assert.deepEqual(plan.variants, [{ id: 'v1', price: 720 }, { id: 'v2', price: 864 }])
+  }
+})
+
+test('previewDefault (the house default margin): an ended sale prices the options from their regular price', () => {
+  const p = endedSale({ variants: [variant({ id: 'v1', darazPrice: 800, darazRegularPrice: 1000, price: 800 }), variant({ id: 'v2', darazPrice: 960, darazRegularPrice: 1200, price: 960 })] })
+  const r = previewDefault([p], { mode: 'PERCENT', value: -10 }, { now, isLive: () => false })
+  assert.equal(r.changes, 1)
+  assert.equal(r.planned[0].plan.product.price, 900)
+  assert.deepEqual(r.planned[0].plan.variants, [{ id: 'v1', price: 900 }, { id: 'v2', price: 1080 }])
 })

@@ -433,8 +433,12 @@ test('a house run moves nothing', async () => {
 const IS_FIGURES = {
   products: sql => /UPDATE products p SET daraz_price = /.test(sql),
   variants: sql => /UPDATE product_variants v SET daraz_price = /.test(sql),
-  reads: sql => /price_rule|daraz_price/.test(sql) && /^\s*SELECT/.test(sql),
+  reads: sql => /price_rule|daraz_price/.test(sql) && /^\s*SELECT/.test(sql) && !/FROM shops WHERE id = \$1/.test(sql),
+  // The shop's own rule, read again under the lock just before the plan.
+  shopRule: sql => /^\s*SELECT price_rule AS "priceRule"[\s\S]*FROM shops WHERE id = \$1/.test(sql),
 }
+// A seller saved this while the run was waiting for Daraz: the shops row as it is now.
+const savedRule = row => [[/FROM shops WHERE id = \$1/, () => [row]]]
 const paidOf = m => (m.salePrice != null && m.salePrice < m.price ? m.salePrice : m.price)
 const heldSkus = new Set([
   ...golden.plans.default.plan.priceChanges.filter(c => c.held).map(c => c.sku),
@@ -500,10 +504,67 @@ test('a vendor run stores Daraz\'s own prices, not the shop\'s, under its shop a
     assert.ok(/shop_id = \$/.test(c.sql) && c.params.includes('shop-v') && !c.sql.includes('DZ-%'), c.sql)
   }
   assert.equal(pick(db, IS_FIGURES.reads).length, 2)
+  assert.equal(pick(db, IS_FIGURES.shopRule).length, 1)
   // The board is Rs 950 on Daraz and Rs 903 in this shop (5% below): 950 is what is stored.
   const at = products.params[0].indexOf('DZ-9910000001')
   assert.equal(products.params[1][at], 950)
   assert.equal(priceOf(db, 'Bamboo Cutting Board'), 903)
+})
+
+test('a rule saved after the run was handed its shop is the rule the run prices with', async () => {
+  // catalog-sync.mjs reads every shop before the first run: this shop object still says 5% below.
+  const db = fakeDb(savedRule({ priceRule: 'AMOUNT', pricePercent: 0, priceAmount: -50 }))
+  const order = []
+  const out = await run(db, VENDOR, { fetchRaw: async () => { order.push('daraz'); return vendorRaw } })
+  assert.equal(priceOf(db, 'Bamboo Cutting Board'), 900, 'Rs 50 below Daraz 950, not 5% below')
+  assert.ok(out.lines.includes('price rule: Rs 50 below Daraz | 0 with own rule | 0 set by the seller'))
+  // Read once, by the shop's id, after Daraz answered and before anything is written.
+  const [read] = pick(db, IS_FIGURES.shopRule)
+  assert.equal(pick(db, IS_FIGURES.shopRule).length, 1)
+  assert.deepEqual(read.params, ['shop-v'])
+  assert.deepEqual(order, ['daraz'])
+  const firstWrite = db.calls.findIndex(c => c.sql === 'BEGIN')
+  const pricingReads = pick(db, IS_FIGURES.reads).map(c => db.calls.indexOf(c))
+  assert.ok(db.calls.indexOf(read) < firstWrite && pricingReads.every(i => i > db.calls.indexOf(read) && i < firstWrite))
+  // Saved back to "the old percent" (no rule row values) is read as well: nothing is remembered from the stale object.
+  const back = fakeDb(savedRule({ priceRule: null, pricePercent: 0, priceAmount: null }))
+  await run(back, VENDOR)
+  assert.equal(priceOf(back, 'Bamboo Cutting Board'), 950)
+})
+
+test('the house run reads no shop rule: its margin is the admin\'s setting', async () => {
+  const db = fakeDb()
+  await run(db, HOUSE)
+  assert.equal(pick(db, IS_FIGURES.shopRule).length, 0)
+})
+
+test('a price the seller typed before the run planned is never overwritten by that run', async () => {
+  // The product is on the site at the typed Rs 777; the rule rows say MANUAL when the run reads them under its lock.
+  const sku = `DZ-${vendorRaw[0].item_id}`
+  const site = [{ id: 'site-1', sku, name: 'Typed', price: 777, salePrice: null, salePriceExpiresAt: null, isActive: true, contentHash: null }]
+  const db = fakeDb([
+    [/^\s*SELECT id, sku, name, price/, () => site],
+    [/^\s*SELECT sku, price_rule AS "priceRule"/, () => [{ sku, priceRule: 'MANUAL', priceRuleValue: null, darazPrice: null, darazSalePrice: null, price: 777, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null }]],
+  ])
+  const out = await run(db, VENDOR)
+  const priceWrites = db.calls.filter(c => /^\s*UPDATE products SET price = /.test(c.sql) && c.params.includes('site-1'))
+  assert.deepEqual(priceWrites, [])
+  assert.ok(out.lines.some(l => l.endsWith('1 set by the seller')))
+})
+
+test('each option\'s regular Daraz price is stored beside what the shopper pays for it', async () => {
+  const db = fakeDb()
+  await run(db, VENDOR)
+  const [variants] = pick(db, IS_FIGURES.variants)
+  assert.match(variants.sql, /SET daraz_price = d\.price, daraz_regular_price = d\.regular/)
+  const [skus, paid, regular] = variants.params
+  assert.ok(skus.length > 0 && paid.length === skus.length && regular.length === skus.length)
+  const bySkuId = new Map(vendorRaw.flatMap(i => i.skus ?? []).map(s => [`DZ-${s.SkuId}`, Number(s.price)]))
+  for (const [i, s] of skus.entries()) {
+    assert.equal(regular[i], bySkuId.get(s), s)
+    assert.ok(paid[i] <= regular[i], s)
+  }
+  assert.equal(variants.params[3], 'shop-v')
 })
 
 test('a shop that was never given a rule is priced as before and its run says nothing about one', async () => {
@@ -640,4 +701,20 @@ test('when the lock is not obtained nothing else is asked of the database', asyn
 
 test('no catalog test reached the network', () => {
   assert.equal(fetchCalls, 0)
+})
+
+test('a run that finds a price save holding the lock asks again, a wait apart, and then gives up', async () => {
+  const waits = []
+  const sleep = async ms => { waits.push(ms) }
+  let asked = 0
+  const freed = fakeDb([[/pg_try_advisory_lock/, () => [{ locked: ++asked === 3 }]]])
+  assert.deepEqual(await withShopLock(freed, 'shop-v', async () => 'ran', { tries: 5, waitMs: 10_000, sleep }), { locked: true, result: 'ran' })
+  assert.deepEqual([asked, waits], [3, [10_000, 10_000]])
+  assert.match(freed.calls.at(-1).sql, /pg_advisory_unlock/)
+
+  let ran = false
+  waits.length = 0
+  const held = fakeDb([[/pg_try_advisory_lock/, () => [{ locked: false }]]])
+  assert.deepEqual(await withShopLock(held, 'shop-v', async () => { ran = true }, { tries: 4, waitMs: 10_000, sleep }), { locked: false })
+  assert.deepEqual([ran, held.calls.length, waits.length], [false, 4, 3])
 })

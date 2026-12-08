@@ -66,8 +66,12 @@ export function buildState({ product, variants, shopDefault, saleLive, listed = 
  *       variants: [{ id, price }]   only the variants whose price moves,
  *       history: { oldPrice, newPrice, oldSalePrice, newSalePrice, changePercent } | null   when price or sale moved,
  *       changed: boolean }          anything to write at all
- * Only active variants with a stored Daraz price are priced. A sale that remains keeps its dates; a sale that goes
- * takes its dates with it.
+ * Only active variants with a stored Daraz figure are priced. While the sale is kept that figure is what the
+ * shopper pays for the option on Daraz (darazPrice, sale included). When the sale is not kept it is the option's
+ * regular Daraz price (darazRegularPrice): the sale-inclusive figure would put a price from a sale that has
+ * ended under a product priced without it. An option whose regular price is not stored yet (a row no sync has
+ * written since that column was added) is then left as it is; the next sync prices it.
+ * A sale that remains keeps its dates; a sale that goes takes its dates with it.
  * A website sale whose end has passed is not brought back from the stored figures: they may be as old as that
  * sale (the sync keeps them while it holds the sale's removal), and a sale with its dates cleared would be live
  * and open-ended. The sale is dropped; the daily sync, which knows Daraz's current sale and its window, sets the
@@ -79,11 +83,12 @@ export function planReprice(product, variants, effective, now = new Date(), { fr
   // A sale is only re-priced, never started, from the stored figures: with no sale running on the website (none,
   // or one that has ended and was dropped by an earlier apply) the stored sale may be stale and has no dates.
   const keepSale = fresh || (product.salePrice != null && !expired)
-  const priced = variants.filter(v => v.isActive !== false && v.darazPrice != null)
+  const figureOf = v => (keepSale ? v.darazPrice : v.darazRegularPrice)
+  const priced = variants.filter(v => v.isActive !== false && figureOf(v) != null)
   const r = priceWith(effective, {
     price: Number(product.darazPrice),
     salePrice: keepSale ? money(product.darazSalePrice) : null,
-    variants: priced.map(v => ({ key: v.id, price: Number(v.darazPrice) })),
+    variants: priced.map(v => ({ key: v.id, price: Number(figureOf(v)) })),
   })
   if (!r || r.price == null) return null
 
@@ -154,8 +159,8 @@ export async function fetchItems(get, itemIds, accessToken) {
  * is the product's price, its sale by saleOf. A variant's Daraz price is what the shopper pays for its SKU, which is
  * what the sync stores. A variant is matched by its darazSkuId or its DZ-<SkuId> SKU.
  *   items     /product/item/get `data` objects (null for an item Daraz did not return)
- *   → { listed: false } when nothing is active, else { listed: true, price, salePrice, variants: [{ id, darazPrice }] }
- * @returns {{ listed: false } | { listed: true, price: number, salePrice: number | null, variants: { id: string, darazPrice: number }[] }}
+ *   → { listed: false } when nothing is active, else { listed: true, price, salePrice, variants: [{ id, darazPrice, darazRegularPrice }] }
+ * @returns {{ listed: false } | { listed: true, price: number, salePrice: number | null, variants: { id: string, darazPrice: number, darazRegularPrice: number }[] }}
  */
 export function readListing(items, variants, now = new Date()) {
   const skus = new Map()
@@ -173,7 +178,7 @@ export function readListing(items, variants, now = new Date()) {
   for (const v of variants) {
     const skuId = v.darazSkuId != null && skus.has(String(v.darazSkuId)) ? String(v.darazSkuId) : itemIdOfSku(v.sku)
     const s = skuId == null ? null : skus.get(skuId)
-    if (s) out.push({ id: v.id, darazPrice: effectivePrice(s, now) })
+    if (s) out.push({ id: v.id, darazPrice: effectivePrice(s, now), darazRegularPrice: Number(s.price) })
   }
   return { listed: true, price: Number(base.price), salePrice: saleOf(base, now)?.salePrice ?? null, variants: out }
 }

@@ -50,7 +50,7 @@ const PRODUCT_SELECT = {
   price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
   darazPrice: true, darazSalePrice: true, darazPriceAt: true, priceRule: true, priceRuleValue: true,
   variants: {
-    select: { id: true, title: true, sku: true, isActive: true, price: true, darazPrice: true, darazItemId: true, darazSkuId: true },
+    select: { id: true, title: true, sku: true, isActive: true, price: true, darazPrice: true, darazRegularPrice: true, darazItemId: true, darazSkuId: true },
     orderBy: { createdAt: 'asc' },
   },
 } satisfies Prisma.ProductSelect
@@ -181,7 +181,7 @@ export async function checkDarazPrice(id: string, read: ListingReader): Promise<
 
   const applied = await prisma.$transaction(async tx => {
     await tx.product.update({ where: { id }, data: { darazPrice: listing.price, darazSalePrice: listing.salePrice, darazPriceAt: new Date() } })
-    for (const v of listing.variants) await tx.productVariant.update({ where: { id: v.id }, data: { darazPrice: v.darazPrice } })
+    for (const v of listing.variants) await tx.productVariant.update({ where: { id: v.id }, data: { darazPrice: v.darazPrice, darazRegularPrice: v.darazRegularPrice } })
     const fresh = await tx.product.findUniqueOrThrow({ where: { id }, select: PRODUCT_SELECT })
     // The figures were read from Daraz a moment ago: a sale they carry is live there now.
     const plan = planReprice(fresh, fresh.variants, effectiveOf(fresh, defaults), new Date(), { fresh: true })
