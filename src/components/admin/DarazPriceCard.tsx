@@ -25,7 +25,7 @@ const CHOICES: { id: Choice; label: string }[] = [
 
 const inputCls = 'w-full px-3 py-2.5 rounded-xl text-sm border border-slate-200 bg-white text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all disabled:bg-slate-50 disabled:text-slate-400'
 
-const rs = (n: number | null | undefined) => (n == null ? '—' : `Rs ${Number(n).toLocaleString('en-IN')}`)
+const rs = (n: number | null | undefined) => (n == null ? 'Not checked' : `Rs ${Number(n).toLocaleString('en-IN')}`)
 
 type Comparison = { diff: number; percent: number; status: 'same' | 'higher' | 'lower' } | null
 
@@ -38,7 +38,7 @@ function StatusChip({ c }: { c: Comparison }) {
 }
 
 function diffText(c: Comparison) {
-  if (!c) return '—'
+  if (!c) return ''
   if (c.status === 'same') return 'Rs 0'
   const sign = c.diff > 0 ? '+' : '-'
   return `${sign}Rs ${Math.abs(c.diff).toLocaleString('en-IN')} (${sign}${Math.abs(c.percent)}%)`
