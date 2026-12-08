@@ -9,7 +9,8 @@ import { ordersToday } from '@/lib/catalog/shop-day'
 import { IDENTITY_MATCH_ADMIN, LIFT_BAN_FIRST, banActionRefusal, identitiesOf } from '@/lib/catalog/blacklist'
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { ensureCreditAccountQuietly } from '@/lib/vendor/apply'
-import { shopState, whySelling, type ShopFacts } from '@/lib/catalog/shop-state'
+import { LIVE_KEY, shopState, whySelling, type ShopFacts } from '@/lib/catalog/shop-state'
+import { adminShopModes } from '@/lib/catalog/admin-modes-store'
 import { getSellingSettings } from '@/lib/vendor-orders/settings'
 import { setVendorRate, suspendVendorOrders } from '@/lib/vendor-orders/admin'
 import { nepalToday } from '@/lib/vendor-orders/report-rules'
@@ -69,6 +70,11 @@ async function load(id: string) {
   const { creditAccount: account, ...shown } = vendor
   const floorPaisa = settings.floorRs * 100
   const now = new Date()
+  // Each shop's holiday or maintenance with its history, and the listings switch (the platform's own shop follows it).
+  const [modes, listings] = await Promise.all([
+    adminShopModes(shopIds, now),
+    prisma.appSetting.findUnique({ where: { key: LIVE_KEY }, select: { value: true } }),
+  ])
   // Why a selling shop is closed, with both switches treated as on: the shop's own reasons, for the admin only.
   const closedWhy = (s: (typeof vendor.shops)[number]): string | null => {
     if (vendor.isPlatform || !s.sellingSince) return null
@@ -101,9 +107,11 @@ async function load(id: string) {
     defaultBps: settings.commissionBps,
     pendingRate: pendingRate ? { bps: pendingRate.newBps, effectiveAt: pendingRate.effectiveAt } : null,
     today: nepalToday(now),
+    listingsLive: listings?.value === 'true',
     shops: vendor.shops.map(s => ({
       ...s,
       closedWhy: closedWhy(s),
+      modes: modes[s.id] ?? null,
       // The seller's price rule against Daraz, in words ("8% below Daraz"). The seller sets it; the admin reads it.
       priceRuleWords: ruleWords(shopRuleOfRow(s)),
       ban: (() => { const b = shopBans.find(x => x.shopId === s.id); return b ? ban(b) : null })(),

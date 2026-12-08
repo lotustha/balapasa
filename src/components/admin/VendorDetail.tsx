@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
+import ShopModeControls, { type ShopModeView } from '@/components/admin/ShopModeControls'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
@@ -34,6 +35,8 @@ interface Shop {
   sellingSince: string | null; tierPinned: boolean; score: number | null; darazStockWriteback: boolean
   /** Why a selling shop is not taking orders now, with both switches treated as on; null when it is. */
   closedWhy: 'limit' | 'paused' | 'stale' | 'credit' | 'backlog' | 'hidden' | null
+  /** The shop's holiday or maintenance, with its history. */
+  modes: ShopModeView | null
 }
 const CLOSED_WHY: Record<string, string> = {
   limit: 'It has reached its daily limit.', paused: 'It is paused.', stale: 'Its catalog copy is out of date.',
@@ -128,6 +131,8 @@ interface Vendor {
   shops: Shop[]; members: Member[]; failedRuns: { id: string; shopId: string | null; summary: string; startedAt: string }[]
   ban: BanView | null
   commissionBps: number | null; defaultBps: number; today: string
+  /** The "Vendor listings" switch: the platform's own shop has no mode of its own while it is off. */
+  listingsLive: boolean
   pendingRate: { bps: number | null; effectiveAt: string } | null
 }
 type Action = 'approve' | 'reject' | 'suspend' | 'reinstate'
@@ -531,6 +536,10 @@ export default function VendorDetail({ id }: { id: string }) {
                             save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
                           <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
                           {!vendor.isPlatform && <SellingControls shop={s} busy={busy} patch={patch} />}
+                          {s.status !== 'ARCHIVED' && s.modes && (
+                            <ShopModeControls shop={{ id: s.id, name: s.name, modes: s.modes }} isPlatform={vendor.isPlatform} listingsLive={vendor.listingsLive}
+                              onDone={message => { setFailed(null); setDone(message); reload() }} />
+                          )}
                           {!vendor.isPlatform && s.status !== 'ARCHIVED' && <CourierAccounts shopId={s.id} />}
                         </>
                       )}

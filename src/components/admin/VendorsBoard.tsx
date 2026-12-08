@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { LISTINGS_OFF_NOTE } from '@/lib/catalog/admin-modes'
 import Link from 'next/link'
 import { BarChart3, ChevronRight, ClipboardList, Percent, Store, Wallet } from 'lucide-react'
 import {
@@ -86,6 +87,7 @@ export default function VendorsBoard() {
           <Switch label="Vendor listings" hint="When this is on, listed shops of other sellers appear on the store."
             checked={data.listingsLive} busy={saving && !asking && !askingCheckout}
             onChange={next => { setFailed(null); if (next) setAsking(true); else void setLive(false) }} />
+          <p className="mt-1 text-sm text-slate-500">{LISTINGS_OFF_NOTE}</p>
           <div className="mt-2 pt-2 border-t border-slate-100">
             <Switch label="Vendor checkout"
               hint={data.listingsLive ? 'When this is on, customers can order from sellers who have started selling.' : 'Turn vendor listings on first.'}
