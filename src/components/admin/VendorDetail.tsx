@@ -21,6 +21,8 @@ interface Shop {
   _count: { orders: number }
   // The shop's place on the storefront.
   listed: boolean; publicSince: string | null; catalogSync: boolean; pricePercent: number; tier: ShopTier
+  /** The seller's price rule against Daraz, in words. */
+  priceRuleWords?: string
   dailyOrderLimit: number | null; featured: boolean
   catalogSyncedAt: string | null; catalogStatus: string | null; catalogNote: string | null
   products: number; websiteOrdersToday: number
@@ -243,6 +245,11 @@ function StoreControls({ shop, isPlatform, busy, save, onDelete }:
         {plural(shop.products, 'product')} on the website. {copied}{copied ? ' ' : ''}
         {shop.publicSince ? `Customers could first see it on ${when(shop.publicSince)}.` : 'Customers have not seen this shop yet.'}
       </p>
+      {!isHouse && !isPlatform && shop.priceRuleWords && (
+        <p className="mt-1 text-sm text-slate-600">
+          Prices against Daraz: <span className="font-bold text-slate-800">{shop.priceRuleWords}</span>. The seller sets this rule in their panel.
+        </p>
+      )}
       {failed && <CopyFailure shop={shop} />}
 
       <div className="mt-3 grid gap-x-10 gap-y-1 sm:grid-cols-2">

@@ -475,6 +475,7 @@ const ALLOWED = {
   'src/lib/daraz-admin.ts': { unfiltered: 1, reason: 'admin held prices on the house Daraz shop' },
   'src/lib/daraz-price.ts': { unfiltered: 5, reason: "admin Daraz price card and default margin (the fifth reads the SKUs of the default's followers, to take their held prices out of the queue when the default changes): a blocked house product still follows Daraz's price and stays hidden" },
   'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden' },
+  'src/lib/vendor/product-price.ts': { unfiltered: 4, reason: "a seller's own prices against Daraz (the shop's followers, one product read twice around its save) and the admin's count of products with their own rule: a blocked row keeps its rule, still follows Daraz and stays hidden" },
   'src/lib/vendor/site-orders.ts': { unfiltered: 1, reason: 'the SKUs of the lines of a website order already placed, blocked or not' },
   'src/lib/vendor/site-print.ts': { unfiltered: 1, reason: 'the SKUs printed on the pick list of website orders already placed, blocked or not' },
   'src/lib/vendor-orders/admin.ts': { unfiltered: 1, reason: 'the vendors to tell of a category rate change: the rate applies to the orders of their blocked products too' },
@@ -487,7 +488,7 @@ const ALLOWED = {
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
   'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
-  'scripts/daraz/catalog-lib.mjs': { unfiltered: 6, reason: "the sync's own reads (existing rows, SKU owners, and the house shop's price rules and stored Daraz prices): a blocked row still follows Daraz and stays hidden" },
+  'scripts/daraz/catalog-lib.mjs': { unfiltered: 6, reason: "the sync's own reads (existing rows, SKU owners, and each shop's product price rules and stored Daraz prices): a blocked row still follows Daraz and stays hidden" },
   'scripts/daraz/stock-plan.mjs': { unfiltered: 2, reason: "a vendor shop's two stock statements over the sync's own rows: a blocked row still follows Daraz and stays hidden" },
   // One-off import, seed or check tools run by staff, never serving customers.
   'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },
@@ -664,9 +665,8 @@ test('the catalog run reconciles and never adds blocked skus to skip', () => {
   const after = run.slice(run.lastIndexOf("await db.query('COMMIT')"))
   assert.match(after, /if \(!dryRun\) \{\n\s+await fillSellerSkus\(db, match\.fills\)\n\s+await addMirrorItemIds\(db, match\.mirrors\)\n\s+await reconcileBlocked\(db, \{ sql: scope\.sql\('p\.', 1\), params: scope\.params \}\)\n\s+const stockChanges = await syncStock\(/)
   // planShop is given the skip set unchanged; the blocked are dropped from create only.
-  // (marginOptions: the house shop's margin over Daraz, reprice and noHold; it touches no SKU set.)
-  assert.match(run, /planShop\(raw, existing, shop, controls, \{ applyHeld, now, skip, \.\.\.marginOptions \}\)/)
-  assert.match(run, /const marginOptions = margin \? \{ reprice: margin\.reprice, noHold: margin\.noHold \} : \{\}/)
+  // (margin: the house shop's margin over Daraz or a seller shop's price rule, reprice and noHold; it touches no SKU set.)
+  assert.match(run, /planShop\(raw, existing, shop, controls, \{ applyHeld, now, skip, reprice: margin\.reprice, noHold: margin\.noHold \}\)/)
   assert.match(run, /withoutBlocked\(plan\.create, match\)/)
   // The owners lookup reads the ban, so splitConflicts can refuse to move out of a banned shop.
   assert.match(inner(lib, 'loadOwners'), /s\.banned_at IS NOT NULL AS shop_banned/)
@@ -818,7 +818,8 @@ test('every vendor write to a shop carries the ban in its where', () => {
   }
   // Each updateMany on shops in these functions names bannedAt: null.
   for (const fn of ['updateShop', 'setShopStatus', 'saveAppearance', 'setPriceRule']) {
-    const writes = [...body(q, fn).matchAll(/prisma\.shop\.updateMany\(\{ where: (\{.*?\}), data/g)]
+    // setPriceRule writes inside a transaction (the rule, then the prices that follow it): tx.shop.updateMany.
+    const writes = [...body(q, fn).matchAll(/(?:prisma|tx)\.shop\.updateMany\(\{ where: (\{.*?\}), data/g)]
     assert.ok(writes.length >= 1, `${fn} writes no shop`)
     for (const m of writes) assert.match(m[1], /bannedAt: null/, `${fn}: ${m[1]}`)
   }

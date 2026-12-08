@@ -8,6 +8,7 @@ import { mapProduct } from './map.mjs'
 import { planSync } from './plan-sync.mjs'
 import { limitSitePlan } from './controls.mjs'
 import { PERCENT_MIN, PERCENT_MAX, applyMargin, defaultText, effectiveRule, ruleOfRow, underMargin, visible } from './margin.mjs'
+import { asDefault, ruleWords, shopRuleOfRow } from './shop-rule.mjs'
 
 /** The platform vendor's own shop. A product with no shop is treated everywhere as this shop's. */
 export const HOUSE_SHOP_SLUG = 'trendwave'
@@ -175,21 +176,29 @@ export function orderReviewQueue(products) {
 
 // ── The composition ──────────────────────────────────────────────────────────
 
-/** Daraz's answer → website products. Families ("Base : A", "Base : B") are merged for the house shop only:
- *  that is TrendWave's own naming habit, and on a stranger's catalog it would fuse unrelated products.
- *  The house shop's price rule is fixed at 0, whatever its row says. */
-export function mapShop(raw, shop, now) {
+/** Daraz's answer → website products at Daraz's own prices, before any rule. Families ("Base : A", "Base : B")
+ *  are merged for the house shop only: that is TrendWave's own naming habit, and on a stranger's catalog it
+ *  would fuse unrelated products. */
+export function mapDaraz(raw, shop, now) {
   if (shop.isHouse) return mergeFamilies(raw).map(p => mapProduct(p, now)).filter(Boolean)
-  return raw.map(p => mapProduct(p, now)).filter(Boolean).map(m => applyPriceRule(m, shop.pricePercent))
+  return raw.map(p => mapProduct(p, now)).filter(Boolean)
+}
+
+/** mapDaraz, with a vendor shop's percent (shop.pricePercent) applied. The house shop's price rule is fixed at
+ *  0, whatever its row says. A catalog run prices through vendorPricing instead, which also knows the shop's
+ *  rupee rule and each product's own rule. */
+export function mapShop(raw, shop, now) {
+  const all = mapDaraz(raw, shop, now)
+  return shop.isHouse ? all : all.map(m => applyPriceRule(m, shop.pricePercent))
 }
 
 /** Map, set aside what `skip` names (conflicts; in a dry run also what would be moved), plan, trim by the
  *  shop's switches. A skipped SKU is left alone on both sides, so a product of this shop that is in conflict
  *  is not hidden as "gone from Daraz". With an empty `skip` and the house shop this is today's daily-sync.
- *  reprice(m, existingRow | undefined) → m': applied to every mapped product (the house shop's margin over
- *  Daraz, housePricing). noHold: product SKUs planSync never holds for size. Both absent = today. */
+ *  reprice(m, existingRow | undefined) → m': does all the pricing, from Daraz's own figures (housePricing,
+ *  vendorPricing). noHold: product SKUs planSync never holds for size. Both absent = mapShop's prices. */
 export function planShop(raw, existing, shop, controls, { applyHeld = false, now, skip = new Set(), reprice, noHold } = {}) {
-  let all = mapShop(raw, shop, now)
+  let all = reprice ? mapDaraz(raw, shop, now) : mapShop(raw, shop, now)
   if (reprice) {
     const rowOf = new Map(existing.filter(e => e.sku).map(e => [e.sku, e]))
     all = all.map(m => reprice(m, rowOf.get(m.sku)))
@@ -211,31 +220,20 @@ const money = x => (x == null ? null : Number(x))
 /** What the shopper pays for a mapped variant on Daraz: its own price, or the product's when it has none. */
 export const darazVariantPrice = (m, v) => v.price ?? visible(m)
 
-/**
- * The house shop's margin for one run. Pure.
- *   all          mapShop's output: Daraz's own figures, before any rule
- *   pricing      { products: [{ sku, priceRule, priceRuleValue, darazPrice, darazSalePrice, price, salePrice,
- *                  salePriceStartsAt, salePriceExpiresAt }], variants: [{ sku, productSku, price, darazPrice }] },
- *                the stored rows of this shop
- *   shopDefault  { mode, value } from the controls (marginMode, marginValue)
- * → { reprice, noHold, summary }
- *   reprice  SAME: the product itself. AMOUNT/PERCENT: applyMargin. MANUAL: the site row's prices, sale dates and
- *            variant prices (a variant with no row of this product keeps Daraz's).
- *   noHold   products under a rule (their own, or a default margin) whose stored Daraz figures (the product's,
- *            and every variant's that has one) equal this run's: the move then comes from the rule, not Daraz.
- *            With no default and no product rules it is empty, so the price hold is today's.
- *   summary  the run summary line, or null when no default and no product rule exist.
- */
-export function housePricing(all, pricing, shopDefault) {
+// What housePricing and vendorPricing share: a product's own rule over the shop's, MANUAL, and noHold.
+//   priceByShop    (m) → m': how a product with no rule of its own is priced
+//   shopRuleMoves  whether priceByShop moves a price away from Daraz's
+function rulePricing(all, pricing, shopDefault, priceByShop, shopRuleMoves) {
   const rows = new Map(pricing.products.map(r => [r.sku, r]))
   const variantRows = new Map(pricing.variants.map(v => [v.sku, v]))
   const ruleOf = sku => { const r = rows.get(sku); return r ? ruleOfRow(r.priceRule, r.priceRuleValue) : null }
 
   const reprice = m => {
-    const effective = effectiveRule(ruleOf(m.sku), shopDefault)
+    const rule = ruleOf(m.sku)
+    if (!rule) return priceByShop(m)
+    const effective = effectiveRule(rule, shopDefault)
     if (effective.mode === 'MANUAL') {
       const r = rows.get(m.sku)
-      if (!r) return m
       return {
         ...m,
         price: money(r.price),
@@ -255,8 +253,7 @@ export function housePricing(all, pricing, shopDefault) {
   for (const m of all) {
     const r = rows.get(m.sku)
     if (!r || r.darazPrice == null) continue
-    const rule = ruleOf(m.sku)
-    if (!rule && !underMargin(effectiveRule(null, shopDefault))) continue
+    if (!ruleOf(m.sku) && !shopRuleMoves) continue
     if (!sameMoney(r.darazPrice, m.price) || !sameMoney(r.darazSalePrice, m.salePrice)) continue
     const moved = (m.variants ?? []).some(v => {
       const h = variantRows.get(v.sku)
@@ -267,11 +264,54 @@ export function housePricing(all, pricing, shopDefault) {
 
   const rules = pricing.products.map(r => ruleOfRow(r.priceRule, r.priceRuleValue)).filter(Boolean)
   const manual = rules.filter(r => r.mode === 'MANUAL').length
-  const hasDefault = underMargin(effectiveRule(null, shopDefault))
-  const summary = hasDefault || rules.length
-    ? `margin: default ${defaultText(shopDefault)} | ${rules.length - manual} with own rule | ${manual} manual`
+  return { reprice, noHold, own: rules.length - manual, manual }
+}
+
+/**
+ * The house shop's margin for one run. Pure.
+ *   all          mapDaraz's output: Daraz's own figures, before any rule
+ *   pricing      { products: [{ sku, priceRule, priceRuleValue, darazPrice, darazSalePrice, price, salePrice,
+ *                  salePriceStartsAt, salePriceExpiresAt }], variants: [{ sku, productSku, price, darazPrice }] },
+ *                the stored rows of this shop
+ *   shopDefault  { mode, value } from the controls (marginMode, marginValue)
+ * → { reprice, noHold, summary }
+ *   reprice  SAME: the product itself. AMOUNT/PERCENT: applyMargin. MANUAL: the site row's prices, sale dates and
+ *            variant prices (a variant with no row of this product keeps Daraz's).
+ *   noHold   products under a rule (their own, or a default margin) whose stored Daraz figures (the product's,
+ *            and every variant's that has one) equal this run's: the move then comes from the rule, not Daraz.
+ *            With no default and no product rules it is empty, so the price hold is today's.
+ *   summary  the run summary line, or null when no default and no product rule exist.
+ */
+export function housePricing(all, pricing, shopDefault) {
+  const followers = effectiveRule(null, shopDefault)
+  const hasDefault = underMargin(followers)
+  const r = rulePricing(all, pricing, shopDefault, m => applyMargin(m, followers), hasDefault)
+  const summary = hasDefault || r.own + r.manual
+    ? `margin: default ${defaultText(shopDefault)} | ${r.own} with own rule | ${r.manual} manual`
     : null
-  return { reprice, noHold, summary }
+  return { reprice: r.reprice, noHold: r.noHold, summary }
+}
+
+/**
+ * A seller shop's prices for one run. Pure. `all` and `pricing` as housePricing's.
+ *   shop  { priceRule, pricePercent, priceAmount } of its shops row (shop-rule.mjs shopRuleOfRow)
+ * → { reprice, noHold, summary }
+ *   reprice  a product with its own rule: as housePricing (SAME, AMOUNT, PERCENT, MANUAL). Any other product
+ *            takes the shop's rule: applyMargin, or, for a shop that was never given a rule by the seller-rule
+ *            feature (price_rule NULL), applyPriceRule with its percent, which is what every run did before.
+ *   noHold   as housePricing's. A vendor shop has no hold for size (planOptions), so today nothing reads it.
+ *   summary  null for a shop on its old percent with no product rules: its run reads as it always did.
+ */
+export function vendorPricing(all, pricing, shop) {
+  const rule = shopRuleOfRow(shop)
+  const shopDefault = asDefault(rule)
+  const followers = effectiveRule(null, shopDefault)
+  const priceByShop = rule.legacy ? m => applyPriceRule(m, shop.pricePercent) : m => applyMargin(m, followers)
+  const r = rulePricing(all, pricing, shopDefault, priceByShop, rule.mode !== 'SAME')
+  const summary = !rule.legacy || r.own + r.manual
+    ? `price rule: ${ruleWords(rule)} | ${r.own} with own rule | ${r.manual} set by the seller`
+    : null
+  return { reprice: r.reprice, noHold: r.noHold, summary }
 }
 
 /**

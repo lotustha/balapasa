@@ -1263,6 +1263,10 @@ model Shop {
   catalogSync         Boolean   @default(false) @map("catalog_sync") // copy its Daraz catalog; off until someone turns it on
   catalogBackfilledAt DateTime? @map("catalog_backfilled_at") // house shop: existing products were moved across
   pricePercent        Float     @default(0) @map("price_percent") // the shop's price rule over its Daraz prices
+  // The seller's rule (scripts/daraz/shop-rule.mjs). priceRule null = a shop never given one: price_percent is
+  // applied as it always was. Else SAME / PERCENT (in price_percent) / AMOUNT (whole rupees, in price_amount).
+  priceRule           String?   @map("price_rule")
+  priceAmount         Int?      @map("price_amount")
   tier                ShopTier  @default(NEW)
   dailyOrderLimit     Int?      @default(10) @map("daily_order_limit") // null = no limit
   featured            Boolean   @default(false)

@@ -13,6 +13,7 @@ import { shopState, whySelling, type ShopFacts } from '@/lib/catalog/shop-state'
 import { getSellingSettings } from '@/lib/vendor-orders/settings'
 import { setVendorRate, suspendVendorOrders } from '@/lib/vendor-orders/admin'
 import { nepalToday } from '@/lib/vendor-orders/report-rules'
+import { ruleWords, shopRuleOfRow } from '../../../../../../scripts/daraz/shop-rule.mjs'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
@@ -37,7 +38,7 @@ async function load(id: string) {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: {
           id: true, name: true, slug: true, status: true, pickupAddress: true, phone: true, createdAt: true,
-          listed: true, publicSince: true, catalogSync: true, pricePercent: true, tier: true, dailyOrderLimit: true,
+          listed: true, publicSince: true, catalogSync: true, pricePercent: true, priceRule: true, priceAmount: true, tier: true, dailyOrderLimit: true,
           featured: true, catalogSyncedAt: true, catalogStatus: true, catalogNote: true,
           logo: true, banner: true, pageTemplate: true, accent: true, bannedAt: true,
           sellingSince: true, tierPinned: true, score: true, darazStockWriteback: true,
@@ -103,6 +104,8 @@ async function load(id: string) {
     shops: vendor.shops.map(s => ({
       ...s,
       closedWhy: closedWhy(s),
+      // The seller's price rule against Daraz, in words ("8% below Daraz"). The seller sets it; the admin reads it.
+      priceRuleWords: ruleWords(shopRuleOfRow(s)),
       ban: (() => { const b = shopBans.find(x => x.shopId === s.id); return b ? ban(b) : null })(),
       products: productCounts.find(c => c.shopId === s.id)?._count ?? 0,
       websiteOrdersToday: website[s.id] ?? 0,

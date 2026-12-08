@@ -113,7 +113,8 @@ export async function houseShop(db) {
 /** What a house run works with on a database that has no house shop row: the DZ- products that have no shop. */
 export const NO_HOUSE_SHOP = Object.freeze({ shopId: null, slug: 'trendwave', isHouse: true, pricePercent: 0, catalogSync: true, backfilled: false })
 
-const CATALOG_COLUMNS = `s.id AS shop_id, s.vendor_id, s.slug, s.name, s.price_percent, s.catalog_sync, v.is_platform`
+// price_rule and price_amount: the shop's rule beyond its percent (shop-rule.mjs).
+const CATALOG_COLUMNS = `s.id AS shop_id, s.vendor_id, s.slug, s.name, s.price_percent, s.price_rule, s.price_amount, s.catalog_sync, v.is_platform`
 
 /** The orders job's shops (connected, active, vendor active) with what the catalog job needs; never the house shop. */
 export const CATALOG_SHOPS_SQL = `
@@ -136,6 +137,7 @@ export const CATALOG_SHOP_BY_SLUG_SQL = `
 const catalogShop = r => ({
   shopId: r.shop_id, vendorId: r.vendor_id, slug: r.slug, name: r.name, isPlatform: r.is_platform, isHouse: false,
   sellerId: r.seller_id ?? null, pricePercent: Number(r.price_percent) || 0, catalogSync: r.catalog_sync,
+  priceRule: r.price_rule ?? null, priceAmount: r.price_amount == null ? null : Number(r.price_amount),
 })
 
 export async function listCatalogShops(db) {

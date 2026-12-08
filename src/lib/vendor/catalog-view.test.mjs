@@ -1,37 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPriceRule, parsePercent, PERCENT_MIN, PERCENT_MAX, NOT_COPIED_BLOCKED as JOB_BLOCKED, NOT_COPIED_LOOKALIKE as JOB_LOOKALIKE, withoutBlocked } from '../../../scripts/daraz/catalog-rules.mjs'
+import { NOT_COPIED_BLOCKED as JOB_BLOCKED, NOT_COPIED_LOOKALIKE as JOB_LOOKALIKE, withoutBlocked } from '../../../scripts/daraz/catalog-rules.mjs'
 import { NOT_COPIED_BLOCKED, NOT_COPIED_LOOKALIKE } from '../catalog/blacklist.ts'
 import {
-  HELD_BACK, HOUSE_PRICES, NOT_COPIED_TO_SITE, NOT_OPEN_YET, PAUSE_PLATFORM, PAUSE_VENDOR, PRODUCT_STATES, RULE_APPLIES, RULE_ERROR,
-  NOT_COPIED_REASONS, blockedLine, copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, readPercent, ruleExample, ruleText, shownPrice, stockText, tierLine, websiteOrdersLine,
+  HELD_BACK, HOUSE_PRICES, NOT_COPIED_TO_SITE, NOT_OPEN_YET, PAUSE_PLATFORM, PAUSE_VENDOR, PRODUCT_STATES, RULE_APPLIES, RULE_WAITS,
+  NOT_COPIED_REASONS, blockedLine, copyStatus, listedLine, notCopied, pauseSentence, priceRuleMode, ruleSavedNote, shownPrice, stockText, tierLine, websiteOrdersLine,
   SOLD_OUT_HERE, sellingClosedLine,
 } from './catalog-view.ts'
 
 // Invented fixtures only.
 const shop = (more = {}) => ({
   catalogSync: true, catalogStatus: 'OK', catalogNote: '', catalogSyncedAt: '2026-11-30T01:07:00Z', catalogStale: false,
-  products: 214, listed: false, tier: 'NEW', dailyOrderLimit: 10, websiteOrdersToday: 0, pricePercent: -5, isHouse: false,
+  products: 214, listed: false, tier: 'NEW', dailyOrderLimit: 10, websiteOrdersToday: 0, pricePercent: -5, rule: { mode: 'PERCENT', value: -5 }, isHouse: false,
   abilities: { priceRule: true }, ...more,
-})
-
-test('what is typed for the price rule is read exactly as the server reads it', () => {
-  for (const raw of ['-5', ' -5 ', '+12.5', '0', '-0', '100', '-50', '100.04', '-50.01', '101', '', ' ', '5%', 'abc', '1e2', '.5', '5.', '--5', '12.34']) {
-    const server = parsePercent(raw)
-    assert.equal(readPercent(raw), server.error === undefined ? server.percent : null, `typed "${raw}"`)
-  }
-  assert.equal(RULE_ERROR, parsePercent('x').error)
-  assert.ok(RULE_ERROR.includes(String(PERCENT_MIN)) && RULE_ERROR.includes(String(PERCENT_MAX)))
-})
-
-test('the example line shows the price the catalog job would write', () => {
-  assert.equal(ruleExample(-5), 'A Rs 1,000 item on Daraz shows here at Rs 950.')
-  assert.equal(ruleExample(0), 'A Rs 1,000 item on Daraz shows here at Rs 1,000.')
-  assert.equal(ruleExample(100), 'A Rs 1,000 item on Daraz shows here at Rs 2,000.')
-  for (const percent of [-50, -12.5, -5, -0.1, 0, 0.1, 7.3, 33.3, 100]) {
-    const job = applyPriceRule({ price: 1000, salePrice: null, variants: [] }, percent).price
-    assert.ok(ruleExample(percent).endsWith(`at Rs ${job.toLocaleString('en-US')}.`), `percent ${percent}`)
-  }
 })
 
 test('the price rule is a form for an owner, text for everyone else, and never offered for the house shop or a shop that is not copied', () => {
@@ -39,17 +20,26 @@ test('the price rule is a form for an owner, text for everyone else, and never o
   assert.equal(priceRuleMode(shop({ abilities: { priceRule: false } })), 'text')
   assert.equal(priceRuleMode(shop({ isHouse: true, abilities: { priceRule: false } })), 'house')
   // Bala Pasa: the platform owner holds the ability, but nothing is copied, so there is nothing to rule.
-  assert.equal(priceRuleMode(shop({ catalogSync: false, abilities: { priceRule: true } })), 'not-copied')
-  assert.equal(priceRuleMode(shop({ catalogSync: false, isHouse: true })), 'house')
+  assert.equal(priceRuleMode(shop({ catalogSync: false, abilities: { priceRule: true } }), true), 'not-copied')
+  assert.equal(priceRuleMode(shop({ catalogSync: false, isHouse: true }), true), 'house')
+  // A seller's shop shows its rule before its first copy too: a new shop starts on the platform's rule.
+  assert.equal(priceRuleMode(shop({ catalogSync: false, abilities: { priceRule: true } })), 'form')
+  assert.equal(priceRuleMode(shop({ catalogSync: false, abilities: { priceRule: false } }), false), 'text')
+  assert.equal(priceRuleMode(shop(), true), 'form')
   assert.equal(HOUSE_PRICES, 'Website prices for this shop are managed in Settings, Daraz.')
   assert.equal(NOT_COPIED_TO_SITE, "This shop's Daraz catalog is not copied to the website.")
-  assert.equal(RULE_APPLIES, 'Applies the next time your catalog is copied (every morning)')
+  assert.ok(RULE_APPLIES.includes('as soon as you save') && RULE_APPLIES.includes('every morning'))
+  assert.ok(RULE_WAITS.includes('first time your Daraz catalog is copied'))
 })
 
-test('the rule as plain text says what it does', () => {
-  assert.equal(ruleText(-5), 'Daraz price minus 5%')
-  assert.equal(ruleText(12.5), 'Daraz price plus 12.5%')
-  assert.equal(ruleText(0), 'Same as the Daraz price')
+test('saving the rule says what happened to the prices', () => {
+  assert.equal(ruleSavedNote({ total: 37, changes: 12 }), 'Saved. 12 of 37 products changed price.')
+  assert.equal(ruleSavedNote({ total: 1, changes: 1 }), 'Saved. 1 of 1 product changed price.')
+  assert.equal(ruleSavedNote({ total: 37, changes: 0 }), 'Saved. No price had to change.')
+  // Before the first copy that stores Daraz's prices there is nothing to reprice yet.
+  for (const none of [{ total: 0, changes: 0 }, null, undefined]) {
+    assert.equal(ruleSavedNote(none), 'Saved. Prices change the next time your catalog is copied from Daraz (every morning).')
+  }
 })
 
 test('a good copy says when, and how many products the shop has now', () => {

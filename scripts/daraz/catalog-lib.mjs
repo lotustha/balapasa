@@ -15,8 +15,8 @@ import { readFileSync } from 'node:fs'
 import { createId } from '@paralleldrive/cuid2'
 import { chooseFlags } from './flags.mjs'
 import {
-  blockedSkus, catalogGuard, contentHash, darazFigures, darazIds, housePricing, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls,
-  splitConflicts, withoutBlocked,
+  blockedSkus, catalogGuard, contentHash, darazFigures, darazIds, housePricing, mapDaraz, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls,
+  splitConflicts, vendorPricing, withoutBlocked,
 } from './catalog-rules.mjs'
 import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
 import { cleanHtml } from './clean-html.mjs'
@@ -84,8 +84,8 @@ async function loadExisting(db, scope) {
   return products.map(p => ({ ...p, variants: byProduct.get(p.id) ?? [] }))
 }
 
-// The house shop's price rules, stored Daraz figures and current prices (for MANUAL), read for housePricing.
-// Deliberately not part of loadExisting: a vendor run never reads them.
+// The shop's product price rules, stored Daraz figures and current prices (for MANUAL), read for housePricing
+// and vendorPricing. Not part of loadExisting: the plan is made from that, and a rule is no part of a plan.
 async function loadPricing(db, scope) {
   const products = (await db.query(
     `SELECT sku, price_rule AS "priceRule", price_rule_value AS "priceRuleValue", daraz_price AS "darazPrice", daraz_sale_price AS "darazSalePrice",
@@ -300,7 +300,7 @@ export async function syncShopStock(db, shop, { controls, dryRun = false, fetchR
 
 /**
  * Copies one shop's Daraz catalog. Call it holding the shop's lock (withShopLock).
- *   shop      { shopId, vendorId, sellerId, slug, name, isHouse, pricePercent, catalogSync, houseShopId }
+ *   shop      { shopId, vendorId, sellerId, slug, name, isHouse, pricePercent, priceRule, priceAmount, catalogSync, houseShopId }
  *   fetchRaw  (shop) → Daraz's product list for the shop
  *   fetchPaths () → Map from Daraz category id to its path of names
  * → { status: 'OK', changed, lines, conflicts, moved }. Throws on failure, having written nothing of the plan.
@@ -314,7 +314,8 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   if (isHouse && shopId && !dryRun) await claimUnowned(db, shopId)
 
   const raw = await fetchRaw(shop)
-  const all = mapShop(raw, shop, now)
+  // Daraz's own figures, before any price rule: the rule is applied in the plan (housePricing, vendorPricing).
+  const all = mapDaraz(raw, shop, now)
 
   // Who owns what comes before any planning. A product held by another shop is never planned; the one case that
   // can be proved (the same vendor's retired shop on the same Daraz account) is moved here first.
@@ -354,10 +355,13 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
 
   // The house shop's margin over Daraz (margin.mjs). With no default and no product rules, reprice changes nothing
   // and noHold is empty: the plan is today's.
-  const pricing = isHouse ? await loadPricing(db, scope) : null
-  const margin = pricing ? housePricing(all, pricing, { mode: controls.marginMode ?? 'NONE', value: controls.marginValue ?? 0 }) : null
-  const marginOptions = margin ? { reprice: margin.reprice, noHold: margin.noHold } : {}
-  const { mapped, plan, off, full } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, ...marginOptions })
+  // A seller's shop: its own rule (shop-rule.mjs) and each product's own rule. A shop still on its old percent,
+  // with no product rules, is priced by applyPriceRule as every run before priced it.
+  const pricing = await loadPricing(db, scope)
+  const margin = isHouse
+    ? housePricing(all, pricing, { mode: controls.marginMode ?? 'NONE', value: controls.marginValue ?? 0 })
+    : vendorPricing(all, pricing, shop)
+  const { mapped, plan, off, full } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, reprice: margin.reprice, noHold: margin.noHold })
 
   // A blacklisted product with no row on the site is never created again, for every shop, the house shop too.
   const unblocked = withoutBlocked(plan.create, match)
@@ -394,7 +398,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   ]
 
   if (off.length) lines.push(`switched off in settings, not done: ${off.join(', ')}`)
-  if (margin?.summary) lines.push(margin.summary)
+  if (margin.summary) lines.push(margin.summary)
   if (content.length) lines.push(`content refreshed on ${content.length} product${content.length === 1 ? '' : 's'}`)
   if (!isHouse && acceptShrink) lines.push('--accept-shrink was used: a much smaller catalog was accepted for this run')
 
@@ -452,7 +456,8 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
       await db.query('ROLLBACK')
       throw err
     }
-    if (pricing) await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices }))
+    // For every shop: a rule saved later is applied at once from these figures, without asking Daraz.
+    await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices }))
   }
 
   if (!dryRun) {

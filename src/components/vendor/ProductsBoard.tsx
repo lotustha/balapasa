@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Eye, EyeOff, ImageOff, MessageSquareReply, Package, Search, ShieldAlert } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, EyeOff, ImageOff, MessageSquareReply, Package, Search, ShieldAlert, Tag } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import CatalogSummary, { type SummaryShop } from '@/components/vendor/CatalogSummary'
 import { api, Button, card, ErrorNote, inputClass, Loading, OkNote, PageHeader, Pill, Select, Switch, useLoad } from '@/components/vendor/ui'
 import BlacklistCard, { AskReviewDialog, type CardEntry } from '@/components/vendor/BlacklistCard'
+import ProductPriceDialog from '@/components/vendor/ProductPriceDialog'
 import { REVIEW_BATCH_MAX } from '@/lib/catalog/blacklist'
 import { useVendor } from '@/components/vendor/VendorShell'
 import { NOT_COPIED_TO_SITE, PRODUCT_STATES, shownPrice, stockText } from '@/lib/vendor/catalog-view'
@@ -16,6 +17,8 @@ interface Product {
   stock: number; trackInventory: boolean; isActive: boolean; variants: number
   /** The seller's own "Sold out on the website" switch, when on. */
   soldOutHereAt?: string | null
+  /** The product's own price rule in words; null when it follows the shop's rule. */
+  ownRule?: string | null
   /** The block that hides it, as the seller may read it. */
   blocked: (CardEntry & { blockId: string; since: string }) | null
 }
@@ -33,6 +36,8 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
   const canSoldOut = !vendor.isPlatform && can.manageSiteOrders === true
   const [switching, setSwitching] = useState<string | null>(null)
   const [switchError, setSwitchError] = useState<string | null>(null)
+  // The product whose price dialog is open.
+  const [pricing, setPricing] = useState<string | null>(null)
   // Blocked rows ticked to ask for one review together (block ids).
   const [ticked, setTicked] = useState<string[]>([])
   const [asking, setAsking] = useState(false)
@@ -76,7 +81,10 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
     // The address keeps the shop, so a reload or a shared link opens the same one.
     window.history.replaceState(null, '', `?shopId=${encodeURIComponent(id)}`)
   }
-  const saved = (next: Shop) => setShopData(prev => prev && { ...prev, shops: prev.shops.map(s => (s.id === next.id ? next : s)) })
+  // A saved shop rule may have repriced the products on the page.
+  const saved = (next: Shop) => { setShopData(prev => prev && { ...prev, shops: prev.shops.map(s => (s.id === next.id ? next : s)) }); reload() }
+  // One product's own price: the owners of a seller's account, on a shop that is not banned or the house shop.
+  const canPrice = !vendor.isPlatform && Boolean(shop?.abilities.priceRule)
 
   return (
     <div className="p-4 md:p-8 max-w-5xl space-y-5">
@@ -126,6 +134,11 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
       {asking && (
         <AskReviewDialog kind="product" ids={ticked} onClose={() => setAsking(false)}
           onSent={m => { setAsking(false); setTicked([]); setSent(m); reload() }} />
+      )}
+
+      {pricing && (
+        <ProductPriceDialog productId={pricing} onClose={() => setPricing(null)}
+          onSaved={m => { setPricing(null); setSent(m); reload() }} />
       )}
 
       {switchError && <ErrorNote>{switchError}</ErrorNote>}
@@ -187,6 +200,14 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                           <Switch label="Sold out on the website" checked={Boolean(p.soldOutHereAt)} busy={switching === p.id}
                             hint={p.soldOutHereAt ? 'Customers cannot order it here. Turning this off brings the stock back with the next copy from Daraz.' : undefined}
                             onChange={next => setSoldOut(p.id, next)} />
+                        </div>
+                      )}
+                      {canPrice && !block && (
+                        <div className="mt-1 sm:mt-0 sm:col-span-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                          <p className="text-sm text-slate-600">
+                            {p.ownRule ? <>This product&apos;s own price: <span className="font-bold text-slate-800">{p.ownRule}</span></> : 'Price follows your shop rule'}
+                          </p>
+                          <Button variant="quiet" icon={Tag} onClick={() => { setSent(null); setPricing(p.id) }} aria-label={`Change the price of ${p.name}`}>Change price</Button>
                         </div>
                       )}
                       {block && (

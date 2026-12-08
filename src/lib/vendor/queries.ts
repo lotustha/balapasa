@@ -21,6 +21,9 @@ import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
+import { ruleOfRow } from '../../../scripts/daraz/margin.mjs'
+import { parseShopRule, ruleWords, shopRuleColumns, shopRuleOfRow } from '../../../scripts/daraz/shop-rule.mjs'
+import { SHOP_RULE_TIMEOUT_MS, applyShopRule, newShopColumns, type Repriced, type ShopRule } from '@/lib/vendor/product-price'
 import {
   DONE_WORDS, ageText, copyLine, markColumn, pageWithin, printKind, printState, sayStale, unprintedWhere,
   type PrintOrder, type PrintShop, type PrintState,
@@ -55,6 +58,8 @@ const shopSelect = {
   // job (the price rule alone is the owner's, through setPriceRule). The stored product_count is
   // not read: the ranking refresh writes it, and until that runs it says 0 for every shop.
   listed: true, publicSince: true, catalogSync: true, pricePercent: true, tier: true, dailyOrderLimit: true, featured: true,
+  // The rest of the shop's price rule (scripts/daraz/shop-rule.mjs reads the three together).
+  priceRule: true, priceAmount: true,
   catalogSyncedAt: true, catalogStatus: true, catalogNote: true, bannedAt: true,
   // Selling on the website: written by setSelling, startSelling and stopSelling only.
   pickupDistrict: true, deliveryLocal: true, deliveryElsewhere: true, freeDeliveryOver: true, deliversTo: true,
@@ -97,6 +102,8 @@ export type VendorShop = ShopRow & {
   catalogStale: boolean
   /** The platform's shop that owns the website's own catalog. */
   isHouse: boolean
+  /** The shop's price rule against Daraz, read from its three columns: Same as Daraz, a percent, or rupees. */
+  rule: ShopRule
   abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean; products: boolean; priceRule: boolean }
 }
 
@@ -105,8 +112,10 @@ const isHouseShop = (access: VendorAccess, shop: { slug: string }) => access.isP
 /** The part of a VendorShop that is decided from the row and the caller alone. */
 function shopFacts(access: VendorAccess, s: ShopRow, now: Date) {
   const isHouse = isHouseShop(access, s)
+  const rule = shopRuleOfRow(s)
   return {
     isHouse,
+    rule: { mode: rule.mode as ShopRule['mode'], value: rule.value },
     catalogStale: isStale({
       status: s.status, listed: s.listed, vendorStatus: access.vendorStatus, isPlatform: access.isPlatform,
       dailyOrderLimit: s.dailyOrderLimit, ordersToday: 0, catalogSyncedAt: s.catalogSyncedAt,
@@ -185,6 +194,10 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
   const problem = shopNameProblem(name)
   if (problem) return { error: problem }
 
+  // A seller's new shop starts on the platform's rule of the moment (Vendors, "Sellers' prices against Daraz").
+  // It is copied onto the shop, so a later change of that setting does not move this shop's prices.
+  const startRule = access.isPlatform ? {} : await newShopColumns()
+
   // The slug is checked against the table; a race with another insert is caught by the unique index.
   for (let attempt = 0; attempt < 3; attempt++) {
     const base = shopSlug(name, () => false)
@@ -199,6 +212,7 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
           data: {
             vendorId: access.vendorId, name, slug: shopSlug(name, s => existing.has(s)),
             phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null,
+            ...startRule,
           },
           select: { id: true },
         })
@@ -299,21 +313,36 @@ export async function saveAppearance(access: VendorAccess, shopId: string, input
 }
 
 /**
- * The shop's price rule: website price = Daraz price adjusted by this percentage, applied the next
- * time the catalog is copied. Owners only. Never the house shop: its website prices are pushed
- * back to Daraz, so a rule other than 0 would feed itself.
+ * The shop's price rule against Daraz: { mode: SAME | PERCENT | AMOUNT, value } (or the older { percent }).
+ * Owners only. Never the house shop: its website prices are managed in Settings, Daraz. The rule is applied at
+ * once to every product of the shop that has no rule of its own and a stored Daraz price (`repriced` counts
+ * them); the rest take it at the next copy from Daraz.
  */
-export async function setPriceRule(access: VendorAccess, shopId: string, raw: unknown): Promise<VendorShop | Refusal | null> {
+export async function setPriceRule(access: VendorAccess, shopId: string, raw: { mode?: unknown; value?: unknown; percent?: unknown }):
+  Promise<(VendorShop & { repriced: Repriced }) | Refusal | null> {
   if (access.bannedShopIds.includes(shopId)) return SHOP_BANNED
   if (!access.can('shops.manage') || !access.shopIds.includes(shopId)) return null
   const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId }, select: { slug: true } })
   if (!shop) return null
   if (isHouseShop(access, shop)) return { error: 'Website prices for this shop are managed in Settings, Daraz' }
-  const parsed = parsePercent(raw)
-  if (parsed.error !== undefined) return { error: parsed.error }
-  const { count } = await prisma.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null }, data: { pricePercent: parsed.percent } })
-  if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
-  return getShop(access, shopId)
+  let parsed: { rule: ShopRule } | { error: string }
+  if (raw.mode === undefined && raw.percent !== undefined) {
+    const p = parsePercent(raw.percent)
+    parsed = p.error !== undefined ? { error: p.error } : parseShopRule('PERCENT', p.percent) as { rule: ShopRule } | { error: string }
+  } else {
+    parsed = parseShopRule(raw.mode, raw.value) as { rule: ShopRule } | { error: string }
+  }
+  if ('error' in parsed) return { error: parsed.error }
+  const rule = parsed.rule
+  // One transaction: the rule on the shop (the write carries the ban), then every price that follows it.
+  const repriced = await prisma.$transaction(async tx => {
+    const { count } = await tx.shop.updateMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null }, data: shopRuleColumns(rule) })
+    return count === 0 ? null : applyShopRule(tx, shopId, rule)
+  }, { timeout: SHOP_RULE_TIMEOUT_MS })
+  if (!repriced) return (await bannedNow(access, shopId)) ? SHOP_BANNED : null
+  if (repriced.changes > 0) rebuildStorefront()
+  const saved = await getShop(access, shopId)
+  return saved ? { ...saved, repriced } : null
 }
 
 /** Pause or resume copying a shop's Daraz orders. */
@@ -544,9 +573,17 @@ export interface VendorProduct {
   variants: number; updatedAt: Date; shopId: string
   /** "Sold out on the website": the seller's own switch (setSoldOutHere). */
   soldOutHereAt: Date | null
+  /** The product's own price rule in words ("Rs 20 below Daraz", "Price set by you"); null = it follows the shop's. */
+  ownRule: string | null
   /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
   blocked: VendorProductBlock | null
 }
+/** A product row's own rule in words, or null when it follows its shop's. */
+function ownRuleWords(priceRule: string | null, priceRuleValue: number | null): string | null {
+  const rule = ruleOfRow(priceRule, priceRuleValue)
+  return rule ? ruleWords(rule) : null
+}
+
 export interface VendorProductBlock {
   blockId: string; reason: string; vendorNote: string | null; since: Date
   reviewRequestedAt: Date | null; reviewAnswer: string | null; reviewAnsweredAt: Date | null
@@ -556,7 +593,8 @@ export interface ProductFilters { shopId?: string | null; q?: string | null; sta
 
 const vendorProductSelect = {
   id: true, name: true, slug: true, images: true, sku: true, price: true, salePrice: true, stock: true,
-  trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, soldOutHereAt: true, _count: { select: { variants: true } },
+  trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, soldOutHereAt: true, priceRule: true, priceRuleValue: true,
+  _count: { select: { variants: true } },
 } satisfies Prisma.ProductSelect
 
 /**
@@ -605,8 +643,9 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
     blockedIds,
   ) : []
   const blockOf = new Map(blocks.map(({ productId, ...b }) => [productId, b]))
-  const products = rows.map(({ images, _count, shopId, blockedAt, ...p }) => ({
+  const products = rows.map(({ images, _count, shopId, blockedAt, priceRule, priceRuleValue, ...p }) => ({
     ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',
+    ownRule: ownRuleWords(priceRule, priceRuleValue),
     blocked: blockedAt ? blockOf.get(p.id) ?? null : null,
   }))
   return { products, total, page, totalPages }

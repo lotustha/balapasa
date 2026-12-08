@@ -116,6 +116,9 @@ export const REQUIRED_SCHEMA = [
   { table: 'products', column: 'price_rule' },
   { table: 'products', column: 'price_rule_value' },
   { table: 'product_variants', column: 'daraz_price' },
+  // A seller shop's price rule (seller-default-margin): the catalog job reads both for every shop it copies.
+  { table: 'shops', column: 'price_rule' },
+  { table: 'shops', column: 'price_amount' },
 ]
 
 /**

@@ -10,13 +10,17 @@ import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, 
 import { useVendor } from '@/components/vendor/VendorShell'
 import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard'
 import SellingSetup from '@/components/vendor/SellingSetup'
+import PriceRuleForm, { type ShopRule } from '@/components/vendor/PriceRuleForm'
+import PriceRuleText from '@/components/vendor/PriceRuleText'
 import { pauseSentence } from '@/lib/vendor/catalog-view'
 
 export interface ShopFull {
   id: string; name: string; slug: string; phone: string | null; pickupAddress: string | null; status: string
   connection: (ConnectionView & { sellerId: string | null; connectedAt: string | null }) | null
   ordersToday: number; ordersOpen: number
-  abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean }
+  abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean; products?: boolean; priceRule?: boolean }
+  /** The shop's price rule against Daraz, and whether its Daraz catalog is copied to the website. */
+  rule: ShopRule; catalogSync: boolean; isHouse: boolean
   /** The shop's active ban, as the seller may read it. */
   ban: (CardEntry & { banId: string; since: string }) | null
 }
@@ -78,6 +82,16 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
           {done && <OkNote>{done}</OkNote>}
 
           <DarazConnection shop={shop} onChanged={reload} />
+
+          {/* The shop's prices against Daraz: an owner sets the rule, everyone who sees products reads it. Never the
+              house shop (Settings, Daraz) or a platform shop whose catalog is not copied. */}
+          {!shop.isHouse && (shop.catalogSync || !vendor.isPlatform) && (shop.abilities.priceRule || shop.abilities.products) && (
+            <section className={`${card} p-5`} aria-label="Prices against Daraz">
+              {shop.abilities.priceRule
+                ? <PriceRuleForm<ShopFull> key={`${shop.id}:${shop.rule.mode}:${shop.rule.value}`} shop={shop} onSaved={saved => { setData(saved); setFailed(null) }} />
+                : <PriceRuleText rule={shop.rule} />}
+            </section>
+          )}
 
           <section className={`${card} p-5`} aria-labelledby="details-h">
             <h2 id="details-h" className="font-heading font-bold text-slate-900">Shop details</h2>

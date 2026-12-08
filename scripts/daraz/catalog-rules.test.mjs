@@ -9,7 +9,7 @@ import {
   HOUSE_SHOP_SLUG, PERCENT_MIN, PERCENT_MAX, SMALL_SHOP,
   parsePercent, applyPriceRule, shopControls, planOptions, catalogGuard, splitConflicts,
   contentHash, planContent, pickCatalogShops, mapShop, planShop, darazIds, orderReviewQueue,
-  housePricing, darazFigures,
+  housePricing, darazFigures, vendorPricing, mapDaraz,
 } from './catalog-rules.mjs'
 import { applyMargin } from './margin.mjs'
 
@@ -798,4 +798,99 @@ test('a move that arrives while website prices are switched off stores nothing, 
   assert.equal(two.plan.priceChanges[0].held, true)
   // A product with no move at all still has its figures stored while the switch is off.
   assert.deepEqual(houseRun(1000, site, row, PLUS5, off).figures.products, [{ sku: 'DZ-9900000701', price: 1000, salePrice: null }])
+})
+
+// ── A seller shop's rule ─────────────────────────────────────────────────────
+
+const vendorRaw = read('vendor-catalog.json').products
+const NO_ROWS = { products: [], variants: [] }
+const shopOf = (over = {}) => ({ ...VENDOR, priceRule: null, priceAmount: null, ...over })
+
+test('mapDaraz is the catalog at Daraz\'s own prices; mapShop is the same with the old percent on top', () => {
+  const daraz = mapDaraz(vendorRaw, VENDOR, NOW)
+  assert.deepEqual(mapShop(vendorRaw, VENDOR, NOW), daraz)
+  assert.deepEqual(mapShop(vendorRaw, { ...VENDOR, pricePercent: -5 }, NOW), daraz.map(m => applyPriceRule(m, -5)))
+  assert.deepEqual(mapDaraz(raw, HOUSE, NOW), mapShop(raw, HOUSE, NOW))
+})
+
+test('a shop that was never given a rule plans exactly what it planned before, for every percent', () => {
+  for (const pricePercent of [-50, -12.5, -5, 0, 7.3, 100]) {
+    const shop = shopOf({ pricePercent })
+    const all = mapDaraz(vendorRaw, shop, NOW)
+    const pricing = vendorPricing(all, NO_ROWS, shop)
+    assert.equal(pricing.summary, null)
+    const before = planShop(vendorRaw, [], shop, CONTROL_DEFAULTS, { now: NOW })
+    const after = planShop(vendorRaw, [], shop, CONTROL_DEFAULTS, { now: NOW, reprice: pricing.reprice, noHold: pricing.noHold })
+    assert.deepEqual(after.mapped, before.mapped, `percent ${pricePercent}`)
+    assert.deepEqual(after.plan, before.plan, `percent ${pricePercent}`)
+  }
+})
+
+test('vendorPricing: the shop\'s rule for products with none of their own, by the same arithmetic as the house margin', () => {
+  const m = dz({ variants: dzVariants() })
+  const priced = shop => vendorPricing([m], NO_ROWS, shopOf(shop)).reprice(m)
+  assert.deepEqual(priced({ priceRule: 'PERCENT', pricePercent: -8 }), applyMargin(m, { mode: 'PERCENT', value: -8 }))
+  assert.deepEqual(priced({ priceRule: 'AMOUNT', priceAmount: -50 }), applyMargin(m, { mode: 'AMOUNT', value: -50 }))
+  assert.equal(priced({ priceRule: 'AMOUNT', priceAmount: -50 }).price, 950)
+  assert.equal(priced({ priceRule: 'AMOUNT', priceAmount: -50 }).salePrice, 750)
+  // Same as Daraz: the mapped product itself, whatever the percent column still holds.
+  assert.equal(priced({ priceRule: 'SAME', pricePercent: -5 }), m)
+  // Never below Rs 1, and a sale that is no longer below the price is dropped.
+  const cheap = dz({ price: 40, salePrice: 30 })
+  const floor = vendorPricing([cheap], NO_ROWS, shopOf({ priceRule: 'AMOUNT', priceAmount: -100 })).reprice(cheap)
+  assert.deepEqual([floor.price, floor.salePrice], [1, null])
+})
+
+test('vendorPricing: a product\'s own rule replaces the shop\'s; a price the seller set keeps the site\'s figures', () => {
+  const m = dz()
+  const shop = shopOf({ priceRule: 'PERCENT', pricePercent: -8 })
+  const run = row => vendorPricing([m], { products: [stored(row)], variants: [] }, shop)
+  assert.equal(run({ priceRule: 'AMOUNT', priceRuleValue: -100 }).reprice(m).price, 900)
+  assert.equal(run({ priceRule: 'SAME' }).reprice(m), m)
+  assert.equal(run({ priceRule: 'PERCENT', priceRuleValue: 10 }).reprice(m).price, 1100)
+  const manual = run({ priceRule: 'MANUAL', price: 777, salePrice: null })
+  assert.deepEqual([manual.reprice(m).price, manual.reprice(m).salePrice], [777, null])
+  assert.equal(manual.summary, 'price rule: 8% below Daraz | 0 with own rule | 1 set by the seller')
+  // On a shop still on its old percent too, and then the run says so.
+  const old = vendorPricing([m], { products: [stored({ priceRule: 'AMOUNT', priceRuleValue: -100 })], variants: [] }, shopOf({ pricePercent: -5 }))
+  assert.equal(old.reprice(m).price, 900)
+  assert.equal(old.summary, 'price rule: 5% below Daraz | 1 with own rule | 0 set by the seller')
+  const other = dz({ sku: 'DZ-9900000702' })
+  assert.deepEqual(old.reprice(other), applyPriceRule(other, -5))
+})
+
+test('vendorPricing: a move that comes only from a rule is named in noHold; a move Daraz made is not', () => {
+  const m = dz()
+  const shop = shopOf({ priceRule: 'PERCENT', pricePercent: -8 })
+  assert.deepEqual([...vendorPricing([m], { products: [stored()], variants: [] }, shop).noHold], ['DZ-9900000701'])
+  assert.equal(vendorPricing([m], { products: [stored({ darazPrice: 900 })], variants: [] }, shop).noHold.size, 0)
+  assert.equal(vendorPricing([m], { products: [stored({ darazPrice: null })], variants: [] }, shop).noHold.size, 0)
+  // Same as Daraz and no product rule: nothing moves by rule.
+  assert.equal(vendorPricing([m], { products: [stored()], variants: [] }, shopOf({ priceRule: 'SAME' })).noHold.size, 0)
+})
+
+test('a vendor shop still holds nothing for size under a rule', () => {
+  const item = plain(vendorRaw[0])
+  const sku = `DZ-${item.item_id}`
+  const row = { id: 'site-1', sku, name: 'Old name', price: 10, salePrice: null, salePriceExpiresAt: null, isActive: true, variants: [] }
+  const shop = shopOf({ priceRule: 'AMOUNT', priceAmount: -50 })
+  const all = mapDaraz([item], shop, NOW)
+  const pricing = vendorPricing(all, NO_ROWS, shop)
+  const moves = planShop([item], [row], shop, CONTROL_DEFAULTS, { now: NOW, reprice: pricing.reprice, noHold: pricing.noHold }).plan.priceChanges
+  assert.equal(moves.length, 1)
+  assert.equal(moves[0].held, false, 'a large move is the seller\'s own decision')
+  assert.equal(moves[0].new.price, all[0].price - 50)
+})
+
+test('saving the percent a shop already had moves no price: the old percent and the PERCENT rule price alike', () => {
+  for (const percent of [-50, -33.3, -12.5, -8, -5, -0.5, 2.5, 7.3, 10, 100]) {
+    for (let price = 1; price <= 3000; price += 7) {
+      for (const sale of [null, Math.round(price * 0.8), price - 1]) {
+        const m = dz({ price, salePrice: sale && sale < price ? sale : null, variants: [{ sku: 'DZ-71', title: 'Red', price, stock: 1 }, { sku: 'DZ-72', title: 'Blue', price: price + 13, stock: 1 }] })
+        const old = vendorPricing([m], NO_ROWS, shopOf({ pricePercent: percent })).reprice(m)
+        const now = vendorPricing([m], NO_ROWS, shopOf({ priceRule: 'PERCENT', pricePercent: percent })).reprice(m)
+        assert.deepEqual([now.price, now.salePrice, now.variants.map(v => v.price)], [old.price, old.salePrice, old.variants.map(v => v.price)], `${percent}% of Rs ${price}`)
+      }
+    }
+  }
 })
