@@ -12,6 +12,7 @@ import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard
 import SellingSetup from '@/components/vendor/SellingSetup'
 import PriceRuleForm, { type ShopRule } from '@/components/vendor/PriceRuleForm'
 import PriceRuleText from '@/components/vendor/PriceRuleText'
+import StoreStatusCard from '@/components/vendor/StoreStatusCard'
 import { pauseSentence } from '@/lib/vendor/catalog-view'
 
 export interface ShopFull {
@@ -125,6 +126,9 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
               <ChevronRight size={18} className="shrink-0 text-slate-400 group-hover:text-slate-700" aria-hidden="true" />
             </Link>
           ))}
+
+          {/* The shop's holiday and maintenance: the owner sets a holiday, a manager may switch maintenance. */}
+          {!shop.ban && ((shop.abilities.edit || shop.abilities.manage) && <StoreStatusCard shopId={shop.id} />)}
 
           {!shop.ban && (shop.abilities.manage && (
             <section className={`${card} divide-y divide-slate-100`} aria-label="Pause or remove">

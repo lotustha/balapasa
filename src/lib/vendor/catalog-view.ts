@@ -223,5 +223,5 @@ export function shownPrice(p: { price: number; salePrice: number | null }): { no
 // ── The shop page ────────────────────────────────────────────────────────────
 
 export const PAUSE_PLATFORM = "Pausing stops copying this shop's Daraz orders. It does not change your products."
-export const PAUSE_VENDOR = "Pausing stops copying this shop's Daraz orders and products, and shows 'not taking orders right now' on the store."
+export const PAUSE_VENDOR = "Pausing stops copying your Daraz orders and products. To take a break, use holiday mode instead."
 export const pauseSentence = (isPlatform: boolean) => (isPlatform ? PAUSE_PLATFORM : PAUSE_VENDOR)

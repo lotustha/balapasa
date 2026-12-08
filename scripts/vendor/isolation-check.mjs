@@ -379,7 +379,7 @@ try {
   for (const s of [A1, B1]) await db.query(`INSERT INTO sync_runs (id, job, status, trigger, changes, summary, started_at, finished_at, shop_id) VALUES ($1, 'orders', 'OK', 'schedule', 1, $2, now(), now(), $3)`, [createId(), `${s.name}: 1 new`, s.id])
 
   const snapshotB = async () => JSON.stringify({
-    shop: await one('SELECT name, status, phone, pickup_address FROM shops WHERE id = $1', [B1.id]),
+    shop: await one('SELECT name, status, phone, pickup_address, holiday_start, holiday_end, maintenance_since, maintenance_until, maintenance_by FROM shops WHERE id = $1', [B1.id]),
     members: await q('SELECT id, is_owner FROM vendor_members WHERE vendor_id = $1 ORDER BY id', [B.id]),
     roles: await q('SELECT r.shop_id, r.role FROM shop_roles r JOIN vendor_members m ON m.id = r.member_id WHERE m.vendor_id = $1 ORDER BY r.id', [B.id]),
     invites: await q('SELECT id, accepted_at FROM vendor_invites WHERE vendor_id = $1 ORDER BY id', [B.id]),
@@ -425,6 +425,40 @@ try {
   check('owner of A cannot edit B\'s shop', refused(await call(aOwner, 'PATCH', `/api/vendor/shops/${B1.id}`, { name: 'Hijacked' })))
   check('owner of A cannot pause B\'s shop', refused(await call(aOwner, 'PATCH', `/api/vendor/shops/${B1.id}`, { status: 'PAUSED' })))
   check('owner of A cannot remove B\'s shop', refused(await call(aOwner, 'DELETE', `/api/vendor/shops/${B1.id}`)))
+  // Store status (shop holiday and maintenance): another vendor's shop is not found, whatever the caller owns.
+  const modeDay = n => new Date(Date.now() + 345 * 60000 + n * 86400000).toISOString().slice(0, 10)
+  const HOLIDAY = id => `/api/vendor/shops/${id}/holiday`, MAINT = id => `/api/vendor/shops/${id}/maintenance`
+  check('owner of A cannot read B\'s store status', (await call(aOwner, 'GET', HOLIDAY(B1.id))).status === 404)
+  check('owner of A cannot set a holiday on B\'s shop', (await call(aOwner, 'PUT', HOLIDAY(B1.id), { start: modeDay(2), end: modeDay(4) })).status === 404)
+  check('owner of A cannot end a holiday of B\'s shop', (await call(aOwner, 'DELETE', HOLIDAY(B1.id))).status === 404)
+  check('owner of A cannot switch maintenance on B\'s shop', (await call(aOwner, 'PUT', MAINT(B1.id), { on: true })).status === 404)
+  check('a packer of A1 cannot set a holiday or maintenance on it',
+    (await call(aPacker, 'PUT', HOLIDAY(A1.id), { start: modeDay(2), end: modeDay(4) })).status === 403 && (await call(aPacker, 'PUT', MAINT(A1.id), { on: true })).status === 403)
+  check('a manager of B1 cannot set or end a holiday on it',
+    (await call(bManager, 'PUT', HOLIDAY(B1.id), { start: modeDay(2), end: modeDay(4) })).status === 403 && (await call(bManager, 'DELETE', HOLIDAY(B1.id))).status === 403)
+  check('a manager of B1 cannot reach A\'s shop', (await call(bManager, 'PUT', MAINT(A1.id), { on: true })).status === 404)
+  // The limits: 31 days, a start today, and a last day before the first are refused with a sentence.
+  for (const [why, body] of [['31 days', { start: modeDay(2), end: modeDay(32) }], ['today', { start: modeDay(0), end: modeDay(1) }], ['backwards', { start: modeDay(5), end: modeDay(3) }], ['no dates', {}]]) {
+    const r = await call(bOwner, 'PUT', HOLIDAY(B1.id), body)
+    check('a holiday outside the limits is refused', r.status === 400 && typeof r.json?.error === 'string', `${why}: ${r.status}`)
+  }
+  // While Bala Pasa holds the shop closed, its own vendor can change nothing, and the hold stays.
+  await db.query(`UPDATE shops SET maintenance_by = 'ADMIN', maintenance_since = (now() AT TIME ZONE 'UTC'), maintenance_note = 'ISO hold' WHERE id = $1`, [B1.id])
+  const HOLD = 'Bala Pasa has closed this shop. Contact us to reopen it.'
+  for (const [what, r] of [
+    ['set a holiday', await call(bOwner, 'PUT', HOLIDAY(B1.id), { start: modeDay(2), end: modeDay(4) })],
+    ['end a holiday', await call(bOwner, 'DELETE', HOLIDAY(B1.id))],
+    ['switch maintenance on', await call(bManager, 'PUT', MAINT(B1.id), { on: true })],
+    ['switch maintenance off', await call(bManager, 'PUT', MAINT(B1.id), { on: false })],
+  ]) check('under an admin hold the vendor cannot ' + what, r.status === 403 && r.json?.error === HOLD, `${r.status} ${r.json?.error}`)
+  const heldRow = await one('SELECT maintenance_by, maintenance_note, holiday_start FROM shops WHERE id = $1', [B1.id])
+  check('the admin hold is still there', heldRow.maintenance_by === 'ADMIN' && heldRow.maintenance_note === 'ISO hold' && heldRow.holiday_start === null)
+  await db.query('UPDATE shops SET maintenance_by = NULL, maintenance_since = NULL, maintenance_note = NULL WHERE id = $1', [B1.id])
+  // And its own people can: the manager switches maintenance on and off, the hours do not come back.
+  const on = await call(bManager, 'PUT', MAINT(B1.id), { on: true })
+  check('a manager of B1 switches maintenance on', on.status === 200 && on.json?.mode === 'maintenance' && on.json?.adminHold === false && typeof on.json?.maintenanceEndsAt === 'string', `${on.status}`)
+  const off = await call(bManager, 'PUT', MAINT(B1.id), { on: false })
+  check('a manager of B1 switches maintenance off', off.status === 200 && off.json?.mode === null, `${off.status}`)
   check('owner of A: B\'s order is not found', refused(await call(aOwner, 'GET', `/api/vendor/orders/${oB1.id}`)))
   const viaFilter = await call(aOwner, 'GET', `/api/vendor/orders?state=&shopId=${B1.id}`)
   check('owner of A filtering by B\'s shop gets nothing', viaFilter.status === 200 && viaFilter.json.total === 0)

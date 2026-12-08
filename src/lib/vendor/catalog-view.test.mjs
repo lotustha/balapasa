@@ -159,7 +159,7 @@ test('the list offers the five states the server knows', () => {
 test('the pause sentence: a seller is told about products and the store, the platform keeps its wording', () => {
   assert.equal(pauseSentence(false), PAUSE_VENDOR)
   assert.equal(pauseSentence(true), PAUSE_PLATFORM)
-  assert.equal(PAUSE_VENDOR, "Pausing stops copying this shop's Daraz orders and products, and shows 'not taking orders right now' on the store.")
+  assert.equal(PAUSE_VENDOR, "Pausing stops copying your Daraz orders and products. To take a break, use holiday mode instead.")
   assert.equal(PAUSE_PLATFORM, "Pausing stops copying this shop's Daraz orders. It does not change your products.")
 })
 
