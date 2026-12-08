@@ -88,7 +88,7 @@ export const NAV_GROUPS: NavGroup[] = [
       item('/admin/vendors/rates',   Percent,       'Commission rates', 'seller commission category rate'),
       item('/admin/vendors/reports', BarChart3,     'Selling reports', 'seller commission income credit owed reconciliation ledger'),
       item('/admin/appearance', Palette,   'Appearance', 'theme colours layout design look fonts homepage'),
-      item('/admin/settings', Settings,    'Settings', 'store maintenance payments delivery notices configuration'),
+      item('/admin/settings', Settings,    'Settings', 'store maintenance holiday store status payments delivery notices configuration'),
     ],
   },
 ]

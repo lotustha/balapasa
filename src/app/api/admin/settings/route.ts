@@ -13,6 +13,8 @@ import { isRefusedSettingKey } from '@/lib/vendor-orders/selling-settings'
 import { TICK_KEY, TICK_SWITCH_MINUTES, TICK_STALE_TEXT, tickFresh } from '@/lib/vendor-orders/tick-rules'
 import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 import { themeKeysIn } from '@/lib/theme/active'
+import { parseMaintenance } from '@/lib/site-settings-shared'
+import { validateMaintenance } from '@/lib/site-mode'
 import { CONTROL_KEY, keepStoredMargin } from '../../../../../scripts/daraz/controls.mjs'
 
 const SECRET_KEYS = new Set([
@@ -50,7 +52,8 @@ const PUBLIC_SITE_KEYS = new Set([
   CHECKOUT_KEY,
 ])
 
-const ADMIN_ONLY_KEYS = ['MAINTENANCE_JSON', 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKOUT_KEY]
+const MAINTENANCE_KEY = 'MAINTENANCE_JSON'
+const ADMIN_ONLY_KEYS = [MAINTENANCE_KEY, 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKOUT_KEY]
 
 function mask(key: string, value: string) {
   if (!SECRET_KEYS.has(key)) return value
@@ -115,6 +118,21 @@ export async function POST(req: NextRequest) {
       if (!tickFresh(stamp[0]?.value, new Date(), TICK_SWITCH_MINUTES)) {
         return Response.json({ error: TICK_STALE_TEXT }, { status: 409 })
       }
+    }
+
+    // The store status (maintenance and holiday) is checked as a whole before anything in this
+    // request is written: a refused value saves nothing, and what is stored is the normalized form.
+    if (MAINTENANCE_KEY in body) {
+      let posted: unknown
+      try {
+        posted = JSON.parse(String(body[MAINTENANCE_KEY]))
+      } catch {
+        return Response.json({ error: 'The store status could not be read. Reload the page and try again.' }, { status: 400 })
+      }
+      const row = await prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${MAINTENANCE_KEY}`
+      const checked = validateMaintenance(posted, new Date(), parseMaintenance(row[0]?.value))
+      if ('error' in checked) return Response.json({ error: checked.error }, { status: 400 })
+      body[MAINTENANCE_KEY] = JSON.stringify(checked.value)
     }
 
     const entries = Object.entries(body).filter(

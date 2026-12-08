@@ -18,8 +18,12 @@ import {
   HERO_DEFAULTS, FAQ_DEFAULTS, splitBrandName, cleanBrandName,
   BANNER_DEFAULTS, POPUP_DEFAULTS, parseBanner, parsePopup,
   MAINTENANCE_DEFAULTS, parseMaintenance, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE,
-  type HeroBadge, type FaqItem, type StoreBanner, type StorePopup, type Maintenance,
+  type HeroBadge, type FaqItem, type StoreBanner, type StorePopup, type Maintenance, type SiteHoliday,
 } from '@/lib/site-settings-shared'
+import {
+  effectiveSiteMode, siteModeSummary, clearMaintenance, checkoutBlock, saturdayAfter, nepalInstant, addDays, normalizeNepalTime,
+  HOLIDAY_SATURDAY_WARNING, NOTICE_DAYS_MAX, SITE_HOLIDAY_MAX_DAYS,
+} from '@/lib/site-mode'
 import { CONTROL_KEY, CONTROL_DEFAULTS, parseControls } from '../../../../../scripts/daraz/controls.mjs'
 import { defaultOfDraft, defaultWords, draftOf } from '@/lib/daraz-price-card.mjs'
 import GalleryPickerModal from '@/components/admin/GalleryPickerModal'
@@ -121,7 +125,7 @@ function SecretInput({ label, value, onChange, placeholder, hint, testStatus }: 
 function SaveBtn({ section, saving, saved }: { section: string; saving: string | null; saved: string | null }) {
   return (
     <button type="submit" disabled={saving === section}
-      className="flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary-dark disabled:opacity-50 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer shadow-md shadow-primary/15">
+      className="flex items-center gap-2 min-h-11 px-5 py-2.5 bg-primary hover:bg-primary-dark disabled:opacity-50 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer shadow-md shadow-primary/15">
       {saving === section
         ? <><Loader2 size={14} className="animate-spin" /> Saving…</>
         : saved === section
@@ -147,7 +151,7 @@ const TABS: { id: TabId; icon: typeof Settings; label: string; desc: string }[] 
   { id: 'homepage',      icon: LayoutTemplate,  label: 'Homepage',      desc: 'Hero, headline & CTAs'    },
   { id: 'content',       icon: Library,         label: 'Content',       desc: 'Legal pages, about & FAQ' },
   { id: 'notices',       icon: Megaphone,       label: 'Notices',       desc: 'Banner & popup'           },
-  { id: 'maintenance',   icon: Wrench,          label: 'Maintenance',   desc: 'Close store or pause orders' },
+  { id: 'maintenance',   icon: Wrench,          label: 'Store status',  desc: 'Maintenance & holiday' },
   { id: 'daraz',         icon: RefreshCw,       label: 'Daraz',         desc: 'Sync switches & alerts'   },
   { id: 'tracking',      icon: Activity,        label: 'Analytics',     desc: 'Google Analytics & tracking' },
   { id: 'payments',      icon: CreditCard, label: 'Payments',      desc: 'eSewa & Khalti keys'       },
@@ -1600,7 +1604,7 @@ function ToggleSwitch({ checked, onChange, label }: { checked: boolean; onChange
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`shrink-0 w-11 h-6 rounded-full transition-colors cursor-pointer relative ${checked ? 'bg-primary' : 'bg-slate-300'}`}
+      className={`shrink-0 w-11 h-6 rounded-full transition-colors cursor-pointer relative before:absolute before:inset-x-0 before:-inset-y-2.5 before:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${checked ? 'bg-primary' : 'bg-slate-300'}`}
     >
       <span className={`absolute top-0.5 left-0 w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 ${checked ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
     </button>
@@ -1804,77 +1808,352 @@ function NoticesSection({ saving, saved, onSave }: {
   )
 }
 
-// ── Maintenance ────────────────────────────────────────────────────────────
+// ── Store status (maintenance and holiday) ────────────────────────────────
+// One setting, MAINTENANCE_JSON, in three blocks: maintenance (the two switches, with an optional
+// start and end time), the site holiday, and what customers see now. Each block saves only its own
+// part on top of what is stored, and the server checks every save (validateMaintenance). Every
+// time and day here is Nepal time, wherever the browser is.
 
-function MaintenanceSection({ saving, saved, onSave }: {
-  saving: string | null; saved: string | null; onSave: (s: string, d: Record<string, string>) => void
+const HOLIDAY_DRAFT: SiteHoliday = { startsOn: '', endsOn: '', orders: 'paused', title: '', message: '', noticeDays: 3 }
+// 44px controls for this tab (inputCls alone is a little shorter).
+const tallInput = inputCls + ' min-h-11'
+// The same without the full width, for a field that sits beside another.
+const sizedInput = tallInput.replace('w-full ', '')
+const smallText = 'text-xs text-slate-500 leading-relaxed'
+
+/** 'YYYY-MM-DDTHH:mm' as the two halves a date field and a time field hold. */
+function splitTime(value: string): { date: string; time: string } {
+  const v = normalizeNepalTime(value)
+  return v ? { date: v.slice(0, 10), time: v.slice(11, 16) } : { date: '', time: '' }
+}
+
+function ChoiceRow({ name, value, onChange, options }: {
+  name: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]
 }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {options.map(o => (
+        <label key={o.value}
+          className={`flex items-center gap-2.5 min-h-11 px-3.5 py-2 rounded-xl border text-sm cursor-pointer transition-colors ${value === o.value ? 'border-primary bg-primary-bg text-slate-900 font-semibold' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'}`}>
+          <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)}
+            className="accent-primary w-4 h-4 shrink-0" />
+          <span>{o.label}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function DateTimeFields({ label, date, time, onDate, onTime }: {
+  label: string; date: string; time: string; onDate: (v: string) => void; onTime: (v: string) => void
+}) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      <input type="date" aria-label={`${label}: date`} value={date} onChange={e => onDate(e.target.value)} className={sizedInput + ' flex-1 min-w-36'} />
+      <input type="time" aria-label={`${label}: time (Nepal time)`} value={time} onChange={e => onTime(e.target.value)} className={sizedInput + ' flex-1 min-w-28'} />
+    </div>
+  )
+}
+
+function SectionError({ text }: { text: string | null }) {
+  if (!text) return null
+  return (
+    <p role="alert" className="flex items-start gap-2 px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
+      <AlertCircle size={15} className="shrink-0 mt-0.5" aria-hidden="true" /> <span>{text}</span>
+    </p>
+  )
+}
+
+function MaintenanceSection() {
+  const router = useRouter()
+  // What is stored (what customers get), and the drafts of the two forms.
+  const [stored, setStored] = useState<Maintenance>(MAINTENANCE_DEFAULTS)
   const [m, setM] = useState<Maintenance>(MAINTENANCE_DEFAULTS)
+  const [startAt, setStartAt] = useState(false)
+  const [endAt, setEndAt] = useState(false)
+  const [start, setStart] = useState({ date: '', time: '' })
+  const [end, setEnd] = useState({ date: '', time: '' })
+  const [h, setH] = useState<SiteHoliday>(HOLIDAY_DRAFT)
+  const [saving, setSaving] = useState<string | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
+  const [errors, setErrors] = useState<{ maintenance?: string; holiday?: string; off?: string }>({})
+
+  const fill = useCallback((value: Maintenance) => {
+    setStored(value)
+    setM(value)
+    setStartAt(!!value.startsAt); setStart(splitTime(value.startsAt))
+    setEndAt(!!value.endsAt); setEnd(splitTime(value.endsAt))
+    setH(value.holiday ?? HOLIDAY_DRAFT)
+  }, [])
+
+  const load = useCallback(async () => {
+    const { settings: s } = await fetch('/api/admin/settings').then(r => r.json())
+    if (s) fill(parseMaintenance(s.MAINTENANCE_JSON))
+  }, [fill])
 
   useEffect(() => {
     fetch('/api/admin/settings').then(r => r.json()).then(({ settings: s }) => {
-      if (s) setM(parseMaintenance(s.MAINTENANCE_JSON))
+      if (s) fill(parseMaintenance(s.MAINTENANCE_JSON))
     }).catch(() => {})
-  }, [])
+  }, [fill])
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    onSave('maintenance', { MAINTENANCE_JSON: JSON.stringify(m) })
+  // Saves one whole value; the server answers 400 with the reason when it refuses it.
+  async function post(part: 'maintenance' | 'holiday' | 'off', value: Maintenance) {
+    setSaving(part); setSaved(null); setErrors({})
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ MAINTENANCE_JSON: JSON.stringify(value) }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || json.error) { setErrors({ [part]: json.error ?? 'Could not save. Try again.' }); return }
+      await load()
+      setSaved(part); setTimeout(() => setSaved(null), 3000)
+      // The reminder strip above every admin page is rendered on the server; redraw it now.
+      router.refresh()
+    } catch {
+      setErrors({ [part]: 'Could not reach the server. Check your connection and try again.' })
+    } finally {
+      setSaving(null)
+    }
   }
 
-  const state = m.closed ? 'closed' : m.ordersPaused ? 'paused' : 'open'
+  function saveMaintenance(e: React.FormEvent) {
+    e.preventDefault()
+    if (startAt && !(start.date && start.time)) { setErrors({ maintenance: 'Give the start a date and a time, or choose Now.' }); return }
+    if (endAt && !(end.date && end.time)) { setErrors({ maintenance: 'Give the end a date and a time, or choose When I switch it off.' }); return }
+    post('maintenance', {
+      ...stored,
+      closed: m.closed, ordersPaused: m.ordersPaused, title: m.title, message: m.message, backBy: m.backBy,
+      startsAt: startAt ? `${start.date}T${start.time}` : '',
+      endsAt: endAt ? `${end.date}T${end.time}` : '',
+    })
+  }
+
+  function saveHoliday(e: React.FormEvent) {
+    e.preventDefault()
+    post('holiday', { ...stored, holiday: h })
+  }
+
+  // What the draft holiday will say, read at the moments customers will read it.
+  const draftReady = !!h.title.trim() && !!nepalInstant(h.startsOn) && !!nepalInstant(h.endsOn) && h.endsOn >= h.startsOn
+  const draft: Maintenance = { ...MAINTENANCE_DEFAULTS, holiday: { ...h, title: h.title.trim(), message: h.message.trim() } }
+  const during = draftReady ? nepalInstant(h.startsOn)! : null
+  const duringMode = during ? effectiveSiteMode(draft, during) : null
+  const before = draftReady && h.noticeDays > 0 ? nepalInstant(addDays(h.startsOn, -1))! : null
+  const beforeMode = before ? effectiveSiteMode(draft, before) : null
+
+  const now = new Date()
+  const lines = siteModeSummary(stored, now)
+  const anythingSet = stored.closed || stored.ordersPaused || !!stored.startsAt || !!stored.endsAt || !!stored.holiday
+  const switchOn = m.closed || m.ordersPaused
+  const pending = m.closed ? 'closed' : m.ordersPaused ? 'paused' : 'open'
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <InfoBanner icon={Wrench} color={state === 'open' ? 'bg-green-50 border border-green-100 text-green-700' : 'bg-amber-50 border border-amber-200 text-amber-800'}>
-        {state === 'open' && 'The store is open and taking orders.'}
-        {state === 'paused' && 'Ordering will be paused: customers can browse, but checkout is blocked.'}
-        {state === 'closed' && 'The store will be closed: customers see only the maintenance screen. Signed-in staff still see the site, and this admin panel keeps working.'}
-        {' '}Changes apply when you save, and can take up to a minute to reach every visitor.
-      </InfoBanner>
+    <div className="space-y-6">
+      {/* ── 1. Maintenance ─────────────────────────────────────────── */}
+      <form onSubmit={saveMaintenance} className="space-y-6" aria-label="Maintenance">
+        <InfoBanner icon={Wrench} color={pending === 'open' ? 'bg-green-50 border border-green-100 text-green-700' : 'bg-amber-50 border border-amber-200 text-amber-800'}>
+          {pending === 'open' && 'The store is open and taking orders.'}
+          {pending === 'paused' && 'Ordering will be paused: customers can browse, but checkout is blocked.'}
+          {pending === 'closed' && 'The store will be closed: customers see only the maintenance screen. Signed-in staff still see the site, and this admin panel keeps working.'}
+          {' '}Changes apply when you save, and can take up to a minute to reach every visitor.
+        </InfoBanner>
 
-      <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold text-slate-700">Close the store</p>
-            <p className="text-[11px] text-slate-400">Every storefront page shows the maintenance screen. No browsing, no ordering.</p>
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
+          <SectionTitle>Maintenance</SectionTitle>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-700">Close the store</p>
+              <p className={smallText}>Every storefront page shows the maintenance screen. No browsing, no ordering.</p>
+            </div>
+            <ToggleSwitch checked={m.closed} onChange={v => setM(x => ({ ...x, closed: v }))} label="Close the store" />
           </div>
-          <ToggleSwitch checked={m.closed} onChange={v => setM(x => ({ ...x, closed: v }))} label="Close the store" />
-        </div>
-        <div className="flex items-center justify-between gap-4 pt-5 border-t border-slate-100">
-          <div>
-            <p className="text-sm font-semibold text-slate-700">Pause ordering only</p>
-            <p className="text-[11px] text-slate-400">The store stays browsable. Checkout shows your message, and carts are kept.</p>
+          <div className="flex items-center justify-between gap-4 pt-5 border-t border-slate-100">
+            <div>
+              <p className="text-sm font-semibold text-slate-700">Pause ordering only</p>
+              <p className={smallText}>The store stays browsable. Checkout shows your message, and carts are kept.</p>
+            </div>
+            <ToggleSwitch checked={m.ordersPaused || m.closed} onChange={v => setM(x => ({ ...x, ordersPaused: v }))} label="Pause ordering only" />
           </div>
-          <ToggleSwitch checked={m.ordersPaused || m.closed} onChange={v => setM(x => ({ ...x, ordersPaused: v }))} label="Pause ordering only" />
-        </div>
-        {m.closed && <p className="text-[11px] text-slate-400 -mt-2">Ordering is always paused while the store is closed.</p>}
-      </div>
+          {m.closed && <p className={smallText + ' -mt-2'}>Ordering is always paused while the store is closed.</p>}
 
-      <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
-        <div>
-          <Label>Title <span className="normal-case font-normal text-slate-400">(maintenance screen)</span></Label>
-          <input value={m.title} onChange={e => setM(x => ({ ...x, title: e.target.value }))}
-            placeholder={MAINTENANCE_FALLBACK_TITLE} className={inputCls} maxLength={80} />
+          <div className="grid gap-5 sm:grid-cols-2 pt-5 border-t border-slate-100">
+            <fieldset>
+              <legend className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Starts</legend>
+              <ChoiceRow name="mode-starts" value={startAt ? 'at' : 'now'} onChange={v => setStartAt(v === 'at')}
+                options={[{ value: 'now', label: 'Now' }, { value: 'at', label: 'At a time' }]} />
+              {startAt && (
+                <DateTimeFields label="Starts" date={start.date} time={start.time}
+                  onDate={v => setStart(s => ({ ...s, date: v }))} onTime={v => setStart(s => ({ ...s, time: v }))} />
+              )}
+            </fieldset>
+            <fieldset>
+              <legend className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Ends</legend>
+              <ChoiceRow name="mode-ends" value={endAt ? 'at' : 'off'} onChange={v => setEndAt(v === 'at')}
+                options={[{ value: 'off', label: 'When I switch it off' }, { value: 'at', label: 'At a time' }]} />
+              {endAt && (
+                <DateTimeFields label="Ends" date={end.date} time={end.time}
+                  onDate={v => setEnd(s => ({ ...s, date: v }))} onTime={v => setEnd(s => ({ ...s, time: v }))} />
+              )}
+            </fieldset>
+          </div>
+          <p className={smallText}>
+            Times are Nepal time. A start or end time is used only while one of the two switches above is on.
+            {!switchOn && (startAt || endAt) && ' Both switches are off now, so nothing will start.'}
+            {!endAt && ' The store does not reopen by itself: switch it back on here.'}
+          </p>
         </div>
-        <div>
-          <Label>Message</Label>
-          <textarea value={m.message} onChange={e => setM(x => ({ ...x, message: e.target.value }))} rows={3}
-            placeholder={m.closed ? MAINTENANCE_FALLBACK_MESSAGE : ORDERS_PAUSED_FALLBACK_MESSAGE} className={inputCls} maxLength={400} />
-          <Hint>Shown on the maintenance screen, and at checkout while ordering is paused. Leave empty for the default text.</Hint>
-        </div>
-        <div>
-          <Label>Back by <span className="normal-case font-normal text-slate-400">(optional)</span></Label>
-          <input type="datetime-local" value={m.backBy} onChange={e => setM(x => ({ ...x, backBy: e.target.value }))}
-            className={inputCls + ' sm:max-w-xs'} />
-          <Hint>Shown to customers as when to come back. The store does not reopen by itself: switch it back on here.</Hint>
-        </div>
-      </div>
 
-      <div className="flex justify-end">
-        <SaveBtn section="maintenance" saving={saving} saved={saved} />
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
+          <div>
+            <Label>Title <span className="normal-case font-normal text-slate-500">(maintenance screen)</span></Label>
+            <input value={m.title} onChange={e => setM(x => ({ ...x, title: e.target.value }))}
+              placeholder={MAINTENANCE_FALLBACK_TITLE} className={tallInput} maxLength={80} />
+          </div>
+          <div>
+            <Label>Message</Label>
+            <textarea value={m.message} onChange={e => setM(x => ({ ...x, message: e.target.value }))} rows={3}
+              placeholder={m.closed ? MAINTENANCE_FALLBACK_MESSAGE : ORDERS_PAUSED_FALLBACK_MESSAGE} className={inputCls} maxLength={400} />
+            <p className={smallText + ' mt-1'}>Shown on the maintenance screen, and at checkout while ordering is paused. Leave empty for the default text.</p>
+          </div>
+          <div>
+            <Label>Back by <span className="normal-case font-normal text-slate-500">(optional, Nepal time)</span></Label>
+            <input type="datetime-local" value={m.backBy} onChange={e => setM(x => ({ ...x, backBy: e.target.value }))}
+              className={tallInput + ' sm:max-w-xs'} />
+            <p className={smallText + ' mt-1'}>
+              {endAt
+                ? 'With an end time set, customers are shown the end time as when to come back.'
+                : 'Shown to customers as when to come back.'}
+            </p>
+          </div>
+        </div>
+
+        <SectionError text={errors.maintenance ?? null} />
+        <div className="flex justify-end">
+          <SaveBtn section="maintenance" saving={saving} saved={saved} />
+        </div>
+      </form>
+
+      {/* ── 2. Holiday ─────────────────────────────────────────────── */}
+      <form onSubmit={saveHoliday} className="space-y-6" aria-label="Holiday">
+        <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
+          <SectionTitle>Holiday</SectionTitle>
+          <p className={smallText + ' -mt-2'}>
+            A festival break, such as Dashain. The store stays open to browse, and a line under the header tells customers.
+            It starts at 00:00 on the first day and ends at midnight after the last day, Nepal time, with no one present.
+            One holiday at a time, up to {SITE_HOLIDAY_MAX_DAYS} days.
+          </p>
+          <div>
+            <Label>Title</Label>
+            <input value={h.title} onChange={e => setH(x => ({ ...x, title: e.target.value }))}
+              placeholder="Dashain" className={tallInput} maxLength={40} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label>First day</Label>
+              <input type="date" value={h.startsOn} onChange={e => setH(x => ({ ...x, startsOn: e.target.value }))} className={tallInput} />
+            </div>
+            <div>
+              <Label>Last day</Label>
+              <input type="date" value={h.endsOn} min={h.startsOn || undefined} onChange={e => setH(x => ({ ...x, endsOn: e.target.value }))} className={tallInput} />
+            </div>
+          </div>
+          <fieldset>
+            <legend className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Orders</legend>
+            <ChoiceRow name="holiday-orders" value={h.orders} onChange={v => setH(x => ({ ...x, orders: v === 'accepted' ? 'accepted' : 'paused' }))}
+              options={[{ value: 'paused', label: 'Pause orders' }, { value: 'accepted', label: 'Take orders and send them after the holiday' }]} />
+          </fieldset>
+          <div>
+            <Label>Message <span className="normal-case font-normal text-slate-500">(optional)</span></Label>
+            <textarea value={h.message} onChange={e => setH(x => ({ ...x, message: e.target.value }))} rows={2}
+              className={inputCls} maxLength={300} />
+            <p className={smallText + ' mt-1'}>Shown at checkout while the holiday pauses orders. Leave empty to show the line under the header there.</p>
+          </div>
+          <div>
+            <Label>Announce it</Label>
+            <div className="flex items-center gap-2.5">
+              <input type="number" inputMode="numeric" min={0} max={NOTICE_DAYS_MAX} step={1} value={h.noticeDays}
+                aria-label="Days before the holiday to announce it"
+                onChange={e => setH(x => ({ ...x, noticeDays: Math.min(NOTICE_DAYS_MAX, Math.max(0, Math.floor(Number(e.target.value) || 0))) }))}
+                className={sizedInput + ' w-20 text-center'} />
+              <span className="text-sm text-slate-700">days before</span>
+            </div>
+            <p className={smallText + ' mt-1'}>0 to {NOTICE_DAYS_MAX}. With 0 the line appears only when the holiday starts.</p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+            <p className="text-sm font-semibold text-slate-700">What customers will read</p>
+            {!duringMode && <p className={smallText}>Fill in the title and both days to see it.</p>}
+            {beforeMode?.strip && (
+              <div>
+                <p className={smallText}>Under the header, from {h.noticeDays} {h.noticeDays === 1 ? 'day' : 'days'} before</p>
+                <p className="mt-1 bg-amber-100 text-amber-900 text-xs font-semibold text-center px-4 py-2 rounded-lg">{beforeMode.strip}</p>
+              </div>
+            )}
+            {duringMode?.strip && (
+              <div>
+                <p className={smallText}>Under the header, during the holiday</p>
+                <p className="mt-1 bg-amber-100 text-amber-900 text-xs font-semibold text-center px-4 py-2 rounded-lg">{duringMode.strip}</p>
+              </div>
+            )}
+            {duringMode && during && (
+              <div>
+                <p className={smallText}>At checkout</p>
+                {duringMode.ordersBlocked ? (
+                  <p className="mt-1 text-sm text-slate-700">
+                    {(() => { const b = checkoutBlock(draft, duringMode, during); return `${b.title}. ${b.message} ${b.note}` })()}
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-1 text-sm text-slate-700">{duringMode.strip}</p>
+                    <p className={smallText + ' mt-1'}>Shown above the button that places the order. Same-day Express is not offered during the holiday.</p>
+                  </>
+                )}
+              </div>
+            )}
+            {duringMode && h.orders === 'accepted' && saturdayAfter(draft) && (
+              <p className="flex items-start gap-2 text-sm text-amber-800"><AlertTriangle size={15} className="shrink-0 mt-0.5" aria-hidden="true" /> <span>{HOLIDAY_SATURDAY_WARNING}</span></p>
+            )}
+          </div>
+        </div>
+
+        <SectionError text={errors.holiday ?? null} />
+        <div className="flex flex-wrap justify-end gap-3">
+          {stored.holiday && (
+            <button type="button" disabled={saving !== null} onClick={() => post('holiday', { ...stored, holiday: null })}
+              className="flex items-center gap-2 min-h-11 px-5 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-sm rounded-xl transition-colors cursor-pointer">
+              <Trash2 size={14} aria-hidden="true" /> Remove holiday
+            </button>
+          )}
+          <SaveBtn section="holiday" saving={saving} saved={saved} />
+        </div>
+      </form>
+
+      {/* ── 3. What customers see now ──────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-4">
+        <SectionTitle>What customers see now</SectionTitle>
+        <ul className="space-y-2 -mt-1">
+          {lines.map((line, i) => (
+            <li key={line} className="flex items-start gap-2.5 text-sm text-slate-700">
+              <span aria-hidden="true" className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${i > 0 ? 'bg-slate-300' : effectiveSiteMode(stored, now).kind === 'open' ? 'bg-green-500' : 'bg-amber-500'}`} />
+              <span className={i === 0 ? 'font-semibold text-slate-900' : ''}>{i > 0 && <span className="text-slate-500">Scheduled: </span>}{line}</span>
+            </li>
+          ))}
+        </ul>
+        <p className={smallText}>This is what is saved, not what you are typing above.</p>
+        {anythingSet && (
+          <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <p className={smallText + ' max-w-md'}>Switch off opens the store now and removes the start and end time and the holiday, so nothing closes it again later. Your title and message are kept.</p>
+            <button type="button" disabled={saving !== null} onClick={() => post('off', clearMaintenance(stored))}
+              className="flex items-center gap-2 min-h-11 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer">
+              {saving === 'off' ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Switching off…</> : saved === 'off' ? <><CheckCircle2 size={14} aria-hidden="true" /> Switched off</> : 'Switch off'}
+            </button>
+          </div>
+        )}
+        <SectionError text={errors.off ?? null} />
       </div>
-    </form>
+    </div>
   )
 }
 
@@ -2478,8 +2757,6 @@ export default function SettingsPage() {
     }).catch(() => {}).finally(() => setLoading(false))
   }, [])
 
-  const router = useRouter()
-
   async function save(section: string, data: Record<string, string>) {
     setSaving(section); setSaved(null); setSaveError(null)
     try {
@@ -2489,8 +2766,6 @@ export default function SettingsPage() {
       const json = await res.json()
       if (!res.ok || json.error) { setSaveError(json.error ?? `HTTP ${res.status}`); setSaving(null); return }
       setSaved(section); setTimeout(() => setSaved(null), 3000)
-      // The reminder strip above every admin page is rendered on the server; redraw it now.
-      if (section === 'maintenance') router.refresh()
     } catch (e) { setSaveError(e instanceof Error ? e.message : 'Network error') }
     setSaving(null)
   }
@@ -3038,7 +3313,7 @@ export default function SettingsPage() {
           )}
 
           {tab === 'maintenance' && (
-            <MaintenanceSection saving={saving} saved={saved} onSave={save} />
+            <MaintenanceSection />
           )}
 
           {tab === 'daraz' && (

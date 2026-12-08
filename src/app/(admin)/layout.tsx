@@ -22,7 +22,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {showMode && (
           <p role="status" className="bg-amber-500 text-white text-xs font-bold px-4 py-2 text-center">
             {modeLines.join('. ')}.{' '}
-            <Link href="/admin/settings" className="underline underline-offset-2">Change in Settings, Maintenance</Link>
+            <Link href="/admin/settings" className="underline underline-offset-2">Change in Settings, Store status</Link>
           </p>
         )}
         {children}
