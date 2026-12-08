@@ -54,7 +54,7 @@ test('StorefrontFrame decides the strip and the gate from the effective mode', (
   assert.match(text, /const mode = effectiveSiteMode\(settings\.maintenance, new Date\(\)\)/)
   assert.match(text, /<SiteModeStrip mode=\{mode\} \/>/)
   assert.match(text, /const closed = mode\.kind === 'closed'/)
-  assert.match(text, /if \(!closed\) return storefront/)
+  assert.match(text, /if \(!closed\) return clock \? <>\{clock\}\{storefront\}<\/> : storefront/)
   assert.match(text, /backByLabel=\{mode\.backByLabel\}/)
 })
 

@@ -1,4 +1,5 @@
-import { NextRequest } from 'next/server'
+import { NextRequest, after } from 'next/server'
+import { settleModeBoundaries } from '@/lib/modes-settle'
 import { prisma } from '@/lib/prisma'
 import { getBundleComponents, bundleAvailability } from '@/lib/bundle'
 import { getCurrentUser } from '@/lib/auth'
@@ -14,6 +15,8 @@ import { getShopScope, shopNameFor } from '@/lib/catalog/scope'
 // product that may be ordered is active. Any other caller, the mobile apps included, gets
 // piece 3's answer whatever the switches say: a seller's product is not active, 'not-open'.
 export async function POST(req: NextRequest) {
+  // Cached pages catch up at a mode's start or end; after the response, never in its way.
+  after(() => settleModeBoundaries(new Date()))
   try {
     const body = await req.json() as { ids?: unknown; split?: unknown }
     const marked = body.split === 1

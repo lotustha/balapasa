@@ -20,6 +20,7 @@ import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import MaintenanceGate from '@/components/layout/MaintenanceGate'
 import SiteModeStrip from '@/components/layout/SiteModeStrip'
 import { StaffStrip } from '@/components/layout/StaffBypass'
+import ModeClock from '@/components/layout/ModeClock'
 import { effectiveSiteMode } from '@/lib/site-mode'
 // Every category with products a shopper can list, most products first, and whether the
 // marketplace is on. Classic's footer takes the first four; the Marketplace chrome takes them all.
@@ -54,6 +55,8 @@ export default async function StorefrontFrame({ children }: { children: React.Re
   // browser (StaffBypass, inside MaintenanceGate).
   const mode = effectiveSiteMode(settings.maintenance, new Date())
   const closed = mode.kind === 'closed'
+  // Only while a start or an end lies ahead: with nothing scheduled the page carries no clock at all.
+  const clock = mode.nextChangeAt ? <ModeClock nextChangeAt={mode.nextChangeAt.toISOString()} /> : null
 
   const storefront = (
     <ThemeProvider theme={active.theme} serverPreview={active.preview}>
@@ -113,7 +116,7 @@ export default async function StorefrontFrame({ children }: { children: React.Re
     </ThemeProvider>
   )
 
-  if (!closed) return storefront
+  if (!closed) return clock ? <>{clock}{storefront}</> : storefront
   const gate = (
     <MaintenanceGate
       title={mode.title}
@@ -128,6 +131,7 @@ export default async function StorefrontFrame({ children }: { children: React.Re
   // The closed page is drawn outside the storefront, so in the Marketplace layout it gets its own
   // ThemeProvider for the layout's colours (data-shell and the --mk-* tokens). On /login, where the
   // gate lets everyone through, the storefront inside has its own as well; both carry the same theme.
-  if (!market) return gate
-  return <ThemeProvider theme={active.theme} serverPreview={active.preview}>{gate}</ThemeProvider>
+  const page = clock ? <>{clock}{gate}</> : gate
+  if (!market) return page
+  return <ThemeProvider theme={active.theme} serverPreview={active.preview}>{page}</ThemeProvider>
 }

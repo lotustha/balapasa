@@ -1,4 +1,6 @@
+import { after } from 'next/server'
 import { getCurrentUser } from '@/lib/auth'
+import { settleModeBoundaries } from '@/lib/modes-settle'
 import { prisma } from '@/lib/prisma'
 import { getShopScope } from '@/lib/catalog/scope'
 import { shopTaking } from '@/lib/catalog/shop-state'
@@ -14,6 +16,8 @@ export const dynamic = 'force-dynamic'
 const NOT_FOUND = () => Response.json({ error: 'Shop not found' }, { status: 404 })
 
 export async function GET(_req: Request, ctx: { params: Promise<{ slug: string }> }) {
+  // Cached pages catch up at a mode's start or end; after the response, never in its way.
+  after(() => settleModeBoundaries(new Date()))
   const { slug } = await ctx.params
   try {
     const scope = await getShopScope()

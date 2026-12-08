@@ -1,4 +1,6 @@
+import { after } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { settleModeBoundaries } from '@/lib/modes-settle'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import { parseMaintenance, parseBanner, MAINTENANCE_FALLBACK_TITLE } from '@/lib/site-settings-shared'
 import { legacyMaintenance, storeConfigMode } from '@/lib/site-mode'
@@ -26,6 +28,8 @@ const PUBLIC_KEYS = [
 ]
 
 export async function GET() {
+  // Cached pages catch up at a mode's start or end; after the response, never in its way.
+  after(() => settleModeBoundaries(new Date()))
   try {
     const [settings, enabledPaymentMethods] = await Promise.all([
       prisma.appSetting.findMany({ where: { key: { in: PUBLIC_KEYS } } }),

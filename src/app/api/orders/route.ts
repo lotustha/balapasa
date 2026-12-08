@@ -1,4 +1,5 @@
-import { NextRequest } from 'next/server'
+import { NextRequest, after } from 'next/server'
+import { settleModeBoundaries } from '@/lib/modes-settle'
 import { prisma } from '@/lib/prisma'
 import { esewaFormData, getEsewaPaymentUrl, khaltiInitiate } from '@/lib/payment'
 import { getCurrentUser } from '@/lib/auth'
@@ -52,6 +53,8 @@ class StoreCreditRaceError extends Error {
 }
 
 export async function POST(req: NextRequest) {
+  // Cached pages catch up at a mode's start or end; after the response, never in its way.
+  after(() => settleModeBoundaries(new Date()))
   // No new orders while the store is closed, ordering is paused or a holiday pauses orders: what is
   // in effect this second (effectiveSiteMode), not the raw switches. Staff may still place one, so
   // they can test the checkout before reopening.
