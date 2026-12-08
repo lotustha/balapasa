@@ -2,9 +2,9 @@ import type { Metadata } from 'next'
 import HomeHero from '@/components/home/HomeHero'
 import HomeSections from '@/components/home/HomeSections'
 
-// ISR: re-generate the home shell every 5 minutes. Hero trending data is
-// fetched client-side so storefront edits show up quickly while keeping
-// TTFB low and DB load down.
+// ISR: re-generate the home shell every 5 minutes. The banner hero's products are read here,
+// on the server, so they are in the first paint; the editorial hero still fetches its two
+// pictures client-side.
 export const revalidate = 300
 import CategorySection from '@/components/home/CategorySection'
 import NewlyAddedProducts, { readNewProducts } from '@/components/home/NewlyAddedProducts'
@@ -25,6 +25,7 @@ import { prisma } from '@/lib/prisma'
 import { toCard, type CardRow } from '@/lib/catalog/public-product'
 import { getShopCategories } from '@/lib/catalog/chrome-categories'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
+import { readHeroPicks } from '@/lib/catalog/hero-picks'
 import { categoryRows, dealOfDay, flashDeals, topCategories, trendingRows } from '@/lib/catalog/home-market'
 import { categoryPicture, claimedShare, factsFor, trendingRow } from '@/lib/catalog/home-market-rules'
 import type { HomeLink, MarketHomeData } from '@/components/home/market/types'
@@ -155,6 +156,9 @@ export default async function HomePage() {
   // home's reads run only in that layout; the Classic page reads what it always read.
   const { theme } = await getActiveTheme()
   const market = theme.shell === 'marketplace' ? await marketHomeData(settings) : null
+  // The products under the banner hero's headline. Read for the Classic page whichever hero the
+  // theme names, so the admin's live preview can switch to the banner and still show them.
+  const heroPicks = market ? [] : await readHeroPicks().catch(() => [])
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdText({
@@ -177,7 +181,7 @@ export default async function HomePage() {
           structured data above is the same in both layouts; each layout renders only its own
           sections. */}
       {market ? <HomeSections market={market} /> : <HomeSections sections={{
-        hero:        <HomeHero hero={settings.hero} />,
+        hero:        <HomeHero hero={settings.hero} picks={heroPicks} />,
         dealOfDay:   <HeroDealOfTheDay />,
         categories:  <CategorySection />,
         newArrivals: <NewlyAddedProducts />,
