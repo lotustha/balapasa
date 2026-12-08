@@ -131,6 +131,16 @@ export const REQUIRED_SCHEMA = [
   { table: 'products', column: 'video_source' },
   { table: 'products', column: 'video_attempts' },
   { table: 'products', column: 'video_attempt_at' },
+  // A shop's own modes (shop-site-modes plan, Task 8): the storefront's scope reads the five facts for every
+  // shop on every request, so a push that did not happen must stop the deploy before the build.
+  { table: 'shops', column: 'holiday_start' },
+  { table: 'shops', column: 'holiday_end' },
+  { table: 'shops', column: 'maintenance_since' },
+  { table: 'shops', column: 'maintenance_until' },
+  { table: 'shops', column: 'maintenance_by' },
+  { table: 'shops', column: 'maintenance_note' },
+  { table: 'shop_holidays' },
+  { table: 'shop_maintenances' },
 ]
 
 /**

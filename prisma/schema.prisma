@@ -1314,6 +1314,14 @@ model Shop {
   scoredAt            DateTime? @map("scored_at")
   tierChangedAt       DateTime? @map("tier_changed_at")
   darazStockWriteback Boolean   @default(false) @map("daraz_stock_writeback")
+  // ── The shop's own modes. Written by the vendor's Store status routes and the admin's modes route only. ──
+  // A holiday is two Nepal days (YYYY-MM-DD, last day included). All null = no mode, the shop as it was.
+  holidayStart        String?   @map("holiday_start") @db.VarChar(10)
+  holidayEnd          String?   @map("holiday_end") @db.VarChar(10)
+  maintenanceSince    DateTime? @map("maintenance_since")
+  maintenanceUntil    DateTime? @map("maintenance_until") // a vendor's maintenance only; an admin hold has no end
+  maintenanceBy       String?   @map("maintenance_by") // VENDOR | ADMIN
+  maintenanceNote     String?   @map("maintenance_note") @db.Text
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 
@@ -1325,10 +1333,46 @@ model Shop {
   follows    ShopFollow[]
   dayOrders  ShopDayOrder[]
   bans       ShopBan[]
+  holidays     ShopHoliday[]
+  maintenances ShopMaintenance[]
 
   @@index([vendorId])
   @@index([listed, status])
   @@map("shops")
+}
+
+// One row per holiday a shop scheduled. endDay is the last day actually held once it is ended early;
+// cancelledAt marks one removed before its first day began (it counts for nothing).
+model ShopHoliday {
+  id          String    @id @default(cuid())
+  shopId      String    @map("shop_id")
+  startDay    String    @map("start_day") @db.VarChar(10)
+  endDay      String    @map("end_day") @db.VarChar(10)
+  cancelledAt DateTime? @map("cancelled_at")
+  setBy       String    @map("set_by") // VENDOR | ADMIN
+  profileId   String?   @map("profile_id")
+  endedBy     String?   @map("ended_by") // VENDOR | ADMIN
+  createdAt   DateTime  @default(now()) @map("created_at")
+  shop        Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, startDay])
+  @@map("shop_holidays")
+}
+
+// One row per run of maintenance: a vendor's (with the time it runs out, `until`) or an admin hold.
+model ShopMaintenance {
+  id        String    @id @default(cuid())
+  shopId    String    @map("shop_id")
+  startedAt DateTime  @map("started_at")
+  until     DateTime? // when a vendor's run ends by itself; null for an admin hold
+  endedAt   DateTime? @map("ended_at")
+  setBy     String    @map("set_by") // VENDOR | ADMIN
+  profileId String?   @map("profile_id")
+  endedBy   String?   @map("ended_by") // VENDOR | ADMIN | EXPIRED
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, startedAt])
+  @@map("shop_maintenances")
 }
 
 // A customer follows a shop. No relation to Profile, like WishlistItem.

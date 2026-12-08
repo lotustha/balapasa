@@ -163,3 +163,54 @@ test('no public file filters products by is_active without the scope beside it',
     }
   }
 })
+
+// ── Shop modes: the columns are read, and the live answers carry them ────────
+
+test('both raw shop SELECTs read the five mode columns', () => {
+  for (const file of ['src/lib/catalog/scope.ts', 'src/lib/catalog/admin.ts']) {
+    const text = readFileSync(root + file, 'utf8')
+    assert.match(text, /s\.holiday_start, s\.holiday_end, s\.maintenance_since, s\.maintenance_until, s\.maintenance_by,/, file)
+    for (const fact of ['holidayStart: r.holiday_start', 'holidayEnd: r.holiday_end', 'maintenanceSince: r.maintenance_since', 'maintenanceUntil: r.maintenance_until', 'maintenanceBy: r.maintenance_by']) {
+      assert.ok(text.includes(fact), `${file}: ${fact}`)
+    }
+  }
+})
+
+test('the order cutoff is read only for a selling shop with a holiday ahead, while checkout is live', () => {
+  const text = readFileSync(root + 'src/lib/catalog/scope.ts', 'utf8').replace(/\r\n/g, '\n')
+  assert.match(text, /const ahead = checkout\n\s*\? rows\.filter\(r => r\.holiday_start !== null && r\.holiday_start > day && sellingFacts\.get\(r\.id\)\?\.selling === true\)\n\s*: \[\]/)
+  assert.match(text, /const cutoffs = ahead\.length > 0 \? await holidayCutoffs\(/)
+  assert.equal(text.split('holidayCutoffs(').length - 1, 1)
+  assert.match(text, /holidayCutoff: cutoffOf\.get\(r\.id\) \?\? null,/)
+})
+
+test('the state route answers until and held', () => {
+  const text = readFileSync(root + 'src/app/api/shops/[slug]/state/route.ts', 'utf8')
+  assert.match(text, /\.\.\.\(taking\.until !== undefined \? \{ until: taking\.until, held: taking\.held === true \} : \{\}\),/)
+  assert.match(text, /\.\.\.\(taking\.beforeHoliday \? \{ beforeHoliday: true \} : \{\}\),/)
+  // Still uncached, and still one answer shape for every other shop.
+  assert.match(text, /takingOrders: taking\.takingOrders, reason: taking\.reason,/)
+  assert.match(text, /'Cache-Control': 'private, no-store'/)
+})
+
+test('cart-flags resolves a product with no shop to the house shop and passes the closed reason, until and held', () => {
+  const text = readFileSync(root + 'src/app/api/products/cart-flags/route.ts', 'utf8')
+  assert.match(text, /const sid = r\.shopId \?\? scope\.houseShopId/)
+  assert.match(text, /const detail = sid \? \{ reason: scope\.closed\[sid\], until: scope\.closedUntil\?\.\[sid\], held: scope\.held\?\.\[sid\] === true \} : undefined/)
+  assert.match(text, /cartFlagBlock\(block, names\.get\(r\.shopId\), detail\)/)
+})
+
+test('the followed shops answer says why a shop is closed and until when', () => {
+  const text = readFileSync(root + 'src/app/api/follows/route.ts', 'utf8').replace(/\r\n/g, '\n')
+  assert.match(text, /reason: taking\?\.reason \?\? null,\n\s*until: taking\?\.until \?\? null,/)
+  assert.match(text, /takingOrders: taking\?\.takingOrders === true,/)
+})
+
+test('the settle query binds its times and never uses now()', () => {
+  const text = readFileSync(root + 'src/lib/modes-settle.ts', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  assert.match(text, /const since = new Date\(now\.getTime\(\) - 73 \* 3600e3\)/)
+  assert.match(text, /const yesterday = addDays\(nepalDayOf\(now\), -1\)/)
+  assert.match(text, /WHERE holiday_end >= \$\{yesterday\} OR maintenance_until > \$\{since\}/)
+  assert.doesNotMatch(text, /now\(\)|CURRENT_TIMESTAMP|current_date/i)
+  assert.match(text, /times\.push\(\.\.\.shopBoundaries\(\{/)
+})

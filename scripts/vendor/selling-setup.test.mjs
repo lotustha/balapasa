@@ -110,8 +110,25 @@ test('the required schema names the product video columns, and nothing else was 
   const lineOf = column => schema.split(/\r?\n/).find(l => l.includes(`@map("${column}")`)) ?? ''
   assert.match(lineOf('video_attempts'), /^ {2}videoAttempts +Int\? +@map\(/)
   assert.match(lineOf('video_attempt_at'), /^ {2}videoAttemptAt +DateTime\? +@map\(/)
-  // 42 before, 5 for the seller price rule, 6 for the video.
-  assert.equal(REQUIRED_SCHEMA.length, 53)
+  // 42 before, 5 for the seller price rule, 6 for the video, and 8 for the shop modes: the six shops
+  // columns (holiday_start, holiday_end, maintenance_since, maintenance_until, maintenance_by,
+  // maintenance_note) and the tables shop_holidays and shop_maintenances.
+  assert.equal(REQUIRED_SCHEMA.length, 61)
+})
+
+test('the required schema names the shop mode columns and tables, every column nullable with no default', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  const columns = ['holiday_start', 'holiday_end', 'maintenance_since', 'maintenance_until', 'maintenance_by', 'maintenance_note']
+  for (const name of [...columns.map(c => `shops.${c}`), 'shop_holidays', 'shop_maintenances']) assert.ok(names.includes(name), name)
+  // An additive push: adding them rewrites no row of shops.
+  const text = fs.readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8')
+  for (const column of columns) {
+    const line = text.split(/\r?\n/).find(l => l.includes(`@map("${column}")`)) ?? ''
+    assert.match(line, /^ {2}(holiday|maintenance)[A-Z][a-z]+ +(String|DateTime)\? +@map\(/, column)
+    assert.doesNotMatch(line, /@default/, column)
+  }
+  assert.match(text, /@@map\("shop_holidays"\)/)
+  assert.match(text, /@@map\("shop_maintenances"\)/)
 })
 
 test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {

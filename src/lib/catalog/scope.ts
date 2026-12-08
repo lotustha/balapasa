@@ -10,6 +10,7 @@ import {
 } from '@/lib/catalog/shop-state'
 import { SELLING_KEYS, parseSellingSettings } from '@/lib/vendor-orders/selling-settings'
 import { TICK_KEY, TICK_FRESH_MINUTES, tickFresh } from '@/lib/vendor-orders/tick-rules'
+import { holidayCutoffs } from '@/lib/catalog/holiday-cutoff'
 
 // The per-request scope: which shops are visible, listable and orderable right now, and
 // the filter every public product query takes from it. The rules are in shop-state.ts;
@@ -29,6 +30,11 @@ interface ShopRow {
   vendor_status: ShopFacts['vendorStatus']
   is_platform: boolean
   banned: boolean
+  holiday_start: string | null
+  holiday_end: string | null
+  maintenance_since: Date | null
+  maintenance_until: Date | null
+  maintenance_by: 'VENDOR' | 'ADMIN' | null
 }
 
 interface SellingRow { shop_id: string; selling: boolean; credit_short: boolean; backlog_full: boolean }
@@ -46,6 +52,11 @@ interface SellingRow { shop_id: string; selling: boolean; credit_short: boolean;
  * both switches are on does one more query run: the selling facts of the sellers' shops. With
  * checkout off, or listings off (the preview's forced listings included), not one extra query
  * runs and no selling fact is set, so every answer is piece 3's.
+ *
+ * The shop's own modes (holiday, maintenance) come with the first query. Only when checkout is
+ * live and a selling shop has a holiday still ahead are the two deadline settings read, for the
+ * moment that shop stops taking new orders before it (holidayCutoffs). With no mode set nothing
+ * more is read and every answer is what it was.
  */
 export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: string[] } = {}): Promise<ShopScope> {
   const now = new Date()
@@ -58,6 +69,7 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
     prisma.$queryRaw<ShopRow[]>`
       SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
              s.catalog_synced_at, s.catalog_backfilled_at,
+             s.holiday_start, s.holiday_end, s.maintenance_since, s.maintenance_until, s.maintenance_by,
              v.status::text AS vendor_status, v.is_platform,
              (s.banned_at IS NOT NULL OR v.banned_at IS NOT NULL) AS banned
         FROM shops s
@@ -109,6 +121,14 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
     }
   }
 
+  // A selling shop with a holiday still ahead stops taking new orders before it, early enough
+  // that an order placed now would not be due inside the holiday.
+  const ahead = checkout
+    ? rows.filter(r => r.holiday_start !== null && r.holiday_start > day && sellingFacts.get(r.id)?.selling === true)
+    : []
+  const cutoffs = ahead.length > 0 ? await holidayCutoffs(ahead.map(r => r.holiday_start as string)) : null
+  const cutoffOf = new Map(ahead.map(r => [r.id, cutoffs?.get(r.holiday_start as string) ?? null]))
+
   const shops: ScopeShop[] = rows.map(r => ({
     id: r.id,
     slug: r.slug,
@@ -122,6 +142,12 @@ export async function loadShopScope(opts: { forceLive?: boolean; alsoVisible?: s
       ordersToday: today.get(r.id) ?? 0,
       catalogSyncedAt: r.catalog_synced_at,
       banned: r.banned,
+      holidayStart: r.holiday_start,
+      holidayEnd: r.holiday_end,
+      holidayCutoff: cutoffOf.get(r.id) ?? null,
+      maintenanceSince: r.maintenance_since,
+      maintenanceUntil: r.maintenance_until,
+      maintenanceBy: r.maintenance_by,
       ...sellingFacts.get(r.id),
     },
   }))

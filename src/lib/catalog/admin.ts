@@ -83,6 +83,11 @@ interface StampRow {
   vendor_status: ShopFacts['vendorStatus']
   is_platform: boolean
   banned: boolean
+  holiday_start: string | null
+  holiday_end: string | null
+  maintenance_since: Date | null
+  maintenance_until: Date | null
+  maintenance_by: 'VENDOR' | 'ADMIN' | null
 }
 
 /**
@@ -96,6 +101,7 @@ export async function stampPublicSince(now: Date = new Date()): Promise<number> 
     prisma.$queryRaw<StampRow[]>`
       SELECT s.id, s.slug, s.status::text AS status, s.listed, s.daily_order_limit,
              s.catalog_synced_at, s.catalog_backfilled_at, s.public_since,
+             s.holiday_start, s.holiday_end, s.maintenance_since, s.maintenance_until, s.maintenance_by,
              v.status::text AS vendor_status, v.is_platform,
              (s.banned_at IS NOT NULL OR v.banned_at IS NOT NULL) AS banned
         FROM shops s
@@ -124,6 +130,12 @@ export async function stampPublicSince(now: Date = new Date()): Promise<number> 
         ordersToday: 0,
         catalogSyncedAt: r.catalog_synced_at,
         banned: r.banned,
+        // A shop closed by a mode of its own is still public, like one at its limit.
+        holidayStart: r.holiday_start,
+        holidayEnd: r.holiday_end,
+        maintenanceSince: r.maintenance_since,
+        maintenanceUntil: r.maintenance_until,
+        maintenanceBy: r.maintenance_by,
       },
     })),
     live,

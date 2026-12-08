@@ -40,6 +40,8 @@ export async function POST(req: NextRequest) {
     const validity: Record<string, {
       active: boolean; stock: number; trackInventory: boolean; name: string
       reason?: 'not-open' | 'closed' | 'busy'; shopName?: string
+      // Only for a shop on holiday or in maintenance: which, and a holiday's first day back.
+      why?: 'holiday' | 'maintenance' | 'hold'; until?: string
       shop?: { id: string; name: string; slug: string } | null
     }> = {}
     for (const r of rows) {
@@ -67,7 +69,10 @@ export async function POST(req: NextRequest) {
       if (block === 'hidden') continue
       if (!names.has(r.shopId)) names.set(r.shopId, await shopNameFor(scope, r.shopId))
       // A busy seller's shop (only while checkout is live) gets its own reason; nothing else changes.
-      Object.assign(validity[r.id], cartFlagBlock(block, names.get(r.shopId), r.shopId ? scope.closed[r.shopId] : undefined))
+      // A product with no shop is the house shop's: its holiday or maintenance is said the same way.
+      const sid = r.shopId ?? scope.houseShopId
+      const detail = sid ? { reason: scope.closed[sid], until: scope.closedUntil?.[sid], held: scope.held?.[sid] === true } : undefined
+      Object.assign(validity[r.id], cartFlagBlock(block, names.get(r.shopId), detail))
     }
     // The marker: who sells each product, so the cart can group by seller. One read.
     if (marked) {

@@ -154,8 +154,10 @@ test('the boundaries are read again only after 30 seconds, or when forgotten', (
   // A clock that went backwards reads again.
   assert.equal(boundariesFresh(1_000_000, 999_999), false)
   const text = src('src/lib/modes-settle.ts')
-  // One database read in the file, behind the freshness check.
-  assert.equal(text.split('prisma.').length - 1, 1)
+  // Every database read in the file is in readBoundaries, behind the freshness check.
+  const reader = text.slice(text.indexOf('async function readBoundaries'), text.indexOf('export async function settleModeBoundaries'))
+  assert.equal(text.split('prisma.').length - 1, reader.split('prisma.').length - 1)
+  assert.ok(reader.indexOf('boundariesFresh(') < reader.indexOf('prisma.'))
   assert.match(text, /if \(cached && boundariesFresh\(cached\.at, now\.getTime\(\)\)\) return cached\.times\n\s*const row = await prisma\.appSetting\.findUnique/)
   assert.match(text, /const times = await readBoundaries\(now\)/)
   // Saving the store status forgets them at once.

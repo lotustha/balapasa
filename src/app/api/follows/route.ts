@@ -21,11 +21,17 @@ export async function GET() {
       prisma.shop.findMany({ where: { id: { in: ids } }, select: PUBLIC_SHOP_PAGE_SELECT }),
       followerCounts(ids),
     ])
-    const shops = inOrderOf(ids, rows).map(shop => ({
-      ...shop,
-      followers: followers[shop.id] ?? 0,
-      takingOrders: shopTaking(scope, shop.id)?.takingOrders === true,
-    }))
+    const shops = inOrderOf(ids, rows).map(shop => {
+      const taking = shopTaking(scope, shop.id)
+      return {
+        ...shop,
+        followers: followers[shop.id] ?? 0,
+        takingOrders: taking?.takingOrders === true,
+        // Why it is not, and a holiday's first day back (null otherwise), for the tag on the tile.
+        reason: taking?.reason ?? null,
+        until: taking?.until ?? null,
+      }
+    })
     // `marketplace` tells the page whether store pages exist to link to.
     return Response.json({ shops, marketplace: scope.marketplace }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch {

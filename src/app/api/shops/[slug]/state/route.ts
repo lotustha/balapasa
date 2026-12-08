@@ -33,7 +33,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ slug: string }
       sellsFor(scope, shop.id),
     ])
     return Response.json(
-      { takingOrders: taking.takingOrders, reason: taking.reason, followers, following, ...(sells ? { sells } : {}) },
+      {
+        takingOrders: taking.takingOrders, reason: taking.reason,
+        // Only a shop on holiday or in maintenance carries these; every other answer is what it was.
+        ...(taking.until !== undefined ? { until: taking.until, held: taking.held === true } : {}),
+        ...(taking.beforeHoliday ? { beforeHoliday: true } : {}),
+        followers, following, ...(sells ? { sells } : {}),
+      },
       { headers: { 'Cache-Control': 'private, no-store' } },
     )
   } catch {
