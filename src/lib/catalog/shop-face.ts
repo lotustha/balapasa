@@ -5,7 +5,7 @@
 // ── The closed notice ────────────────────────────────────────────────────────
 
 /** Why the buy buttons are not there. `preview` is the admin's preview, which never sells. */
-export type NotTakingReason = 'limit' | 'paused' | 'stale' | 'busy' | 'not-open' | 'preview'
+export type NotTakingReason = 'limit' | 'paused' | 'stale' | 'busy' | 'maintenance' | 'holiday' | 'not-open' | 'preview'
 
 export const NOT_TAKING_TITLE = 'Not taking orders right now'
 /** The tag on a saved product whose shop is closed (the wishlist). */
@@ -13,17 +13,70 @@ export const NOT_TAKING_TAG = 'Not taking orders right now'
 
 const shopLabel = (name: string | null | undefined) => (name && name.trim() ? name.trim() : 'This shop')
 
-/** The notice's second line. */
-export function notTakingLine(reason: NotTakingReason, shopName: string | null | undefined): string {
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+const DAY_MS = 86_400_000
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const yearOfNow = (now: Date) => new Date(now.getTime() + (5 * 60 + 45) * 60_000).toISOString().slice(0, 4)
+const yearSuffix = (day: string, now: Date) => (day.slice(0, 4) === yearOfNow(now) ? '' : ` ${day.slice(0, 4)}`)
+
+/** A copy of site-mode.ts's addDays; exported for the agreement test. */
+export function _addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** A copy of site-mode.ts's formatNepalDay ('Friday 16 October'); exported for the agreement test. */
+export function _formatNepalDay(day: string, now: Date): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}${yearSuffix(day, now)}`
+}
+
+/** A copy of site-mode.ts's formatNepalDate ('16 October', for tags); exported for the agreement test. */
+export function _formatNepalDate(day: string, now: Date): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  return `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}${yearSuffix(day, now)}`
+}
+
+const PLAIN_LINE = (shopName: string | null | undefined) => `${shopLabel(shopName)} is not taking orders right now.`
+
+/**
+ * The notice's second line. `until` is the first Nepal day back, and the sentence names the day
+ * before it, the holiday's last day. No line says when the shop takes orders again: on that day
+ * it may be at its limit, held, or the site itself may be paused.
+ */
+export function notTakingLine(
+  reason: NotTakingReason,
+  shopName: string | null | undefined,
+  extra?: { until?: string | null; held?: boolean; beforeHoliday?: boolean; now?: Date },
+): string {
   switch (reason) {
+    case 'holiday': {
+      const until = extra?.until
+      // A holiday whose date did not arrive (an old answer): the plain line, never a wrong date.
+      if (typeof until !== 'string' || !DAY_RE.test(until)) return PLAIN_LINE(shopName)
+      const last = _formatNepalDay(_addDays(until, -1), extra?.now ?? new Date())
+      return extra?.beforeHoliday
+        ? `${shopLabel(shopName)} is not taking new orders before its holiday. It is on holiday until ${last}.`
+        : `${shopLabel(shopName)} is on holiday until ${last}.`
+    }
+    // "A short while" only for a seller's own maintenance, which is capped. An admin hold has no end.
+    case 'maintenance': return extra?.held ? 'This shop is not taking orders right now.' : 'This shop is closed for a short while.'
     case 'limit':   return `${shopLabel(shopName)} has reached today's order limit. It opens again tomorrow.`
     case 'paused':  return 'This shop is taking a break.'
     case 'stale':   return "This shop's listings are being updated."
     // Never "out of credit" or "too many orders": the public is not told which.
-    case 'busy':    return `${shopLabel(shopName)} is not taking orders right now.`
+    case 'busy':    return PLAIN_LINE(shopName)
     case 'preview': return 'Ordering is switched off in preview.'
     default:        return 'Ordering from this shop has not opened yet.'
   }
+}
+
+/** The tag on a tile, a follow row, a saved product and a shop suggestion: 'On holiday until 16 October', else the plain tag. */
+export function modeTag(reason: string | null | undefined, until: string | null | undefined, now: Date): string {
+  if (reason === 'holiday' && typeof until === 'string' && DAY_RE.test(until)) {
+    return `On holiday until ${_formatNepalDate(_addDays(until, -1), now)}`
+  }
+  return NOT_TAKING_TAG
 }
 
 /** What GET /api/shops/<slug>/state says, as this page reads it. */
@@ -33,11 +86,17 @@ export interface ShopLive {
   followers: number
   /** null: signed out. */
   following: boolean | null
+  /** A holiday's first Nepal day back. Present only for a shop on holiday. */
+  until?: string
+  /** Closed by Bala Pasa (an admin hold). Present only when true. */
+  held?: true
+  /** Closed before its holiday has begun. Present only when true. */
+  beforeHoliday?: true
   /** Piece 4: only for a selling shop while checkout is live. Who answers for the items, and where it delivers. */
   sells?: { returnsLine: string; deliversLine: string }
 }
 
-const KNOWN_REASONS = ['limit', 'paused', 'stale', 'busy', 'not-open'] as const
+const KNOWN_REASONS = ['limit', 'paused', 'stale', 'busy', 'maintenance', 'holiday', 'not-open'] as const
 
 /** The state route's answer, or null for anything that is not one (an error body, a 404). */
 export function readShopLive(raw: unknown): ShopLive | null {
@@ -51,6 +110,10 @@ export function readShopLive(raw: unknown): ShopLive | null {
     reason: v.takingOrders ? null : (known ?? 'not-open'),
     followers: Number(v.followers) || 0,
     following: typeof v.following === 'boolean' ? v.following : null,
+    // Read strictly: a date only when it is one, a flag only when it is true, and only while closed.
+    ...(!v.takingOrders && typeof v.until === 'string' && DAY_RE.test(v.until) ? { until: v.until } : {}),
+    ...(!v.takingOrders && v.held === true ? { held: true as const } : {}),
+    ...(!v.takingOrders && v.beforeHoliday === true ? { beforeHoliday: true as const } : {}),
     ...readSells(v.sells),
   }
 }

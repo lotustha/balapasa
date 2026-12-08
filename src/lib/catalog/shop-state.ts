@@ -16,7 +16,7 @@ export const TIER_LABELS: Record<ShopTier, string> = {
 }
 
 export type ShopState = 'open' | 'closed' | 'hidden'
-export type ClosedReason = 'limit' | 'paused' | 'stale' | 'busy'
+export type ClosedReason = 'maintenance' | 'holiday' | 'limit' | 'paused' | 'stale' | 'busy'
 export type OrderBlock = 'hidden' | 'not-open' | 'closed'
 
 /** A vendor shop whose last good catalog copy is older than this is closed as `stale`. */
@@ -44,6 +44,13 @@ export interface ShopFacts {
   creditShort?: boolean
   /** The shop's unaccepted orders have reached its daily limit. */
   backlogFull?: boolean
+  // Shop modes (ShopModeFacts below). Missing is no mode.
+  holidayStart?: string | null
+  holidayEnd?: string | null
+  holidayCutoff?: Date | null
+  maintenanceSince?: Date | null
+  maintenanceUntil?: Date | null
+  maintenanceBy?: 'VENDOR' | 'ADMIN' | null
 }
 
 const NEPAL_OFFSET_MS = (5 * 60 + 45) * 60_000
@@ -52,6 +59,113 @@ const DAY_MS = 86_400_000
 /** The calendar day in Nepal (UTC+5:45) as 'YYYY-MM-DD'. A shop's daily limit resets at its midnight. */
 export function nepalDay(at: Date): string {
   return new Date(at.getTime() + NEPAL_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+// ── Shop modes: holiday and maintenance ───────────────────────────────────────
+// What is in effect for one shop at one moment. The save-time limits are in shop-modes.ts.
+
+/** A shop's upcoming holiday is announced on its store page from this many days before it starts. */
+export const HOLIDAY_ANNOUNCE_DAYS = 7
+
+export interface ShopModeFacts {
+  /** Nepal days, 'YYYY-MM-DD', both inclusive. Null or missing: no holiday set. */
+  holidayStart?: string | null
+  holidayEnd?: string | null
+  /** From here new website orders stop before the holiday (a selling shop, piece 4). Null: at the start. */
+  holidayCutoff?: Date | null
+  maintenanceSince?: Date | null
+  /** A vendor maintenance ends by itself here. Null for an admin hold. */
+  maintenanceUntil?: Date | null
+  maintenanceBy?: 'VENDOR' | 'ADMIN' | null
+}
+
+const MODE_DAY = /^\d{4}-\d{2}-\d{2}$/
+const MODE_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MODE_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** A copy of site-mode.ts's addDays; exported for the agreement test. */
+export function _addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** A copy of site-mode.ts's formatNepalDay ('Tuesday 6 October', the year added when it is not now's); exported for the agreement test. */
+export function _formatNepalDay(day: string, now: Date): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  const year = day.slice(0, 4)
+  return `${MODE_WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MODE_MONTHS[d.getUTCMonth()]}${year === nepalDay(now).slice(0, 4) ? '' : ` ${year}`}`
+}
+
+const modeDayStart = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - NEPAL_OFFSET_MS)
+const instant = (v: Date | null | undefined): number | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.getTime() : null)
+
+function holidayOf(f: ShopModeFacts): { start: string; end: string } | null {
+  const start = typeof f.holidayStart === 'string' && MODE_DAY.test(f.holidayStart) ? f.holidayStart : null
+  const end = typeof f.holidayEnd === 'string' && MODE_DAY.test(f.holidayEnd) ? f.holidayEnd : null
+  return start && end && end >= start ? { start, end } : null
+}
+
+/**
+ * The mode in effect, in this order: an admin hold (maintenance set by ADMIN, no end), then a
+ * holiday (from 00:00 on its first day to 24:00 on its last, Nepal time, or from its order
+ * cutoff when one is given), then a vendor maintenance (until its maintenanceUntil). `until` is
+ * the first Nepal day back, and only a holiday has one. `upcoming` is a holiday whose first day
+ * has not begun, whatever else is in effect.
+ */
+export function shopMode(f: ShopModeFacts, now: Date): {
+  mode: 'maintenance' | 'holiday' | null
+  until: string | null
+  adminHold: boolean
+  beforeHoliday: boolean
+  upcoming: { start: string; end: string } | null
+} {
+  const today = nepalDay(now)
+  const h = holidayOf(f)
+  const upcoming = h && today < h.start ? h : null
+  if (f.maintenanceBy === 'ADMIN' && instant(f.maintenanceSince) !== null) {
+    return { mode: 'maintenance', until: null, adminHold: true, beforeHoliday: false, upcoming }
+  }
+  if (h && h.start <= today && today <= h.end) {
+    return { mode: 'holiday', until: _addDays(h.end, 1), adminHold: false, beforeHoliday: false, upcoming: null }
+  }
+  const cutoff = instant(f.holidayCutoff)
+  if (upcoming && cutoff !== null && now.getTime() >= cutoff) {
+    return { mode: 'holiday', until: _addDays(upcoming.end, 1), adminHold: false, beforeHoliday: true, upcoming }
+  }
+  const ends = instant(f.maintenanceUntil)
+  if (f.maintenanceBy === 'VENDOR' && instant(f.maintenanceSince) !== null && ends !== null && now.getTime() < ends) {
+    return { mode: 'maintenance', until: null, adminHold: false, beforeHoliday: false, upcoming }
+  }
+  return { mode: null, until: null, adminHold: false, beforeHoliday: false, upcoming }
+}
+
+/**
+ * Every instant at which this shop's mode changes by the clock: the holiday's first midnight,
+ * the midnight after its last day, its order cutoff when one is set, and a vendor maintenance's
+ * end. An admin hold has none: it changes only when the admin writes.
+ */
+export function shopBoundaries(f: ShopModeFacts): Date[] {
+  const out: Date[] = []
+  const h = holidayOf(f)
+  if (h) {
+    out.push(modeDayStart(h.start), modeDayStart(_addDays(h.end, 1)))
+    const cutoff = instant(f.holidayCutoff)
+    if (cutoff !== null) out.push(new Date(cutoff))
+  }
+  const ends = instant(f.maintenanceUntil)
+  if (f.maintenanceBy === 'VENDOR' && ends !== null) out.push(new Date(ends))
+  return out.sort((a, b) => a.getTime() - b.getTime())
+}
+
+/**
+ * The store page's line for a holiday that starts within HOLIDAY_ANNOUNCE_DAYS, or null: before
+ * that, once it has begun, and when none is set.
+ */
+export function holidayAnnouncement(shopName: string | null | undefined, upcoming: { start: string; end: string } | null, now: Date): string | null {
+  if (!upcoming) return null
+  const today = nepalDay(now)
+  if (today >= upcoming.start || _addDays(today, HOLIDAY_ANNOUNCE_DAYS) < upcoming.start) return null
+  const name = shopName && shopName.trim() ? shopName.trim() : 'This shop'
+  return `${name} will be on holiday from ${_formatNepalDay(upcoming.start, now)} to ${_formatNepalDay(upcoming.end, now)}.`
 }
 
 /** A shop is over its limit when it has one and today's count is at or above it. */
@@ -91,6 +205,11 @@ export function whySelling(facts: ShopFacts): 'credit' | 'backlog' | null {
  * live: the platform's own shop is not closed by its limit before other sellers are
  * visible, and every other shop is hidden until then. `checkout` adds the selling cases
  * (the 36 hours, `busy`); without it every answer is piece 3's.
+ *
+ * A shop's own mode comes before the daily reasons, because it carries the truth about when the
+ * shop is back: an admin hold, then a holiday, then a vendor maintenance (shopMode). No shop mode
+ * reaches a platform shop while listings are not live: then the website is that shop, and the
+ * site's own modes are the tool.
  */
 export function shopState(shop: ShopFacts, live: boolean, now: Date, checkout?: boolean): { state: ShopState; reason: ClosedReason | null } {
   if (shop.banned) return { state: 'hidden', reason: null }
@@ -98,6 +217,8 @@ export function shopState(shop: ShopFacts, live: boolean, now: Date, checkout?: 
     return { state: 'hidden', reason: null }
   }
   if (shop.isPlatform && !live) return { state: 'open', reason: null }
+  const mode = shopMode(shop, now).mode
+  if (mode) return { state: 'closed', reason: mode }
   if (isOverLimit(shop.dailyOrderLimit, shop.ordersToday)) return { state: 'closed', reason: 'limit' }
   if (shop.status === 'PAUSED' && !shop.isPlatform) return { state: 'closed', reason: 'paused' }
   if (isStale(shop, now, checkout)) return { state: 'closed', reason: 'stale' }
@@ -344,6 +465,12 @@ export interface ShopScope {
   noShop: { visible: boolean; listable: boolean; orderable: boolean }
   closed: Record<string, ClosedReason>
   facts: Record<string, ShopFacts>
+  /** Shops closed for a holiday: the first Nepal day back (the day after its last day). Maintenance has no date. */
+  closedUntil?: Record<string, string>
+  /** Shops closed by an admin hold. */
+  held?: Record<string, true>
+  /** Shops closed before their holiday has begun (past its order cutoff). */
+  beforeHoliday?: Record<string, true>
 }
 
 /**
@@ -376,6 +503,9 @@ export function buildScope(
       noShop: { visible: true, listable: true, orderable: true },
       closed: {},
       facts,
+      closedUntil: {},
+      held: {},
+      beforeHoliday: {},
     }
   }
 
@@ -387,6 +517,9 @@ export function buildScope(
   const sellingShopIds: string[] = []
   const vendorOrderShopIds: string[] = []
   const closed: Record<string, ClosedReason> = {}
+  const closedUntil: Record<string, string> = {}
+  const held: Record<string, true> = {}
+  const beforeHoliday: Record<string, true> = {}
   let houseState: ShopState = 'hidden'
 
   for (const s of shops) {
@@ -398,6 +531,12 @@ export function buildScope(
     if (selling) sellingShopIds.push(s.id)
     if (state === 'closed') {
       if (reason) closed[s.id] = reason
+      if (reason === 'holiday' || reason === 'maintenance') {
+        const m = shopMode(s.facts, opts.now)
+        if (m.adminHold) held[s.id] = true
+        if (reason === 'holiday' && m.until) closedUntil[s.id] = m.until
+        if (m.beforeHoliday) beforeHoliday[s.id] = true
+      }
       continue
     }
     listShopIds.push(s.id)
@@ -426,6 +565,9 @@ export function buildScope(
     noShop: { visible: houseState !== 'hidden', listable: houseState === 'open', orderable: houseState === 'open' },
     closed,
     facts,
+    closedUntil,
+    held,
+    beforeHoliday,
   }
 }
 
@@ -458,9 +600,19 @@ export function blockFor(scope: ShopScope, shopId: string | null): OrderBlock | 
 export function shopTaking(
   scope: ShopScope,
   shopId: string,
-): { takingOrders: boolean; reason: ClosedReason | 'not-open' | null } | null {
+): { takingOrders: boolean; reason: ClosedReason | 'not-open' | null; until?: string | null; held?: boolean; beforeHoliday?: true } | null {
   if (!scope.pageShopIds.includes(shopId)) return null
   const closed = scope.closed[shopId]
+  if (closed === 'holiday' || closed === 'maintenance') {
+    // Only a shop in a mode of its own carries these: every other answer has the two keys it had.
+    return {
+      takingOrders: false,
+      reason: closed,
+      until: scope.closedUntil?.[shopId] ?? null,
+      held: scope.held?.[shopId] === true,
+      ...(scope.beforeHoliday?.[shopId] === true ? { beforeHoliday: true as const } : {}),
+    }
+  }
   if (closed) return { takingOrders: false, reason: closed }
   if (blockFor(scope, shopId) === null) return { takingOrders: true, reason: null }
   return { takingOrders: false, reason: 'not-open' }
@@ -516,22 +668,40 @@ export function orderRefusal(block: OrderBlock | null, shopName: string | null |
 export function cartFlagBlock(
   block: OrderBlock | null,
   shopName: string | null | undefined,
-  closedReason?: ClosedReason,
-): { reason: 'not-open' | 'closed' | 'busy'; shopName: string } | null {
+  detail?: ClosedReason | { reason?: ClosedReason; until?: string | null; held?: boolean },
+): { reason: 'not-open' | 'closed' | 'busy'; shopName: string; why?: 'holiday' | 'maintenance' | 'hold'; until?: string } | null {
   if (block !== 'closed' && block !== 'not-open') return null
+  const d = typeof detail === 'string' ? { reason: detail } : (detail ?? {})
   // A busy shop (only while checkout is live) has no "tomorrow": it gets its own reason.
-  const reason = block === 'closed' && closedReason === 'busy' ? 'busy' : block
-  return { reason, shopName: shopName && shopName.trim() ? shopName.trim() : '' }
+  const reason = block === 'closed' && d.reason === 'busy' ? 'busy' : block
+  const out: { reason: 'not-open' | 'closed' | 'busy'; shopName: string; why?: 'holiday' | 'maintenance' | 'hold'; until?: string } = {
+    reason, shopName: shopName && shopName.trim() ? shopName.trim() : '',
+  }
+  // A shop in a mode of its own keeps `closed` (an old client still knows it) and says why, so
+  // the cart never promises "tomorrow" for a shop away for two weeks.
+  if (block === 'closed' && d.reason === 'holiday') {
+    out.why = 'holiday'
+    if (typeof d.until === 'string' && MODE_DAY.test(d.until)) out.until = d.until
+  } else if (block === 'closed' && d.reason === 'maintenance') {
+    out.why = d.held === true ? 'hold' : 'maintenance'
+  }
+  return out
 }
 
 /**
  * What the web cart and checkout say for a cart-flags entry that carries a reason. Null
  * when it carries none: the two existing texts stay as they are.
  */
-export function cartNotice(v: { reason?: unknown; shopName?: unknown } | null | undefined): string | null {
+export function cartNotice(v: { reason?: unknown; shopName?: unknown; why?: unknown; until?: unknown } | null | undefined, now: Date = new Date()): string | null {
   if (!v) return null
   if (v.reason === 'closed') {
     const name = typeof v.shopName === 'string' ? v.shopName : null
+    if (v.why === 'holiday' && typeof v.until === 'string' && MODE_DAY.test(v.until)) {
+      return `${shopLabel(name)} is on holiday until ${_formatNepalDay(_addDays(v.until, -1), now)}. Remove its items to check out the rest, or keep them for when it is back.`
+    }
+    if (v.why === 'maintenance') return `${shopLabel(name)} is closed for a short while. Remove its items to check out the rest, or try again later.`
+    // An admin hold has no end to promise; so has a holiday whose date did not arrive.
+    if (v.why === 'hold' || v.why === 'holiday') return `${shopLabel(name)} is not taking orders right now. Remove its items to check out the rest.`
     return `${shopLabel(name)} is not taking orders today. Keep it in your cart for tomorrow, or remove it to check out the rest.`
   }
   if (v.reason === 'busy') {

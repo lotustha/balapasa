@@ -194,3 +194,63 @@ test("the product page has buy buttons for a selling shop and not for another se
   const off = buildScope([house(), sellingShop, other, busy], { live: true, now })
   for (const id of ['v1', 'v2', 'v3']) assert.equal(orderingFor(blockFor(off, id)), 'not-open', id)
 })
+
+// ── Shop modes in the cart ───────────────────────────────────────────────────
+
+const at2027 = new Date('2027-10-08T06:00:00Z')
+
+test("a holiday shop's cart sentence names the last day, not tomorrow", () => {
+  const flag = cartFlagBlock('closed', 'SEED Gadget House', { reason: 'holiday', until: '2027-10-17', held: false })
+  assert.deepEqual(flag, { reason: 'closed', shopName: 'SEED Gadget House', why: 'holiday', until: '2027-10-17' })
+  const text = cartNotice(flag, at2027)
+  // 16 October 2027 is a Saturday.
+  assert.equal(text, 'SEED Gadget House is on holiday until Saturday 16 October. Remove its items to check out the rest, or keep them for when it is back.')
+  assert.doesNotMatch(text, /tomorrow|takes orders again/)
+  // Read in another year, the year is said.
+  assert.match(cartNotice(flag, new Date('2026-12-30T06:00:00Z')), /until Saturday 16 October 2027\./)
+})
+
+test("a vendor maintenance shop's cart sentence says try again later", () => {
+  const flag = cartFlagBlock('closed', 'SEED Gadget House', { reason: 'maintenance', until: null, held: false })
+  assert.deepEqual(flag, { reason: 'closed', shopName: 'SEED Gadget House', why: 'maintenance' })
+  assert.equal(cartNotice(flag, at2027), 'SEED Gadget House is closed for a short while. Remove its items to check out the rest, or try again later.')
+})
+
+test('an admin hold\'s cart sentence is the plain one, never "a short while"', () => {
+  const flag = cartFlagBlock('closed', 'SEED Gadget House', { reason: 'maintenance', held: true })
+  assert.deepEqual(flag, { reason: 'closed', shopName: 'SEED Gadget House', why: 'hold' })
+  const text = cartNotice(flag, at2027)
+  assert.equal(text, 'SEED Gadget House is not taking orders right now. Remove its items to check out the rest.')
+  assert.doesNotMatch(text, /short while|tomorrow/)
+})
+
+test("a cart-flags answer without why keeps today's sentence", () => {
+  const today = 'SEED Gadget House is not taking orders today. Keep it in your cart for tomorrow, or remove it to check out the rest.'
+  assert.equal(cartNotice({ reason: 'closed', shopName: 'SEED Gadget House' }, at2027), today)
+  assert.equal(cartNotice({ reason: 'closed', shopName: 'SEED Gadget House', why: 'eclipse' }, at2027), today)
+  // The daily reasons give no why, whichever way the reason is passed.
+  for (const detail of ['limit', { reason: 'limit' }, { reason: 'paused', until: '2027-10-17' }, { reason: 'stale', held: true }, undefined]) {
+    assert.deepEqual(cartFlagBlock('closed', 'SEED Gadget House', detail), { reason: 'closed', shopName: 'SEED Gadget House' })
+  }
+  assert.deepEqual(cartFlagBlock('closed', 'SEED Gadget House', { reason: 'busy' }), { reason: 'busy', shopName: 'SEED Gadget House' })
+  assert.deepEqual(cartFlagBlock('not-open', 'SEED Gadget House', { reason: 'holiday', until: '2027-10-17' }), { reason: 'not-open', shopName: 'SEED Gadget House' })
+  assert.equal(cartFlagBlock('hidden', 'SEED Gadget House', { reason: 'holiday', until: '2027-10-17' }), null)
+})
+
+test('a holiday whose date did not arrive never says tomorrow', () => {
+  assert.equal(
+    cartNotice({ reason: 'closed', shopName: 'SEED Gadget House', why: 'holiday', until: 'soon' }, at2027),
+    'SEED Gadget House is not taking orders right now. Remove its items to check out the rest.',
+  )
+  assert.deepEqual(cartFlagBlock('closed', 'SEED Gadget House', { reason: 'holiday', until: 'soon' }), { reason: 'closed', shopName: 'SEED Gadget House', why: 'holiday' })
+})
+
+test('a product with no shop gives the holiday cart sentence when the house shop is on holiday', () => {
+  const scope = buildScope([house({ holidayStart: '2026-11-25', holidayEnd: '2026-12-05' }), seller()], { live: true, now })
+  assert.equal(blockFor(scope, null), 'closed')
+  // The caller resolves a product with no shop to the house shop before it reads the maps.
+  const sid = null ?? scope.houseShopId
+  const flag = cartFlagBlock(blockFor(scope, null), 'TrendWave', { reason: scope.closed[sid], until: scope.closedUntil?.[sid], held: scope.held?.[sid] === true })
+  assert.deepEqual(flag, { reason: 'closed', shopName: 'TrendWave', why: 'holiday', until: '2026-12-06' })
+  assert.equal(cartNotice(flag, now), 'TrendWave is on holiday until Saturday 5 December. Remove its items to check out the rest, or keep them for when it is back.')
+})

@@ -44,7 +44,7 @@ test('the state route answer is read strictly: anything odd is no answer', () =>
   assert.deepEqual(readShopLive({ takingOrders: false, reason: 'limit', followers: 0, following: null }),
     { takingOrders: false, reason: 'limit', followers: 0, following: null })
   // A reason this page does not know is shown as the plain not-open line, never as nothing.
-  assert.deepEqual(readShopLive({ takingOrders: false, reason: 'holiday', followers: '3' }),
+  assert.deepEqual(readShopLive({ takingOrders: false, reason: 'eclipse', followers: '3' }),
     { takingOrders: false, reason: 'not-open', followers: 3, following: null })
   assert.equal(readShopLive(null), null)
   assert.equal(readShopLive({ error: 'Shop not found' }), null)
@@ -232,4 +232,79 @@ test("a selling shop's state carries its returns and delivery sentences, as text
   assert.deepEqual(readShopLive({ takingOrders: true, reason: null, followers: 2, following: null, sells: { returnsLine: 3 } }),
     { takingOrders: true, reason: null, followers: 2, following: null })
   assert.equal('sells' in readShopLive({ takingOrders: true, reason: null, followers: 0, following: null }), false)
+})
+
+// ── Shop modes: holiday and maintenance ──────────────────────────────────────
+
+import { modeTag } from './shop-face.ts'
+
+const in2027 = new Date('2027-10-08T06:00:00Z')
+
+test('holiday and maintenance are known reasons with their own lines', () => {
+  assert.deepEqual(
+    readShopLive({ takingOrders: false, reason: 'holiday', until: '2027-10-17', held: false, followers: 2, following: null }),
+    { takingOrders: false, reason: 'holiday', followers: 2, following: null, until: '2027-10-17' },
+  )
+  assert.deepEqual(
+    readShopLive({ takingOrders: false, reason: 'maintenance', until: null, held: false, followers: 2, following: true }),
+    { takingOrders: false, reason: 'maintenance', followers: 2, following: true },
+  )
+  assert.equal(notTakingLine('holiday', 'SEED Gadget House', { until: '2027-10-17', now: in2027 }), 'SEED Gadget House is on holiday until Saturday 16 October.')
+  assert.equal(notTakingLine('maintenance', 'SEED Gadget House', { now: in2027 }), 'This shop is closed for a short while.')
+  const live = readShopLive({ takingOrders: false, reason: 'holiday', until: '2027-10-17', followers: 0 })
+  assert.equal(notTakingReason({ live, baked: 'open', preview: false }), 'holiday')
+})
+
+test('the holiday line names the last day and never says takes orders again', () => {
+  const lines = [
+    notTakingLine('holiday', 'SEED Gadget House', { until: '2027-10-17', now: in2027 }),
+    notTakingLine('holiday', 'SEED Gadget House', { until: '2027-10-17', beforeHoliday: true, now: in2027 }),
+    notTakingLine('holiday', null, { until: '2027-10-17', now: in2027 }),
+    notTakingLine('maintenance', 'SEED Gadget House'),
+    notTakingLine('maintenance', 'SEED Gadget House', { held: true }),
+  ]
+  assert.equal(lines[1], 'SEED Gadget House is not taking new orders before its holiday. It is on holiday until Saturday 16 October.')
+  assert.equal(lines[2], 'This shop is on holiday until Saturday 16 October.')
+  for (const line of lines) assert.doesNotMatch(line, /takes orders again|17 October|tomorrow/)
+  // In another year the year is said.
+  assert.equal(notTakingLine('holiday', 'SEED Gadget House', { until: '2027-10-17', now: new Date('2026-12-08T06:00:00Z') }), 'SEED Gadget House is on holiday until Saturday 16 October 2027.')
+})
+
+test('a held maintenance gives the plain line', () => {
+  assert.equal(notTakingLine('maintenance', 'SEED Gadget House', { held: true }), 'This shop is not taking orders right now.')
+  assert.deepEqual(
+    readShopLive({ takingOrders: false, reason: 'maintenance', held: true, followers: 0, following: null }),
+    { takingOrders: false, reason: 'maintenance', followers: 0, following: null, held: true },
+  )
+  // Only `true` is a hold.
+  assert.equal('held' in readShopLive({ takingOrders: false, reason: 'maintenance', held: 'yes', followers: 0 }), false)
+})
+
+test('an until that is not a date is ignored', () => {
+  for (const until of ['soon', 20271017, null, '2027-10-17T00:00', '']) {
+    assert.equal('until' in readShopLive({ takingOrders: false, reason: 'holiday', until, followers: 0 }), false)
+  }
+  // Then the line is the plain one, never one with a wrong or missing date.
+  assert.equal(notTakingLine('holiday', 'SEED Gadget House', { until: null }), 'SEED Gadget House is not taking orders right now.')
+  assert.equal(notTakingLine('holiday', 'SEED Gadget House'), 'SEED Gadget House is not taking orders right now.')
+  // An open shop carries none of the three.
+  assert.deepEqual(readShopLive({ takingOrders: true, reason: null, until: '2027-10-17', held: true, beforeHoliday: true, followers: 0, following: null }),
+    { takingOrders: true, reason: null, followers: 0, following: null })
+  assert.equal(readShopLive({ takingOrders: false, reason: 'holiday', until: '2027-10-17', beforeHoliday: true, followers: 0 }).beforeHoliday, true)
+})
+
+test('an unknown reason still gives the not-open line', () => {
+  const live = readShopLive({ takingOrders: false, reason: 'eclipse', until: '2027-10-17', followers: 0 })
+  assert.equal(live.reason, 'not-open')
+  assert.equal(notTakingLine(live.reason, 'SEED Gadget House', { until: live.until }), 'Ordering from this shop has not opened yet.')
+})
+
+test("the follow tag names the holiday's last day in day-and-month form", () => {
+  assert.equal(modeTag('holiday', '2027-10-17', in2027), 'On holiday until 16 October')
+  assert.equal(modeTag('holiday', '2027-10-17', new Date('2026-12-08T06:00:00Z')), 'On holiday until 16 October 2027')
+  assert.equal(modeTag('holiday', null, in2027), NOT_TAKING_TAG)
+  assert.equal(modeTag('holiday', 'soon', in2027), NOT_TAKING_TAG)
+  for (const reason of ['maintenance', 'limit', 'paused', 'stale', 'busy', 'not-open', null, undefined]) {
+    assert.equal(modeTag(reason, '2027-10-17', in2027), NOT_TAKING_TAG)
+  }
 })

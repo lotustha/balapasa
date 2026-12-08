@@ -840,3 +840,138 @@ test('with a stale stamp the scope is what it is with checkout off', async () =>
   assert.equal(on.checkout, true)
   assert.deepEqual(on.vendorOrderShopIds, ['v1'])
 })
+
+// ── Shop modes: holiday and maintenance ──────────────────────────────────────
+// `now` is 2026-11-29 11:45 in Nepal. A holiday from the 25th to 5 December is running.
+
+const onHoliday = { holidayStart: '2026-11-25', holidayEnd: '2026-12-05' }
+const adminHold = { maintenanceBy: 'ADMIN', maintenanceSince: daysAgo(2), maintenanceUntil: null }
+const ownMaintenance = { maintenanceBy: 'VENDOR', maintenanceSince: daysAgo(0.1), maintenanceUntil: new Date(now.getTime() + 3_600_000) }
+
+test('a shop on holiday is closed with reason holiday', () => {
+  assert.deepEqual(state(vendorShop(onHoliday), true), { state: 'closed', reason: 'holiday' })
+  assert.deepEqual(state(platformShop(onHoliday), true), { state: 'closed', reason: 'holiday' })
+  // One that has ended, or has not begun, is not.
+  assert.deepEqual(state(vendorShop({ holidayStart: '2026-11-20', holidayEnd: '2026-11-28' }), true), { state: 'open', reason: null })
+  assert.deepEqual(state(vendorShop({ holidayStart: '2026-11-30', holidayEnd: '2026-12-05' }), true), { state: 'open', reason: null })
+  // A hidden shop stays hidden.
+  assert.deepEqual(state(vendorShop({ ...onHoliday, listed: false }), true), { state: 'hidden', reason: null })
+})
+
+test('a shop on holiday and at its limit reports holiday', () => {
+  assert.deepEqual(state(vendorShop({ ...onHoliday, dailyOrderLimit: 10, ordersToday: 10 }), true), { state: 'closed', reason: 'holiday' })
+  assert.deepEqual(state(vendorShop({ ...onHoliday, status: 'PAUSED', catalogSyncedAt: null }), true), { state: 'closed', reason: 'holiday' })
+  assert.deepEqual(shopState(vendorShop({ ...onHoliday, selling: true, creditShort: true }), true, now, true), { state: 'closed', reason: 'holiday' })
+})
+
+test('an admin hold wins over a holiday', () => {
+  const scope = buildScope([house(), seller('v1', { ...onHoliday, ...adminHold })], { live: true, now })
+  assert.deepEqual(scope.closed, { v1: 'maintenance' })
+  assert.deepEqual(scope.held, { v1: true })
+  assert.deepEqual(scope.closedUntil, {})
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'maintenance', until: null, held: true })
+})
+
+test('a vendor maintenance during a holiday still reports holiday with its date', () => {
+  const scope = buildScope([house(), seller('v1', { ...onHoliday, ...ownMaintenance })], { live: true, now })
+  assert.deepEqual(scope.closed, { v1: 'holiday' })
+  assert.deepEqual(scope.closedUntil, { v1: '2026-12-06' })
+  assert.deepEqual(scope.held, {})
+})
+
+test('an admin hold closes a platform shop while listings are live', () => {
+  assert.deepEqual(state(platformShop(adminHold), true), { state: 'closed', reason: 'maintenance' })
+  const scope = buildScope([house(adminHold)], { live: true, now })
+  assert.deepEqual(scope.closed, { house: 'maintenance' })
+  assert.equal(blockFor(scope, 'house'), 'closed')
+  assert.equal(blockFor(scope, null), 'closed')
+})
+
+test('an admin hold is marked held in the scope, a vendor maintenance is not', () => {
+  const scope = buildScope([house(), seller('v1', adminHold), seller('v2', ownMaintenance)], { live: true, now })
+  assert.deepEqual(scope.closed, { v1: 'maintenance', v2: 'maintenance' })
+  assert.deepEqual(scope.held, { v1: true })
+  assert.deepEqual(shopTaking(scope, 'v2'), { takingOrders: false, reason: 'maintenance', until: null, held: false })
+  // A vendor maintenance that has run out closes nothing.
+  const over = buildScope([house(), seller('v2', { ...ownMaintenance, maintenanceUntil: daysAgo(0.01) })], { live: true, now })
+  assert.deepEqual(over.closed, {})
+})
+
+test('no shop mode reaches the house shop while listings are not live', () => {
+  for (const mode of [onHoliday, adminHold, ownMaintenance, { ...onHoliday, ...adminHold }]) {
+    assert.deepEqual(state(platformShop(mode), false), { state: 'open', reason: null })
+    const scope = buildScope([house(mode)], { live: false, now })
+    assert.deepEqual(scope.closed, {})
+    assert.deepEqual([scope.closedUntil, scope.held, scope.beforeHoliday], [{}, {}, {}])
+    assert.deepEqual(scope.noShop, { visible: true, listable: true, orderable: true })
+    assert.deepEqual(shopTaking(scope, 'house'), { takingOrders: true, reason: null })
+  }
+})
+
+test('a holiday shop stays on the page list and leaves the browsing list', () => {
+  const scope = buildScope([house(), seller('v1', onHoliday), seller('v2')], { live: true, now })
+  assert.deepEqual(scope.pageShopIds.sort(), ['house', 'v1', 'v2'])
+  assert.deepEqual(scope.listShopIds.sort(), ['house', 'v2'])
+  // A selling shop on holiday is still a selling shop, and takes no order.
+  const selling1 = buildScope([house(), selling('v1', onHoliday)], { live: true, now, checkout: true })
+  assert.deepEqual(selling1.sellingShopIds, ['v1'])
+  assert.deepEqual(selling1.vendorOrderShopIds, [])
+  assert.equal(blockFor(selling1, 'v1'), 'closed')
+})
+
+test("closedUntil is the day after the holiday's last day, and absent for maintenance", () => {
+  const scope = buildScope([house(), seller('v1', onHoliday), seller('v2', ownMaintenance), seller('v3', { dailyOrderLimit: 1, ordersToday: 1 })], { live: true, now })
+  assert.deepEqual(scope.closedUntil, { v1: '2026-12-06' })
+  assert.deepEqual(scope.closed, { v1: 'holiday', v2: 'maintenance', v3: 'limit' })
+})
+
+test('a holiday house shop closes products with no shop', () => {
+  const scope = buildScope([house(onHoliday), seller('v1')], { live: true, now })
+  assert.deepEqual(scope.noShop, { visible: true, listable: false, orderable: false })
+  assert.equal(blockFor(scope, null), 'closed')
+  assert.deepEqual(scope.closedUntil, { house: '2026-12-06' })
+  assert.deepEqual(scope.listShopIds, ['v1'])
+})
+
+test('legacy mode ignores every shop mode', () => {
+  const scope = buildScope([house({ ...onHoliday, ...adminHold }, { catalogBackfilledAt: null })], { live: true, now })
+  assert.equal(scope.legacy, true)
+  assert.deepEqual([scope.closed, scope.closedUntil, scope.held, scope.beforeHoliday], [{}, {}, {}, {}])
+  assert.deepEqual(scope.orderShopIds, ['house'])
+  assert.equal(blockFor(scope, null), null)
+})
+
+test('shopTaking gives until for a holiday', () => {
+  const scope = buildScope([house(), seller('v1', onHoliday)], { live: true, now })
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'holiday', until: '2026-12-06', held: false })
+})
+
+test('a selling shop past its order cutoff is closed before its holiday, and says so', () => {
+  const upcoming = { holidayStart: '2026-12-03', holidayEnd: '2026-12-10', holidayCutoff: daysAgo(0.5) }
+  const scope = buildScope([house(), selling('v1', upcoming), selling('v2', { ...upcoming, holidayCutoff: new Date(now.getTime() + 3_600_000) })], { live: true, now, checkout: true })
+  assert.deepEqual(scope.closed, { v1: 'holiday' })
+  assert.deepEqual(scope.beforeHoliday, { v1: true })
+  assert.deepEqual(scope.closedUntil, { v1: '2026-12-11' })
+  assert.deepEqual(shopTaking(scope, 'v1'), { takingOrders: false, reason: 'holiday', until: '2026-12-11', held: false, beforeHoliday: true })
+  assert.equal(blockFor(scope, 'v1'), 'closed')
+  assert.equal(blockFor(scope, 'v2'), null)
+})
+
+test('with no mode fact every answer is what it was, whatever the other facts are', () => {
+  const noMode = { holidayStart: null, holidayEnd: null, holidayCutoff: null, maintenanceSince: null, maintenanceUntil: null, maintenanceBy: null }
+  for (const make of [vendorShop, platformShop]) {
+    for (const status of ['ACTIVE', 'PAUSED', 'ARCHIVED']) {
+      for (const limit of [[null, 0], [10, 10]]) {
+        for (const catalogSyncedAt of [null, daysAgo(10), daysAgo(1 / 24)]) {
+          const f = make({ status, dailyOrderLimit: limit[0], ordersToday: limit[1], catalogSyncedAt })
+          for (const live of [false, true]) {
+            for (const checkout of [undefined, true]) {
+              assert.deepEqual(shopState({ ...f, ...noMode }, live, now, checkout), shopState(f, live, now, checkout))
+              assert.equal(orderBlock({ ...f, ...noMode }, live, now, checkout), orderBlock(f, live, now, checkout))
+            }
+          }
+        }
+      }
+    }
+  }
+})
