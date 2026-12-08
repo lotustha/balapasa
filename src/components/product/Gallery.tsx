@@ -1,27 +1,13 @@
 import Image from 'next/image'
 import { CheckCircle, Link2, Play, X } from 'lucide-react'
 import type { ClientProduct } from '@/app/(shop)/products/[slug]/types'
-import { embedSrc, type ProductDetail, type VideoSource } from './useProductDetail'
-
-// Fills its (already position:relative) parent. Iframe for YouTube/Vimeo,
-// native controls for a direct file so mp4/webm actually plays.
-export function VideoPlayer({ v }: { v: VideoSource }) {
-  if (v.kind === 'file') {
-    return (
-      <video src={v.src} controls autoPlay playsInline preload="metadata"
-        className="absolute inset-0 w-full h-full object-contain bg-black" />
-    )
-  }
-  return (
-    <iframe src={embedSrc(v)!} className="absolute inset-0 w-full h-full"
-      allow="autoplay; fullscreen" allowFullScreen title="Product video" />
-  )
-}
+import type { ProductDetail } from './useProductDetail'
+import ProductVideo from './ProductVideo'
 
 /** The Classic gallery: thumbnails (with the video tile), the main picture, its badges, wishlist and copy link. */
 export default function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
   const {
-    images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, video,
+    images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, video, videoPoster,
     discount, wishMsg, wished, wishLoading, toggleWishlist, copied, copyToClipboard,
   } = d
   return (
@@ -42,12 +28,11 @@ export default function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }
                 ))}
                 {video && (
                   <button onClick={() => { setMediaMode('video'); setActiveVideo(true) }}
-                    aria-label="Play product video"
+                    aria-label="Show the product video"
                     className={`relative w-20 h-20 shrink-0 rounded-2xl overflow-hidden transition-all duration-200 cursor-pointer ${mediaMode==='video' ? 'ring-2 ring-accent ring-offset-2 shadow-md' : 'ring-1 ring-slate-200 hover:ring-slate-400 opacity-70 hover:opacity-100'}`}>
-                    {/* YouTube gives us a thumbnail; Vimeo/uploaded files don't,
-                        so fall back to a dark tile behind the play glyph. */}
-                    {video.kind === 'youtube'
-                      ? <Image src={`https://img.youtube.com/vi/${video.id}/mqdefault.jpg`} alt="Product video" fill className="object-cover" sizes="80px" />
+                    {/* The video's cover picture; a dark tile for a link that has none. */}
+                    {videoPoster
+                      ? <Image src={videoPoster} alt="" fill className="object-cover" sizes="80px" />
                       : <div className="absolute inset-0 bg-slate-900" />}
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                       <Play size={18} className="text-white fill-white ml-0.5" />
@@ -65,7 +50,8 @@ export default function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }
                 <div className="relative aspect-square">
                   {mediaMode === 'video' && activeVideo && video ? (
                     <>
-                      <VideoPlayer v={video} />
+                      {/* The video's own slide: its cover until the customer taps play. */}
+                      <ProductVideo v={video} poster={videoPoster} title={p.name} />
                       <button onClick={() => { setMediaMode('image'); setActiveVideo(false) }}
                         className="absolute top-4 left-4 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer"
                         style={{ background:'rgba(0,0,0,0.45)', backdropFilter:'blur(8px)' }}>

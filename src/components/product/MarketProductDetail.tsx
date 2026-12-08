@@ -3,7 +3,6 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { useState } from 'react'
 import {
   Banknote, Bell, Check, GitCompareArrows, Heart, Info, Link2, Loader2, MapPin, Minus, Play, Plus, Repeat, ShoppingCart, Star,
   Store, Truck, X,
@@ -22,7 +21,7 @@ import ShopLine from '@/components/shop/ShopLine'
 import SoldBy from '@/components/shop/SoldBy'
 import NotTakingOrders from '@/components/shop/NotTakingOrders'
 import { useProductDetail, colorHex, type ProductDetail } from '@/components/product/useProductDetail'
-import { VideoPlayer } from '@/components/product/Gallery'
+import ProductVideo from '@/components/product/ProductVideo'
 import { BundleContents, RestockForm, SubscriptionBlock } from '@/components/product/BuyBlock'
 import { formatPrice } from '@/lib/utils'
 import { DELIVERY_CITIES } from '@/lib/delivery-zone'
@@ -100,7 +99,7 @@ function Viewers({ d }: { d: ProductDetail }) {
 }
 
 function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
-  const { images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, video,
+  const { images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, video, videoPoster,
     discount, wishMsg, wished, wishLoading, toggleWishlist, copied, copyToClipboard } = d
   const showingVideo = mediaMode === 'video' && activeVideo && video
   const at = showingVideo ? allMedia.length : activeImg + 1
@@ -109,7 +108,7 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
       <div className="mk-pd-main">
         {showingVideo ? (
           <>
-            <VideoPlayer v={video} />
+            <ProductVideo v={video} poster={videoPoster} title={p.name} />
             <button type="button" className="mk-btn mk-btn-sec mk-pd-back" onClick={() => { setMediaMode('image'); setActiveVideo(false) }}>
               <X size={16} aria-hidden="true" /> Back to photos
             </button>
@@ -142,9 +141,9 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
             </button>
           ))}
           {video && (
-            <button type="button" aria-pressed={!!showingVideo} aria-label="Play product video" className="mk-pd-vthumb"
+            <button type="button" aria-pressed={!!showingVideo} aria-label="Show the product video" className="mk-pd-vthumb"
               onClick={() => { setMediaMode('video'); setActiveVideo(true) }}>
-              {video.kind === 'youtube' && <Image src={`https://img.youtube.com/vi/${video.id}/mqdefault.jpg`} alt="" fill sizes="56px" className="mk-pd-img" />}
+              {videoPoster && <Image src={videoPoster} alt="" fill sizes="56px" className="mk-pd-img" />}
               <span><Play size={18} aria-hidden="true" /></span>
             </button>
           )}
@@ -359,7 +358,6 @@ export default function MarketProductDetail({
   const d = useProductDetail({ initialProduct, boughtTogether, ordering, linkBase, preview })
   const { p, notTaking, showShops, follow, setFollow, onShopLive } = d
   const toast = useToast()
-  const [playingVideo, setPlayingVideo] = useState(false)
 
   if (!p) return (
     <div className="mk-wrap mk-pd-none">
@@ -516,12 +514,7 @@ export default function MarketProductDetail({
           <section className="mk-pd-card mk-pd-block" aria-labelledby="mk-pd-video-h">
             <h2 id="mk-pd-video-h" className="mk-pd-h">Product video</h2>
             <div className="mk-pd-video">
-              {d.video.kind === 'file' || playingVideo ? <VideoPlayer v={d.video} /> : (
-                <button type="button" className="mk-pd-play" onClick={() => setPlayingVideo(true)} aria-label="Play product video">
-                  {d.video.kind === 'youtube' && <Image src={`https://img.youtube.com/vi/${d.video.id}/maxresdefault.jpg`} alt="" fill sizes="100vw" className="mk-pd-img" />}
-                  <span><Play size={28} aria-hidden="true" /></span>
-                </button>
-              )}
+              <ProductVideo v={d.video} poster={d.videoPoster} title={p.name} />
             </div>
           </section>
         )}
