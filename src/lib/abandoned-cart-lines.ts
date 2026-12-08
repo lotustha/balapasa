@@ -56,18 +56,29 @@ export function waitingIds(
  */
 export function cartDecision(
   lines: CartLine[], orderable: ReadonlySet<string>, waiting: ReadonlySet<string>,
-  /** When the cart was left, and now: a cart does not wait for a closed shop for ever. */
-  age?: { createdAt: Date; now: Date },
+  /** When this cart was last saved (cartSavedAt), and now: a cart does not wait for a closed shop for ever. */
+  age?: { savedAt: Date; now: Date },
 ): { items: AbandonedCartItem[]; mark: boolean } {
   const items = remindableLines(lines, orderable)
   if (items.length > 0) return { items, mark: true }
   // Older than the limit: finished without a reminder, whatever its shop does later.
-  if (age && age.now.getTime() - age.createdAt.getTime() > CART_WAIT_DAYS * 86_400_000) return { items, mark: true }
+  if (age && age.now.getTime() - age.savedAt.getTime() > CART_WAIT_DAYS * 86_400_000) return { items, mark: true }
   return { items, mark: !lines.some(l => l.id !== null && waiting.has(l.id)) }
 }
 
 /** How long a cart waits for a shop that is only closed for now. */
 export const CART_WAIT_DAYS = 7
+
+/** /api/cart/abandon sets a cart's reminder time this long after every save. */
+export const CART_REMIND_HOURS = 2
+
+/**
+ * When the cart was last saved. There is one row per phone and its created time never moves, but
+ * every save sets the reminder time again, so a returning customer's new cart counts from its own save.
+ */
+export function cartSavedAt(expiresAt: Date): Date {
+  return new Date(expiresAt.getTime() - CART_REMIND_HOURS * 3_600_000)
+}
 
 /**
  * The lines a reminder names: a line whose product is known and no longer visible (blocked, or of a

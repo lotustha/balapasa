@@ -140,7 +140,7 @@ test('a cart stops waiting for a closed shop once it is older than 7 days', asyn
   assert.equal(CART_WAIT_DAYS, 7)
   const l = id => ({ id, name: id, quantity: 1, price: 100 })
   const now = new Date('2027-03-20T06:00:00Z')
-  const ago = days => ({ createdAt: new Date(now.getTime() - days * 86_400_000), now })
+  const ago = days => ({ savedAt: new Date(now.getTime() - days * 86_400_000), now })
   const none = new Set()
   const waiting = new Set(['closed'])
   // Still inside the 7 days (and exactly at them): it waits, unmarked.
@@ -152,5 +152,23 @@ test('a cart stops waiting for a closed shop once it is older than 7 days', asyn
   assert.equal(decide([l('open'), l('closed')], new Set(['open']), waiting, ago(30)).items.length, 1)
   assert.deepEqual(decide([l('closed')], none, waiting), { items: [], mark: false })
   const runner = (await import('node:fs')).readFileSync(new URL('./abandoned-cart.ts', import.meta.url), 'utf8')
-  assert.match(runner, /cartDecision\(lines\.get\(cart\.id\) \?\? \[\], visible, waiting, \{ createdAt: cart\.createdAt, now: new Date\(\) \}\)/)
+  assert.match(runner, /cartDecision\(lines\.get\(cart\.id\) \?\? \[\], visible, waiting, \{ savedAt: cartSavedAt\(cart\.expiresAt\), now: new Date\(\) \}\)/)
+})
+
+test("the 7 days run from the cart's last save, so a returning customer's new cart gets them in full", async () => {
+  const lines = await import('./abandoned-cart-lines.ts')
+  const fs = await import('node:fs')
+  const now = new Date('2027-03-20T06:00:00Z')
+  // One row per phone: created a month ago, saved again an hour ago (its reminder time is an hour ahead).
+  const expiresAt = new Date(now.getTime() + 3_600_000)
+  const savedAt = lines.cartSavedAt(expiresAt)
+  assert.equal(savedAt.toISOString(), '2027-03-20T05:00:00.000Z')
+  const l = { id: 'closed', name: 'x', quantity: 1, price: 1 }
+  assert.deepEqual(lines.cartDecision([l], new Set(), new Set(['closed']), { savedAt, now }), { items: [], mark: false })
+  // The route sets that time on create and on every update, the same 2 hours, and never touches createdAt.
+  const route = fs.readFileSync(new URL('../app/api/cart/abandon/route.ts', import.meta.url), 'utf8')
+  assert.equal(lines.CART_REMIND_HOURS, 2)
+  assert.equal(route.split('expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000)').length - 1, 2)
+  const runner = fs.readFileSync(new URL('./abandoned-cart.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(runner, /cart\.createdAt/)
 })

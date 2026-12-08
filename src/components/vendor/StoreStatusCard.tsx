@@ -123,7 +123,7 @@ export default function StoreStatusCard({ shopId }: { shopId: string }) {
                       <Field id="holiday-start" label="First day" type="date" min={tomorrow} value={start} onChange={e => setStart(e.target.value)} />
                       <Field id="holiday-end" label="Last day" type="date" min={start || tomorrow} value={end} onChange={e => setEnd(e.target.value)} />
                     </div>
-                    <p className="text-sm text-slate-500">{holidayLimits(status.usedThisYear, status.yearMax)}</p>
+                    <p className="text-sm text-slate-500">{holidayLimits(status.usedThisYear, status.yearMax, status.cutoffApplies)}</p>
                     {holidayError && <p role="alert" className="text-sm text-red-600">{holidayError}</p>}
                     <div className="flex flex-wrap gap-2">
                       <Button type="submit" busy={busy === 'save'} disabled={busy !== null}>{ahead ? 'Change holiday' : 'Save holiday'}</Button>

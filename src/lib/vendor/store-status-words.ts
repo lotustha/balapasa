@@ -35,9 +35,13 @@ export function givingUpLine(days: number, from: string, nextFrom: string): stri
 }
 
 /** The holiday limits, said before saving. */
-export function holidayLimits(usedThisYear: number, yearMax: number): string {
+export function holidayLimits(usedThisYear: number, yearMax: number, cutoffApplies = false): string {
   const used = Math.max(0, Math.floor(Number(usedThisYear) || 0))
-  return `Up to 30 days. Starts tomorrow at the earliest. 7 days between holidays. ${used} of ${yearMax} days used this year.`
+  // A selling shop stops taking orders before its holiday, and that moment is what the 7 days are measured to.
+  const between = cutoffApplies
+    ? '7 days between holidays, counted to the moment your shop stops taking orders for the next one, which is some days before it starts.'
+    : '7 days between holidays.'
+  return `Up to 30 days. Starts tomorrow at the earliest. ${between} ${used} of ${yearMax} days used this year.`
 }
 
 /** Under a holiday that is set and has not begun. */

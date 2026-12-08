@@ -100,14 +100,16 @@ test('every vendor mode write is guarded by maintenance_by in its WHERE clause',
     }
     // No other way to write a shop row.
     assert.doesNotMatch(b, /shop\.update\(|shop\.upsert\(|UPDATE shops/, name)
-    assert.match(b, /if \(err instanceof Held\) return HELD/, name)
+    // A holiday save that changed nothing reads the shop again, and the gate answers a hold there.
+    assert.match(b, name === 'saveHoliday' ? /if \(err instanceof Moved\) return again \? CHANGED : saveHoliday\(/ : /if \(err instanceof Held\) return HELD/, name)
   }
   assert.equal(writes, 4)
   assert.equal(text.split('tx.shop.updateMany(').length - 1, 4)
   assert.doesNotMatch(text, /prisma\.shop\.update|\$executeRaw|\$queryRaw/)
   // No rows changed by a write that should have changed one means the hold arrived first.
-  assert.equal(text.split('if (count === 0) throw new Held()').length - 1, 2)
-  assert.equal(text.split('throw new Held()').length - 1, 3)
+  assert.equal(text.split('if (count === 0) throw new Held()').length - 1, 1)
+  assert.equal(text.split('throw new Held()').length - 1, 2)
+  assert.equal(text.split('if (count === 0) throw new Moved()').length - 1, 1)
 })
 
 test('a holiday save passes the latest hand-over deadline of the open website orders', () => {
@@ -217,4 +219,26 @@ test('two maintenance-on requests at once open one run: the check is in the writ
   const create = b.indexOf('tx.shopMaintenance.create(', write)
   assert.ok(write > 0 && zero > write && create > zero)
   assert.match(b.slice(zero, create), /if \(after\?\.maintenanceBy === 'VENDOR'\) return \{ ok: true \}\n\s+throw new Held\(\)/)
+})
+
+test('two holiday saves at once replace the holiday once: the read holiday is in the WHERE', () => {
+  const text = src(QUERIES)
+  const b = text.slice(text.indexOf('export async function saveHoliday'), text.indexOf('export async function endHolidayNow'))
+  assert.match(b, /bannedAt: null, holidayStart: shop\.holidayStart, holidayEnd: shop\.holidayEnd, AND: \[NOT_HELD\] \},\n\s+data: \{ holidayStart: checked\.start, holidayEnd: checked\.end \},/)
+  // The history is written only after the guarded write changed the row.
+  const zero = b.indexOf('if (count === 0) throw new Moved()')
+  assert.ok(zero > 0 && b.indexOf('tx.shopHoliday.updateMany(') > zero && b.indexOf('tx.shopHoliday.create(') > zero)
+  // The loser reads again (the gate answers a hold, the rules see the new holiday), once.
+  assert.match(b, /if \(err instanceof Moved\) return again \? CHANGED : saveHoliday\(access, shopId, input, profileId, now, true\)/)
+  assert.match(text, /const CHANGED: ModeResult = \{ ok: false, status: 409, error: 'Your holiday was changed a moment ago\. Check it and try again\.' \}/)
+})
+
+test('for a selling shop the limits say the 7 days are counted to the moment orders stop', () => {
+  assert.equal(
+    words.holidayLimits(12, 60, true),
+    'Up to 30 days. Starts tomorrow at the earliest. 7 days between holidays, counted to the moment your shop stops taking orders for the next one, which is some days before it starts. 12 of 60 days used this year.',
+  )
+  assert.equal(words.holidayLimits(12, 60, false), words.holidayLimits(12, 60))
+  assert.match(src('src/components/vendor/StoreStatusCard.tsx'), /holidayLimits\(status\.usedThisYear, status\.yearMax, status\.cutoffApplies\)/)
+  assert.match(src(QUERIES), /cutoffApplies: selling,/)
 })

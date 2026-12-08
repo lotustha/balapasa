@@ -31,6 +31,7 @@ const NOT_FOUND: ModeResult = { ok: false, status: 404, error: 'Not found' }
 const FORBIDDEN: ModeResult = { ok: false, status: 403, error: 'Forbidden' }
 const HELD: ModeResult = { ok: false, status: 403, error: HOLD_REFUSAL }
 const BANNED: ModeResult = { ok: false, status: 403, error: SHOP_BANNED_VENDOR }
+const CHANGED: ModeResult = { ok: false, status: 409, error: 'Your holiday was changed a moment ago. Check it and try again.' }
 const LISTINGS_OFF: ModeResult = { ok: false, status: 409, error: PLATFORM_LISTINGS_OFF }
 
 /**
@@ -143,6 +144,8 @@ export interface StoreStatus {
   holidayRunning: boolean
   /** A selling shop with a holiday ahead: when it stops taking new website orders. */
   orderCutoff: string | null
+  /** A holiday stops this shop's new orders early (a selling shop, listings and checkout on). */
+  cutoffApplies: boolean
   /** The cutoff has passed: the shop takes no new orders now, before its holiday. */
   closedBeforeHoliday: boolean
   /** What changing or removing the holiday now costs: held days from `from`, and the first day a new one may start. Null while it is free. */
@@ -177,7 +180,8 @@ export async function getStoreStatus(access: VendorAccess, shopId: string, now: 
   const mode = shopMode(facts, now)
   const holiday = shop.holidayStart && shop.holidayEnd && shop.holidayEnd >= today ? { start: shop.holidayStart, end: shop.holidayEnd } : null
   const ahead = holiday !== null && holiday.start > today
-  const applies = ahead && (await cutoffApplies(shop))
+  const selling = await cutoffApplies(shop)
+  const applies = ahead && selling
   const cutoff = applies ? (await holidayCutoffs([holiday.start])).get(holiday.start) ?? null : null
   const since = applies ? await holidayClosedSince(shop, now) : null
   const cost = since ? givingUpCost({ ...facts, holidayClosedSince: since }, now, await closesOnOf(today)) : null
@@ -189,6 +193,7 @@ export async function getStoreStatus(access: VendorAccess, shopId: string, now: 
     holiday,
     holidayRunning: holiday !== null && !ahead,
     orderCutoff: cutoff ? cutoff.toISOString() : null,
+    cutoffApplies: selling,
     closedBeforeHoliday: since !== null && mode.mode === null,
     givingUp: cost,
     handOverBy: handOver ? handOver.toISOString() : null,
@@ -218,9 +223,11 @@ async function gate(access: VendorAccess, shopId: string, ability: 'shops.manage
 }
 
 class Held extends Error {}
+/** The shop row was not the one read: something else wrote it first. */
+class Moved extends Error {}
 
 /** Schedule a holiday, or replace one that has not begun. */
-export async function saveHoliday(access: VendorAccess, shopId: string, input: unknown, profileId: string, now: Date): Promise<ModeResult> {
+export async function saveHoliday(access: VendorAccess, shopId: string, input: unknown, profileId: string, now: Date, again = false): Promise<ModeResult> {
   const shop = await gate(access, shopId, 'shops.manage')
   if ('ok' in shop) return shop
   const [history, since, applies] = await Promise.all([
@@ -242,10 +249,11 @@ export async function saveHoliday(access: VendorAccess, shopId: string, input: u
   try {
     await prisma.$transaction(async tx => {
       const { count } = await tx.shop.updateMany({
-        where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, AND: [NOT_HELD] },
+        // The same holiday that was read: of two saves at once only one replaces it, so its closed days are counted once.
+        where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, holidayStart: shop.holidayStart, holidayEnd: shop.holidayEnd, AND: [NOT_HELD] },
         data: { holidayStart: checked.start, holidayEnd: checked.end },
       })
-      if (count === 0) throw new Held()
+      if (count === 0) throw new Moved()
       await tx.shopHoliday.updateMany({
         where: { shopId, cancelledAt: null, endedBy: null, startDay: { gt: today } },
         data: replaced && !replaced.cancel
@@ -255,7 +263,8 @@ export async function saveHoliday(access: VendorAccess, shopId: string, input: u
       await tx.shopHoliday.create({ data: { shopId, startDay: checked.start, endDay: checked.end, setBy: 'VENDOR', profileId } })
     })
   } catch (err) {
-    if (err instanceof Held) return HELD
+    // The row changed since it was read (another save, or a hold): read it again and answer from what it is now.
+    if (err instanceof Moved) return again ? CHANGED : saveHoliday(access, shopId, input, profileId, now, true)
     throw err
   }
   return { ok: true }
