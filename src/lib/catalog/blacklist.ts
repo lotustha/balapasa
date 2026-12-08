@@ -373,6 +373,16 @@ export function reviewRefusal(
   return null
 }
 
+/**
+ * The time a review request is written with. The day's requests are counted by their distinct times (one
+ * request writes one time to every entry it asks about), so two requests must never share one: a request that
+ * arrives in the same millisecond as the vendor's latest, or before it, is written one millisecond after it.
+ * Called with the vendor's row locked, so the times of one vendor only ever go up.
+ */
+export function reviewStamp(now: Date, latest: Date | null): Date {
+  return latest && latest.getTime() >= now.getTime() ? new Date(latest.getTime() + 1) : now
+}
+
 /** Open while the last request came after the last answer. */
 export function reviewOpen(entry: { reviewRequestedAt: Date | null; reviewAnsweredAt: Date | null }): boolean {
   if (!entry.reviewRequestedAt) return false

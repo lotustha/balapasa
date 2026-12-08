@@ -1010,3 +1010,13 @@ test('the vendor shops and me carry the ban without the note', () => {
   assert.match(queries, /manage: access\.can\('shops\.manage'\) && !s\.bannedAt/)
   assert.match(queries, /priceRule: access\.can\('shops\.manage'\) && !access.isPlatform && !s\.bannedAt/)
 })
+
+test('a review request is written with a time no other request of the vendor has, read under the vendor\'s lock', () => {
+  const store = src('src/lib/catalog/blacklist-store.ts')
+  const body = store.slice(store.indexOf('export async function requestReview'))
+  const at = text => { const i = body.indexOf(text); assert.ok(i >= 0, text); return i }
+  assert.ok(at('FOR UPDATE') < at('await requestsSince(vendorId, nepalDayStart(now), tx)'))
+  assert.ok(at('const stamp = reviewStamp(now, latest)') < at('UPDATE ${TABLE[kind]} SET review_requested_at = $1'))
+  assert.match(body, /\n\s+stamp, text, asked\.map\(e => e\.id\),/)
+  assert.match(store, /SELECT count\(\*\) AS n, max\(t\.t\) AS latest FROM \(/)
+})
