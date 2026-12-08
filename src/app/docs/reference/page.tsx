@@ -1090,9 +1090,36 @@ export default function ReferencePage() {
   "FREE_DELIVERY_THRESHOLD": 5000,
   "enabledPaymentMethods": ["COD", "ESEWA", "KHALTI"],
   "STORE_NAME": "Balapasa", "STORE_PHONE": "01-…", "STORE_EMAIL": "hi@balapasa.com",
-  "DELIVERY_MODE": "PAID", "DELIVERY_ENABLED": true
+  "DELIVERY_MODE": "PAID", "DELIVERY_ENABLED": true,
+  "maintenance": { "closed": false, "ordersPaused": true, "title": "Dashain", "message": "Dashain: we are closed from …", "backBy": null },
+  "mode": {
+    "kind": "holiday", "ordersBlocked": true, "title": "Dashain", "message": "Dashain: we are closed from …",
+    "backBy": null,
+    "holiday": { "title": "Dashain", "startsOn": "2027-10-06", "endsOn": "2027-10-16", "orders": "paused", "dispatchFrom": null },
+    "strip": "Dashain: we are closed from Wednesday 6 October to Saturday 16 October and are not taking orders. You can still browse and save items.",
+    "nextChangeAt": "2027-10-16T18:15:00.000Z"
+  }
 }`}
           />
+          <p className="mt-3">
+            <code className="font-[family-name:var(--font-jetbrains)]">maintenance</code> is the older object and keeps its keys:{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">closed</code> (show a closed screen) and{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">ordersPaused</code> (browse, but do not check out) are what is in
+            effect at this moment, so a closing scheduled for later is still false, and a holiday that pauses orders sets{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">ordersPaused</code>.
+          </p>
+          <p className="mt-3">
+            <code className="font-[family-name:var(--font-jetbrains)]">mode</code> says the same in full.{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">kind</code> is <code className="font-[family-name:var(--font-jetbrains)]">open</code>,{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">closed</code>, <code className="font-[family-name:var(--font-jetbrains)]">paused</code> or{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">holiday</code>. Show <code className="font-[family-name:var(--font-jetbrains)]">strip</code> as
+            one line when it is not null (it also announces a holiday a few days ahead, while <code className="font-[family-name:var(--font-jetbrains)]">kind</code> is
+            still <code className="font-[family-name:var(--font-jetbrains)]">open</code>). While <code className="font-[family-name:var(--font-jetbrains)]">holiday.dispatchFrom</code> is
+            set, orders are taken and sent from that day, and same-day Express is not offered. Days are Nepal calendar days;{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">backBy</code> and <code className="font-[family-name:var(--font-jetbrains)]">nextChangeAt</code> are
+            ISO times: ask again once <code className="font-[family-name:var(--font-jetbrains)]">nextChangeAt</code> has passed.{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">mode</code> is null only when the settings could not be read.
+          </p>
         </EndpointCard>
       </section>
 

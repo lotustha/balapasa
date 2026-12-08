@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
-import { parseMaintenance, parseBanner, ordersBlocked, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE } from '@/lib/site-settings-shared'
+import { parseMaintenance, parseBanner, MAINTENANCE_FALLBACK_TITLE } from '@/lib/site-settings-shared'
+import { legacyMaintenance, storeConfigMode } from '@/lib/site-mode'
 
 // Public store settings — safe to expose to customers
 const PUBLIC_KEYS = [
@@ -34,6 +35,7 @@ export async function GET() {
     for (const s of settings) config[s.key] = s.value
     const maintenance = parseMaintenance(config.MAINTENANCE_JSON)
     const banner = parseBanner(config.STORE_BANNER_JSON)
+    const now = new Date()
     return Response.json({
       FREE_DELIVERY_THRESHOLD: parseInt(config.FREE_DELIVERY_THRESHOLD ?? '5000', 10),
       enabledPaymentMethods,
@@ -51,16 +53,15 @@ export async function GET() {
       CONTACT_YOUTUBE:     config.CONTACT_YOUTUBE     ?? '',
       DELIVERY_MODE:    (config.DELIVERY_MODE === 'FREE' ? 'FREE' : 'PAID') as 'FREE' | 'PAID',
       DELIVERY_ENABLED: config.DELIVERY_ENABLED !== 'false',
-      maintenance: {
-        closed:       maintenance.closed,
-        ordersPaused: ordersBlocked(maintenance),
-        title:        maintenance.title || MAINTENANCE_FALLBACK_TITLE,
-        message:      maintenance.message || (maintenance.closed ? MAINTENANCE_FALLBACK_MESSAGE : ORDERS_PAUSED_FALLBACK_MESSAGE),
-        backBy:       maintenance.backBy || null,
-      },
+      // The old object the apps in the stores read. Its keys and meaning stay; its values are what
+      // is in effect now, so a paused holiday pauses those apps and a closing set for next week
+      // does not close them today.
+      maintenance: legacyMaintenance(maintenance, now),
       banner: banner.enabled && banner.message ? { message: banner.message, linkLabel: banner.linkLabel, linkUrl: banner.linkUrl } : null,
+      // The same, in full: kind, the strip sentence, the holiday and the next change (ISO times).
+      mode: storeConfigMode(maintenance, now),
     }, { headers: { 'Cache-Control': 'public, max-age=60' } })
   } catch {
-    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'] })
+    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null })
   }
 }

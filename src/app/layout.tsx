@@ -39,6 +39,7 @@ const plex = localFont({
 })
 
 import { getSiteSettings } from '@/lib/site-settings'
+import { effectiveSiteMode } from '@/lib/site-mode'
 import { jsonLdText } from '@/lib/json-ld'
 
 export const viewport: Viewport = {
@@ -91,7 +92,9 @@ export async function generateMetadata(): Promise<Metadata> {
       description: seo.description,
       images: ['/logo.png'],
     },
-    robots: settings.maintenance.closed
+    // Kept out of search only while the store is really closed, never for a pause, a holiday or
+    // a closing that is only scheduled.
+    robots: effectiveSiteMode(settings.maintenance, new Date()).kind === 'closed'
       ? { index: false, follow: false }
       : { index: true, follow: true, googleBot: { index: true, follow: true } },
   }

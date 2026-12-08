@@ -7,6 +7,8 @@ import { computeAutoDiscounts } from '@/lib/discounts'
 import { getRules as getDiscountRules } from '@/app/api/discount-rules/route'
 import { getPathaoConfig } from '@/lib/logistics-config'
 import { expressEligibility } from '@/lib/delivery-zone'
+import { getSiteSettings } from '@/lib/site-settings'
+import { effectiveSiteMode } from '@/lib/site-mode'
 import { providers, quoteAll } from '@/lib/delivery/registry'
 import { aggregatePackage, buildParcel } from '@/lib/delivery/parcel'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
@@ -114,7 +116,8 @@ export async function POST(req: Request) {
   }
 
   // The store's delivery rules, read the way the checkout and /api/orders read them.
-  const [modeRow, thresholdRow, discountRules, pathaoCfg, active] = await Promise.all([
+  const [site, modeRow, thresholdRow, discountRules, pathaoCfg, active] = await Promise.all([
+    getSiteSettings(),
     prisma.appSetting.findUnique({ where: { key: 'DELIVERY_MODE' } }).catch(() => null),
     prisma.appSetting.findUnique({ where: { key: 'FREE_DELIVERY_THRESHOLD' } }).catch(() => null),
     getDiscountRules(),
@@ -133,7 +136,9 @@ export async function POST(req: Request) {
       items:         house.lines.map(l => ({ lineTotal: l.price * l.quantity, freeDelivery: byId.get(l.id)?.freeDelivery === true })),
       subsidy:       computeAutoDiscounts(discountRules, house.subtotal).deliverySubsidy,
     },
-    expressAvailable: resolved.dest.inValley && expressEligibility(resolved.dest.inValley).expressAvailable,
+    // No same-day Express during a site holiday that takes orders: nothing is sent before its dispatch day.
+    expressAvailable: effectiveSiteMode(site.maintenance, new Date()).dispatchFrom === null
+      && resolved.dest.inValley && expressEligibility(resolved.dest.inValley).expressAvailable,
     anyPartnerActive: active.some(Boolean),
     pndBranchesUnavailable: resolved.pndBranchesUnavailable,
     storeAddress:     pathaoCfg.storeAddress || pathaoCfg.storeName || 'Balapasa Store',

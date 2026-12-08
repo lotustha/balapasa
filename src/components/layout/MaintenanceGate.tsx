@@ -4,27 +4,26 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Wrench, Clock } from 'lucide-react'
+import StaffBypass from '@/components/layout/StaffBypass'
 
 // Staff sign in here to get past the gate, so it must stay reachable while the store is closed.
 const OPEN_PATHS = ['/login']
 
-function backByLabel(backBy: string): string | null {
-  if (!backBy) return null
-  const d = new Date(backBy)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true })
-}
-
+/**
+ * The closed store's screen, drawn for every visitor in place of the storefront (`children`).
+ * `backByLabel` is already written out in Nepal time by the server (effectiveSiteMode), so the
+ * server and the browser print the same words. Staff get past it through StaffBypass.
+ */
 export default function MaintenanceGate({
-  title, message, backBy, siteName, logoUrl, children,
+  title, message, backByLabel, siteName, logoUrl, children,
 }: {
-  title: string; message: string; backBy: string; siteName: string; logoUrl: string; children: React.ReactNode
+  title: string; message: string; backByLabel: string | null; siteName: string; logoUrl: string; children: React.ReactNode
 }) {
   const pathname = usePathname()
   if (OPEN_PATHS.some(p => pathname === p || pathname.startsWith(`${p}/`))) return <>{children}</>
 
-  const until = backByLabel(backBy)
-  return (
+  const until = backByLabel
+  const gate = (
     <main data-maintenance="closed"
       className="min-h-screen flex items-center justify-center px-4 py-12 mk:bg-none! mk:bg-mk-bg! mk:font-body"
       style={{ background:'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-2) 45%, var(--th-wash-4) 100%)' }}>
@@ -39,7 +38,7 @@ export default function MaintenanceGate({
         <p className="mt-2 text-sm text-slate-600 leading-relaxed whitespace-pre-line mk:text-mk-muted mk:text-[15px]">{message}</p>
 
         {until && (
-          <p className="mt-5 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mk:bg-mk-sunk mk:text-mk-ink mk:text-[13px] mk:rounded-mk-pill" suppressHydrationWarning>
+          <p className="mt-5 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold mk:bg-mk-sunk mk:text-mk-ink mk:text-[13px] mk:rounded-mk-pill">
             <Clock size={13} aria-hidden="true" /> Back by {until}
           </p>
         )}
@@ -50,4 +49,5 @@ export default function MaintenanceGate({
       </div>
     </main>
   )
+  return <StaffBypass gate={gate}>{children}</StaffBypass>
 }

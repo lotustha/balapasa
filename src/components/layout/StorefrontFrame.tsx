@@ -18,11 +18,9 @@ import { ProductContextProvider } from '@/context/ProductContext'
 import { getSiteSettings } from '@/lib/site-settings'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import MaintenanceGate from '@/components/layout/MaintenanceGate'
-import { getCurrentUser } from '@/lib/auth'
-import { hasRole } from '@/lib/admin-access'
-import {
-  ordersBlocked, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE,
-} from '@/lib/site-settings-shared'
+import SiteModeStrip from '@/components/layout/SiteModeStrip'
+import { StaffStrip } from '@/components/layout/StaffBypass'
+import { effectiveSiteMode } from '@/lib/site-mode'
 // Every category with products a shopper can list, most products first, and whether the
 // marketplace is on. Classic's footer takes the first four; the Marketplace chrome takes them all.
 // Shared (one read per request) with the Marketplace home page's category list.
@@ -49,11 +47,13 @@ export default async function StorefrontFrame({ children }: { children: React.Re
   const marketFooter = market ? { market: { categories: shopCategories.slice(0, 3), marketplace: chrome.marketplace } } : {}
   // The target of the header's "Skip to content", in the Marketplace layout only.
   const mainTarget = market ? { id: 'main', tabIndex: -1 } : {}
-  const { maintenance } = settings
-  // Only look at who is visiting while a switch is on: reading the login cookie makes the page
-  // uncacheable, which the normal storefront must not be.
-  const isStaff = ordersBlocked(maintenance) ? hasRole((await getCurrentUser())?.role, 'STAFF') : false
-  const closedForVisitor = maintenance.closed && !isStaff
+  // What the store's maintenance and holiday settings mean at this moment. This is the one place a
+  // cached render reads the clock: its answer changes only at boundaries known in advance, and each
+  // boundary rebuilds the storefront. Nothing here looks at who is visiting (no cookie, no header),
+  // in any mode: the page is the same for everyone, and staff get past the closed screen in the
+  // browser (StaffBypass, inside MaintenanceGate).
+  const mode = effectiveSiteMode(settings.maintenance, new Date())
+  const closed = mode.kind === 'closed'
 
   const storefront = (
     <ThemeProvider theme={active.theme} serverPreview={active.preview}>
@@ -76,16 +76,8 @@ export default async function StorefrontFrame({ children }: { children: React.Re
           can pin against the viewport. */}
       <main className="flex-1 min-w-0 pt-20 pb-20 md:pb-0 shop-main" {...mainTarget}>
         {active.preview && !market && <PreviewLookBand />}
-        {maintenance.closed && isStaff && (
-          <p role="status" className="bg-amber-500 text-white text-xs font-bold text-center px-4 py-2 mk:bg-mk-warn mk:text-mk-warn-fg mk:text-[13px] mk:py-3 mk:border-b mk:border-mk-warn-line">
-            Maintenance mode is on: customers see a closed store. You see the site because you are signed in as staff.
-          </p>
-        )}
-        {!maintenance.closed && maintenance.ordersPaused && (
-          <p role="status" data-maintenance="orders-paused" className="bg-amber-100 text-amber-900 text-xs font-semibold text-center px-4 py-2 mk:bg-mk-warn mk:text-mk-warn-fg mk:text-[13px] mk:py-3 mk:border-b mk:border-mk-warn-line">
-            {maintenance.message.trim() || ORDERS_PAUSED_FALLBACK_MESSAGE}
-          </p>
-        )}
+        {closed && <StaffStrip />}
+        <SiteModeStrip mode={mode} />
         {/* Store announcement banner — sits below the floating navbar, in flow. */}
         <StoreBanner banner={settings.banner} />
         {/* The Marketplace sign-in cards draw the store's own logo setting; Classic's tree is unchanged. */}
@@ -121,12 +113,12 @@ export default async function StorefrontFrame({ children }: { children: React.Re
     </ThemeProvider>
   )
 
-  if (!closedForVisitor) return storefront
+  if (!closed) return storefront
   const gate = (
     <MaintenanceGate
-      title={maintenance.title.trim() || MAINTENANCE_FALLBACK_TITLE}
-      message={maintenance.message.trim() || MAINTENANCE_FALLBACK_MESSAGE}
-      backBy={maintenance.backBy}
+      title={mode.title}
+      message={mode.message}
+      backByLabel={mode.backByLabel}
       siteName={settings.siteName}
       logoUrl={settings.logoUrl}
     >
@@ -135,7 +127,7 @@ export default async function StorefrontFrame({ children }: { children: React.Re
   )
   // The closed page is drawn outside the storefront, so in the Marketplace layout it gets its own
   // ThemeProvider for the layout's colours (data-shell and the --mk-* tokens). On /login, where the
-  // gate lets staff through, the storefront inside has its own as well; both carry the same theme.
+  // gate lets everyone through, the storefront inside has its own as well; both carry the same theme.
   if (!market) return gate
   return <ThemeProvider theme={active.theme} serverPreview={active.preview}>{gate}</ThemeProvider>
 }

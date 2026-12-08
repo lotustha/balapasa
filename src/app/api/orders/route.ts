@@ -9,7 +9,7 @@ import { computeAutoDiscounts } from '@/lib/discounts'
 import { minimumDeliveryCharge } from '@/lib/delivery-floor'
 import { getRules as getDiscountRules } from '@/app/api/discount-rules/route'
 import { hasRole } from '@/lib/admin-access'
-import { ordersBlocked, ORDERS_PAUSED_FALLBACK_MESSAGE } from '@/lib/site-settings-shared'
+import { effectiveSiteMode, ordersRefusal } from '@/lib/site-mode'
 import { validateCoupon } from '@/lib/coupons'
 import { validateGiftCard } from '@/lib/gift-cards'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
@@ -52,17 +52,21 @@ class StoreCreditRaceError extends Error {
 }
 
 export async function POST(req: NextRequest) {
-  // Maintenance: no new orders while the store is closed or ordering is paused. Staff may still place
-  // one, so they can test the checkout before reopening.
-  {
-    const { maintenance } = await getSiteSettings()
-    if (ordersBlocked(maintenance)) {
-      const visitor = await getCurrentUser()
-      if (!hasRole(visitor?.role, 'STAFF')) {
-        return Response.json({ error: maintenance.message.trim() || ORDERS_PAUSED_FALLBACK_MESSAGE, maintenance: true }, { status: 503 })
-      }
+  // No new orders while the store is closed, ordering is paused or a holiday pauses orders: what is
+  // in effect this second (effectiveSiteMode), not the raw switches. Staff may still place one, so
+  // they can test the checkout before reopening.
+  const { maintenance } = await getSiteSettings()
+  const placedAt = new Date()
+  const siteMode = effectiveSiteMode(maintenance, placedAt)
+  if (siteMode.ordersBlocked) {
+    const visitor = await getCurrentUser()
+    if (!hasRole(visitor?.role, 'STAFF')) {
+      return Response.json({ error: ordersRefusal(maintenance, siteMode, placedAt), maintenance: true }, { status: 503 })
     }
   }
+  // During a holiday that takes orders nothing is sent before its dispatch day, so same-day
+  // Express is refused however it is asked for.
+  const expressHeld = siteMode.dispatchFrom !== null
 
   try {
     let userId: string | null = null
@@ -81,7 +85,7 @@ export async function POST(req: NextRequest) {
       ? readOrderQuote(body.quoteToken, body.items, {
           verify: token => verifyQuote(token, quoteSecret()),
           hashItems,
-          expressOpen: dest => dest.inValley && expressEligibility(dest.inValley).expressAvailable,
+          expressOpen: dest => !expressHeld && dest.inValley && expressEligibility(dest.inValley).expressAvailable,
         })
       : null
     const quoted = quote?.ok ? quote : null
@@ -170,6 +174,7 @@ export async function POST(req: NextRequest) {
     const wantsExpress = !quoted && body.express === true && deliveryMode !== 'FREE'
     const expressInValley = isKtmValley(district) || isKtmValley(municipality) || isKtmValley(city)
     const expressOk = quoted ? quoted.express : wantsExpress
+      && !expressHeld
       && shippingProvider === 'PICKNDROP'
       && expressInValley
       && expressEligibility(expressInValley).expressAvailable

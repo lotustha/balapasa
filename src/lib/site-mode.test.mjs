@@ -392,3 +392,66 @@ test('site-mode.ts has no value import line', () => {
   }
   assert.doesNotMatch(src, /toLocale|Intl\./)
 })
+
+// ── The gates' helpers (checkout block, dispatch sentence, store-config's mode) ──
+import { checkoutBlock, dispatchNoteAt, storeConfigMode, CART_SAVED_NOTE } from './site-mode.ts'
+
+test('the checkout block of a five-key value is today\'s words, also while closed', () => {
+  const now = new Date('2027-10-01T00:00:00Z')
+  for (const closed of [false, true]) {
+    for (const message of ['', '  ', 'Back at noon']) {
+      const m = base({ closed, ordersPaused: !closed, message })
+      const b = checkoutBlock(m, effectiveSiteMode(m, now), now)
+      assert.deepEqual(b, { title: 'Ordering is paused', message: message.trim() || SHARED_PAUSED, note: CART_SAVED_NOTE })
+    }
+  }
+})
+
+test('the checkout block of a paused holiday says when orders are taken again and that the cart is saved', () => {
+  const m = base({ message: 'Back at noon', holiday: dashain() })
+  const now = new Date('2027-10-10T06:00:00Z')
+  const b = checkoutBlock(m, effectiveSiteMode(m, now), now)
+  assert.equal(b.title, 'Ordering is paused')
+  assert.equal(b.message, HOLIDAY_STRIP_PAUSED('Dashain', 'Wednesday 6 October', 'Saturday 16 October'))
+  assert.equal(b.note, 'We take orders again on Sunday 17 October. Your cart is saved.')
+  const own = base({ holiday: dashain({ message: 'Happy Dashain to all.' }) })
+  assert.equal(checkoutBlock(own, effectiveSiteMode(own, now), now).message, 'Happy Dashain to all.')
+})
+
+test('the dispatch sentence exists only for an order placed during a holiday that takes orders', () => {
+  const m = base({ holiday: dashain({ orders: 'accepted' }) })
+  assert.equal(dispatchNoteAt(m, new Date('2027-10-05T18:14:59Z')), null)                 // the evening before
+  assert.equal(dispatchNoteAt(m, new Date('2027-10-10T06:00:00Z')), HOLIDAY_STRIP_ACCEPTED('Dashain', 'Sunday 17 October'))
+  assert.equal(dispatchNoteAt(m, new Date('2027-10-16T18:15:00Z')), null)                 // Nepal midnight starting the 17th
+  assert.equal(dispatchNoteAt(base({ holiday: dashain() }), new Date('2027-10-10T06:00:00Z')), null)   // paused: no order at all
+  assert.equal(dispatchNoteAt(base({ closed: true, holiday: dashain({ orders: 'accepted' }) }), new Date('2027-10-10T06:00:00Z')), null)
+})
+
+test('store-config\'s mode is open with nothing set, and carries no holiday once it has ended', () => {
+  const now = new Date('2027-10-20T00:00:00Z')
+  const open = { kind: 'open', ordersBlocked: false, title: '', message: '', backBy: null, holiday: null, strip: null, nextChangeAt: null }
+  assert.deepEqual(storeConfigMode(base(), now), open)
+  assert.deepEqual(storeConfigMode(base({ backBy: '2027-10-06T22:00', holiday: dashain() }), now), open)
+})
+
+test('store-config\'s mode gives times in +05:45 and the holiday with its dispatch day', () => {
+  const closing = base({ closed: true, backBy: '2027-10-06T22:00:30', endsAt: '2027-10-07T08:00' })
+  const c = storeConfigMode(closing, new Date('2027-10-06T00:00:00Z'))
+  assert.equal(c.kind, 'closed')
+  assert.equal(c.ordersBlocked, true)
+  assert.equal(c.backBy, '2027-10-07T08:00:00+05:45')
+  assert.equal(c.nextChangeAt, '2027-10-07T02:15:00.000Z')
+  assert.equal(storeConfigMode(base({ ordersPaused: true, backBy: '2027-10-06T22:00:30' }), new Date('2027-10-06T00:00:00Z')).backBy, '2027-10-06T22:00:00+05:45')
+
+  const taking = storeConfigMode(base({ holiday: dashain({ orders: 'accepted' }) }), new Date('2027-10-10T06:00:00Z'))
+  assert.equal(taking.kind, 'holiday')
+  assert.equal(taking.ordersBlocked, false)
+  assert.equal(taking.backBy, null)
+  assert.deepEqual(taking.holiday, { title: 'Dashain', startsOn: '2027-10-06', endsOn: '2027-10-16', orders: 'accepted', dispatchFrom: '2027-10-17' })
+  assert.equal(taking.strip, HOLIDAY_STRIP_ACCEPTED('Dashain', 'Sunday 17 October'))
+
+  const ahead = storeConfigMode(base({ closed: true, startsAt: '2027-10-12T22:00', holiday: dashain() }), new Date('2027-10-01T00:00:00Z'))
+  assert.equal(ahead.kind, 'open')                       // a closing next week does not close the apps today
+  assert.equal(ahead.backBy, null)
+  assert.equal(ahead.holiday.dispatchFrom, null)
+})

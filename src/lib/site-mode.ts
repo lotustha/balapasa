@@ -350,6 +350,50 @@ export function ordersRefusal(m: Maintenance, mode: SiteMode, now: Date): string
   return m.message.trim() || ORDERS_PAUSED_FALLBACK_MESSAGE
 }
 
+/** The checkout page's block while orders are blocked: heading, message and the line under it. */
+export const CART_SAVED_NOTE = 'Your cart is saved and will be here when we reopen.'
+export const HOLIDAY_CART_SAVED = 'Your cart is saved.'
+export function checkoutBlock(m: Maintenance, mode: SiteMode, now: Date): { title: string; message: string; note: string } {
+  if (mode.kind === 'holiday' && m.holiday) {
+    return {
+      title: ORDERS_PAUSED_TITLE, message: mode.message,
+      note: `${HOLIDAY_CHECKOUT_AGAIN(formatNepalDay(againDay(m.holiday), now))} ${HOLIDAY_CART_SAVED}`,
+    }
+  }
+  return { title: ORDERS_PAUSED_TITLE, message: m.message.trim() || ORDERS_PAUSED_FALLBACK_MESSAGE, note: CART_SAVED_NOTE }
+}
+
+/** The sentence checkout, the confirmation mail and the success page carry for an order placed at `at`
+ *  during a holiday that takes orders; null at any other time. */
+export function dispatchNoteAt(m: Maintenance, at: Date): string | null {
+  const mode = effectiveSiteMode(m, at)
+  return mode.dispatchFrom ? mode.strip : null
+}
+
+/** store-config's new `mode` object (the apps): the effective mode, with times as ISO +05:45. */
+export interface StoreConfigMode {
+  kind: SiteModeKind
+  ordersBlocked: boolean
+  title: string
+  message: string
+  backBy: string | null
+  holiday: { title: string; startsOn: string; endsOn: string; orders: 'paused' | 'accepted'; dispatchFrom: string | null } | null
+  strip: string | null
+  nextChangeAt: string | null
+}
+const isoNepal = (local: string) => { const n = normalizeNepalTime(local); return n ? `${n}:00+05:45` : null }
+export function storeConfigMode(m: Maintenance, now: Date): StoreConfigMode {
+  const mode = effectiveSiteMode(m, now)
+  const h = m.holiday && now.getTime() < dayStart(againDay(m.holiday)).getTime() ? m.holiday : null
+  return {
+    kind: mode.kind, ordersBlocked: mode.ordersBlocked, title: mode.title, message: mode.message,
+    backBy: mode.kind === 'closed' || mode.kind === 'paused' ? (m.endsAt && isoNepal(m.endsAt)) || (m.backBy && isoNepal(m.backBy)) || null : null,
+    holiday: h ? { title: holidayTitle(h), startsOn: h.startsOn, endsOn: h.endsOn, orders: h.orders, dispatchFrom: mode.dispatchFrom } : null,
+    strip: mode.strip,
+    nextChangeAt: mode.nextChangeAt ? mode.nextChangeAt.toISOString() : null,
+  }
+}
+
 /** The day after the holiday is a Saturday: the admin form's warning. */
 export function saturdayAfter(m: Maintenance): boolean {
   return !!m.holiday && weekdayOf(againDay(m.holiday)) === 6

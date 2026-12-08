@@ -2,10 +2,10 @@ import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import CheckoutClient from './CheckoutClient'
 import type { SavedAddress } from '@/components/checkout/SavedAddressPicker'
-import Link from 'next/link'
 import { getSiteSettings } from '@/lib/site-settings'
 import { hasRole } from '@/lib/admin-access'
-import { ordersBlocked, ORDERS_PAUSED_FALLBACK_MESSAGE } from '@/lib/site-settings-shared'
+import { effectiveSiteMode, checkoutBlock } from '@/lib/site-mode'
+import OrdersPausedNotice from '@/components/checkout/OrdersPausedNotice'
 import { verifyPrefill, type PrefillValues } from '@/lib/delivery/prefill-token'
 import { prefillSecret } from '@/lib/delivery/quote-secret'
 
@@ -61,17 +61,12 @@ async function accountPhone(userId: string): Promise<string | null> {
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const user      = await getCurrentUser()
   const { maintenance } = await getSiteSettings()
-  if (ordersBlocked(maintenance) && !hasRole(user?.role, 'STAFF')) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-16 text-center" data-maintenance="orders-paused">
-        <h1 className="font-heading font-extrabold text-2xl text-slate-900">Ordering is paused</h1>
-        <p className="mt-3 text-sm text-slate-600 leading-relaxed whitespace-pre-line">{maintenance.message.trim() || ORDERS_PAUSED_FALLBACK_MESSAGE}</p>
-        <p className="mt-2 text-sm text-slate-500">Your cart is saved and will be here when we reopen.</p>
-        <Link href="/products" className="mt-6 inline-flex px-5 py-2.5 bg-primary text-white rounded-2xl text-sm font-semibold hover:bg-primary-dark transition-colors">
-          Keep browsing
-        </Link>
-      </div>
-    )
+  // This page is rendered per request, so it may look at who is visiting: staff can still test
+  // the checkout while orders are blocked. POST /api/orders is the real gate.
+  const now = new Date()
+  const mode = effectiveSiteMode(maintenance, now)
+  if (mode.ordersBlocked && !hasRole(user?.role, 'STAFF')) {
+    return <OrdersPausedNotice {...checkoutBlock(maintenance, mode, now)} kind={mode.kind} />
   }
   const addresses = user ? await fetchAddresses(user.sub) : []
   const phone = user ? await accountPhone(user.sub) : null
@@ -81,6 +76,8 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       user={user ? { sub: user.sub, email: user.email, name: user.name ?? null, phone } : null}
       initialAddresses={addresses}
       prefill={prefill}
+      // During a holiday that takes orders: "orders placed now are sent from <day>".
+      dispatchNote={mode.dispatchFrom ? mode.strip : null}
     />
   )
 }

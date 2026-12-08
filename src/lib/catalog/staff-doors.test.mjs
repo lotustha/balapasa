@@ -112,3 +112,14 @@ test('cart-flags reads a bundle\'s parts with the scope it already holds', () =>
   assert.match(bundle, /const scope = given \?\? await getShopScope\(\)/)
   assert.match(src('src/lib/catalog/scope.ts'), /scope \?\? await getShopScope\(\)/)
 })
+
+// ── No mode reaches the till ─────────────────────────────────────────────────
+
+test('the till and the add-item route have no mode check', () => {
+  // Staff sell in person during maintenance and holidays: no site mode and no shop mode gates these.
+  const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  for (const file of ['src/app/api/admin/pos/route.ts', 'src/app/api/admin/orders/[id]/items/route.ts']) {
+    const text = strip(src(file))
+    assert.doesNotMatch(text, /effectiveSiteMode|ordersBlocked|shopMode|site-mode|getSiteSettings/, file)
+  }
+})

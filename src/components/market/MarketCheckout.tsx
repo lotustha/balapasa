@@ -46,6 +46,8 @@ export interface MarketCheckoutProps {
   deliveryForm: ReactNode
   /** What the form says still stops the order; null when nothing does. */
   deliveryProblem: string | null
+  /** During a site holiday that takes orders: when orders placed now are sent. Null at other times. */
+  dispatchNote?: string | null
 
   deliveryNote: string
   setDeliveryNote: (v: string) => void
@@ -205,6 +207,15 @@ function summaryRows(p: MarketCheckoutProps, units: number): SummaryRow[] {
   return rows
 }
 
+/** "Orders placed now are sent from <day>": said next to the button that places the order. */
+function DispatchNote({ text }: { text: string }) {
+  return (
+    <p role="status" data-site-mode="holiday" className="mb-3 rounded-mk-md border border-mk-warn-line bg-mk-warn px-4 py-3 text-[13px] leading-relaxed text-mk-warn-fg">
+      {text}
+    </p>
+  )
+}
+
 function PlaceButton({ p, block: b, size }: { p: MarketCheckoutProps; block?: boolean; size?: 'lg' }) {
   const stop = blocker(p)
   if (stop) return <Btn variant="primary" size={size} block={b} onClick={stop.go}>{stop.label}</Btn>
@@ -340,6 +351,8 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
             </fieldset>
           ))}
 
+          {/* Below 1024px the button is in the bar at the bottom, so the line ends the form. */}
+          {p.dispatchNote && <div className="lg:hidden"><DispatchNote text={p.dispatchNote} /></div>}
         </form>
 
         {/* From 1024px: the summary as a pinned column, with the button. */}
@@ -347,6 +360,7 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
           <SummaryCard id="mk-co-sum" rows={rows} total={totalText} intro={`${units} ${units === 1 ? 'item' : 'items'}`}
             before={<SummaryBody p={p} px="mk-co-dt" />}>
             {stop && <p className="mk-abar-why mk-co-why"><CircleAlert size={18} aria-hidden="true" /><span>{stop.reason}</span></p>}
+            {p.dispatchNote && <DispatchNote text={p.dispatchNote} />}
             <PlaceButton p={p} block size="lg" />
           </SummaryCard>
         </div>

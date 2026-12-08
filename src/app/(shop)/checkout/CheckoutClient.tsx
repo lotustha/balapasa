@@ -26,6 +26,8 @@ import DeliveryQuickForm, { type QuickFormValue } from '@/components/checkout/De
 import { quoteItems, needsDistrictFor, savedAddressText } from '@/lib/delivery/quick-form'
 import type { PrefillValues } from '@/lib/delivery/prefill-token'
 import { cartNotice } from '@/lib/catalog/shop-state'
+import { ORDERS_PAUSED_TITLE, ORDERS_PAUSED_FALLBACK_MESSAGE, HOLIDAY_CART_SAVED } from '@/lib/site-mode'
+import OrdersPausedNotice from '@/components/checkout/OrdersPausedNotice'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { cartArrangement, MARKET_PACKAGES_BUILT, lineKey } from '@/lib/market/cart'
 import {
@@ -54,6 +56,8 @@ interface CheckoutClientProps {
   initialAddresses: SavedAddress[]
   /** A verified ?prefill= link's values (the page drops a bad one). */
   prefill?: PrefillValues | null
+  /** During a site holiday that takes orders: "<title>: orders placed now are sent from <day>." */
+  dispatchNote?: string | null
 }
 
 const ALL_PAYMENT_OPTS: { value: KnownPaymentMethod; label: string; sub: string; borderCls: string; bgCls: string }[] = [
@@ -64,7 +68,7 @@ const ALL_PAYMENT_OPTS: { value: KnownPaymentMethod; label: string; sub: string;
 // The actual list of methods OFFERED to the customer is fetched at runtime
 // from /api/store-config (which reads admin toggles in app_settings).
 
-export default function CheckoutClient({ user, initialAddresses, prefill = null }: CheckoutClientProps) {
+export default function CheckoutClient({ user, initialAddresses, prefill = null, dispatchNote = null }: CheckoutClientProps) {
   const router = useRouter()
   const {
     items: wholeCart, subtotal: cartSubtotal, clearCart, buyNowItem, clearBuyNow, syncPrices,
@@ -189,6 +193,9 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
   const [placing, setPlacing]         = useState(false)
   const frozenTotal                   = useRef(0)
   const [checkoutError, setCheckoutError] = useState('')
+  // Ordering was paused (or the store closed, or a holiday began) while this page was open: the
+  // order route's own sentence, shown in place of the form. The cart is not touched.
+  const [pausedMessage, setPausedMessage] = useState<string | null>(null)
   const errorDismissRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   function showError(msg: string) {
@@ -494,6 +501,11 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
       })
       const data = await res.json()
 
+      if (res.status === 503 && data.maintenance === true) {
+        setPausedMessage(typeof data.error === 'string' && data.error ? data.error : ORDERS_PAUSED_FALLBACK_MESSAGE)
+        setPlacing(false)
+        return
+      }
       if (!res.ok) {
         // The server prices the order itself; when its figures differ it sends the current ones back.
         if (data.code === 'PRICE_CHANGED' && Array.isArray(data.items)) syncPrices(data.items)
@@ -663,6 +675,10 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
   // What still stops the order, for the button's line (the form's own words).
   const deliveryProblem = dv?.problem ?? null
 
+  if (pausedMessage !== null) {
+    return <OrdersPausedNotice title={ORDERS_PAUSED_TITLE} message={pausedMessage} note={HOLIDAY_CART_SAVED} />
+  }
+
   if (arrangement === 'market-flat') {
     // The same figures and rules as the Classic body below, handed to the Marketplace drawing.
     const taxableTotal = items.reduce((s, i) => (taxableFlags[i.id] ? s + (i.salePrice ?? i.price) * i.quantity : s), 0)
@@ -695,6 +711,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
         } : null}
         deliveryForm={deliveryForm('market')}
         deliveryProblem={deliveryProblem}
+        dispatchNote={dispatchNote}
         deliveryNote={deliveryNote}
         setDeliveryNote={setDeliveryNote}
         deliveryEnabled={deliveryEnabled}
@@ -1311,6 +1328,12 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null 
                   <div className="mt-4 px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-sm text-amber-800 text-center font-medium">
                     Delivery is temporarily unavailable. Please check back later.
                   </div>
+                )}
+
+                {dispatchNote && (
+                  <p role="status" data-site-mode="holiday" className="mt-4 px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-sm text-amber-900 text-center font-medium">
+                    {dispatchNote}
+                  </p>
                 )}
 
                 <button

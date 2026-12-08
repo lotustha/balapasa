@@ -5,6 +5,8 @@ import { cartPackage } from '@/lib/delivery/cart-parcel'
 import { toCoverageOption, type CoverageOption } from '@/lib/delivery/legacy-shapes'
 import type { Destination, ProviderKey } from '@/lib/delivery/types'
 import { isKtmValley, isInValleyCoords, expressEligibility } from '@/lib/delivery-zone'
+import { getSiteSettings } from '@/lib/site-settings'
+import { effectiveSiteMode } from '@/lib/site-mode'
 
 // The answer's shape is unchanged (the Flutter apps read it); it is built from
 // the delivery registry's options. Hello Service is never offered here.
@@ -53,7 +55,12 @@ export async function POST(req: NextRequest) {
   const inValley =
     isKtmValley(district) || isKtmValley(municipality) ||
     (receiverLat !== undefined && receiverLng !== undefined && isInValleyCoords(receiverLat, receiverLng))
-  const elig = expressEligibility(inValley)
+  // During a site holiday that takes orders nothing is sent before its dispatch day, so neither
+  // "today" nor the paid Express option is offered.
+  const held = effectiveSiteMode((await getSiteSettings()).maintenance, new Date()).dispatchFrom !== null
+  const elig = held
+    ? { ...expressEligibility(inValley), regularToday: false, expressAvailable: false }
+    : expressEligibility(inValley)
 
   const value  = typeof subtotal === 'number' ? subtotal : Number(subtotal) || 0
   // A failed product-size read falls back to the default parcel; say so in
