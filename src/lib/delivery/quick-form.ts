@@ -58,19 +58,34 @@ export function pinInNepal(lat: number, lng: number): boolean {
 }
 
 /**
- * The map pin after the address text changed. A pin says where the address is, so it only stays
- * while the text is the one it was set with:
- *   typed     the customer wrote in the field or took a suggestion: the pin is removed (unless the
- *             text is the same once trimmed);
- *   selector  the dropdown form was applied: its own coordinates when it has both, else no pin;
- *   pin       the pin itself wrote the text: it stays.
+ * The map pin after the address text changed. A pin says where the address is, so it stays
+ * while the text still names that place:
+ *   typed       the customer wrote in the field. `pinText` is the text the pin goes with (what
+ *               the pin wrote, the text it was set on, or the saved address it came with). The
+ *               pin stays while every word of it is still in the field, in any place and any
+ *               case: the customer is adding a house number or a landmark. It is removed once a
+ *               word is deleted or replaced (the field cleared, another place typed). With no
+ *               such text there is nothing to compare, and the pin stays;
+ *   suggestion  a suggestion was taken: another place, the pin is removed;
+ *   selector    the dropdown form was applied: its own coordinates when it has both, else no pin;
+ *   pin         the pin itself wrote the text: it stays.
+ * The server still asks when the text clearly names another district than the pin.
  */
 export function pinAfterAddressEdit(
   pin: Coords | null,
-  edit: { by: 'typed'; from: string; to: string } | { by: 'selector'; coords?: { lat?: number | null; lng?: number | null } | null } | { by: 'pin' },
+  edit:
+    | { by: 'typed'; pinText: string | null | undefined; to: string }
+    | { by: 'suggestion' }
+    | { by: 'selector'; coords?: { lat?: number | null; lng?: number | null } | null }
+    | { by: 'pin' },
 ): Coords | null {
-  if (edit.by === 'pin') return pin
-  if (edit.by === 'typed') return edit.from.trim() === edit.to.trim() ? pin : null
+  if (!pin || edit.by === 'pin') return pin
+  if (edit.by === 'suggestion') return null
+  if (edit.by === 'typed') {
+    const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean)
+    const now = new Set(words(edit.to))
+    return words(edit.pinText ?? '').every(w => now.has(w)) ? pin : null
+  }
   const c = edit.coords
   return c && finite(c.lat) && finite(c.lng) ? { lat: c.lat, lng: c.lng } : null
 }

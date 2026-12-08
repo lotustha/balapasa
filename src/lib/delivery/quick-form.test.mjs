@@ -145,14 +145,27 @@ test('needsDistrictFor: only a cart with seller items and no resolved district',
 
 // ── Review fixes ────────────────────────────────────────────────────────────────────────────────
 
-test('pinAfterAddressEdit: typing or the dropdown form removes the pin; the pin\'s own text keeps it', () => {
+test('pinAfterAddressEdit: adding detail keeps the pin; deleting or replacing its place words removes it', () => {
   const pin = { lat: 27.71, lng: 85.29 }
-  // The customer writes another address, or takes a suggestion: the pin said where the old one was.
-  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal, Kathmandu', to: 'Lakeside, Pokhara' }), null)
-  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal, Kathmandu', to: 'Bafal, Kathmandu, house 12' }), null)
-  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal', to: '' }), null)
-  // The same text (a space at the end) is not another address.
-  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal', to: 'Bafal ' }), pin)
+  const pinText = 'Kalimati, Kathmandu'
+  // A house number in front, a landmark behind, any case: every word the pin wrote is still there.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'House 12, Kalimati, Kathmandu near the temple' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'kathmandu KALIMATI ward 13' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'Kalimati, Kathmandu ' }), pin)
+  // Another place, one of the words gone, or the field cleared: the pin said where the old text was.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'Lakeside, Pokhara' }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'House 12, Kalimati' }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: 'Kalimatis, Kathmandu' }), null) // whole words
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText, to: '' }), null)
+  // A saved address that came with its own pin: the saved text is the pin's text.
+  const saved = 'Bafal chowk, Kathmandu'
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: saved, to: 'Bafal chowk, Kathmandu, opposite the pharmacy' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: saved, to: 'Birtamod, Jhapa' }), null)
+  // A pin with no text of its own (the lookup found nothing): nothing to compare, it stays.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: null, to: 'Kalanki' }), pin)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', pinText: '', to: '' }), pin)
+  // A suggestion is another place.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'suggestion' }), null)
   // The text the pin wrote does not remove the pin.
   assert.equal(pinAfterAddressEdit(pin, { by: 'pin' }), pin)
   // The dropdown form: its own coordinates when it has both, otherwise no pin at all.
@@ -161,7 +174,7 @@ test('pinAfterAddressEdit: typing or the dropdown form removes the pin; the pin\
   assert.equal(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: null, lng: null } }), null)
   assert.equal(pinAfterAddressEdit(pin, { by: 'selector' }), null)
   // No pin stays no pin.
-  assert.equal(pinAfterAddressEdit(null, { by: 'typed', from: 'a', to: 'b' }), null)
+  assert.equal(pinAfterAddressEdit(null, { by: 'typed', pinText: 'a', to: 'a b' }), null)
   assert.equal(pinAfterAddressEdit(null, { by: 'pin' }), null)
 })
 

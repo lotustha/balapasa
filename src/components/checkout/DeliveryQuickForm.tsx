@@ -190,22 +190,30 @@ export default function DeliveryQuickForm({
       if (!buyerName.trim()) setBuyerName(account?.name ?? name)
       if (!buyerPhone.trim()) setBuyerPhone(account?.phone ?? phone)
       const back = other.current ?? { phone: '', name: '', address: '', pin: null }
-      setPhone(back.phone); setName(back.name); setAddress(back.address); setPin(back.pin)
+      setPhone(back.phone); setName(back.name); setAddress(back.address); setPin(back.pin); pinText.current = back.pin ? back.address : null
     } else {
       other.current = now
       const back = self.current ?? { phone: account?.phone ?? '', name: account?.name ?? '', address: '', pin: null }
-      setPhone(back.phone); setName(back.name); setAddress(back.address); setPin(back.pin)
+      setPhone(back.phone); setName(back.name); setAddress(back.address); setPin(back.pin); pinText.current = back.pin ? back.address : null
     }
     setSavedId(null); setStructured(null); setPick(null)
     setTouched({ phone: false, name: false, address: false, buyerPhone: false })
     setDeliverTo(next)
   }
 
+  // The address text a pin wrote, so a later pin may replace it; and its lookup in flight.
+  const pinWrote = useRef<string | null>(null)
+  const pinLookup = useRef<AbortController | null>(null)
+  // The address text the pin goes with: what the pin wrote, the text it was set on, or the saved
+  // address it came with. While its words stay in the field the pin stays (pinAfterAddressEdit).
+  const pinText = useRef<string | null>(isNum(initial.lat) && isNum(initial.lng) ? initial.address : null)
+
   // Typing makes it a new address: the saved card is no longer the one in use.
-  // It also takes the map pin away: the pin said where the old text was (pinAfterAddressEdit).
-  const editAddress = (v: string) => {
+  // Adding detail keeps the map pin; deleting or replacing the place the pin goes with, or taking
+  // a suggestion, takes the pin away (pinAfterAddressEdit).
+  const editAddress = (v: string, by: 'typed' | 'suggestion' = 'typed') => {
     setAddress(v); setSavedId(null); setStructured(null); setPick(null)
-    if (pin && !pinAfterAddressEdit(pin, { by: 'typed', from: address, to: v })) removePin()
+    if (pin && !pinAfterAddressEdit(pin, by === 'typed' ? { by, pinText: pinText.current, to: v } : { by })) removePin()
   }
   const editPhone = (v: string) => { setPhone(v); setSavedId(null) }
   const editName = (v: string) => { setName(v); setSavedId(null) }
@@ -216,7 +224,11 @@ export default function DeliveryQuickForm({
   function fillFromSaved(a: SavedAddress) {
     // The address book keeps the city apart from the street line: the quote needs both.
     setPhone(a.phone); setName(a.name); setAddress(savedAddressText(a))
-    setPin(isNum(a.lat) && isNum(a.lng) ? { lat: a.lat, lng: a.lng } : null)
+    const savedPin = isNum(a.lat) && isNum(a.lng) ? { lat: a.lat, lng: a.lng } : null
+    pinLookup.current?.abort(); pinWrote.current = null
+    setPin(savedPin); setPinFound(null)
+    // A saved pin goes with the saved text: a landmark added to it keeps the pin.
+    pinText.current = savedPin ? savedAddressText(a) : null
     setStructured(null); setPick(null); setSavedId(a.id); setSaveAddress(false)
   }
 
@@ -282,8 +294,6 @@ export default function DeliveryQuickForm({
   // What the confirmed pin found ("Bafal, Kathmandu"), kept with its coordinates so it is only
   // shown for that pin; and the address text a pin wrote, so a later pin may replace it.
   const [pinFound, setPinFound] = useState<{ lat: number; lng: number; text: string } | null>(null)
-  const pinWrote = useRef<string | null>(null)
-  const pinLookup = useRef<AbortController | null>(null)
   const latest = useRef({ address, pin })
   useEffect(() => { latest.current = { address, pin } }, [address, pin])
   useEffect(() => () => pinLookup.current?.abort(), [])
@@ -296,6 +306,7 @@ export default function DeliveryQuickForm({
     if (next !== current) {
       setAddress(next); setStructured(null)
       pinWrote.current = text
+      pinText.current = next
       latest.current = { ...latest.current, address: next }
     }
     const found = pinFoundText(names)
@@ -306,6 +317,7 @@ export default function DeliveryQuickForm({
     const at = { lat: p.lat, lng: p.lng }
     setPin(at); setSavedId(null); setPick(null); setMapOpen(false); setSuggOpen(false)
     latest.current = { address, pin: at }
+    pinText.current = address
     pinLookup.current?.abort()
     const names: PinPlace = { suburb: p.suburb, neighbourhood: p.neighbourhood, street: p.street, city: p.city, district: p.district }
     if (pinFoundText(names)) { applyPinPlace(at, names); return }
@@ -325,7 +337,7 @@ export default function DeliveryQuickForm({
       .catch(() => { /* aborted or offline */ })
   }
 
-  function removePin() { pinLookup.current?.abort(); pinWrote.current = null; setPin(null); setPinFound(null) }
+  function removePin() { pinLookup.current?.abort(); pinWrote.current = null; pinText.current = null; setPin(null); setPinFound(null) }
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [selector, setSelector] = useState<NepalAddress>(EMPTY_SELECTOR)
   const selectorText = selectorAddressText(selector)
@@ -336,7 +348,7 @@ export default function DeliveryQuickForm({
     setStructured(selector)
     // The dropdown form's own coordinates when it has them; otherwise the old pin goes with the old text.
     const next = pinAfterAddressEdit(pin, { by: 'selector', coords: selector })
-    if (next) { pinLookup.current?.abort(); pinWrote.current = null; setPin(next) } else removePin()
+    if (next) { pinLookup.current?.abort(); pinWrote.current = null; pinText.current = selectorText; setPin(next) } else removePin()
     if (selector.district) setDistrict(selector.district)
     setSelectorOpen(false)
   }
@@ -603,7 +615,7 @@ export default function DeliveryQuickForm({
       </p>
       {sugg.map(s => (
         <button key={s} type="button" role="option" aria-selected={false}
-          onMouseDown={e => { e.preventDefault(); editAddress(s); setSuggOpen(false) }}
+          onMouseDown={e => { e.preventDefault(); editAddress(s, 'suggestion'); setSuggOpen(false) }}
           className={market ? 'mk-qf-sugg-item' : 'w-full text-left px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors'}>
           {s}
         </button>
