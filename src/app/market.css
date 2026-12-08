@@ -2231,6 +2231,10 @@
 [data-shell="marketplace"] .mk-sf-id-centred .mk-sf-follow { margin-top: 4px; }
 [data-shell="marketplace"] .mk-sf-follow-wrap { flex: 1 1 100%; }
 [data-shell="marketplace"] .mk-sf-notice { margin-bottom: 12px; }
+/* A holiday that starts within a week: one plain line under the head. */
+[data-shell="marketplace"] .mk-sf-soon { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--th-ink); font-size: 14px; font-weight: 600; line-height: 1.5; }
+[data-shell="marketplace"] .mk-sf-soon svg { flex: none; margin-top: 3px; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-sf-soon span { min-width: 0; overflow-wrap: anywhere; }
 [data-shell="marketplace"] .mk-sf-body { min-width: 0; }
 [data-shell="marketplace"] .mk-sf-body > * { min-width: 0; }
 [data-shell="marketplace"] .mk-sf-cat-main > * { min-width: 0; }

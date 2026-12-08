@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, LogIn, Star, Store } from 'lucide-react'
 import FollowButton from '@/components/shop/FollowButton'
 import ShopMark from '@/components/shop/ShopMark'
+import { modeTag } from '@/lib/catalog/shop-face'
 import dynamic from 'next/dynamic'
 import { useTheme } from '@/components/theme/ThemeProvider'
 
@@ -25,6 +26,9 @@ interface FollowedShop {
   ratingCount: number
   followers: number
   takingOrders: boolean
+  /** Why it is not taking orders, and a holiday's first day back. */
+  reason?: string | null
+  until?: string | null
 }
 
 type Status = 'loading' | 'unauthenticated' | 'ready' | 'error'
@@ -177,8 +181,8 @@ export default function FollowingPage() {
                       <span>{count(shop.followers, 'follower', 'followers')}</span>
                     </span>
                     {!shop.takingOrders && (
-                      <span className="mt-1.5 inline-block rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] leading-snug font-bold text-amber-800">
-                        Not taking orders right now
+                      <span className="mt-1.5 inline-block rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs leading-snug font-bold text-amber-800">
+                        {modeTag(shop.reason, shop.until, new Date())}
                       </span>
                     )}
                   </span>

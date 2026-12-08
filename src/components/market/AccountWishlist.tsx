@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Heart, LogIn, PauseCircle } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
 import type { CardProduct, PublicShop } from '@/lib/catalog/public-product'
-import { NOT_TAKING_TAG } from '@/lib/catalog/shop-face'
+import { modeTag } from '@/lib/catalog/shop-face'
 import { isSaved, savedIds, subscribe } from '@/lib/wishlist-client'
 import { Btn, Chip, EmptyState, Notice } from './ui'
 
@@ -19,6 +19,8 @@ export interface WishItem {
   category?: { name: string; slug: string } | null
   shop?: PublicShop | null
   takingOrders?: boolean
+  closedReason?: string | null
+  until?: string | null
 }
 
 let version = 0
@@ -89,7 +91,7 @@ export default function AccountWishlist({ status, items, showShops }: {
             return (
               <li key={p.id} className="mk-acct-wish-cell">
                 <ProductCard product={product} />
-                {closed && <Chip tone="warn" icon={PauseCircle}>{NOT_TAKING_TAG}</Chip>}
+                {closed && <Chip tone="warn" icon={PauseCircle}>{modeTag(p.closedReason, p.until, new Date())}</Chip>}
               </li>
             )
           })}

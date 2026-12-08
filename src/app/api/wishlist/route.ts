@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { verifyToken, AUTH_COOKIE } from '@/lib/auth'
 import { PUBLIC_PRODUCT_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
 import { getShopScope, visibleWhere } from '@/lib/catalog/scope'
-import { blockFor } from '@/lib/catalog/shop-state'
+import { blockFor, shopTaking } from '@/lib/catalog/shop-state'
 
 async function getUserId(req: NextRequest): Promise<string | null> {
   const raw = req.headers.get('authorization')?.replace('Bearer ', '')
@@ -39,7 +39,15 @@ export async function GET(req: NextRequest) {
   // The sale price is sent as stored: this list never checked the sale window.
   const now = new Date()
   return NextResponse.json({
-    wishlist: products.map(p => toPublicProduct(p, { now, takingOrders: blockFor(scope, p.shopId) === null, maskEndedSale: false, marketplace: scope.marketplace })),
+    wishlist: products.map(p => {
+      const out = toPublicProduct(p, { now, takingOrders: blockFor(scope, p.shopId) === null, maskEndedSale: false, marketplace: scope.marketplace })
+      // A shop on holiday or closed for maintenance: why, and a holiday's first day back, for the tag.
+      // No other product gains a key, so with no mode set the answer is what it always was.
+      const taking = shopTaking(scope, p.shopId ?? scope.houseShopId ?? '')
+      return taking && (taking.reason === 'holiday' || taking.reason === 'maintenance')
+        ? { ...out, closedReason: taking.reason, until: taking.until ?? null }
+        : out
+    }),
     // Added only while the marketplace is on: the web wishlist then names each product's shop.
     ...(scope.marketplace ? { marketplace: true } : {}),
   })

@@ -163,3 +163,12 @@ export function shopSitemapPaths(marketplace: boolean, slugs: readonly string[])
   if (!marketplace) return []
   return ['/shops', ...slugs.map(slug => `/shop/${slug}`)]
 }
+
+/**
+ * Whether the store page of a shop draws its cards with no add button: the shop is on holiday or
+ * closed for maintenance. A shop closed for the day by its limit, a pause or an old catalog copy
+ * keeps what it had.
+ */
+export function closedForMode(reason: string | null | undefined): boolean {
+  return reason === 'holiday' || reason === 'maintenance'
+}

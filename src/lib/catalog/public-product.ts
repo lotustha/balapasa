@@ -306,7 +306,11 @@ export function toPublicDetail(
  */
 export function toCard(
   row: CardRow,
-  opts: { marketplace: boolean; tracked: boolean; platformShopIds?: readonly string[]; orderableShopIds?: readonly string[] }
+  opts: {
+    marketplace: boolean; tracked: boolean; platformShopIds?: readonly string[]; orderableShopIds?: readonly string[]
+    /** The store page of a shop on holiday or closed for maintenance: no card of it can be added. */
+    closedForMode?: boolean
+  }
     & ({ saleWindow?: undefined; now?: Date } | { saleWindow: true; now: Date }),
 ): CardProduct {
   const card: CardProduct = {
@@ -323,6 +327,7 @@ export function toCard(
     if (opts.platformShopIds && row.shopId && !opts.platformShopIds.includes(row.shopId)
       && !(opts.orderableShopIds ?? []).includes(row.shopId)) card.canOrder = false
   }
+  if (opts.closedForMode) card.canOrder = false
   if (opts.saleWindow) {
     // The caller passes the time the page is built: the clock is read where the page is, not here.
     const now = opts.now

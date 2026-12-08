@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { PackageOpen, PauseCircle } from 'lucide-react'
+import { CalendarDays, PackageOpen, PauseCircle } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
 import ProductRow from '@/components/market/ProductRow'
 import Countdown from '@/components/market/Countdown'
@@ -31,6 +31,10 @@ export interface StoreFrontProps {
   blocks: StoreBlock[]
   followers: number
   closedReason: string | null
+  /** The notice's second line, with a holiday's last day; without it the plain line of the reason. */
+  closedLine?: string | null
+  /** "<shop> will be on holiday from ... to ...", for a holiday that starts within a week. */
+  announcement?: string | null
   shopHasProducts: boolean
   params: StoreParams
   linkBase: string
@@ -217,11 +221,19 @@ export default function StoreFront(p: StoreFrontProps) {
           <section aria-label={NOT_TAKING_TITLE} data-not-taking={p.closedReason}>
             <Notice icon={PauseCircle} title={NOT_TAKING_TITLE}>
               <p>
-                {notTakingLine(p.closedReason as NotTakingReason, shop.name)}
+                {p.closedLine ?? notTakingLine(p.closedReason as NotTakingReason, shop.name)}
                 {p.shopHasProducts && ' You can still open a product and save it for later.'}
               </p>
             </Notice>
           </section>
+        </div>
+      )}
+      {p.announcement && (
+        <div className="mk-wrap mk-sf-notice">
+          <p data-holiday-announcement className="mk-sf-soon">
+            <CalendarDays size={16} aria-hidden="true" />
+            <span>{p.announcement}</span>
+          </p>
         </div>
       )}
       <Template blocks={blocks.filter(b => !HEAD_BLOCKS.includes(b))} part={part} />

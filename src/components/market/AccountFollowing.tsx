@@ -4,7 +4,7 @@ import { LogIn, PauseCircle, Store } from 'lucide-react'
 import Awning from '@/components/shop/Awning'
 import ShopSign from '@/components/shop/ShopSign'
 import FollowButton from '@/components/shop/FollowButton'
-import { NOT_TAKING_TAG } from '@/lib/catalog/shop-face'
+import { modeTag } from '@/lib/catalog/shop-face'
 import { Btn, Chip, EmptyState, Notice } from './ui'
 
 // The followed shops in the Marketplace layout: one card per shop with a thin awning of its
@@ -15,6 +15,8 @@ import { Btn, Chip, EmptyState, Notice } from './ui'
 export interface FollowedShopCard {
   id: string; name: string; slug: string; logo: string | null; accent?: string | null
   ratingAvg: number; ratingCount: number; followers: number; takingOrders: boolean
+  /** Why it is not taking orders, and a holiday's first day back. */
+  reason?: string | null; until?: string | null
 }
 
 export default function AccountFollowing({ status, shops, storePages, onFollowChange }: {
@@ -57,7 +59,7 @@ export default function AccountFollowing({ status, shops, storePages, onFollowCh
           <Awning accent={shop.accent} slug={shop.slug} size="thin" />
           <ShopSign shop={shop} size={44} linked={storePages}
             meta={{ ratingAvg: shop.ratingAvg, ratingCount: shop.ratingCount, followers: shop.followers }} />
-          {!shop.takingOrders && <div className="mk-acct-chips"><Chip tone="warn" icon={PauseCircle}>{NOT_TAKING_TAG}</Chip></div>}
+          {!shop.takingOrders && <div className="mk-acct-chips"><Chip tone="warn" icon={PauseCircle}>{modeTag(shop.reason, shop.until, new Date())}</Chip></div>}
           <div className="mk-acct-act">
             {storePages && <Btn href={`/shop/${shop.slug}`}>Visit store</Btn>}
             <FollowButton slug={shop.slug} shopName={shop.name} variant="manage"

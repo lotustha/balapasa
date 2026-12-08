@@ -191,11 +191,12 @@ export function RestockForm({ d }: { d: ProductDetail }) {
  * when sold out and the cash-on-delivery line.
  */
 export default function BuyBlock({ p, d }: { p: ClientProduct; d: ProductDetail }) {
-  const { notTaking, follow, setFollow, wished, setWished, variantStock, added, handleAdd, handleBuyNow, addToCartRef } = d
+  const { notTaking, notTakingExtra, follow, setFollow, wished, setWished, variantStock, added, handleAdd, handleBuyNow, addToCartRef } = d
   return notTaking ? (
                 /* ── The shop is not taking orders: follow it, or save this for later ── */
                 <NotTakingOrders
                   reason={notTaking}
+                  extra={notTakingExtra}
                   shopName={p.shop?.name ?? null}
                   shopSlug={p.shop?.slug ?? null}
                   productId={p.id}

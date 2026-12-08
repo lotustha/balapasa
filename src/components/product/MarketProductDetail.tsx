@@ -434,6 +434,7 @@ export default function MarketProductDetail({
               <div className="mk-pd-buy">
                 <NotTakingOrders market
                   reason={notTaking}
+                  extra={d.notTakingExtra}
                   shopName={p.shop?.name ?? null}
                   shopSlug={p.shop?.slug ?? null}
                   productId={p.id}

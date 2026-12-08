@@ -37,7 +37,7 @@ export default function ShopTileFull({ shop, full, linkBase }: { shop: TileShop;
         {(full.featured || full.closed) && (
           <div className="mk-st-tags">
             {full.featured && <Chip tone="ok" icon={Star}>Featured</Chip>}
-            {full.closed && <Chip tone="warn" icon={PauseCircle}>{NOT_TAKING_TITLE}</Chip>}
+            {full.closed && <Chip tone="warn" icon={PauseCircle}>{full.closedTag ?? NOT_TAKING_TITLE}</Chip>}
           </div>
         )}
         {!linkBase && <FollowButton slug={shop.slug} shopName={shop.name} block onChange={s => setFollowers(s.followers)} />}

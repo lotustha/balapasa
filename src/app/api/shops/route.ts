@@ -18,6 +18,8 @@ export async function GET(req: Request) {
     const shops = rows.map(s => ({
       name: s.name, slug: s.slug, logo: s.logo, accent: s.accent,
       productCount: s.productCount, ratingAvg: s.ratingAvg, ratingCount: s.ratingCount,
+      // Only a shop on holiday or closed for maintenance says so; every other suggestion is as it was.
+      ...(s.closedReason === 'holiday' || s.closedReason === 'maintenance' ? { closedReason: s.closedReason, until: s.until } : {}),
     }))
     return Response.json({ shops }, { headers: NO_STORE })
   } catch {

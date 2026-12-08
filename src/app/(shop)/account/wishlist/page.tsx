@@ -8,7 +8,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { ArrowLeft, Heart, ShoppingBag, ArrowRight, ShoppingCart, X, Star, Zap, LogIn, PauseCircle } from 'lucide-react'
 import { useCart } from '@/context/CartContext'
 import { formatPrice, discountPercent } from '@/lib/utils'
-import { NOT_TAKING_TAG } from '@/lib/catalog/shop-face'
+import { modeTag } from '@/lib/catalog/shop-face'
 import ShopLine from '@/components/shop/ShopLine'
 import dynamic from 'next/dynamic'
 import { useTheme } from '@/components/theme/ThemeProvider'
@@ -32,6 +32,8 @@ interface WishlistProduct {
   shop?: { id: string; name: string; slug: string; logo: string | null; accent: string | null } | null
   /** false: the product's shop is not taking orders now. It stays saved; it cannot be added to the cart. */
   takingOrders?: boolean
+  closedReason?: string | null
+  until?: string | null
 }
 
 type Status = 'loading' | 'unauthenticated' | 'ready' | 'error'
@@ -266,9 +268,9 @@ export default function WishlistPage() {
                     </div>
                     {showShops && <ShopLine name={p.shop?.name} className="mt-1.5" />}
                     {closed && (
-                      <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold leading-tight text-amber-900">
+                      <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-semibold leading-tight text-amber-900">
                         <PauseCircle size={12} className="mt-px shrink-0 text-amber-700" aria-hidden="true" />
-                        {NOT_TAKING_TAG}
+                        {modeTag(p.closedReason, p.until, new Date())}
                       </p>
                     )}
 

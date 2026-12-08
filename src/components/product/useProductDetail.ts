@@ -158,6 +158,10 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     setFollow(live ? { following: live.following, followers: live.followers } : null)
   }, [])
   const notTaking = notTakingReason({ live: shopLive, baked: ordering, preview })
+  // A holiday's first day back, an admin hold and "closed before its holiday", for the notice's line.
+  const notTakingExtra = shopLive && !shopLive.takingOrders
+    ? { until: shopLive.until ?? null, held: shopLive.held === true, beforeHoliday: shopLive.beforeHoliday === true }
+    : undefined
   const showShops = p?.marketplace === true
 
   useRegisterProduct(p?.name ?? null, p ? (p.salePrice ?? p.price) : null, p?.slug ?? null)
@@ -632,7 +636,7 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
   return {
     p, linkBase, preview, showShops,
     // the shop
-    notTaking, follow, setFollow, onShopLive,
+    notTaking, notTakingExtra, follow, setFollow, onShopLive,
     // gallery
     images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, blobs,
     video, videoPoster, playingVideo, setPlayingVideo,

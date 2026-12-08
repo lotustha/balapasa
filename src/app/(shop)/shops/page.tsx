@@ -7,7 +7,7 @@ import { getShopScope } from '@/lib/catalog/scope'
 import { followerCounts, listPublicShops, searchPublicShops } from '@/lib/catalog/shops'
 import { shopTaking, type ShopScope } from '@/lib/catalog/shop-state'
 import { getSiteSettings } from '@/lib/site-settings'
-import { countText } from '@/lib/catalog/shop-face'
+import { countText, modeTag } from '@/lib/catalog/shop-face'
 import { noShopCalled, shopQuery, shopsCountLine } from '@/lib/catalog/store-page'
 import { getActiveTheme } from '@/lib/theme/server'
 
@@ -110,7 +110,11 @@ async function MarketShops({ scope, words }: { scope: ShopScope; words: string }
                     name: shop.name, slug: shop.slug, logo: shop.logo, accent: shop.accent,
                     productCount: shop.productCount, ratingAvg: shop.ratingAvg, ratingCount: shop.ratingCount,
                   }}
-                  full={{ followers: followers[shop.id] ?? 0, featured: shop.featured, closed: !!taking && !taking.takingOrders }}
+                  full={{
+                    followers: followers[shop.id] ?? 0, featured: shop.featured, closed: !!taking && !taking.takingOrders,
+                    // Only a holiday changes the chip's words; every other closed shop keeps today's.
+                    ...(taking?.reason === 'holiday' ? { closedTag: modeTag('holiday', taking.until, new Date()) } : {}),
+                  }}
                 />
               </li>
             )

@@ -82,6 +82,8 @@ export interface FullTile {
   followers: number
   featured: boolean
   closed: boolean
+  /** The chip's words for a closed shop: "On holiday until 16 October"; without it the plain title. */
+  closedTag?: string
 }
 
 function ClassicShopTile({ shop, linkBase }: { shop: TileShop; linkBase?: string }) {

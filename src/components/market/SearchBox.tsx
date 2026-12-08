@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronDown, Clock, Search, X } from 'lucide-react'
 import ShopMark from '@/components/shop/ShopMark'
 import { formatPrice } from '@/lib/utils'
-import { countText } from '@/lib/catalog/shop-face'
+import { countText, modeTag } from '@/lib/catalog/shop-face'
 
 // The Marketplace search: the scope ("Products" or "Shops", only while the marketplace is on),
 // the labelled field, the filled button, and the suggestions under it as a combobox (arrow keys
@@ -40,6 +40,8 @@ interface ShopHit {
   logo: string | null
   accent: string | null
   productCount: number
+  closedReason?: string | null
+  until?: string | null
 }
 
 type Option =
@@ -296,7 +298,7 @@ function optionBody(opt: Option, box: SearchBoxState): ReactNode {
         <ShopMark shop={{ name: s.name, slug: s.slug, logo: s.logo, accent: s.accent }} size={32} decorative />
         <span className="mk-sugg-text">
           <span className="mk-sugg-name">{s.name}</span>
-          <span className="mk-sugg-meta">{countText(s.productCount, 'product')}</span>
+          <span className="mk-sugg-meta">{s.closedReason ? modeTag(s.closedReason, s.until, new Date()) : countText(s.productCount, 'product')}</span>
         </span>
       </>
     )

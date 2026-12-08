@@ -2,7 +2,7 @@ import { cache } from 'react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import type { Prisma } from '@prisma/client'
-import { PackageOpen, PauseCircle } from 'lucide-react'
+import { PackageOpen, PauseCircle, CalendarDays } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
 import CategoryChips, { type ChipCategory } from '@/components/ui/CategoryChips'
 import ShopHeader from '@/components/shop/ShopHeader'
@@ -14,12 +14,11 @@ import { PUBLIC_CARD_SELECT, toCard, type CardProduct, type CardRow } from '@/li
 import { visibleWhere } from '@/lib/catalog/scope'
 import { shopTaking, type ShopScope } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
-import { followerCount, getPublicShop, type PublicShopPage } from '@/lib/catalog/shops'
+import { followerCount, getPublicShop, type PublicShopPage, upcomingHoliday } from '@/lib/catalog/shops'
 import { NOT_TAKING_TITLE, notTakingLine, countText } from '@/lib/catalog/shop-face'
 import {
   STORE_PAGE_SIZE, storeCollections, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
-  type StoreParams, type StoreSort,
-} from '@/lib/catalog/store-page'
+  type StoreParams, type StoreSort, closedForMode } from '@/lib/catalog/store-page'
 import { shopTemplate, storeBlocks } from '@/lib/catalog/shop-look'
 import { shopCollections, shopNewest, shopOnSale } from '@/lib/catalog/store-sections'
 import { getActiveTheme } from '@/lib/theme/server'
@@ -56,7 +55,10 @@ async function getProducts(
 ): Promise<{ products: CardProduct[]; total: number }> {
   // Every card here is this shop's, so the shop is not named again on each one.
   const card = (row: CardRow): CardProduct => {
-    const base = { marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds }
+    const base = {
+      marketplace: scope.marketplace, tracked: true, platformShopIds: scope.platformShopIds, orderableShopIds: scope.sellingShopIds,
+      closedForMode: closedForMode(scope.closed[shopId]),
+    }
     const made = toCard(row, now ? { ...base, saleWindow: true, now } : base)
     delete made.shop
     return made
@@ -147,6 +149,8 @@ export async function ShopView({ scope, slug, searchParams, linkBase = '', previ
 
   const taking = shopTaking(scope, shop.id)
   const closedReason = taking && !taking.takingOrders ? (taking.reason ?? 'not-open') : null
+  const now = new Date()
+  const announcement = await upcomingHoliday(scope, shop, closedReason, now)
   const totalPages = storePageCount(total)
   const allCount = categories.reduce((sum, c) => sum + c.count, 0)
   const href = (overrides: Partial<Record<keyof StoreParams, string>> = {}) => storePageHref(linkBase, shop.slug, params, overrides)
@@ -175,11 +179,18 @@ export async function ShopView({ scope, slug, searchParams, linkBase = '', previ
             <div className="min-w-0">
               <p className="font-heading text-base font-bold leading-snug text-amber-900">{NOT_TAKING_TITLE}</p>
               <p className="mt-1 text-sm leading-relaxed text-amber-900">
-                {notTakingLine(closedReason, shop.name)}
+                {notTakingLine(closedReason, shop.name, { until: taking?.until, held: taking?.held, beforeHoliday: taking?.beforeHoliday, now })}
                 {shopHasProducts && ' You can still open a product and save it for later.'}
               </p>
             </div>
           </section>
+        )}
+
+        {announcement && (
+          <p data-holiday-announcement className="mt-4 flex items-start gap-2 text-sm font-semibold leading-relaxed text-slate-700">
+            <CalendarDays size={16} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+            <span className="min-w-0 break-words">{announcement}</span>
+          </p>
         )}
 
         {shopHasProducts && (
@@ -280,6 +291,7 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
   const shopTotal = narrowed ? await prisma.product.count({ where: shopProducts(scope, shop.id) }) : total
   const taking = shopTaking(scope, shop.id)
   const closedReason = taking && !taking.takingOrders ? (taking.reason ?? 'not-open') : null
+  const announcement = await upcomingHoliday(scope, shop, closedReason, now)
 
   const sections = !filtered && shopTotal > 0
   const [sale, newest, collections] = await Promise.all([
@@ -308,6 +320,8 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
       blocks={blocks}
       followers={followers}
       closedReason={closedReason}
+      closedLine={closedReason ? notTakingLine(closedReason, shop.name, { until: taking?.until, held: taking?.held, beforeHoliday: taking?.beforeHoliday, now }) : null}
+      announcement={announcement}
       shopHasProducts={shopTotal > 0}
       params={params}
       linkBase={linkBase}

@@ -26,6 +26,8 @@ interface Props {
   onSaved?: () => void
   /** The Marketplace form (the Marketplace product page passes it). */
   market?: boolean
+  /** A holiday's first day back, an admin hold, and "closed before its holiday", as the shop's state route said. */
+  extra?: { until?: string | null; held?: boolean; beforeHoliday?: boolean }
 }
 
 const SIGN_IN_DELAY_MS = 1200
@@ -75,8 +77,7 @@ async function save(productId: string): Promise<'saved' | 'signed-out' | 'failed
 }
 
 export default function NotTakingOrders({
-  reason, shopName, shopSlug, productId, follow, onFollowChange, saved = false, onSaved, market = false,
-}: Props) {
+  reason, shopName, shopSlug, productId, follow, onFollowChange, saved = false, onSaved, market = false, extra }: Props) {
   const [savedHere, setSavedHere] = useState(false)
   const [busy, setBusy] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -146,7 +147,7 @@ export default function NotTakingOrders({
         <PauseCircle size={20} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="mk-notice-title">{NOT_TAKING_TITLE}</p>
-          <p>{notTakingLine(reason, shopName)}</p>
+          <p>{notTakingLine(reason, shopName, extra)}</p>
           {!preview && (
             <>
               <div className="mk-notice-act">
@@ -188,7 +189,7 @@ export default function NotTakingOrders({
         <PauseCircle size={22} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="font-heading text-base font-bold leading-snug text-amber-900">{NOT_TAKING_TITLE}</p>
-          <p className="mt-1 text-sm leading-relaxed text-amber-900">{notTakingLine(reason, shopName)}</p>
+          <p className="mt-1 text-sm leading-relaxed text-amber-900">{notTakingLine(reason, shopName, extra)}</p>
 
           {!preview && (
             <>

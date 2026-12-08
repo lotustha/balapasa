@@ -1,7 +1,7 @@
 import 'server-only'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import type { ShopScope } from '@/lib/catalog/shop-state'
+import { holidayAnnouncement, shopMode, shopTaking, type ShopScope } from '@/lib/catalog/shop-state'
 import { shopListOrder } from '@/lib/catalog/shop-order'
 import { shopQuery } from '@/lib/catalog/store-page'
 
@@ -21,6 +21,15 @@ export const PUBLIC_SHOP_PAGE_SELECT = {
 
 /** A shop as the public sees it on its own page. */
 export type PublicShopPage = Prisma.ShopGetPayload<{ select: typeof PUBLIC_SHOP_PAGE_SELECT }>
+/** A shop in a list, with why it is not taking orders (null when it is) and a holiday's first day back. */
+export type ListedShop = PublicShopPage & { closedReason: string | null; until: string | null }
+
+function withTaking(scope: ShopScope, rows: PublicShopPage[]): ListedShop[] {
+  return rows.map(row => {
+    const taking = shopTaking(scope, row.id)
+    return { ...row, closedReason: taking && !taking.takingOrders ? (taking.reason ?? 'not-open') : null, until: taking?.until ?? null }
+  })
+}
 
 /** One shop by slug; null unless it is visible in this scope (open or closed). */
 export async function getPublicShop(slug: string, scope: ShopScope): Promise<PublicShopPage | null> {
@@ -39,9 +48,9 @@ export async function getPublicShop(slug: string, scope: ShopScope): Promise<Pub
 export async function listPublicShops(
   scope: ShopScope,
   opts: { featuredFirst?: boolean; take?: number } = {},
-): Promise<PublicShopPage[]> {
+): Promise<ListedShop[]> {
   if (scope.pageShopIds.length === 0) return []
-  return orderedShops({ id: { in: scope.pageShopIds } }, scope.pageShopIds, opts)
+  return withTaking(scope, await orderedShops({ id: { in: scope.pageShopIds } }, scope.pageShopIds, opts))
 }
 
 /**
@@ -77,7 +86,7 @@ export async function searchPublicShops(
   scope: ShopScope,
   q: unknown,
   opts: { take?: number } = {},
-): Promise<PublicShopPage[]> {
+): Promise<ListedShop[]> {
   const words = shopQuery(q)
   if (!words || !scope.marketplace || scope.pageShopIds.length === 0) return []
   const found = await prisma.shop.findMany({
@@ -86,7 +95,7 @@ export async function searchPublicShops(
   })
   if (found.length === 0) return []
   const ids = found.map(r => r.id)
-  return orderedShops({ id: { in: ids } }, ids, { take: opts.take })
+  return withTaking(scope, await orderedShops({ id: { in: ids } }, ids, { take: opts.take }))
 }
 
 /**
@@ -117,4 +126,17 @@ export async function followerCounts(shopIds: string[]): Promise<Record<string, 
      GROUP BY f.shop_id`
   for (const r of rows) out[r.shop_id] = Number(r.followers) || 0
   return out
+}
+
+/**
+ * The line for a holiday that starts within a week, or null. A shop's own holiday exists only
+ * while seller listings are on (with them off the platform's shop follows the site), and a shop
+ * already closed for its holiday says so in the notice instead.
+ */
+export async function upcomingHoliday(scope: ShopScope, shop: { id: string; name: string }, closedReason: string | null, now: Date): Promise<string | null> {
+  if (!scope.marketplace || closedReason === 'holiday') return null
+  const row = await prisma.shop.findUnique({ where: { id: shop.id }, select: { holidayStart: true, holidayEnd: true } })
+  if (!row?.holidayStart || !row.holidayEnd) return null
+  const mode = shopMode({ holidayStart: row.holidayStart, holidayEnd: row.holidayEnd, maintenanceSince: null, maintenanceUntil: null, maintenanceBy: null }, now)
+  return holidayAnnouncement(shop.name, mode.upcoming, now)
 }
