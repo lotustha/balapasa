@@ -27,6 +27,11 @@ export interface DarazPriceState {
   effective: { mode: EffectiveMode; value: number; own: boolean }
   comparison: { diff: number; percent: number; status: 'same' | 'higher' | 'lower' } | null
   listed: boolean | null                        // set by Check now only; null = not known
+  /** The stored price fields as they are, for the edit form to take over after a rule is applied. */
+  form: {
+    price: number; salePrice: number | null; salePriceStartsAt: string | null; salePriceExpiresAt: string | null
+    variants: { id: string; price: number | null }[]
+  }
 }
 
 export type Failure = { error: string; status: number }

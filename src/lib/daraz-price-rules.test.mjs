@@ -64,6 +64,19 @@ test('buildState: a variant with no own price shows the site visible price', () 
   assert.deepEqual(s.effective, { mode: 'SAME', value: 0, own: false })
 })
 
+test('buildState: form carries the stored price fields as they are, for the edit form to take over', () => {
+  const s = buildState({
+    product: product({ price: 1200, salePrice: 1000, salePriceStartsAt: new Date('2026-12-01T00:00:00Z'), salePriceExpiresAt: null }),
+    variants: [variant(), variant({ id: 'v2', price: 1300 })],
+    shopDefault: { mode: 'NONE', value: 0 }, saleLive: true,
+  })
+  assert.deepEqual(s.form, {
+    price: 1200, salePrice: 1000, salePriceStartsAt: '2026-12-01T00:00:00.000Z', salePriceExpiresAt: null,
+    // A variant with no own price stays null (the editor shows it blank), unlike sitePrice.
+    variants: [{ id: 'v1', price: null }, { id: 'v2', price: 1300 }],
+  })
+})
+
 // ── the write plan ──────────────────────────────────────────────────────────
 
 const PLUS10 = { mode: 'PERCENT', value: 10, own: true }

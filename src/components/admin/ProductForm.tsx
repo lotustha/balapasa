@@ -17,6 +17,9 @@ import VideoUploader    from '@/components/admin/VideoUploader'
 import RichTextEditor  from '@/components/admin/RichTextEditor'
 import { exceeds, summarize, type Pkg, type CarrierLimits } from '@/lib/carrier-limits'
 import { offerDarazPriceSync, priceChanged } from '@/lib/daraz-push-client'
+import DarazPriceCard from '@/components/admin/DarazPriceCard'
+import type { DarazPriceState } from '@/lib/daraz-price'
+import { underMargin } from '../../../scripts/daraz/margin.mjs'
 
 interface CarrierLimitInfo extends CarrierLimits { active: boolean }
 interface Category { id: string; name: string }
@@ -1020,11 +1023,13 @@ interface Props {
   /** The product's saved options and variants (inactive ones included), edit mode only. */
   initialVariantOptions?: SavedOption[]
   initialVariants?: SavedVariant[]
+  /** The signed-in role, edit mode: the Daraz price card is read-only below ADMIN. */
+  role?: string
 }
 
 const inputCls = 'w-full px-3 py-2.5 rounded-xl text-sm border border-slate-200 bg-white text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all'
 
-export default function ProductForm({ initial, mode, productId, initialVariantOptions, initialVariants }: Props) {
+export default function ProductForm({ initial, mode, productId, initialVariantOptions, initialVariants, role }: Props) {
   const router = useRouter()
   const [categories,      setCategories]      = useState<Category[]>([])
   const [suppliers,       setSuppliers]       = useState<Supplier[]>([])
@@ -1038,6 +1043,29 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
   const hasSavedVariants = savedVariants.variants.length > 0
   const [variantOptions, setVariantOptions] = useState<VOption[]>(savedVariants.options)
   const [variants,       setVariants]       = useState<VVariant[]>(savedVariants.variants)
+
+  // Daraz price card (edit mode, house Daraz products). A product under a margin over Daraz is not offered
+  // "also update Daraz?". When the card's rule or Check now reprices the product, the price fields take the
+  // stored prices, and they become the baseline a later save compares against.
+  const [darazMargin, setDarazMargin] = useState(false)
+  const [variantPriceUpdate, setVariantPriceUpdate] = useState<{ seq: number; byId: Record<string, string> } | undefined>(undefined)
+  const priceBase = useRef<Partial<ProductData>>(initial ?? {})
+  const onDarazState = useCallback((s: DarazPriceState) => setDarazMargin(s.eligible && underMargin(s.effective)), [])
+  const onDarazApplied = useCallback((s: DarazPriceState) => {
+    const f = s.form
+    const next = {
+      price: String(f.price),
+      salePrice: f.salePrice != null ? String(f.salePrice) : '',
+      salePriceStartsAt: f.salePriceStartsAt ?? '',
+      salePriceExpiresAt: f.salePriceExpiresAt ?? '',
+    }
+    setForm(x => ({ ...x, ...next }))
+    priceBase.current = { ...priceBase.current, ...next }
+    setVariantPriceUpdate(u => ({
+      seq: (u?.seq ?? 0) + 1,
+      byId: Object.fromEntries(f.variants.map(v => [v.id, v.price != null ? String(v.price) : ''])),
+    }))
+  }, [])
 
   // URL import
   const [importUrl,     setImportUrl]     = useState('')
@@ -1225,8 +1253,8 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
     const data = await res.json()
     if (!res.ok) { setError(data.error ?? 'Failed to save product'); setSaving(false); return }
     setSaved(true)
-    if (mode === 'edit' && productId && priceChanged(initial ?? {}, payload)) {
-      const note = await offerDarazPriceSync({ id: productId, sku: payload.sku, name: payload.name, shopId: data.shopId })
+    if (mode === 'edit' && productId && priceChanged(priceBase.current, payload)) {
+      const note = await offerDarazPriceSync({ id: productId, sku: payload.sku, name: payload.name, shopId: data.shopId }, darazMargin)
       if (note) alert(note)
     }
     setTimeout(() => router.push('/admin/products'), 1000)
@@ -1464,6 +1492,11 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
               <Toggle label="Taxable (VAT 13%)" desc="Show VAT breakdown to customers" value={form.isTaxable} onChange={v => set('isTaxable', v)} />
             </div>
 
+            {/* Daraz price against website price, and the rule over Daraz. Shows nothing for other products. */}
+            {mode === 'edit' && productId && (
+              <DarazPriceCard productId={productId} role={role} onState={onDarazState} onApplied={onDarazApplied} />
+            )}
+
             {/* Inventory */}
             <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-4">
               <h2 className="font-heading font-bold text-slate-800 text-sm flex items-center gap-2">
@@ -1549,6 +1582,7 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
               initialOptions={importedVariantOpts ?? (hasSavedVariants ? savedVariants.options : undefined)}
               initialVariants={importedVariantOpts ? undefined : savedVariants.variants}
               onChange={(opts, vars) => { setVariantOptions(opts); setVariants(vars) }}
+              priceUpdate={variantPriceUpdate}
             />
 
             <BoughtTogetherPicker

@@ -21,6 +21,7 @@ import {
   type HeroBadge, type FaqItem, type StoreBanner, type StorePopup, type Maintenance,
 } from '@/lib/site-settings-shared'
 import { CONTROL_KEY, CONTROL_DEFAULTS, parseControls } from '../../../../../scripts/daraz/controls.mjs'
+import { defaultOfDraft, defaultWords, draftOf } from '@/lib/daraz-price-card.mjs'
 import GalleryPickerModal from '@/components/admin/GalleryPickerModal'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 
@@ -1918,6 +1919,113 @@ function DarazSwitchRow({ title, hint, checked, onChange, first }: {
   )
 }
 
+// The house shop's default website price over Daraz. Saved and applied by its own Apply button
+// (POST /api/admin/daraz/margin, which merges into the controls JSON); the section's Save writes the copy in
+// `c`, which onApplied keeps in step, so neither wipes the other.
+type MarginChoice = 'NONE' | 'AMOUNT' | 'PERCENT'
+interface MarginPreviewAnswer { total: number; changes: number; examples: { name: string; old: number; new: number | null }[] }
+
+function DarazMarginCard({ mode, value, onApplied }: {
+  mode: MarginChoice; value: number; onApplied: (mode: MarginChoice, value: number) => void
+}) {
+  const [draft, setDraft] = useState(() => draftOf({ mode, value }) as { choice: MarginChoice; direction: 'above' | 'below'; amount: string })
+  const [preview, setPreview] = useState<MarginPreviewAnswer | null>(null)
+  const [busy, setBusy] = useState<'preview' | 'apply' | null>(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const parsed = defaultOfDraft(draft) as { mode: MarginChoice; value: number } | { error: string }
+  const changed = !('error' in parsed) && (parsed.mode !== mode || parsed.value !== value)
+  const edit = (patch: Partial<typeof draft>) => { setDraft(d => ({ ...d, ...patch })); setPreview(null); setNotice(''); setError('') }
+
+  async function send(kind: 'preview' | 'apply') {
+    if ('error' in parsed) { setError(parsed.error); return }
+    setBusy(kind); setError(''); setNotice('')
+    try {
+      const res = await fetch('/api/admin/daraz/margin', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: parsed.mode, value: parsed.value, preview: kind === 'preview' }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setError(data.error ?? `Failed (HTTP ${res.status})`); return }
+      if (kind === 'preview') { setPreview(data as MarginPreviewAnswer); return }
+      onApplied(parsed.mode, parsed.value)
+      setPreview(null)
+      setNotice(`Saved. ${data.changes} of ${data.total} products changed price.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const rs = (n: number | null) => (n == null ? 'no price' : `Rs ${n.toLocaleString('en-IN')}`)
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-4">
+      <div>
+        <p className="text-sm font-semibold text-slate-700">Website price over Daraz</p>
+        <p className="text-[11px] text-slate-400">
+          For products copied from TrendWave. The website price is the Daraz price plus this, on what the customer pays (the sale price when there is one).
+          A product with its own rule on its edit page keeps that rule. Now: {defaultWords({ mode, value })}.
+        </p>
+      </div>
+      <div role="radiogroup" aria-label="Website price over Daraz" className="flex flex-wrap gap-2">
+        {([['NONE', 'None'], ['AMOUNT', 'Amount'], ['PERCENT', 'Percent']] as [MarginChoice, string][]).map(([id, label]) => (
+          <button key={id} type="button" role="radio" aria-checked={draft.choice === id} onClick={() => edit({ choice: id })}
+            className={`min-h-11 px-4 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${draft.choice === id ? 'bg-primary text-white border-primary' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {draft.choice !== 'NONE' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="number" min={0} step={draft.choice === 'PERCENT' ? 0.1 : 1} inputMode="decimal"
+            value={draft.amount} onChange={e => edit({ amount: e.target.value })}
+            aria-label={draft.choice === 'PERCENT' ? 'Percent' : 'Rupees'} className={inputCls + ' max-w-[8rem]'} />
+          <span className="text-sm text-slate-500">{draft.choice === 'PERCENT' ? '%' : 'Rs'}</span>
+          <select value={draft.direction} onChange={e => edit({ direction: e.target.value as 'above' | 'below' })}
+            aria-label="Above or below Daraz" className={inputCls + ' max-w-[10rem] cursor-pointer'}>
+            <option value="above">Above Daraz</option>
+            <option value="below">Below Daraz</option>
+          </select>
+        </div>
+      )}
+      {'error' in parsed && draft.choice !== 'NONE' && draft.amount !== '' && <p className="text-xs text-red-600">{parsed.error}</p>}
+
+      {preview && (
+        <div aria-live="polite" className="rounded-xl bg-slate-50 border border-slate-100 p-4 space-y-2">
+          <p className="text-sm font-semibold text-slate-700">{preview.changes} of {preview.total} products change</p>
+          {preview.examples.length > 0 && (
+            <ul className="text-xs text-slate-600 space-y-1">
+              {preview.examples.map((x, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  <span className="truncate">{x.name}</span>
+                  <span className="whitespace-nowrap">{rs(x.old)} to {rs(x.new)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {preview.total === 0 && <p className="text-xs text-slate-500">No product has a stored Daraz price yet. The default is applied by the next daily sync.</p>}
+        </div>
+      )}
+      {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+      {notice && <p role="status" className="text-xs font-semibold text-green-700">{notice}</p>}
+
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={() => send('preview')} disabled={busy !== null || 'error' in parsed}
+          className="flex items-center gap-1.5 min-h-11 px-4 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+          {busy === 'preview' ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />} Preview
+        </button>
+        <button type="button" onClick={() => send('apply')} disabled={busy !== null || !changed}
+          className="flex items-center gap-1.5 min-h-11 px-5 rounded-xl bg-primary text-white text-sm font-bold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+          {busy === 'apply' ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />} Apply
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function DarazSection({ saving, saved, onSave }: {
   saving: string | null; saved: string | null; onSave: (s: string, d: Record<string, string>) => void
 }) {
@@ -1968,6 +2076,11 @@ function DarazSection({ saving, saved, onSave }: {
           </div>
         </fieldset>
       </div>
+
+      {loaded && (
+        <DarazMarginCard mode={c.marginMode as MarginChoice} value={Number(c.marginValue) || 0}
+          onApplied={(mode, value) => setC(x => ({ ...x, marginMode: mode, marginValue: value }))} />
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-100 p-6">
         <DarazSwitchRow first title="Copy product pictures to this server" checked={c.copyImages} onChange={v => set('copyImages', v)}

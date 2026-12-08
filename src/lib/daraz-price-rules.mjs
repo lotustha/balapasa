@@ -49,6 +49,13 @@ export function buildState({ product, variants, shopDefault, saleLive, listed = 
     effective: effectiveRule(ruleOfRow(product.priceRule, product.priceRuleValue), defaults),
     comparison: compare(darazVisible, siteVisible),
     listed,
+    // The stored price fields as they are: after a rule is applied the edit form takes these over, so a later
+    // form save writes them back unchanged (a variant with no own price stays null, shown blank there).
+    form: {
+      price, salePrice,
+      salePriceStartsAt: iso(product.salePriceStartsAt), salePriceExpiresAt: iso(product.salePriceExpiresAt),
+      variants: variants.map(v => ({ id: v.id, price: money(v.price) })),
+    },
   }
 }
 

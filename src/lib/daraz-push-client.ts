@@ -18,11 +18,15 @@ const isDarazSku = (sku?: string | null) => /^DZ-\d+$/.test(sku ?? '')
  * Call after a price or sale price was saved. Does nothing for products that did not come from
  * Daraz, for products of any shop but the website's own (the house shop, or no shop at all), for
  * staff who are not admins, or when the feature is switched off in Settings → Daraz.
+ * Nor for a product that follows a margin over Daraz (underMargin, from the edit page's Daraz price card):
+ * pushing the website price would cancel the margin, and the push route refuses it anyway.
  * Returns the text to show the admin, or null when nothing was asked.
  */
 export async function offerDarazPriceSync(
   product: { id: string; sku?: string | null; name?: string; shopId: string | null | undefined },
+  underMargin?: boolean,
 ): Promise<string | null> {
+  if (underMargin) return null
   if (!isDarazSku(product.sku)) return null
   const { enabled, houseShopId } = await pushState()
   if (!enabled) return null
