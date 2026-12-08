@@ -2477,6 +2477,31 @@
 [data-shell="marketplace"] .mk-qf-sugg-item:hover, [data-shell="marketplace"] .mk-qf-sugg-item:focus-visible { background: var(--mk-tint); }
 [data-shell="marketplace"] .mk-qf-panel { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); }
 [data-shell="marketplace"] .mk-qf-areas { display: grid; gap: 6px; }
+/* The address block: the field, the small map (beside it from 1024px, under it on a phone) and
+   what the address resolved to. The map box keeps its height whether or not the map has loaded. */
+[data-shell="marketplace"] .mk-qf-addr-grid { display: grid; gap: 8px 16px; min-width: 0; }
+[data-shell="marketplace"] .mk-qf-city { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 44px; }
+[data-shell="marketplace"] .mk-qf-city-say { margin: 0; }
+[data-shell="marketplace"] .mk-qf-city-say:empty { display: none; }
+[data-shell="marketplace"] .mk-qf-city-say .mk-chip { min-height: 32px; white-space: normal; }
+[data-shell="marketplace"] .mk-qf-city-end { margin-left: auto; }
+[data-shell="marketplace"] .mk-qf-addr-below:empty { display: none; }
+[data-shell="marketplace"] .mk-qf :is(.mk-qf-areas, .mk-qf-choices) .mk-chip-ctl[aria-pressed="true"] { background: var(--mk-tint); border-color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-qf-choices { display: flex; flex-wrap: wrap; gap: 8px; max-height: 232px; overflow-y: auto; padding: 2px; }
+[data-shell="marketplace"] .mk-qf-map { min-width: 0; }
+[data-shell="marketplace"] .mk-qf-map-box { position: relative; isolation: isolate; height: 160px; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--mk-sunk); overflow: hidden; }
+[data-shell="marketplace"] .mk-qf-map-cover { position: absolute; inset: 0; z-index: 10; width: 100%; height: 100%; cursor: pointer; }
+[data-shell="marketplace"] .mk-qf-map-credit { position: absolute; z-index: 10; top: 6px; right: 6px; padding: 0 6px; border-radius: var(--mk-r-md); background: var(--th-surface); color: var(--mk-muted); font-size: 10px; line-height: 16px; pointer-events: none; }
+[data-shell="marketplace"] .mk-qf-map-btn { position: absolute; z-index: 20; left: 8px; right: 8px; bottom: 8px; }
+[data-shell="marketplace"] .mk-qf-map-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+[data-shell="marketplace"] .mk-qf-map-note > p { margin: 0; }
+[data-shell="marketplace"] .mk-qf-pin { color: var(--mk-accent-text); }
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-qf-addr-grid { grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto 1fr; }
+  [data-shell="marketplace"] .mk-qf-addr-grid > .mk-qf-map { grid-column: 2; grid-row: 1 / span 2; }
+  [data-shell="marketplace"] .mk-qf-addr-grid > .mk-qf-addr-below { grid-column: 1 / -1; }
+  [data-shell="marketplace"] .mk-qf-map-box { height: 220px; }
+}
 [data-shell="marketplace"] .mk-qf-save { display: grid; gap: 8px; }
 [data-shell="marketplace"] .mk-qf-opts { padding-top: 4px; }
 [data-shell="marketplace"] .mk-co-applied { display: flex; align-items: center; gap: 8px; margin: 0; padding-left: 12px; border: 1px solid var(--mk-tint-line); border-radius: var(--mk-r-md); background: var(--mk-tint); font-size: 14px; }

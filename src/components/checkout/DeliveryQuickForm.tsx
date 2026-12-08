@@ -8,11 +8,18 @@
 // It owns the quote: asked 600 ms after the last change once the mobile is valid and the address
 // has 6 characters, the request before it cancelled, an answer for an older key dropped. The
 // parent gets everything through onChange and posts option.token to /api/orders as quoteToken.
+//
+// The city (owner's additions of 2026-12-08): the place the address resolves to is shown under the
+// address field ("Delivering to Kathmandu") as soon as there is one, from the quote's answer or,
+// before a quote is possible, from /api/shipping/city. When the address could be several cities
+// the choices are buttons that stay, with the picked one marked; "Change" opens a searchable list
+// of districts. A small map sits beside the fields (under them on a phone); a pin decides the
+// city and writes the address when the customer has not typed one.
 // Two looks: 'classic' (the Classic checkout's glass cards) and 'market' (the Marketplace
 // checkout's mk-* parts). The old province/district/municipality form stays reachable behind
 // "Can't find your area?".
 
-import { useEffect, useMemo, useRef, useState, lazy, Suspense, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -30,12 +37,17 @@ import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import {
   canQuote, choiceAfterQuote, quoteKey, savedAddressText, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
+  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, MIN_CITY_CHARS, type PinPlace,
 } from '@/lib/delivery/quick-form'
 import type { QuotedOption } from '@/lib/delivery/quote'
-import type { Candidate } from '@/lib/delivery/resolve-address'
+import type { Candidate, ResolvedCity } from '@/lib/delivery/resolve-address'
+import type { PickedAddress } from './MapPicker'
+import type { MiniMapProps } from './MiniMap'
 import type { Destination } from '@/lib/delivery/types'
 
 const MapPicker = lazy(() => import('./MapPicker'))
+// The small map is an extra: if its code cannot be fetched the box stays plain and the form works.
+const MiniMap = lazy<ComponentType<MiniMapProps>>(() => import('./MiniMap').catch(() => ({ default: () => null })))
 
 export type SaveLabel = 'Home' | 'Office' | 'Other'
 const SAVE_LABELS: SaveLabel[] = ['Home', 'Office', 'Other']
@@ -85,7 +97,33 @@ export interface DeliveryQuickFormProps {
   onChange: (v: QuickFormValue) => void
 }
 
-interface QuoteAnswer { resolved: Destination; needsArea: Candidate[]; options: QuotedOption[]; errors: string[]; unresolved?: boolean }
+interface QuoteAnswer {
+  resolved: Destination; city?: ResolvedCity | null; needsArea: Candidate[]; options: QuotedOption[]; errors: string[]; unresolved?: boolean
+}
+
+/** What is known about where an address text is: from a quote or from /api/shipping/city. */
+interface Place { addr: string; city: ResolvedCity | null; candidates: Candidate[]; district?: string; municipality?: string }
+
+function placeOf(addr: string, a: { resolved?: Destination; city?: ResolvedCity | null; needsArea?: Candidate[] }): Place {
+  return {
+    addr: addr.trim(), city: a.city ?? null, candidates: Array.isArray(a.needsArea) ? a.needsArea : [],
+    district: a.resolved?.district, municipality: a.resolved?.municipality,
+  }
+}
+
+/** Coordinates the address data has for a resolved place: the municipality's, else the district's first known ones. */
+function knownCentre(district?: string, municipality?: string): { lat: number; lng: number } | null {
+  if (!district) return null
+  for (const p of NEPAL_PROVINCES) {
+    const d = p.districts.find(x => x.name === district)
+    if (!d) continue
+    const m = municipality ? d.municipalities.find(x => x.name === municipality) : d.municipalities.find(x => x.lat && x.lng)
+    return m?.lat && m?.lng ? { lat: m.lat, lng: m.lng } : null
+  }
+  return null
+}
+
+const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 const PARTNER_LOGO: Record<string, { src: string; w: number } | undefined> = {
   PATHAO:    { src: '/pathao.webp', w: 46 },
@@ -223,7 +261,10 @@ export default function DeliveryQuickForm({
         const data = await res.json() as { results: { displayName: string }[] }
         const names = [...new Set(data.results.map(r => r.displayName.replace(/,\s*Nepal$/i, '').split(',').slice(0, 3).join(',').trim()).filter(Boolean))]
         setSugg(names)
-        setSuggOpen(names.length > 0)
+        // Only while the customer is still in the field: opened after they left, the list would
+        // stay over the city line with nothing to close it.
+        const at = document.activeElement?.id
+        setSuggOpen(names.length > 0 && (at === 'qf-address' || at === 'mk-qf-address'))
       } catch { /* aborted or offline: no suggestions */ }
     }, 350)
   }
@@ -231,6 +272,53 @@ export default function DeliveryQuickForm({
 
   // ── Map pin and the old dropdown form ─────────────────────────────────────
   const [mapOpen, setMapOpen] = useState(false)
+  // What the confirmed pin found ("Bafal, Kathmandu"), kept with its coordinates so it is only
+  // shown for that pin; and the address text a pin wrote, so a later pin may replace it.
+  const [pinFound, setPinFound] = useState<{ lat: number; lng: number; text: string } | null>(null)
+  const pinWrote = useRef<string | null>(null)
+  const pinLookup = useRef<AbortController | null>(null)
+  const latest = useRef({ address, pin })
+  useEffect(() => { latest.current = { address, pin } }, [address, pin])
+  useEffect(() => () => pinLookup.current?.abort(), [])
+
+  /** The pin's names go into the address unless the customer typed their own (addressAfterPin). */
+  function applyPinPlace(at: { lat: number; lng: number }, names: PinPlace) {
+    const text = pinAddressText(names)
+    const current = latest.current.address
+    const next = addressAfterPin(current, pinWrote.current, text)
+    if (next !== current) {
+      setAddress(next); setStructured(null)
+      pinWrote.current = text
+      latest.current = { ...latest.current, address: next }
+    }
+    const found = pinFoundText(names)
+    setPinFound(found ? { ...at, text: found } : null)
+  }
+
+  function confirmPin(p: PickedAddress) {
+    const at = { lat: p.lat, lng: p.lng }
+    setPin(at); setSavedId(null); setPick(null); setMapOpen(false); setSuggOpen(false)
+    latest.current = { address, pin: at }
+    pinLookup.current?.abort()
+    const names: PinPlace = { suburb: p.suburb, neighbourhood: p.neighbourhood, street: p.street, city: p.city, district: p.district }
+    if (pinFoundText(names)) { applyPinPlace(at, names); return }
+    // Confirmed before the picker's own lookup answered: ask here. A failure changes nothing,
+    // the quote still resolves the pin on the server.
+    setPinFound(null)
+    const ctrl = new AbortController()
+    pinLookup.current = ctrl
+    fetch(`/api/geocode/reverse?${new URLSearchParams({ lat: String(at.lat), lon: String(at.lng) })}`, { signal: ctrl.signal })
+      .then(res => (res.ok ? res.json() : null))
+      .then((d: { result?: { road?: string; suburb?: string; neighbourhood?: string; city?: string; district?: string } | null } | null) => {
+        const now = latest.current.pin
+        if (!d?.result || !now || now.lat !== at.lat || now.lng !== at.lng) return
+        const r = d.result
+        applyPinPlace(at, { suburb: r.suburb, neighbourhood: r.neighbourhood, street: r.road, city: r.city, district: r.district })
+      })
+      .catch(() => { /* aborted or offline */ })
+  }
+
+  function removePin() { pinLookup.current?.abort(); setPin(null); setPinFound(null) }
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [selector, setSelector] = useState<NepalAddress>(EMPTY_SELECTOR)
   const selectorText = selectorAddressText(selector)
@@ -246,6 +334,10 @@ export default function DeliveryQuickForm({
 
   // ── The quote ─────────────────────────────────────────────────────────────
   const [pick, setPick] = useState<string | null>(null)
+  // Where the address is, and the city key it was answered for (see the city section below).
+  const [place, setPlace] = useState<Place | null>(null)
+  const [placeKey, setPlaceKey] = useState('')
+  const cKey = cityKey({ address, lat: pin?.lat, lng: pin?.lng, pick: pick ?? undefined })
   const [answer, setAnswer] = useState<QuoteAnswer | null>(null)
   const [answeredKey, setAnsweredKey] = useState('')
   const [quoteError, setQuoteError] = useState('')
@@ -280,6 +372,7 @@ export default function DeliveryQuickForm({
       quoteAbort.current = ctrl
       const mine = ++seq.current
       const sentKey = key
+      const sentCityKey = cKey
       setLoading(true); setQuoteError('')
       try {
         const res = await fetch('/api/shipping/quote', {
@@ -302,6 +395,7 @@ export default function DeliveryQuickForm({
         }
         const a = data as QuoteAnswer
         setAnswer(a); setAnsweredKey(sentKey)
+        setPlace(placeOf(address, a)); setPlaceKey(sentCityKey)
         setChosenId(choiceAfterQuote(a.options, chosenRef.current, forced, a.unresolved === true))
       } catch (e) {
         if (e instanceof Error && e.name === 'AbortError') return
@@ -329,6 +423,77 @@ export default function DeliveryQuickForm({
   const stale = quotable && answeredKey !== key
 
   function choose(id: string) { setChosenId(id); setPickAgain(false) }
+
+  // ── The city ──────────────────────────────────────────────────────────────
+  // Before a quote is possible (no valid mobile yet, or a short address) the city is asked for on
+  // its own, so it shows as soon as the address says enough. A failure is silent: it is a hint.
+  const cityAbort = useRef<AbortController | null>(null)
+  const canAskCity = address.trim().length >= MIN_CITY_CHARS || !!pin
+  useEffect(() => {
+    cityAbort.current?.abort()
+    if (quotable || !canAskCity || cKey === placeKey) return
+    const t = setTimeout(async () => {
+      const ctrl = new AbortController()
+      cityAbort.current = ctrl
+      try {
+        const res = await fetch('/api/shipping/city', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({ address, ...(pin ? { lat: pin.lat, lng: pin.lng } : {}), ...(pick ? { pick } : {}) }),
+        })
+        const data = await res.json().catch(() => null)
+        if (ctrl.signal.aborted || !res.ok || !data) return
+        setPlace(placeOf(address, data)); setPlaceKey(cKey)
+      } catch { /* aborted or offline: no city line */ }
+    }, QUOTE_DEBOUNCE_MS)
+    return () => clearTimeout(t)
+    // cKey covers the address, the pin and the pick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cKey, quotable, canAskCity, placeKey])
+  useEffect(() => () => cityAbort.current?.abort(), [])
+
+  const placeNow = place && place.addr === address.trim() ? place : null
+  // A pick just cleared: its city is not shown while the next answer is on its way.
+  const city = placeNow?.city && !(placeNow.city.source === 'pick' && !pick) ? placeNow.city : null
+  const cityOptions = placeNow?.candidates ?? []
+  const cityPending = canAskCity && cKey !== placeKey && !quoteError
+  const cityUnknown = !cityPending && !!placeNow && !city && cityOptions.length === 0
+  const isPicked = (c: { id: string; label: string }) =>
+    !!pick && (pick === c.id || (city?.source === 'pick' && sameLabel(city.label, c.label)))
+
+  const [chooserOpen, setChooserOpen] = useState(false)
+  const [chooserQuery, setChooserQuery] = useState('')
+  const chooserInput = useRef<HTMLInputElement>(null)
+  const changeBtn = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (chooserOpen) chooserInput.current?.focus() }, [chooserOpen])
+  const choices = chooserOpen ? cityChoices(cityOptions, ALL_DISTRICTS, chooserQuery) : []
+
+  function closeChooser() {
+    setChooserOpen(false); setChooserQuery('')
+    // Back to where the keyboard was, once the list is gone.
+    setTimeout(() => changeBtn.current?.focus(), 0)
+  }
+  function pickCity(id: string) { setPick(id); closeChooser() }
+
+  // ── The small map ─────────────────────────────────────────────────────────
+  // Its code and tiles are fetched only once the address block has come on screen.
+  const mapSlot = useRef<HTMLDivElement>(null)
+  const [mapSeen, setMapSeen] = useState(false)
+  useEffect(() => {
+    const el = mapSlot.current
+    if (!el || mapSeen || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) { setMapSeen(true); io.disconnect() }
+    }, { rootMargin: '200px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [mapSeen])
+  const areaCentre = useMemo(() => knownCentre(placeNow?.district, placeNow?.municipality), [placeNow?.district, placeNow?.municipality])
+  const pinNote = !pin ? null
+    : pinFound && pinFound.lat === pin.lat && pinFound.lng === pin.lng ? `Pinned near ${pinFound.text}`
+    : city?.source === 'pin' ? `Pinned in ${city.label}`
+    : 'Pinned on the map'
   function retry() { setAnsweredKey(''); setQuoteError(''); setRetryN(n => n + 1) }
 
   // ── Checks and the value handed up ────────────────────────────────────────
@@ -348,7 +513,7 @@ export default function DeliveryQuickForm({
     : houseDelivery && quoteError ? quoteError
     // A guest's mistyped email would lose the confirmation and the promised account (an account's own email is not editable here).
     : !account && !emailValid ? 'Check the email address.'
-    : houseDelivery && !option ? (unresolved ? (needsArea.length > 0 ? 'Choose the closest area, or choose a delivery option.' : 'Add your city or district to the address, or choose a delivery option.') : 'Choose a delivery option.')
+    : houseDelivery && !option ? (unresolved ? (needsArea.length > 0 ? 'Choose your city, or choose a delivery option.' : 'Choose your city or add it to the address, or choose a delivery option.') : 'Choose a delivery option.')
     : null
 
   // A boolean, not the account object: the parent may hand a new object on every render, and
@@ -405,17 +570,8 @@ export default function DeliveryQuickForm({
   const mapModal = mapOpen ? (
     <Suspense fallback={null}>
       <MapPicker initialLat={pin?.lat ?? null} initialLng={pin?.lng ?? null}
-        municipality={resolved?.municipality} district={resolved?.district}
-        onCancel={() => setMapOpen(false)}
-        onConfirm={p => {
-          setPin({ lat: p.lat, lng: p.lng })
-          if (!address.trim()) {
-            const fromMap = [p.suburb, p.street].filter(Boolean).join(', ')
-            if (fromMap) setAddress(fromMap)
-          }
-          setSavedId(null)
-          setMapOpen(false)
-        }} />
+        municipality={placeNow?.municipality} district={placeNow?.district}
+        onCancel={() => setMapOpen(false)} onConfirm={confirmPin} />
     </Suspense>
   ) : null
 
@@ -460,23 +616,128 @@ export default function DeliveryQuickForm({
     </div>
   ) : null
 
-  const areaChips = needsArea.length > 0 ? (
-    <div className={market ? 'mk-qf-areas' : 'mt-3'} role="group" aria-labelledby="qf-area-q">
-      <p id="qf-area-q" className={market ? 'mk-label' : 'text-xs font-bold text-slate-600 mb-2'}>Which area is closest?</p>
+  // ── The city: what was found, the choices when it could be several, the full list ──
+  const idp = market ? 'mk-qf' : 'qf'
+  const chipCls = (on: boolean) => market
+    ? `mk-chip mk-chip-ctl${on ? ' mk-chip-ok' : ''}`
+    : `inline-flex items-center gap-1 min-h-11 px-3.5 py-2 rounded-full text-xs font-bold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+      on ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 bg-surface text-slate-700 hover:border-primary/40'}`
+  const linkCls = market ? 'mk-co-link' : 'min-h-11 px-1 text-xs font-bold text-primary underline underline-offset-2 hover:text-primary-dark cursor-pointer'
+  const mutedCls = market ? 'mk-co-sub' : 'text-xs text-slate-500'
+
+  const cityLine = (
+    <div className={market ? 'mk-qf-city' : 'flex flex-wrap items-center gap-x-2 min-h-11'}>
+      {/* Always there, so a screen reader hears the city when it arrives. */}
+      <p role="status" aria-live="polite" className={market ? 'mk-qf-city-say' : 'm-0'}>
+        {city ? (
+          <span className={market ? 'mk-chip mk-chip-ok' : 'inline-flex items-center gap-1.5 min-h-8 px-3 py-1 rounded-full bg-primary-bg text-primary text-xs font-bold'}>
+            <Check size={13} aria-hidden="true" /> Delivering to {city.label}
+          </span>
+        ) : cityPending ? <span className={mutedCls}>Finding your city…</span>
+          : cityUnknown ? <span className={mutedCls}>We could not tell the city from this address.</span>
+          : null}
+      </p>
+      {/* A pin decides the city, so there the way to change it is to move or remove the pin (under the map). */}
+      {(city || cityUnknown) && city?.source !== 'pin' && (
+        <button ref={changeBtn} type="button" className={linkCls} aria-expanded={chooserOpen} aria-controls={`${idp}-chooser`}
+          onClick={() => (chooserOpen ? closeChooser() : setChooserOpen(true))}>
+          {city ? 'Change' : 'Choose city'}
+        </button>
+      )}
+      <button type="button" onClick={() => setSelectorOpen(v => !v)} aria-expanded={selectorOpen}
+        className={market ? 'mk-co-link mk-qf-city-end' : `ml-auto ${linkCls}`}>
+        Can&apos;t find your area?
+      </button>
+    </div>
+  )
+
+  const cityButtons = cityOptions.length > 0 ? (
+    <div className={market ? 'mk-qf-areas' : 'mb-2'} role="group" aria-labelledby={`${idp}-city-q`}>
+      <p id={`${idp}-city-q`} className={market ? 'mk-label' : 'text-xs font-bold text-slate-600 mb-2'}>Which city is this?</p>
       <div className="flex flex-wrap gap-2">
-        {needsArea.map(c => {
-          const on = pick === c.id
+        {cityOptions.map(c => {
+          const on = isPicked(c)
           return (
-            <button key={c.id} type="button" aria-pressed={on} onClick={() => setPick(on ? null : c.id)}
-              className={market ? `mk-chip mk-chip-ctl${on ? ' mk-chip-ok' : ''}` : `min-h-11 px-3.5 py-2 rounded-full text-xs font-bold border cursor-pointer transition-colors ${
-                on ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 bg-surface text-slate-700 hover:border-primary/40'}`}>
-              {on && <Check size={12} aria-hidden="true" className={market ? '' : 'inline mr-1'} />}{c.label}
+            <button key={c.id} type="button" aria-pressed={on} onClick={() => setPick(on ? null : c.id)} className={chipCls(on)}>
+              {on && <Check size={13} aria-hidden="true" />}{c.label}
             </button>
           )
         })}
+        <button type="button" className={chipCls(false)} aria-expanded={chooserOpen} aria-controls={`${idp}-chooser`}
+          onClick={() => setChooserOpen(true)}>
+          <Search size={13} aria-hidden="true" /> Other city
+        </button>
       </div>
     </div>
   ) : null
+
+  const chooser = chooserOpen ? (
+    <div id={`${idp}-chooser`} role="group" aria-labelledby={`${idp}-chooser-h`}
+      className={market ? 'mk-qf-panel' : 'mb-2 p-4 rounded-2xl border border-slate-200 bg-surface/80 space-y-3'}>
+      <div className="flex items-center justify-between gap-2">
+        <p id={`${idp}-chooser-h`} className={market ? 'mk-label' : 'text-xs font-bold text-slate-600'}>Choose your city or district</p>
+        <button type="button" onClick={closeChooser} aria-label="Close the city list"
+          className={market ? 'mk-btn mk-btn-quiet' : 'inline-flex items-center justify-center w-11 h-11 -my-2 -mr-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer transition-colors'}>
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <label htmlFor={`${idp}-chooser-q`} className={market ? 'mk-sr' : 'sr-only'}>Search cities and districts</label>
+      <input ref={chooserInput} id={`${idp}-chooser-q`} type="search" autoComplete="off" value={chooserQuery}
+        onChange={e => setChooserQuery(e.target.value)} placeholder="Search, for example Kaski"
+        onKeyDown={e => {
+          // Enter must not send the whole checkout; with one match left it chooses it.
+          if (e.key === 'Enter') { e.preventDefault(); if (choices.length === 1) pickCity(choices[0].id) }
+          if (e.key === 'Escape') { e.preventDefault(); closeChooser() }
+        }}
+        className={market ? 'mk-input' : 'w-full px-4 py-3 rounded-xl text-base sm:text-sm border border-slate-200 bg-surface text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-all'} />
+      {choices.length > 0 ? (
+        <div className={market ? 'mk-qf-choices' : 'flex flex-wrap gap-2 max-h-56 overflow-y-auto p-0.5'}>
+          {choices.map(c => {
+            const on = isPicked(c)
+            return (
+              <button key={c.id} type="button" aria-pressed={on} onClick={() => pickCity(c.id)} className={chipCls(on)}>
+                {on && <Check size={13} aria-hidden="true" />}{c.label}
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <p className={mutedCls} role="status">No city or district matches. Check the spelling, or pin the place on the map.</p>
+      )}
+    </div>
+  ) : null
+
+  const miniMap = (
+    <div className={market ? 'mk-qf-map' : ''}>
+      <div ref={mapSlot} className={market ? 'mk-qf-map-box' : 'relative isolate h-40 lg:h-[220px] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100'}>
+        {mapSeen && (
+          <Suspense fallback={null}>
+            <MiniMap pin={pin} municipality={placeNow?.municipality} district={placeNow?.district} areaCentre={areaCentre}
+              pinClassName={market ? 'mk-qf-pin' : 'text-primary'} />
+          </Suspense>
+        )}
+        {/* The whole picture opens the picker for a mouse or a finger; the button below is the one with a name. */}
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => setMapOpen(true)}
+          className={market ? 'mk-qf-map-cover' : 'absolute inset-0 z-10 w-full h-full cursor-pointer'} />
+        <span className={market ? 'mk-qf-map-credit' : 'absolute z-10 top-1.5 right-1.5 px-1.5 rounded bg-surface/80 text-[10px] text-slate-600 pointer-events-none'}>
+          © OpenStreetMap
+        </span>
+        <button type="button" onClick={() => setMapOpen(true)}
+          className={market ? 'mk-btn mk-btn-sec mk-qf-map-btn' : 'absolute z-20 left-2 right-2 bottom-2 inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-xl border border-slate-200 bg-surface text-slate-700 hover:text-primary hover:border-primary/40 text-xs font-bold shadow-sm cursor-pointer transition-colors'}>
+          <MapPinned size={market ? 16 : 14} aria-hidden="true" /> {pin ? 'Move the pin' : 'Pin your exact location'}
+        </button>
+      </div>
+      {pin && (
+        <div className={market ? 'mk-qf-map-note' : 'mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-600'}>
+          <p role="status" className={market ? 'mk-co-sub' : 'm-0 font-semibold'}>{pinNote}</p>
+          <button type="button" onClick={removePin} aria-label="Remove the map pin"
+            className={market ? 'mk-co-link' : 'inline-flex items-center gap-1 min-h-11 px-1 text-xs text-slate-500 hover:text-red-600 cursor-pointer transition-colors'}>
+            {!market && <X size={12} aria-hidden="true" />} Remove pin
+          </button>
+        </div>
+      )}
+    </div>
+  )
 
   const districtField = needsDistrict ? (
     market ? (
@@ -523,7 +784,7 @@ export default function DeliveryQuickForm({
     )
     : options.length === 0 ? (
       <p className={market ? 'mk-co-sub' : 'text-sm text-slate-600'} role="status">
-        No delivery partner reaches this address yet. Check the spelling, choose the closest area, or use &ldquo;Can&apos;t find your area?&rdquo;.
+        No delivery partner reaches this address yet. Check the spelling, choose your city, or use &ldquo;Can&apos;t find your area?&rdquo;.
       </p>
     )
     : null
@@ -594,9 +855,9 @@ export default function DeliveryQuickForm({
   const unresolvedNote = houseDelivery && unresolved && options.length > 0 ? (
     <p role="status" className={market ? 'mk-co-sub' : 'mb-3 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800'}>
       {needsArea.length > 0
-        ? <>Choose the closest area above to see every delivery partner and its price. Until then only the standard courier price is shown.</>
-        : <>We could not find this area, so only the standard courier price is shown. Add your city or district to the address,
-          pin it on the map, or use &ldquo;Can&apos;t find your area?&rdquo; to see every delivery partner and its price.</>}
+        ? <>Choose your city above to see every delivery partner and its price. Until then only the standard courier price is shown.</>
+        : <>We could not find this area, so only the standard courier price is shown. Choose your city above, add it to the address
+          or pin the place on the map to see every delivery partner and its price.</>}
     </p>
   ) : null
 
@@ -630,22 +891,21 @@ export default function DeliveryQuickForm({
             hint="98 or 97 and eight digits" error={phoneError} placeholder="98XXXXXXXX" />
           <Field id="mk-qf-name" label={L.name} autoComplete={forOther ? 'off' : 'name'} required
             value={name} onChange={e => editName(e.target.value)} placeholder={forOther ? 'Full name' : 'Full name of the person receiving it'} />
-          <div className="mk-co-wide mk-qf-addr">
-            <Field id="mk-qf-address" label={L.address} autoComplete="off" required value={address}
-              onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
-              onFocus={() => sugg.length > 0 && setSuggOpen(true)} hint={addressHint} />
-            {suggestions}
-            <div className="mk-co-row mk-qf-addr-tools">
-              <Btn variant={pin ? 'on' : 'secondary'} icon={<MapPinned size={16} />} onClick={() => setMapOpen(true)}>
-                {pin ? 'Pinned on the map' : 'Pin on map'}
-              </Btn>
-              {pin && <Btn variant="quiet" onClick={() => setPin(null)}>Remove pin</Btn>}
-              <button type="button" className="mk-co-link" onClick={() => setSelectorOpen(v => !v)} aria-expanded={selectorOpen}>
-                Can&apos;t find your area?
-              </button>
+          <div className="mk-co-wide mk-qf-addr-grid">
+            <div className="mk-qf-addr">
+              <Field id="mk-qf-address" label={L.address} autoComplete="off" required value={address}
+                onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
+                onFocus={() => sugg.length > 0 && setSuggOpen(true)} hint={addressHint}
+                onKeyDown={e => { if (e.key === 'Escape') setSuggOpen(false) }} />
+              {suggestions}
             </div>
-            {selectorPanel}
-            {areaChips}
+            {miniMap}
+            {cityLine}
+            <div className="mk-qf-addr mk-qf-addr-below">
+              {cityButtons}
+              {chooser}
+              {selectorPanel}
+            </div>
           </div>
           {districtField}
           {forOther && (
@@ -764,37 +1024,28 @@ export default function DeliveryQuickForm({
             </div>
           </div>
 
-          <div>
-            <label htmlFor="qf-address" className={labelCls}>{L.address} <span className="text-red-400">*</span></label>
-            <div className="relative">
-              <MapPin size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input id="qf-address" type="text" autoComplete="off" required value={address}
-                onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
-                onFocus={() => sugg.length > 0 && setSuggOpen(true)}
-                placeholder="Kalanki, Kathmandu, near Bafal chowk" aria-describedby="qf-address-hint"
-                className={inputCls} style={inputStyle} />
-              {suggestions}
+          <div className="grid gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1fr)_288px] lg:grid-rows-[auto_1fr]">
+            <div className="min-w-0">
+              <label htmlFor="qf-address" className={labelCls}>{L.address} <span className="text-red-400">*</span></label>
+              <div className="relative">
+                <MapPin size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input id="qf-address" type="text" autoComplete="off" required value={address}
+                  onChange={e => typeAddress(e.target.value)} onBlur={() => setTimeout(() => setSuggOpen(false), 150)}
+                  onFocus={() => sugg.length > 0 && setSuggOpen(true)}
+                  onKeyDown={e => { if (e.key === 'Escape') setSuggOpen(false) }}
+                  placeholder="Kalanki, Kathmandu, near Bafal chowk" aria-describedby="qf-address-hint"
+                  className={inputCls} style={inputStyle} />
+                {suggestions}
+              </div>
+              <p id="qf-address-hint" className="mt-1 text-[11px] text-slate-500">{addressHint}</p>
             </div>
-            <p id="qf-address-hint" className="mt-1 text-[11px] text-slate-500">{addressHint}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => setMapOpen(true)}
-                className={`inline-flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
-                  pin ? 'border-primary bg-primary-bg text-primary' : 'border-slate-200 text-slate-600 hover:border-primary/40 hover:text-primary'}`}>
-                <MapPinned size={14} aria-hidden="true" /> {pin ? 'Pinned on the map' : 'Pin on map'}
-              </button>
-              {pin && (
-                <button type="button" onClick={() => setPin(null)} aria-label="Remove the map pin"
-                  className="inline-flex items-center gap-1 min-h-11 px-2.5 text-xs text-slate-500 hover:text-red-600 cursor-pointer transition-colors">
-                  <X size={12} aria-hidden="true" /> Remove pin
-                </button>
-              )}
-              <button type="button" onClick={() => setSelectorOpen(v => !v)} aria-expanded={selectorOpen}
-                className="ml-auto min-h-11 px-1 text-xs font-bold text-primary underline underline-offset-2 hover:text-primary-dark cursor-pointer">
-                Can&apos;t find your area?
-              </button>
+            <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">{miniMap}</div>
+            <div className="min-w-0">{cityLine}</div>
+            <div className="min-w-0 lg:col-span-2 empty:hidden">
+              {cityButtons}
+              {chooser}
+              {selectorPanel}
             </div>
-            {selectorPanel}
-            {areaChips}
           </div>
 
           {districtField}
