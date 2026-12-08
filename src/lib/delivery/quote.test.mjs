@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { buildQuote, quoteFilter, QUOTE_EXPRESS_ID, QUOTE_EXPRESS_CHARGE } from './quote.ts'
+import { buildQuote, cityChoicesOf, quoteFilter, QUOTE_EXPRESS_ID, QUOTE_EXPRESS_CHARGE } from './quote.ts'
 import { applyDeliveryRules, EXPRESS_FEE } from './rules.ts'
 import { signQuote, verifyQuote } from './quote-token.ts'
 import { quoteSecret, QUOTE_SECRET_LABEL } from './quote-secret.ts'
@@ -226,4 +226,51 @@ test('the characterization addresses resolve as the record expects', () => {
   const nonsense = resolveFake('ghar ko najik')
   assert.equal(nonsense.confident, false)
   assert.deepEqual(nonsense.candidates, [])
+})
+
+// ── The city in the answer (owner's additions of 2026-12-08) ────────────────────────────────────
+
+test('the answer carries the city; a text or pin answer has no choices, a pick keeps them', async () => {
+  const text = await buildQuote(input({ resolved: { dest: valleyDest, confident: true, candidates: [], city: { label: 'Kathmandu', district: 'Kathmandu', source: 'text' } } }), deps())
+  assert.deepEqual(text.city, { label: 'Kathmandu', district: 'Kathmandu', source: 'text' })
+  assert.deepEqual(text.needsArea, [])
+
+  const candidates = [{ id: 'hsn:1', label: 'Kathmandu', dest: valleyDest }, { id: 'hsn:3', label: 'Fake Bazar, Kaski', dest: valleyDest }]
+  const d = deps({ options: [opt('PICKNDROP', 'pnd-1', 135)], errors: [] })
+  const picked = await buildQuote(input({ resolved: { dest: valleyDest, confident: true, candidates, city: { label: 'Kathmandu', district: 'Kathmandu', source: 'pick' } } }), d)
+  assert.deepEqual(picked.needsArea, candidates)
+  assert.equal(picked.city.source, 'pick')
+  assert.equal(picked.unresolved, false) // unresolved keeps its meaning: the pick is quoted
+  assert.equal(d.calls.length, 1)
+  assert.deepEqual(picked.options.map(o => o.provider), ['PICKNDROP'])
+
+  // Undecided: no city, the choices are there.
+  const open = await buildQuote(input({ resolved: { dest: { text: 'Fake chowk', inValley: false }, confident: false, candidates, city: null } }), deps())
+  assert.equal(open.city, null)
+  assert.deepEqual(open.needsArea, candidates)
+  assert.equal(open.unresolved, true)
+  // A resolver answer without the field.
+  assert.equal((await buildQuote(input(), deps())).city, null)
+
+  assert.deepEqual(cityChoicesOf({ confident: true, candidates, city: { label: 'Lalitpur', source: 'pin' } }), [])
+  assert.deepEqual(cityChoicesOf({ confident: true, candidates, city: { label: 'Kathmandu', source: 'pick' } }), candidates)
+  assert.deepEqual(cityChoicesOf({ confident: false, candidates, city: null }), candidates)
+})
+
+test('with the resolver: "Fake chowk" asks, the pick is quoted and the choices stay', async () => {
+  const cities = [
+    { id: 1, name: 'FAKE NORTH', nearbyLocations: 'FAKE CHOWK', inValley: true, district: 'KATHMANDU' },
+    { id: 3, name: 'FAKE BAZAR', nearbyLocations: 'FAKE CHOWK', inValley: false, district: 'KASKI' },
+  ]
+  const resolve = hint => resolveAddressWith({ provinces: NEPAL_PROVINCES, pndBranches: branches, hsnCities: cities }, 'Fake chowk', hint, { normPnd, matchBranchForAddress })
+  const asked = await buildQuote(input({ resolved: resolve() }), deps())
+  assert.deepEqual(asked.needsArea.map(c => c.label), ['Kathmandu', 'Fake Bazar, Kaski'])
+  assert.equal(asked.city, null)
+
+  const d = deps({ options: [opt('HELLOSERVICE', 'HELLOSERVICE:door', 75)], errors: [] })
+  const picked = await buildQuote(input({ resolved: resolve({ pick: asked.needsArea[0].id }) }), d)
+  assert.deepEqual(picked.needsArea.map(c => c.label), ['Kathmandu', 'Fake Bazar, Kaski'])
+  assert.deepEqual(picked.city, { label: 'Kathmandu', district: 'Kathmandu', source: 'pick' })
+  assert.deepEqual(picked.resolved.hsn, { cityId: 1, cityName: 'FAKE NORTH' })
+  assert.equal(d.calls.length, 1)
 })

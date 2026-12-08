@@ -59,7 +59,7 @@ async function houseBranches(): Promise<{ branches: Awaited<ReturnType<typeof ge
 }
 
 /** Place names for a pin. A failure or a slow geocoder is ignored: the text alone still resolves. */
-async function pinTokens(p: { lat: number; lng: number }): Promise<string[] | undefined> {
+async function pinPlace(p: { lat: number; lng: number }): Promise<{ tokens: string[]; district?: string } | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const lookup = geocodeReverse({ lat: p.lat, lon: p.lng })
@@ -69,7 +69,10 @@ async function pinTokens(p: { lat: number; lng: number }): Promise<string[] | un
       new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), REVERSE_TIMEOUT_MS) }),
     ])
     if (!g) return undefined
-    return [g.neighbourhood, g.suburb, g.road, g.city, g.district].filter((s): s is string => !!s && !!s.trim())
+    return {
+      tokens: [g.neighbourhood, g.suburb, g.road, g.city, g.district].filter((s): s is string => !!s && !!s.trim()),
+      district: g.district?.trim() || undefined,
+    }
   } catch {
     return undefined
   } finally {
@@ -78,8 +81,9 @@ async function pinTokens(p: { lat: number; lng: number }): Promise<string[] | un
 }
 
 /**
- * Resolve a free-text address. A pin sets the valley flag from its coordinates and adds the
- * reverse-geocoded place names as extra tokens (a geocoder failure is ignored). `pick` is a
+ * Resolve a free-text address. A pin sets the valley flag from its coordinates, adds the
+ * reverse-geocoded place names as extra tokens and, when its district is a known one, decides
+ * the district (a geocoder failure is ignored: the text alone resolves). `pick` is a
  * candidate id from an earlier answer. `pndBranchesUnavailable`: the house Pick & Drop account
  * is on but its branch list could not be read, so no address could match a branch.
  */
@@ -89,12 +93,12 @@ export async function resolveAddress(
   pick?: string,
 ): Promise<Resolved & { pndBranchesUnavailable: boolean }> {
   const p = pin && Number.isFinite(pin.lat) && Number.isFinite(pin.lng) ? { lat: pin.lat, lng: pin.lng } : undefined
-  const [pnd, hsnCities, extraTokens] = await Promise.all([houseBranches(), activeHsnCities(), p ? pinTokens(p) : undefined])
+  const [pnd, hsnCities, place] = await Promise.all([houseBranches(), activeHsnCities(), p ? pinPlace(p) : undefined])
 
   const r = resolveAddressWith(
     { provinces: NEPAL_PROVINCES, pndBranches: pnd.branches, hsnCities },
     text,
-    { inValley: p ? isInValleyCoords(p.lat, p.lng) : undefined, extraTokens, pick },
+    { inValley: p ? isInValleyCoords(p.lat, p.lng) : undefined, extraTokens: place?.tokens, pinDistrict: place?.district, pick },
     { normPnd, matchBranchForAddress },
   )
   const out = { ...r, pndBranchesUnavailable: pnd.unavailable }

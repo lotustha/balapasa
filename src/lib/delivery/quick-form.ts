@@ -28,6 +28,73 @@ export function quoteKey(v: { phone: string; address: string; lat?: number; lng?
   ])
 }
 
+/** The city is looked up (POST /api/shipping/city) from this many characters, before a quote is possible. */
+export const MIN_CITY_CHARS = 3
+
+/** What the resolved city depends on: the text, the pin and the customer's pick. */
+export function cityKey(v: { address: string; lat?: number; lng?: number; pick?: string }): string {
+  return JSON.stringify([v.address.trim(), v.lat ?? null, v.lng ?? null, v.pick ?? null])
+}
+
+/** What a map pin found (the reverse lookup's names); any of it may be missing. */
+export interface PinPlace { suburb?: string; neighbourhood?: string; street?: string; city?: string; district?: string }
+
+function joinDistinct(parts: (string | undefined)[]): string {
+  const out: string[] = []
+  for (const raw of parts) {
+    const part = (raw ?? '').trim()
+    if (part && !out.some(x => x.toLowerCase() === part.toLowerCase())) out.push(part)
+  }
+  return out.join(', ')
+}
+
+/** "Kathmandu Metropolitan City" -> "Kathmandu": the name people write in an address. */
+function plainCity(s: string | undefined): string | undefined {
+  return s?.replace(/\s+(sub[-\s]?metropolitan city|metropolitan city|rural municipality|municipality)\s*$/i, '')
+}
+
+/** The address line a pin writes: "suburb or neighbourhood, road, city". Empty when the lookup found nothing. */
+export function pinAddressText(p: PinPlace): string {
+  return joinDistinct([p.suburb || p.neighbourhood, p.street, plainCity(p.city) || p.district])
+}
+
+/** What the pin found, for the line under the map ("Bafal, Kathmandu"); null when nothing. */
+export function pinFoundText(p: PinPlace): string | null {
+  return joinDistinct([p.suburb || p.neighbourhood || p.street, plainCity(p.city) || p.district]) || null
+}
+
+/**
+ * The address field after a pin is confirmed. The pin's text goes in when the field is empty or
+ * still holds exactly what an earlier pin wrote (`pinWrote`); anything the customer typed is kept.
+ */
+export function addressAfterPin(current: string, pinWrote: string | null, pinText: string): string {
+  if (!pinText.trim()) return current
+  const now = current.trim()
+  if (now === '' || (pinWrote !== null && now === pinWrote.trim())) return pinText
+  return current
+}
+
+const VALLEY_FIRST = ['Kathmandu', 'Lalitpur', 'Bhaktapur']
+
+/**
+ * The city chooser's buttons: the most likely first (the current candidates, then the valley
+ * districts, then the other districts by name), filtered by what is typed in its search box.
+ * A district is chosen as "place:<District>".
+ */
+export function cityChoices(
+  candidates: { id: string; label: string }[], districts: string[], query: string,
+): { id: string; label: string }[] {
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const out: { id: string; label: string }[] = []
+  const add = (id: string, label: string) => { if (!out.some(x => same(x.label, label))) out.push({ id, label }) }
+  for (const c of candidates) add(c.id, c.label)
+  const sorted = [...districts].sort((a, b) => a.localeCompare(b))
+  for (const v of VALLEY_FIRST) { const d = sorted.find(x => same(x, v)); if (d) add(`place:${d}`, d) }
+  for (const d of sorted) add(`place:${d}`, d)
+  const q = query.trim().toLowerCase()
+  return q ? out.filter(x => x.label.toLowerCase().includes(q)) : out
+}
+
 export interface SelectorAddress {
   province: string; district: string; municipality: string; ward: string; street: string; tole: string; landmark?: string
 }

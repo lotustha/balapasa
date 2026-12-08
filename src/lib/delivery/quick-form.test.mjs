@@ -2,8 +2,57 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   canQuote, quoteItems, quoteKey, selectorAddressText, savedAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
+  cityKey, pinAddressText, pinFoundText, addressAfterPin, cityChoices, MIN_CITY_CHARS,
 } from './quick-form.ts'
 import { normaliseNepalMobile } from './phone.ts'
+
+// ── The city line, the pin and the city chooser (owner's additions of 2026-12-08) ──────────────
+
+test('cityKey: the text (trimmed), the pin and the pick; nothing else', () => {
+  assert.equal(cityKey({ address: ' Bafal ' }), cityKey({ address: 'Bafal' }))
+  assert.notEqual(cityKey({ address: 'Bafal' }), cityKey({ address: 'Bafal', pick: 'place:Kaski' }))
+  assert.notEqual(cityKey({ address: 'Bafal' }), cityKey({ address: 'Bafal', lat: 27.7, lng: 85.3 }))
+  assert.equal(MIN_CITY_CHARS, 3)
+})
+
+test('pinAddressText: suburb or neighbourhood, road, city; nothing twice', () => {
+  assert.equal(pinAddressText({ suburb: 'Bafal', street: 'FAKE marga', city: 'Kathmandu', district: 'Kathmandu' }), 'Bafal, FAKE marga, Kathmandu')
+  assert.equal(pinAddressText({ neighbourhood: 'FAKE tole', city: 'Pokhara' }), 'FAKE tole, Pokhara')
+  assert.equal(pinAddressText({ street: 'FAKE road', district: 'Kaski' }), 'FAKE road, Kaski')
+  assert.equal(pinAddressText({ suburb: 'Kathmandu', city: 'kathmandu' }), 'Kathmandu')
+  assert.equal(pinAddressText({ suburb: 'Dallu', street: 'FAKE marg', city: 'Kathmandu Metropolitan City', district: 'Kathmandu' }), 'Dallu, FAKE marg, Kathmandu')
+  assert.equal(pinFoundText({ suburb: 'FAKE tole', city: 'Fake Rural Municipality' }), 'FAKE tole, Fake')
+  assert.equal(pinAddressText({}), '')
+  assert.equal(pinFoundText({ suburb: 'Bafal', street: 'FAKE marga', city: 'Kathmandu' }), 'Bafal, Kathmandu')
+  assert.equal(pinFoundText({ street: 'FAKE road', district: 'Kaski' }), 'FAKE road, Kaski')
+  assert.equal(pinFoundText({}), null)
+})
+
+test('addressAfterPin: a pin writes an empty field or one a pin wrote; what the customer typed is kept', () => {
+  const pinText = 'Bafal, FAKE marga, Kathmandu'
+  // Empty (or only spaces): the pin writes it.
+  assert.equal(addressAfterPin('', null, pinText), pinText)
+  assert.equal(addressAfterPin('   ', null, pinText), pinText)
+  // Still what an earlier pin wrote: the new pin replaces it.
+  assert.equal(addressAfterPin('FAKE tole, Lalitpur', 'FAKE tole, Lalitpur', pinText), pinText)
+  assert.equal(addressAfterPin(' FAKE tole, Lalitpur ', 'FAKE tole, Lalitpur', pinText), pinText)
+  // Typed by the customer, or a pin's text they went on to edit: kept.
+  assert.equal(addressAfterPin('House 12, FAKE tole', null, pinText), 'House 12, FAKE tole')
+  assert.equal(addressAfterPin('FAKE tole, Lalitpur, house 12', 'FAKE tole, Lalitpur', pinText), 'FAKE tole, Lalitpur, house 12')
+  // The lookup found nothing: nothing is written.
+  assert.equal(addressAfterPin('', null, ''), '')
+  assert.equal(addressAfterPin('FAKE tole', 'FAKE tole', '  '), 'FAKE tole')
+})
+
+test('cityChoices: the candidates, then the valley, then the rest by name; filtered as typed', () => {
+  const districts = ['Morang', 'Bhaktapur', 'Kaski', 'Kathmandu', 'Jhapa', 'Lalitpur']
+  const candidates = [{ id: 'hsn:3', label: 'Fake Bazar, Kaski' }, { id: 'hsn:1', label: 'Kathmandu' }]
+  assert.deepEqual(cityChoices(candidates, districts, '').map(c => c.id),
+    ['hsn:3', 'hsn:1', 'place:Lalitpur', 'place:Bhaktapur', 'place:Jhapa', 'place:Kaski', 'place:Morang'])
+  assert.deepEqual(cityChoices([], districts, '').map(c => c.label), ['Kathmandu', 'Lalitpur', 'Bhaktapur', 'Jhapa', 'Kaski', 'Morang'])
+  assert.deepEqual(cityChoices(candidates, districts, ' kas ').map(c => c.label), ['Fake Bazar, Kaski', 'Kaski'])
+  assert.deepEqual(cityChoices(candidates, districts, 'zzz'), [])
+})
 
 test('constants match the quote endpoint and spec section 7', () => {
   assert.equal(MIN_ADDRESS_CHARS, 6)

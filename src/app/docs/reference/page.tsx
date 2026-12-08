@@ -683,8 +683,14 @@ export default function ReferencePage() {
             Takes a mobile number, a free-text address (optionally a map pin) and the cart. The parcel and subtotal are
             computed on the server from <code>items</code> (house package only; seller packages are priced by
             /api/checkout/quote). The address is resolved to a Hello Service city, a Pick &amp; Drop branch and a valley
-            flag; when the match is not confident, <code>needsArea</code> lists candidates and the client asks again
-            with <code>pick</code>. Every option carries <code>finalCharge</code> (free delivery, subsidy and Express
+            flag. <code>city</code> is that place as the customer reads it (&quot;Kathmandu&quot;, &quot;Birtamod,
+            Jhapa&quot;) with what decided it: the text, a pin (whose district wins) or the customer&apos;s pick. Courier
+            zones of one district are never asked about; when the address could be in several districts,{' '}
+            <code>needsArea</code> lists one candidate per place and the client asks again with <code>pick</code> (the
+            candidates stay in the answer after a pick). <code>POST /api/shipping/city</code> takes{' '}
+            <code>address</code>, <code>lat</code>, <code>lng</code> and <code>pick</code> and answers only{' '}
+            <code>resolved</code>, <code>city</code> and <code>needsArea</code>, for showing the city before a quote is
+            possible. Every option carries <code>finalCharge</code> (free delivery, subsidy and Express
             applied) and a <code>token</code>, an HMAC over provider, option, charge, final charge, destination and the
             item hash, valid for 30 minutes. Send it to /api/orders as <code>quoteToken</code>.
           </p>
@@ -695,7 +701,7 @@ export default function ReferencePage() {
               { name: 'name', type: 'string', required: false, desc: 'Recipient name' },
               { name: 'lat, lng', type: 'number', required: false, desc: 'Map pin (JSON numbers; both or neither)' },
               { name: 'items', type: 'array', required: true, desc: 'Lines: { productId, variantId?, quantity }, exactly as later sent to /api/orders' },
-              { name: 'pick', type: 'string', required: false, desc: 'A candidate id from needsArea' },
+              { name: 'pick', type: 'string', required: false, desc: 'A candidate id from needsArea, or place:<District> for any district' },
             ]}
           />
           <div className="mt-4 grid gap-3">
@@ -705,6 +711,7 @@ export default function ReferencePage() {
               code={`{
   "resolved": { "text": "Kalanki, Kathmandu", "district": "Kathmandu", "municipality": "Kathmandu",
     "inValley": true, "hsn": { "cityId": 101, "cityName": "KALANKI" }, "pnd": { "branch": "…" } },
+  "city": { "label": "Kathmandu", "district": "Kathmandu", "source": "text" },
   "needsArea": [],
   "options": [
     { "id": "…", "provider": "HELLOSERVICE", "providerLabel": "Hello Service", "name": "Hello Service",

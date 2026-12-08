@@ -14,13 +14,13 @@ import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { applyDeliveryRules } from '@/lib/delivery/rules'
 import { hashItems, signQuote } from '@/lib/delivery/quote-token'
 import { quoteSecret } from '@/lib/delivery/quote-secret'
-import { buildQuote } from '@/lib/delivery/quote'
+import { buildQuote, cityChoicesOf } from '@/lib/delivery/quote'
 
 // POST /api/shipping/quote (spec section 6): the delivery options for a mobile number, a free-text
 // address and the cart, each with what the customer pays and a signed token for /api/orders.
 //
 //   in  { phone, name, address, lat?, lng?, items: [{ productId, variantId?, quantity }], pick? }
-//   out { resolved, needsArea, options: (DeliveryOption & { finalCharge, free, freeReason, token })[], errors, unresolved }
+//   out { resolved, city, needsArea, options: (DeliveryOption & { finalCharge, free, freeReason, token })[], errors, unresolved }
 //
 // The parcel (weight and sides, summed the way aggregateOrderPackage does) and the subtotal come
 // from the database, for the house package only: seller packages are priced by
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
   // A cart with only seller items: no house package to deliver, but the resolved address still
   // tells the page the district for the seller quote.
   if (!house) {
-    return Response.json({ resolved: resolved.dest, needsArea: resolved.confident ? [] : resolved.candidates, options: [], errors: [], unresolved: false })
+    return Response.json({ resolved: resolved.dest, city: resolved.city, needsArea: cityChoicesOf(resolved), options: [], errors: [], unresolved: false })
   }
 
   const products = await prisma.product.findMany({
