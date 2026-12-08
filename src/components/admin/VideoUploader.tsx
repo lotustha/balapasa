@@ -1,12 +1,32 @@
 'use client'
 
-import { useState, useRef } from 'react'
-import { Video, Upload, X, Play, Link, Loader2, AlertCircle, Library } from 'lucide-react'
+import { useEffect, useState, useRef } from 'react'
+import { Video, X, Play, Link, Loader2, AlertCircle, AlertTriangle, Library } from 'lucide-react'
 import GalleryPickerModal from './GalleryPickerModal'
 
 interface Props {
   value:    string
   onChange: (url: string) => void
+  /** The product's name: the stored file is named after it. */
+  name?:    string
+}
+
+/** What the server says about the video in the form (GET /api/admin/video-status). */
+interface ServerState {
+  ffmpeg:  boolean
+  state:   'processing' | 'failed' | 'ready' | 'plain'
+  poster:  string | null
+  warning?: string
+}
+
+const CHECK_EVERY_MS = 4000
+
+function NoFfmpeg({ text }: { text: string }) {
+  return (
+    <p role="status" className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+      <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" /> <span>{text}</span>
+    </p>
+  )
 }
 
 function formatSize(bytes: number) {
@@ -20,7 +40,28 @@ function formatDuration(sec: number) {
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
-export default function VideoUploader({ value, onChange }: Props) {
+export default function VideoUploader({ value, onChange, name }: Props) {
+  const [server, setServer] = useState<ServerState | null>(null)
+
+  // Where the video stands on the server: asked when the address changes, and again every few
+  // seconds while it is being converted. With no video it still says whether ffmpeg is there.
+  useEffect(() => {
+    let stop = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = async () => {
+      try {
+        const res = await fetch(`/api/admin/video-status?url=${encodeURIComponent(value)}`)
+        if (!res.ok || stop) return
+        const data = await res.json() as ServerState
+        if (stop) return
+        setServer(data)
+        if (data.state === 'processing') timer = setTimeout(ask, CHECK_EVERY_MS)
+      } catch { /* the form works without it */ }
+    }
+    ask()
+    return () => { stop = true; if (timer) clearTimeout(timer) }
+  }, [value])
+
   const [isDragging,  setIsDragging]  = useState(false)
   const [progress,    setProgress]    = useState(0)
   const [uploading,   setUploading]   = useState(false)
@@ -35,6 +76,7 @@ export default function VideoUploader({ value, onChange }: Props) {
     return new Promise((resolve, reject) => {
       const formData = new FormData()
       formData.append('file', file)
+      if (name?.trim()) formData.append('name', name.trim())
       const xhr = new XMLHttpRequest()
       xhr.upload.onprogress = e => {
         if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100))
@@ -93,9 +135,12 @@ export default function VideoUploader({ value, onChange }: Props) {
     const isYouTube  = value.includes('youtube.com') || value.includes('youtu.be')
     const isVimeo    = value.includes('vimeo.com')
     const isExternal = isYouTube || isVimeo
+    const converting = !isExternal && server?.state === 'processing'
+    const failed     = !isExternal && server?.state === 'failed'
 
     return (
       <div className="space-y-3">
+        {server && !server.ffmpeg && server.warning && <NoFfmpeg text={server.warning} />}
         <div className="rounded-2xl overflow-hidden border border-slate-200 bg-black relative group">
           {isExternal ? (
             <div className="aspect-video flex items-center justify-center bg-slate-900">
@@ -106,12 +151,26 @@ export default function VideoUploader({ value, onChange }: Props) {
                   className="text-xs text-primary hover:underline mt-1 block">{value.slice(0, 50)}…</a>
               </div>
             </div>
+          ) : converting ? (
+            <div role="status" className="aspect-video flex flex-col items-center justify-center gap-2 bg-slate-900 text-white/80 px-6 text-center">
+              <Loader2 size={28} className="animate-spin text-white" aria-hidden="true" />
+              <p className="text-sm font-bold text-white">Processing video…</p>
+              <p className="text-xs">It is being made smaller for the shop. You can save the product now: customers see the video once it is ready.</p>
+            </div>
+          ) : failed ? (
+            <div role="alert" className="aspect-video flex flex-col items-center justify-center gap-2 bg-slate-900 text-white/80 px-6 text-center">
+              <AlertCircle size={28} className="text-red-400" aria-hidden="true" />
+              <p className="text-sm font-bold text-white">This video could not be converted</p>
+              <p className="text-xs">Customers do not see it. Remove it and upload another file (MP4, MOV or WebM).</p>
+            </div>
           ) : (
             <video
               src={value}
+              poster={server?.poster ?? undefined}
               controls
+              playsInline
               className="w-full aspect-video object-contain bg-black"
-              preload="metadata"
+              preload="none"
             />
           )}
           <button type="button" onClick={remove}
@@ -163,6 +222,7 @@ export default function VideoUploader({ value, onChange }: Props) {
   // ── Empty state ────────────────────────────────────────────────────────────
   return (
     <div className="space-y-3">
+      {server && !server.ffmpeg && server.warning && <NoFfmpeg text={server.warning} />}
       {/* Drop zone */}
       <div
         onDragOver={e => { e.preventDefault(); setIsDragging(true) }}
@@ -216,7 +276,7 @@ export default function VideoUploader({ value, onChange }: Props) {
       </div>
 
       <p className="text-[10px] text-slate-400">
-        Video is optional · Shown in the "Watch & Learn" section on the product page
+        Video is optional · Shown in the product gallery · Made smaller on the server (720p, first 60 seconds)
       </p>
 
       <GalleryPickerModal

@@ -116,6 +116,11 @@ export const REQUIRED_SCHEMA = [
   { table: 'products', column: 'price_rule' },
   { table: 'products', column: 'price_rule_value' },
   { table: 'product_variants', column: 'daraz_price' },
+  // The product video (src/lib/video): the product save, the upload worker and the Daraz copy write them.
+  { table: 'products', column: 'video_poster' },
+  { table: 'products', column: 'video_status' },
+  { table: 'products', column: 'video_pending' },
+  { table: 'products', column: 'video_source' },
 ]
 
 /**

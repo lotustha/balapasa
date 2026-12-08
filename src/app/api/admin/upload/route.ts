@@ -1,5 +1,7 @@
 import { saveFile, recordMediaAsset } from '@/lib/upload'
 import { getCurrentUser, requireRole } from '@/lib/auth'
+import { acceptUpload } from '@/lib/video/store'
+import { FFMPEG_MISSING } from '@/lib/video/rules.mjs'
 
 const IMAGE_MAX = 10  * 1024 * 1024   // 10 MB
 const VIDEO_MAX = 200 * 1024 * 1024   // 200 MB
@@ -26,8 +28,22 @@ export async function POST(req: Request) {
 
   // Optional product name → SEO-friendly stored filename (e.g. from the product form).
   const baseName = (form.get('name') as string | null)?.trim() || undefined
-  const saved = await saveFile(await file.arrayBuffer(), file.type || (isVideo ? 'video/mp4' : 'image/jpeg'), file.name, baseName)
-  const me    = await getCurrentUser()
+  const me = await getCurrentUser()
+
+  // A video is checked (it must really be one) and answered with the address its web copy will
+  // have; the copy is made in the background (src/lib/video/store.ts). `status` says which:
+  // 'processing' = not playable yet, 'stored' = kept as uploaded because ffmpeg is missing.
+  if (isVideo) {
+    const taken = await acceptUpload(file, { baseName, uploadedBy: me?.sub ?? null })
+    if (!taken.ok) return Response.json({ error: taken.error }, { status: taken.status })
+    return Response.json({
+      url: taken.url, type: 'video',
+      status: taken.state === 'PROCESSING' ? 'processing' : 'stored',
+      ...(taken.ffmpeg ? {} : { warning: FFMPEG_MISSING }),
+    })
+  }
+
+  const saved = await saveFile(await file.arrayBuffer(), file.type || 'image/jpeg', file.name, baseName)
   await recordMediaAsset(saved, me?.sub ?? null)
 
   return Response.json({ url: saved.url, type: saved.kind })

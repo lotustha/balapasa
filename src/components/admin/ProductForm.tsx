@@ -1096,6 +1096,8 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
       if (p.sku)              set('sku',         p.sku)
       if (p.images?.length)   set('images',      p.images)
       if (p.tags?.length)     set('tags',        p.tags)
+      // The page's video, when it had one: already being converted on the server.
+      if (p.videoUrl)         set('videoUrl',    p.videoUrl)
       // Category resolution: mapping table → fuzzy match → hint
       if (data.mappedCategoryId) {
         set('categoryId', data.mappedCategoryId)   // saved mapping → auto-select
@@ -1370,9 +1372,9 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
                   Product Video
-                  <span className="ml-2 text-slate-300 font-normal normal-case text-[10px]">optional — shown in Watch &amp; Learn section</span>
+                  <span className="ml-2 text-slate-300 font-normal normal-case text-[10px]">optional — shown in the product gallery</span>
                 </label>
-                <VideoUploader value={form.videoUrl} onChange={v => set('videoUrl', v)} />
+                <VideoUploader value={form.videoUrl} onChange={v => set('videoUrl', v)} name={form.name} />
               </div>
             </div>
 

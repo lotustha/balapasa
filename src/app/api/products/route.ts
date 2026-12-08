@@ -7,6 +7,7 @@ import { searchProductIds } from '@/lib/product-search'
 import { FEATURED_WHERE, getShopScope, listWhere, platformProductWhere, visibleWhere } from '@/lib/catalog/scope'
 import { blockFor } from '@/lib/catalog/shop-state'
 import { applyBlocks } from '@/lib/catalog/blacklist-store'
+import { videoColumnsFor } from '@/lib/video/store'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
@@ -238,6 +239,8 @@ export async function POST(req: NextRequest) {
 
     // A product made by hand belongs to the house shop (none before that shop exists).
     const scope = await getShopScope()
+    // The video the form holds: playable now, or still being converted (then video_url stays empty).
+    const video = await videoColumnsFor(videoUrl, null)
 
     // The insert and the blacklist in one transaction: a blocked item created again comes back blocked.
     const product = await prisma.$transaction(async tx => {
@@ -270,7 +273,7 @@ export async function POST(req: NextRequest) {
           length:            length   ? Number(length) : null,
           width:             width    ? Number(width)  : null,
           height:            height   ? Number(height) : null,
-          videoUrl:             videoUrl || null,
+          ...(video ?? {}),
           salePriceStartsAt:    salePriceStartsAt  ? new Date(salePriceStartsAt)  : null,
           salePriceExpiresAt:   salePriceExpiresAt ? new Date(salePriceExpiresAt) : null,
           maxPerCustomerOnSale: maxPerCustomerOnSale ? Number(maxPerCustomerOnSale) : null,

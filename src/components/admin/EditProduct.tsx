@@ -100,7 +100,8 @@ export default function EditProduct({ id, role, block }: { id: string; role: str
           isFeatured:        p.isFeatured  ?? false,
           isNew:             p.isNew       ?? false,
           freeDelivery:      p.freeDelivery ?? false,
-          videoUrl:          p.videoUrl    ?? '',
+          // A video still being converted is not in videoUrl yet: the form holds its address-to-be.
+          videoUrl:          p.videoUrl || p.videoPending || '',
           boughtTogetherIds: p.boughtTogetherIds ?? [],
           kind:              p.kind              ?? 'PHYSICAL',
           planId:            p.planId            ?? '',

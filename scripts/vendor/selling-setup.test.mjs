@@ -90,7 +90,18 @@ test('the required schema names the margin over Daraz columns', () => {
     'products.daraz_price', 'products.daraz_sale_price', 'products.daraz_price_at', 'products.price_rule', 'products.price_rule_value',
     'product_variants.daraz_price',
   ]) assert.ok(names.includes(name), name)
-  assert.equal(REQUIRED_SCHEMA.length, 42)
+})
+
+test('the required schema names the product video columns, and nothing else was added', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  for (const name of ['products.video_poster', 'products.video_status', 'products.video_pending', 'products.video_source']) assert.ok(names.includes(name), name)
+  // Every one is in schema.prisma under that column name, nullable: an additive push.
+  const schema = fs.readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8')
+  for (const column of ['video_poster', 'video_status', 'video_pending', 'video_source']) {
+    const line = schema.split(/\r?\n/).find(l => l.includes(`@map("${column}")`)) ?? ''
+    assert.match(line, /^ {2}video[A-Z][a-z]+ +String\? +@map\(/, column)
+  }
+  assert.equal(REQUIRED_SCHEMA.length, 46)
 })
 
 test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {
