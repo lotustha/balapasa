@@ -51,7 +51,7 @@ export async function runAbandonedCartRecovery(): Promise<RecoveryResult> {
   for (const cart of eligible) {
     // A line with no product id (a cart stored before the checkout sent one) is kept, as before.
     const items = remindableLines(lines.get(cart.id) ?? [], visible)
-    const { mark } = cartDecision(lines.get(cart.id) ?? [], visible, waiting)
+    const { mark } = cartDecision(lines.get(cart.id) ?? [], visible, waiting, { createdAt: cart.createdAt, now: new Date() })
     // Nothing to name now, and a line's shop is only closed for now: keep the cart for a later run.
     if (!mark) { waited++; continue }
     // Every line's product known and gone for good: no reminder on either channel, but the cart is still marked.

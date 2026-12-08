@@ -73,6 +73,8 @@ export interface ShopModeFacts {
   holidayEnd?: string | null
   /** From here new website orders stop before the holiday (a selling shop, piece 4). Null: at the start. */
   holidayCutoff?: Date | null
+  /** Since when a holiday ahead has kept the shop closed (shop-modes.ts closedSince); read only by the save rules. */
+  holidayClosedSince?: Date | null
   maintenanceSince?: Date | null
   /** A vendor maintenance ends by itself here. Null for an admin hold. */
   maintenanceUntil?: Date | null

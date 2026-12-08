@@ -11,7 +11,11 @@ Do not push to `master` to try it: a push to `master` deploys the site. Merging 
 - **"Holiday and maintenance" on each shop card of the admin's vendor page**: what is in effect, the history, "Close this shop", "Reopen", "End holiday" and "End maintenance".
 - **The storefront**: a shop on holiday leaves search and the lists; its store page and product pages still open and say when the holiday ends.
 
-With nothing set, no page and no answer a shopper or the mobile apps get is different. `GET /api/store-config` has one added key, `mode`.
+With nothing set, no page and no answer a shopper or the mobile apps get is different. `GET /api/store-config` has one added key, `mode`. A row of `GET /api/follows` gains `reason` and `until` only while that shop is on holiday or closed for maintenance.
+
+A selling shop stops taking new website orders some days before its holiday (the order cutoff). Until that moment the owner changes or removes the holiday for free. After it, changing, removing or ending it (the admin's "End holiday" too) keeps the days the shop was closed as holiday days: they count in the 60 a year and the 7 days between holidays run from that day, measured to the moment the next holiday would stop orders. The card says so before the owner presses.
+
+An abandoned cart whose shop is closed waits for it to reopen for 7 days, then is marked as reminded without a message.
 
 ## Database
 

@@ -16,6 +16,7 @@ export interface ShopModeView {
   adminHold: boolean
   note: string | null
   holiday: { start: string; end: string } | null
+  holidayRunning: boolean
   maintenanceSince: string | null
   maintenanceUntil: string | null
   hoursUsed: number
@@ -61,15 +62,17 @@ export default function ShopModeControls({ shop, isPlatform, listingsLive, onDon
     : m.mode === 'holiday' && m.holiday ? `On holiday until ${day(m.holiday.end)}.`
     : m.mode === 'maintenance' ? `Closed for maintenance by the seller${m.maintenanceUntil ? ` until ${time(m.maintenanceUntil)}` : ''}.`
     : 'No holiday or maintenance now.'
-  const upcoming = m.holiday && m.mode !== 'holiday' ? `Holiday set from ${day(m.holiday.start)} to ${day(m.holiday.end)}.` : null
+  // Under a hold the shop's holiday is still there: said here, so "Reopen" leaves no surprise.
+  const upcoming = !m.holiday || m.mode === 'holiday' ? null
+    : m.holidayRunning ? `Its holiday runs until ${day(m.holiday.end)}: reopening it leaves it on holiday.`
+    : `Holiday set from ${day(m.holiday.start)} to ${day(m.holiday.end)}.`
   const pointer = isPlatform && !listingsLive
 
   return (
     <div className="mt-4 pt-4 border-t border-slate-100">
       <h3 className="text-sm font-bold text-slate-900">Holiday and maintenance</h3>
       <p className="mt-1 text-sm text-slate-600 break-words">
-        {nowLine}{upcoming && m.mode !== 'holiday' ? ` ${upcoming}` : ''}
-        {m.adminHold && m.holiday && m.mode === 'maintenance' && !upcoming ? ` Its holiday runs until ${day(m.holiday.end)}.` : ''}
+        {nowLine}{upcoming ? ` ${upcoming}` : ''}
         {' '}Seller maintenance in the last 7 days: {m.hoursUsed} of {VENDOR_MAINTENANCE_HOURS} hours.
       </p>
       {m.adminHold && m.note && <p className="mt-1 text-sm text-slate-700 break-words"><span className="font-bold">Your note to the seller: </span>{m.note}</p>}

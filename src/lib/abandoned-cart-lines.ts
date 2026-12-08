@@ -56,11 +56,18 @@ export function waitingIds(
  */
 export function cartDecision(
   lines: CartLine[], orderable: ReadonlySet<string>, waiting: ReadonlySet<string>,
+  /** When the cart was left, and now: a cart does not wait for a closed shop for ever. */
+  age?: { createdAt: Date; now: Date },
 ): { items: AbandonedCartItem[]; mark: boolean } {
   const items = remindableLines(lines, orderable)
   if (items.length > 0) return { items, mark: true }
+  // Older than the limit: finished without a reminder, whatever its shop does later.
+  if (age && age.now.getTime() - age.createdAt.getTime() > CART_WAIT_DAYS * 86_400_000) return { items, mark: true }
   return { items, mark: !lines.some(l => l.id !== null && waiting.has(l.id)) }
 }
+
+/** How long a cart waits for a shop that is only closed for now. */
+export const CART_WAIT_DAYS = 7
 
 /**
  * The lines a reminder names: a line whose product is known and no longer visible (blocked, or of a

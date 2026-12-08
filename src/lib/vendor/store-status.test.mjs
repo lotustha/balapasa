@@ -106,7 +106,8 @@ test('every vendor mode write is guarded by maintenance_by in its WHERE clause',
   assert.equal(text.split('tx.shop.updateMany(').length - 1, 4)
   assert.doesNotMatch(text, /prisma\.shop\.update|\$executeRaw|\$queryRaw/)
   // No rows changed by a write that should have changed one means the hold arrived first.
-  assert.equal(text.split('if (count === 0) throw new Held()').length - 1, 3)
+  assert.equal(text.split('if (count === 0) throw new Held()').length - 1, 2)
+  assert.equal(text.split('throw new Held()').length - 1, 3)
 })
 
 test('a holiday save passes the latest hand-over deadline of the open website orders', () => {
@@ -170,4 +171,50 @@ test('the card\'s sentences are the spec\'s', () => {
   assert.equal(words.handOverLine('Tuesday 5 October'), 'You have website orders to hand over by Tuesday 5 October.')
   assert.equal(words.handOverLine(null), null)
   assert.doesNotMatch(readFileSync(root + 'src/lib/vendor/store-status-words.ts', 'utf8'), /^\s*import\s/m)
+})
+
+test('the Now line says the shop takes no new orders once the holiday cutoff has passed', () => {
+  const base = { mode: null, adminHold: false, holidayUntil: 'Saturday 16 October', maintenanceUntil: null }
+  assert.equal(words.NOW_BEFORE_HOLIDAY, 'Not taking new orders before your holiday')
+  assert.equal(words.nowLine({ ...base, closedBeforeHoliday: true }), 'Not taking new orders before your holiday')
+  assert.equal(words.nowLine({ ...base, closedBeforeHoliday: false }), 'Open')
+  // What is really in effect still wins.
+  assert.equal(words.nowLine({ ...base, mode: 'maintenance', closedBeforeHoliday: true }), 'Closed for maintenance')
+  assert.equal(words.nowLine({ ...base, adminHold: true, closedBeforeHoliday: true }), 'Closed by Bala Pasa')
+  const text = src(QUERIES)
+  assert.match(text, /closedBeforeHoliday: since !== null && mode\.mode === null,/)
+  const card = src('src/components/vendor/StoreStatusCard.tsx')
+  assert.match(card, /closedBeforeHoliday: status\.closedBeforeHoliday,/)
+})
+
+test('the card says what changing a holiday costs once the shop has been closed by it', () => {
+  assert.equal(
+    words.givingUpLine(4, 'Monday 1 March', 'Friday 12 March'),
+    'Your shop has been closed for this holiday since Monday 1 March. Changing or removing it now ends it today: 4 days count as holiday days, and your next holiday can start on Friday 12 March at the earliest.',
+  )
+  assert.match(words.givingUpLine(1, 'a', 'b'), /: 1 day counts as holiday days,/)
+  const card = src('src/components/vendor/StoreStatusCard.tsx')
+  assert.match(card, /\{ahead && status\.givingUp && status\.canHoliday && \(/)
+  assert.match(card, /givingUpLine\(status\.givingUp\.days, day\(status\.givingUp\.from\), day\(status\.givingUp\.nextFrom\)\)/)
+  const text = src(QUERIES)
+  // Save, remove and the card all read the same fact, and the replaced row is kept as held days.
+  assert.equal(text.split('holidayClosedSince(shop, now)').length - 1, 3)
+  assert.match(text, /validateHoliday\(input, \{ now, current, history, closesOn \}\)/)
+  assert.match(text, /\? \{ startDay: replaced\.startDay \?\? shop\.holidayStart \?\? today, endDay: replaced\.endDay, endedBy: 'VENDOR' \}/)
+  // The cutoff counts only where the storefront applies it: a selling shop, listings and checkout both on.
+  assert.match(text, /if \(!shop\.sellingSince\) return false/)
+  assert.match(text, /key: \{ in: \[LIVE_KEY, CHECKOUT_KEY\] \}/)
+})
+
+test('two maintenance-on requests at once open one run: the check is in the write', () => {
+  const text = src(QUERIES)
+  assert.match(text, /const notOn = \(now: Date\): Prisma\.ShopWhereInput\[\] => \[\{ maintenanceSince: null \}, \{ maintenanceBy: 'VENDOR', maintenanceUntil: \{ lte: now \} \}\]/)
+  const b = text.slice(text.indexOf('export async function setMaintenance'))
+  assert.match(b, /bannedAt: null, AND: \[NOT_HELD\], OR: notOn\(now\) \},\n\s+data: \{ maintenanceSince: now,/)
+  // The run is created only after the guarded write changed the row.
+  const write = b.indexOf('OR: notOn(now)')
+  const zero = b.indexOf('if (count === 0) {', write)
+  const create = b.indexOf('tx.shopMaintenance.create(', write)
+  assert.ok(write > 0 && zero > write && create > zero)
+  assert.match(b.slice(zero, create), /if \(after\?\.maintenanceBy === 'VENDOR'\) return \{ ok: true \}\n\s+throw new Held\(\)/)
 })

@@ -47,6 +47,11 @@ export interface ShopModeFacts {
   holidayStart?: string | null
   holidayEnd?: string | null
   holidayCutoff?: Date | null
+  /**
+   * A holiday ahead whose order cutoff has passed: since when the shop has been closed by it
+   * (closedSince). From then on the holiday is not moved or removed for free.
+   */
+  holidayClosedSince?: Date | null
   maintenanceSince?: Date | null
   maintenanceUntil?: Date | null
   maintenanceBy?: 'VENDOR' | 'ADMIN' | null
@@ -77,6 +82,7 @@ export const HOLIDAY_REFUSALS = {
     ? `You have ${left} holiday ${left === 1 ? 'day' : 'days'} left this year, of ${HOLIDAY_YEAR_MAX_DAYS}.`
     : `You have used all ${HOLIDAY_YEAR_MAX_DAYS} holiday days of this year.`),
   none: 'This shop has no holiday set.',
+  changeAfterCutoff: (date: string) => `Your shop has already stopped taking orders for this holiday, so changing it ends it today. A new one can start on ${date} at the earliest.`,
 }
 
 export const MAINTENANCE_REFUSALS = {
@@ -130,6 +136,19 @@ function holidayRunning(f: ShopModeFacts, today: string): boolean {
 }
 
 /**
+ * The first day a holiday may start after one that ended on `lastEnd`: the shop is open for the
+ * whole cool-down, so with an order cutoff (`closesOn`) it is the first day whose cutoff falls
+ * after the 7 days, and with none it is the 8th day.
+ */
+export function nextHolidayStart(lastEnd: string, closesOn?: (start: string) => string | null): string {
+  const free = _addDays(lastEnd, HOLIDAY_COOLDOWN_DAYS)
+  const closes = (day: string) => { const c = closesOn ? closesOn(day) : null; return isDay(c) && c < day ? c : day }
+  let earliest = _addDays(free, 1)
+  for (let i = 0; i < 60 && closes(earliest) <= free; i++) earliest = _addDays(earliest, 1)
+  return earliest
+}
+
+/**
  * The dates a vendor sent for a holiday, or why they are refused. In this order: well-formed
  * dates; a running holiday is never replaced; tomorrow at the earliest; 1 to 30 days; 7 days
  * after the last holiday that was held really ended; 60 held days a year (a holiday that crosses
@@ -138,7 +157,11 @@ function holidayRunning(f: ShopModeFacts, today: string): boolean {
  */
 export function validateHoliday(
   input: unknown,
-  ctx: { now: Date; current: ShopModeFacts; history: HeldHoliday[] },
+  ctx: {
+    now: Date; current: ShopModeFacts; history: HeldHoliday[]
+    /** The Nepal day a holiday starting on `start` would stop the shop's new orders (its cutoff, never before today); none for a shop with no cutoff. */
+    closesOn?: (start: string) => string | null
+  },
 ): { start: string; end: string } | { error: string } {
   const body = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
   const { start, end } = body
@@ -148,20 +171,30 @@ export function validateHoliday(
   if (start <= today) return { error: HOLIDAY_REFUSALS.past }
   if (end < start || daysInclusive(start, end) > HOLIDAY_MAX_DAYS) return { error: HOLIDAY_REFUSALS.tooLong }
 
+  // The holiday being replaced has already closed the shop (its order cutoff passed): the days
+  // closed so far are held days, ending today, and the replacement is checked with them counted.
+  const given = givenUp(ctx.current, ctx.now)
+  const history = given ? [...ctx.history.filter(row => !(row.cancelledAt === null && row.startDay === ctx.current.holidayStart)), given] : ctx.history
+
   let lastEnd: string | null = null
-  for (const row of ctx.history) {
+  for (const row of history) {
     const r = heldRange(row, today)
     if (r && (lastEnd === null || r.to > lastEnd)) lastEnd = r.to
   }
-  if (lastEnd !== null && start <= _addDays(lastEnd, HOLIDAY_COOLDOWN_DAYS)) {
-    return { error: HOLIDAY_REFUSALS.coolDown(_formatNepalDay(_addDays(lastEnd, HOLIDAY_COOLDOWN_DAYS + 1), ctx.now)) }
+  if (lastEnd !== null) {
+    // The shop must be open for the whole cool-down: the day its orders stop counts, not only the first day.
+    const earliest = nextHolidayStart(lastEnd, ctx.closesOn)
+    if (start < earliest) {
+      const date = _formatNepalDay(earliest, ctx.now)
+      return { error: given ? HOLIDAY_REFUSALS.changeAfterCutoff(date) : HOLIDAY_REFUSALS.coolDown(date) }
+    }
   }
 
   for (let year = Number(start.slice(0, 4)); year <= Number(end.slice(0, 4)); year++) {
     const y = String(year)
     const from = start > `${y}-01-01` ? start : `${y}-01-01`
     const to = end < `${y}-12-31` ? end : `${y}-12-31`
-    const used = heldDays(ctx.history, y, today)
+    const used = heldDays(history, y, today)
     if (used + daysInclusive(from, to) > HOLIDAY_YEAR_MAX_DAYS) {
       return { error: HOLIDAY_REFUSALS.yearCap(Math.max(0, HOLIDAY_YEAR_MAX_DAYS - used)) }
     }
@@ -222,14 +255,51 @@ export function orderCutoff(holidayStart: string, windows: { acceptHours: number
 }
 
 /**
+ * Since when a holiday ahead has kept the shop closed: its order cutoff, or the moment it was
+ * saved when that was later. Null while the cutoff is still ahead (and with no cutoff at all), so
+ * changing or removing the holiday before then costs nothing.
+ */
+export function closedSince(cutoff: Date | null | undefined, savedAt: Date | null | undefined, now: Date): Date | null {
+  if (!cutoff || !Number.isFinite(cutoff.getTime()) || cutoff.getTime() > now.getTime()) return null
+  if (savedAt && Number.isFinite(savedAt.getTime()) && savedAt.getTime() > cutoff.getTime()) {
+    return new Date(Math.min(savedAt.getTime(), now.getTime()))
+  }
+  return cutoff
+}
+
+/**
+ * A holiday that has not begun but has already closed the shop, given up today (changed, removed
+ * or ended by the admin): the held days it leaves behind, from the day the shop closed to today.
+ * Null for a holiday that has begun, and for one whose cutoff has not passed.
+ */
+function givenUp(f: ShopModeFacts, now: Date): HeldHoliday | null {
+  const today = _nepalDay(now)
+  const since = f.holidayClosedSince
+  if (!isDay(f.holidayStart) || f.holidayStart <= today) return null
+  if (!since || !Number.isFinite(since.getTime()) || since.getTime() > now.getTime()) return null
+  return { startDay: _nepalDay(since), endDay: today, cancelledAt: null }
+}
+
+/** What giving up the shop's holiday now would cost: the held days counted, and the first day they count from. Null when it is free. */
+export function givingUpCost(f: ShopModeFacts, now: Date, closesOn?: (start: string) => string | null): { days: number; from: string; nextFrom: string } | null {
+  const given = givenUp(f, now)
+  if (!given) return null
+  return { days: daysInclusive(given.startDay, given.endDay), from: given.startDay, nextFrom: nextHolidayStart(given.endDay, closesOn) }
+}
+
+/**
  * Ending or removing the shop's holiday. Before its first day begins the history row is
- * cancelled and counts for nothing. From 00:00 on the first day it is never cancelled: its last
+ * cancelled and counts for nothing, unless its order cutoff has passed (holidayClosedSince):
+ * then the row is kept as the days the shop was closed, up to today. From 00:00 on the first day it is never cancelled: its last
  * day becomes today's Nepal day (never before its first, never after its planned last), so today
  * counts as held and the cool-down runs from today.
  */
-export function endHoliday(f: ShopModeFacts, now: Date): { holidayStart: null; holidayEnd: null; history: { endDay: string; cancel: false } | { cancel: true } } {
+export function endHoliday(f: ShopModeFacts, now: Date): { holidayStart: null; holidayEnd: null; history: { endDay: string; cancel: false; startDay?: string } | { cancel: true } } {
   const today = _nepalDay(now)
   const start = isDay(f.holidayStart) ? f.holidayStart : null
+  // Not begun, but its order cutoff has passed: the days the shop has been closed are held days.
+  const given = givenUp(f, now)
+  if (given) return { holidayStart: null, holidayEnd: null, history: { startDay: given.startDay, endDay: given.endDay, cancel: false } }
   if (!start || today < start) return { holidayStart: null, holidayEnd: null, history: { cancel: true } }
   const planned = isDay(f.holidayEnd) && f.holidayEnd >= start ? f.holidayEnd : start
   return { holidayStart: null, holidayEnd: null, history: { endDay: today < planned ? today : planned, cancel: false } }

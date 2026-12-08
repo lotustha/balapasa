@@ -27,9 +27,9 @@ export async function GET() {
         ...shop,
         followers: followers[shop.id] ?? 0,
         takingOrders: taking?.takingOrders === true,
-        // Why it is not, and a holiday's first day back (null otherwise), for the tag on the tile.
-        reason: taking?.reason ?? null,
-        until: taking?.until ?? null,
+        // Only a shop on holiday or closed for maintenance gains the two keys (why, and a holiday's
+        // first day back), for the tag on the tile: with no mode set every row is what it always was.
+        ...(taking?.reason === 'holiday' || taking?.reason === 'maintenance' ? { reason: taking.reason, until: taking.until ?? null } : {}),
       }
     })
     // `marketplace` tells the page whether store pages exist to link to.

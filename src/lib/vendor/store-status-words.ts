@@ -10,6 +10,8 @@ export interface StatusView {
   holidayUntil: string | null
   /** When the vendor's maintenance runs out, as text. */
   maintenanceUntil: string | null
+  /** The order cutoff of a holiday ahead has passed: the storefront refuses new orders already. */
+  closedBeforeHoliday?: boolean
 }
 
 /** The "Now" line. */
@@ -17,7 +19,19 @@ export function nowLine(v: StatusView): string {
   if (v.adminHold) return 'Closed by Bala Pasa'
   if (v.mode === 'holiday') return v.holidayUntil ? `On holiday until ${v.holidayUntil}` : 'On holiday'
   if (v.mode === 'maintenance') return v.maintenanceUntil ? `Closed for maintenance until ${v.maintenanceUntil}` : 'Closed for maintenance'
+  if (v.closedBeforeHoliday) return NOW_BEFORE_HOLIDAY
   return 'Open'
+}
+
+export const NOW_BEFORE_HOLIDAY = 'Not taking new orders before your holiday'
+
+/**
+ * Under a holiday that has already stopped the shop's orders: what changing or removing it now
+ * costs. `from` and `nextFrom` are days as text.
+ */
+export function givingUpLine(days: number, from: string, nextFrom: string): string {
+  const n = Math.max(1, Math.floor(Number(days) || 0))
+  return `Your shop has been closed for this holiday since ${from}. Changing or removing it now ends it today: ${n} ${n === 1 ? 'day counts' : 'days count'} as holiday days, and your next holiday can start on ${nextFrom} at the earliest.`
 }
 
 /** The holiday limits, said before saving. */

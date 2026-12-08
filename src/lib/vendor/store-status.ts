@@ -14,10 +14,10 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
-import { LIVE_KEY, shopMode } from '@/lib/catalog/shop-state'
+import { CHECKOUT_KEY, LIVE_KEY, shopMode } from '@/lib/catalog/shop-state'
 import {
   HOLD_REFUSAL, HOLIDAY_REFUSALS, HOLIDAY_YEAR_MAX_DAYS, PLATFORM_LISTINGS_OFF, type MaintenanceRun,
-  endHoliday, heldDays, holidayStartRefusal, maintenanceHoursLeft, validateHoliday, validateMaintenanceOn,
+  closedSince, endHoliday, givingUpCost, heldDays, holidayStartRefusal, maintenanceHoursLeft, orderCutoff, validateHoliday, validateMaintenanceOn,
 } from '@/lib/catalog/shop-modes'
 import { holidayCutoffs } from '@/lib/catalog/holiday-cutoff'
 import { SHOP_BANNED_VENDOR } from '@/lib/catalog/blacklist'
@@ -32,6 +32,12 @@ const FORBIDDEN: ModeResult = { ok: false, status: 403, error: 'Forbidden' }
 const HELD: ModeResult = { ok: false, status: 403, error: HOLD_REFUSAL }
 const BANNED: ModeResult = { ok: false, status: 403, error: SHOP_BANNED_VENDOR }
 const LISTINGS_OFF: ModeResult = { ok: false, status: 409, error: PLATFORM_LISTINGS_OFF }
+
+/**
+ * In the write that switches maintenance on: only a shop with none, or with a vendor's own that
+ * has run out. Two requests at once cannot both pass, so only one run is ever opened.
+ */
+const notOn = (now: Date): Prisma.ShopWhereInput[] => [{ maintenanceSince: null }, { maintenanceBy: 'VENDOR', maintenanceUntil: { lte: now } }]
 
 /** In every vendor write to the mode columns: not while Bala Pasa holds the shop closed. */
 const NOT_HELD: Prisma.ShopWhereInput = { OR: [{ maintenanceBy: null }, { maintenanceBy: { not: 'ADMIN' } }] }
@@ -52,6 +58,39 @@ const factsOf = (s: ModeShop) => ({
 async function listingsLive(): Promise<boolean> {
   const row = await prisma.appSetting.findUnique({ where: { key: LIVE_KEY }, select: { value: true } })
   return row?.value === 'true'
+}
+
+/**
+ * Whether a selling shop's holiday closes it early (its order cutoff): seller listings and seller
+ * checkout are both on, as the storefront's scope asks. With either off, or for a shop that does
+ * not sell on the website, a holiday closes nothing before its first day.
+ */
+async function cutoffApplies(shop: ModeShop): Promise<boolean> {
+  if (!shop.sellingSince) return false
+  const rows = await prisma.appSetting.findMany({ where: { key: { in: [LIVE_KEY, CHECKOUT_KEY] } }, select: { key: true, value: true } })
+  return rows.filter(r => r.value === 'true').length === 2
+}
+
+/**
+ * Since when the shop's holiday ahead has kept it closed (its order cutoff has passed), or null:
+ * no holiday ahead, no cutoff, or the cutoff is still to come. From then on changing or removing
+ * the holiday counts the days closed.
+ */
+async function holidayClosedSince(shop: ModeShop, now: Date): Promise<Date | null> {
+  const start = shop.holidayStart
+  if (!start || start <= nepalDayOf(now) || !(await cutoffApplies(shop))) return null
+  const [cutoffs, row] = await Promise.all([
+    holidayCutoffs([start]),
+    prisma.shopHoliday.findFirst({ where: { shopId: shop.id, startDay: start, cancelledAt: null, endedBy: null }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+  ])
+  return closedSince(cutoffs.get(start) ?? null, row?.createdAt ?? null, now)
+}
+
+/** The Nepal day a holiday starting on `start` would stop a selling shop's new orders: its cutoff, never before today. */
+async function closesOnOf(today: string): Promise<(start: string) => string> {
+  const [selling, listed] = await Promise.all([getSellingSettings(), getWorkingHolidays()])
+  const windows = { acceptHours: selling.acceptHours, handoverDays: selling.handoverDays }
+  return start => { const day = nepalDayOf(orderCutoff(start, windows, listed)); return day < today ? today : day }
 }
 
 /** The caller's shop, by the vendor in the WHERE; null when it is not theirs or was removed. */
@@ -104,6 +143,10 @@ export interface StoreStatus {
   holidayRunning: boolean
   /** A selling shop with a holiday ahead: when it stops taking new website orders. */
   orderCutoff: string | null
+  /** The cutoff has passed: the shop takes no new orders now, before its holiday. */
+  closedBeforeHoliday: boolean
+  /** What changing or removing the holiday now costs: held days from `from`, and the first day a new one may start. Null while it is free. */
+  givingUp: { days: number; from: string; nextFrom: string } | null
   /** The latest hand-over deadline of its website orders in progress. */
   handOverBy: string | null
   maintenanceEndsAt: string | null
@@ -134,7 +177,10 @@ export async function getStoreStatus(access: VendorAccess, shopId: string, now: 
   const mode = shopMode(facts, now)
   const holiday = shop.holidayStart && shop.holidayEnd && shop.holidayEnd >= today ? { start: shop.holidayStart, end: shop.holidayEnd } : null
   const ahead = holiday !== null && holiday.start > today
-  const cutoff = ahead && shop.sellingSince ? (await holidayCutoffs([holiday.start])).get(holiday.start) ?? null : null
+  const applies = ahead && (await cutoffApplies(shop))
+  const cutoff = applies ? (await holidayCutoffs([holiday.start])).get(holiday.start) ?? null : null
+  const since = applies ? await holidayClosedSince(shop, now) : null
+  const cost = since ? givingUpCost({ ...facts, holidayClosedSince: since }, now, await closesOnOf(today)) : null
   const banned = access.bannedShopIds.includes(shopId)
   return {
     mode: mode.mode,
@@ -143,6 +189,8 @@ export async function getStoreStatus(access: VendorAccess, shopId: string, now: 
     holiday,
     holidayRunning: holiday !== null && !ahead,
     orderCutoff: cutoff ? cutoff.toISOString() : null,
+    closedBeforeHoliday: since !== null && mode.mode === null,
+    givingUp: cost,
     handOverBy: handOver ? handOver.toISOString() : null,
     maintenanceEndsAt: mode.mode === 'maintenance' && !mode.adminHold && shop.maintenanceUntil ? shop.maintenanceUntil.toISOString() : null,
     // To the nearest hour: a switch pressed a moment ago has not used one.
@@ -175,13 +223,22 @@ class Held extends Error {}
 export async function saveHoliday(access: VendorAccess, shopId: string, input: unknown, profileId: string, now: Date): Promise<ModeResult> {
   const shop = await gate(access, shopId, 'shops.manage')
   if ('ok' in shop) return shop
-  const history = await prisma.shopHoliday.findMany({ where: { shopId }, select: { startDay: true, endDay: true, cancelledAt: true } })
-  const checked = validateHoliday(input, { now, current: { holidayStart: shop.holidayStart, holidayEnd: shop.holidayEnd }, history })
+  const [history, since, applies] = await Promise.all([
+    prisma.shopHoliday.findMany({ where: { shopId }, select: { startDay: true, endDay: true, cancelledAt: true } }),
+    holidayClosedSince(shop, now),
+    cutoffApplies(shop),
+  ])
+  const today = nepalDayOf(now)
+  // The day a new holiday would stop the shop's orders, so the cool-down is days the shop is really open.
+  const closesOn = applies ? await closesOnOf(today) : undefined
+  const current = { holidayStart: shop.holidayStart, holidayEnd: shop.holidayEnd, holidayClosedSince: since }
+  const checked = validateHoliday(input, { now, current, history, closesOn })
   if ('error' in checked) return { ok: false, status: checked.error === HOLIDAY_REFUSALS.running ? 409 : 400, error: checked.error }
+  // The one it replaces: free while its order cutoff is ahead, held days once the shop has been closed by it.
+  const replaced = shop.holidayStart && shop.holidayStart > today ? endHoliday(current, now).history : null
   // Website orders in progress must be handed over before the holiday begins.
   const open = holidayStartRefusal(checked.start, await latestHandOver(shopId), now)
   if (open) return { ok: false, status: 409, error: open }
-  const today = nepalDayOf(now)
   try {
     await prisma.$transaction(async tx => {
       const { count } = await tx.shop.updateMany({
@@ -189,8 +246,12 @@ export async function saveHoliday(access: VendorAccess, shopId: string, input: u
         data: { holidayStart: checked.start, holidayEnd: checked.end },
       })
       if (count === 0) throw new Held()
-      // The one it replaces never began: it counts for nothing.
-      await tx.shopHoliday.updateMany({ where: { shopId, cancelledAt: null, startDay: { gt: today } }, data: { cancelledAt: now, endedBy: 'VENDOR' } })
+      await tx.shopHoliday.updateMany({
+        where: { shopId, cancelledAt: null, endedBy: null, startDay: { gt: today } },
+        data: replaced && !replaced.cancel
+          ? { startDay: replaced.startDay ?? shop.holidayStart ?? today, endDay: replaced.endDay, endedBy: 'VENDOR' }
+          : { cancelledAt: now, endedBy: 'VENDOR' },
+      })
       await tx.shopHoliday.create({ data: { shopId, startDay: checked.start, endDay: checked.end, setBy: 'VENDOR', profileId } })
     })
   } catch (err) {
@@ -206,7 +267,7 @@ export async function endHolidayNow(access: VendorAccess, shopId: string, profil
   if ('ok' in shop) return shop
   const start = shop.holidayStart
   if (!start || !shop.holidayEnd) return { ok: false, status: 409, error: HOLIDAY_REFUSALS.none }
-  const ended = endHoliday({ holidayStart: start, holidayEnd: shop.holidayEnd }, now)
+  const ended = endHoliday({ holidayStart: start, holidayEnd: shop.holidayEnd, holidayClosedSince: await holidayClosedSince(shop, now) }, now)
   try {
     await prisma.$transaction(async tx => {
       // The same holiday that was read, and not under a hold.
@@ -217,7 +278,9 @@ export async function endHolidayNow(access: VendorAccess, shopId: string, profil
       if (count === 0) throw new Held()
       await tx.shopHoliday.updateMany({
         where: { shopId, startDay: start, cancelledAt: null, endedBy: null },
-        data: ended.history.cancel ? { cancelledAt: now, endedBy: 'VENDOR' } : { endDay: ended.history.endDay, endedBy: 'VENDOR' },
+        data: ended.history.cancel
+          ? { cancelledAt: now, endedBy: 'VENDOR' }
+          : { ...(ended.history.startDay ? { startDay: ended.history.startDay } : {}), endDay: ended.history.endDay, endedBy: 'VENDOR' },
       })
     })
   } catch (err) {
@@ -260,10 +323,15 @@ export async function setMaintenance(access: VendorAccess, shopId: string, on: b
       const checked = validateMaintenanceOn(await recentRuns(tx, shopId, now), now, { holidayInEffect: mode.mode === 'holiday' })
       if ('error' in checked) return { ok: false, status: 409, error: checked.error }
       const { count } = await tx.shop.updateMany({
-        where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, AND: [NOT_HELD] },
+        where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, AND: [NOT_HELD], OR: notOn(now) },
         data: { maintenanceSince: now, maintenanceUntil: checked.until, maintenanceBy: 'VENDOR', maintenanceNote: null },
       })
-      if (count === 0) throw new Held()
+      if (count === 0) {
+        // Nothing changed: a hold arrived first, or another request switched it on a moment ago (then it is on, and no second run is opened).
+        const after = await tx.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId }, select: { maintenanceBy: true } })
+        if (after?.maintenanceBy === 'VENDOR') return { ok: true }
+        throw new Held()
+      }
       await tx.shopMaintenance.create({ data: { shopId, startedAt: now, until: checked.until, setBy: 'VENDOR', profileId } })
       return { ok: true }
     })

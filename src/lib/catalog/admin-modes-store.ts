@@ -1,7 +1,9 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
-import { LIVE_KEY, shopMode } from '@/lib/catalog/shop-state'
-import { endHoliday, maintenanceHoursUsed, type MaintenanceRun } from '@/lib/catalog/shop-modes'
+import { CHECKOUT_KEY, LIVE_KEY, shopMode } from '@/lib/catalog/shop-state'
+import { nepalDayOf } from '@/lib/site-mode'
+import { holidayCutoffs } from '@/lib/catalog/holiday-cutoff'
+import { closedSince, endHoliday, maintenanceHoursUsed, type MaintenanceRun } from '@/lib/catalog/shop-modes'
 import { NOT_HELD, NO_HOLIDAY, NO_VENDOR_MAINTENANCE, parseModeAction } from '@/lib/catalog/admin-modes'
 
 // The platform admin's writes to a shop's mode: an admin hold (closed until the admin reopens
@@ -18,13 +20,24 @@ export async function applyShopMode(shopId: string, raw: unknown, adminId: strin
   const [shop, live] = await Promise.all([
     prisma.shop.findFirst({
       where: { id: shopId, status: { not: 'ARCHIVED' } },
-      select: { id: true, name: true, holidayStart: true, holidayEnd: true, maintenanceBy: true, vendor: { select: { isPlatform: true } } },
+      select: { id: true, name: true, holidayStart: true, holidayEnd: true, maintenanceBy: true, sellingSince: true, vendor: { select: { isPlatform: true } } },
     }),
     prisma.appSetting.findUnique({ where: { key: LIVE_KEY }, select: { value: true } }),
   ])
   if (!shop) return { ok: false, status: 404, error: 'Shop not found' }
   const parsed = parseModeAction(raw, { isPlatform: shop.vendor.isPlatform, listingsLive: live?.value === 'true', shopName: shop.name })
   if ('error' in parsed) return { ok: false, status: parsed.status, error: parsed.error }
+
+  // A holiday ahead that has already closed a selling shop (its order cutoff passed): ending it counts the days closed, as for the seller.
+  let since: Date | null = null
+  if (parsed.action === 'end-holiday' && shop.holidayStart && shop.holidayStart > nepalDayOf(now) && shop.sellingSince) {
+    const [switches, cutoffs, row] = await Promise.all([
+      prisma.appSetting.findMany({ where: { key: { in: [LIVE_KEY, CHECKOUT_KEY] } }, select: { value: true } }),
+      holidayCutoffs([shop.holidayStart]),
+      prisma.shopHoliday.findFirst({ where: { shopId, startDay: shop.holidayStart, cancelledAt: null, endedBy: null }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    ])
+    if (switches.filter(r => r.value === 'true').length === 2) since = closedSince(cutoffs.get(shop.holidayStart) ?? null, row?.createdAt ?? null, now)
+  }
 
   return prisma.$transaction(async (tx): Promise<AdminModeResult> => {
     // A run of maintenance still open is closed by whichever came first: its own end, or this.
@@ -75,12 +88,14 @@ export async function applyShopMode(shopId: string, raw: unknown, adminId: strin
     const start = shop.holidayStart
     if (!start || !shop.holidayEnd) return { ok: false, status: 409, error: NO_HOLIDAY }
     // Before its first day it is removed; from then on it ends today and its days are counted.
-    const ended = endHoliday({ holidayStart: start, holidayEnd: shop.holidayEnd }, now)
+    const ended = endHoliday({ holidayStart: start, holidayEnd: shop.holidayEnd, holidayClosedSince: since }, now)
     const { count } = await tx.shop.updateMany({ where: { id: shopId, holidayStart: start }, data: { holidayStart: null, holidayEnd: null } })
     if (count === 0) return { ok: false, status: 409, error: NO_HOLIDAY }
     await tx.shopHoliday.updateMany({
       where: { shopId, startDay: start, cancelledAt: null, endedBy: null },
-      data: ended.history.cancel ? { cancelledAt: now, endedBy: 'ADMIN' } : { endDay: ended.history.endDay, endedBy: 'ADMIN' },
+      data: ended.history.cancel
+        ? { cancelledAt: now, endedBy: 'ADMIN' }
+        : { ...(ended.history.startDay ? { startDay: ended.history.startDay } : {}), endDay: ended.history.endDay, endedBy: 'ADMIN' },
     })
     return { ok: true, action: 'end-holiday' }
   })
@@ -91,6 +106,8 @@ export interface AdminShopMode {
   adminHold: boolean
   note: string | null
   holiday: { start: string; end: string } | null
+  /** The holiday has begun (it may be under a hold). */
+  holidayRunning: boolean
   maintenanceSince: string | null
   maintenanceUntil: string | null
   /** The seller's own maintenance hours in the last 7 days (an admin hold uses none). */
@@ -111,6 +128,7 @@ export async function adminShopModes(shopIds: string[], now: Date): Promise<Reco
     prisma.shopMaintenance.findMany({ where: { shopId: { in: shopIds } }, orderBy: { startedAt: 'desc' }, take: 10 * shopIds.length + 100 }),
   ])
   const out: Record<string, AdminShopMode> = {}
+  const today = nepalDayOf(now)
   for (const s of shops) {
     const by = s.maintenanceBy === 'ADMIN' || s.maintenanceBy === 'VENDOR' ? s.maintenanceBy : null
     const m = shopMode({ holidayStart: s.holidayStart, holidayEnd: s.holidayEnd, maintenanceSince: s.maintenanceSince, maintenanceUntil: s.maintenanceUntil, maintenanceBy: by }, now)
@@ -126,7 +144,9 @@ export async function adminShopModes(shopIds: string[], now: Date): Promise<Reco
       mode: m.mode,
       adminHold: m.adminHold,
       note: m.adminHold ? s.maintenanceNote : null,
-      holiday: m.mode === 'holiday' || m.upcoming ? { start: s.holidayStart as string, end: s.holidayEnd as string } : null,
+      // Under a hold too: a holiday that is running or ahead is still there when the shop is reopened.
+      holiday: s.holidayStart && s.holidayEnd && s.holidayEnd >= today ? { start: s.holidayStart, end: s.holidayEnd } : null,
+      holidayRunning: !!s.holidayStart && !!s.holidayEnd && s.holidayStart <= today && today <= s.holidayEnd,
       maintenanceSince: m.mode === 'maintenance' && s.maintenanceSince ? s.maintenanceSince.toISOString() : null,
       maintenanceUntil: m.mode === 'maintenance' && !m.adminHold && s.maintenanceUntil ? s.maintenanceUntil.toISOString() : null,
       hoursUsed: Math.round(maintenanceHoursUsed(recent, now)),

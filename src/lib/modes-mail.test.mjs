@@ -134,3 +134,23 @@ test('the recovery run skips a waiting cart before it sends or marks anything', 
   assert.ok(skip < loop.indexOf('reminded: true'))
   assert.match(text, /waitingIds\(products, shopId => blockFor\(scope, shopId\)\)/)
 })
+
+test('a cart stops waiting for a closed shop once it is older than 7 days', async () => {
+  const { cartDecision: decide, CART_WAIT_DAYS } = await import('./abandoned-cart-lines.ts')
+  assert.equal(CART_WAIT_DAYS, 7)
+  const l = id => ({ id, name: id, quantity: 1, price: 100 })
+  const now = new Date('2027-03-20T06:00:00Z')
+  const ago = days => ({ createdAt: new Date(now.getTime() - days * 86_400_000), now })
+  const none = new Set()
+  const waiting = new Set(['closed'])
+  // Still inside the 7 days (and exactly at them): it waits, unmarked.
+  assert.deepEqual(decide([l('closed')], none, waiting, ago(6)), { items: [], mark: false })
+  assert.deepEqual(decide([l('closed')], none, waiting, ago(7)), { items: [], mark: false })
+  // Older: marked as reminded with nothing to send.
+  assert.deepEqual(decide([l('closed')], none, waiting, ago(7.01)), { items: [], mark: true })
+  // A cart with something to name is reminded whatever its age, and with no age given nothing changes.
+  assert.equal(decide([l('open'), l('closed')], new Set(['open']), waiting, ago(30)).items.length, 1)
+  assert.deepEqual(decide([l('closed')], none, waiting), { items: [], mark: false })
+  const runner = (await import('node:fs')).readFileSync(new URL('./abandoned-cart.ts', import.meta.url), 'utf8')
+  assert.match(runner, /cartDecision\(lines\.get\(cart\.id\) \?\? \[\], visible, waiting, \{ createdAt: cart\.createdAt, now: new Date\(\) \}\)/)
+})

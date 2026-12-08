@@ -200,9 +200,11 @@ test('cart-flags resolves a product with no shop to the house shop and passes th
   assert.match(text, /cartFlagBlock\(block, names\.get\(r\.shopId\), detail\)/)
 })
 
-test('the followed shops answer says why a shop is closed and until when', () => {
+test('the followed shops answer says why a shop is closed and until when, only for a shop in a mode', () => {
   const text = readFileSync(root + 'src/app/api/follows/route.ts', 'utf8').replace(/\r\n/g, '\n')
-  assert.match(text, /reason: taking\?\.reason \?\? null,\n\s*until: taking\?\.until \?\? null,/)
+  // With no mode set a row has exactly the keys it always had: the two are spread in, never always there.
+  assert.match(text, /\.\.\.\(taking\?\.reason === 'holiday' \|\| taking\?\.reason === 'maintenance' \? \{ reason: taking\.reason, until: taking\.until \?\? null \} : \{\}\),/)
+  assert.doesNotMatch(text, /reason: taking\?\.reason \?\? null|until: taking\?\.until \?\? null/)
   assert.match(text, /takingOrders: taking\?\.takingOrders === true,/)
 })
 

@@ -74,8 +74,8 @@ test('each admin action is the write the spec names', () => {
   assert.match(store, /await closeOpen\('VENDOR'\)\n\s+await tx\.shopMaintenance\.create\(\{ data: \{ shopId, startedAt: now, setBy: 'ADMIN', profileId: adminId \} \}\)/)
   assert.match(store, /where: \{ id: shopId, maintenanceBy: 'ADMIN' \},\n\s+data: \{ maintenanceBy: null, maintenanceSince: null, maintenanceUntil: null, maintenanceNote: null \}/)
   assert.match(store, /where: \{ id: shopId, maintenanceBy: 'VENDOR' \},\n\s+data: \{ maintenanceBy: null, maintenanceSince: null, maintenanceUntil: null, maintenanceNote: null \}/)
-  assert.match(store, /const ended = endHoliday\(\{ holidayStart: start, holidayEnd: shop\.holidayEnd \}, now\)/)
-  assert.match(store, /ended\.history\.cancel \? \{ cancelledAt: now, endedBy: 'ADMIN' \} : \{ endDay: ended\.history\.endDay, endedBy: 'ADMIN' \}/)
+  assert.match(store, /const ended = endHoliday\(\{ holidayStart: start, holidayEnd: shop\.holidayEnd, holidayClosedSince: since \}, now\)/)
+  assert.match(store, /\? \{ cancelledAt: now, endedBy: 'ADMIN' \}\n\s+: \{ \.\.\.\(ended\.history\.startDay \? \{ startDay: ended\.history\.startDay \} : \{\}\), endDay: ended\.history\.endDay, endedBy: 'ADMIN' \}/)
   assert.match(store, /\{ endedAt: now, endedBy: 'ADMIN' \}/)
   // A hold never touches the holiday columns: it sits on top, and the holiday is still there when it lifts.
   const hold = store.slice(store.indexOf("if (parsed.action === 'hold')"), store.indexOf("if (parsed.action === 'release')"))
@@ -101,4 +101,16 @@ test('the vendor page shows the mode, the history and the pointer for the house 
   assert.match(src('src/components/admin/VendorDetail.tsx'), /<ShopModeControls shop=\{\{ id: s\.id, name: s\.name, modes: s\.modes \}\} isPlatform=\{vendor\.isPlatform\} listingsLive=\{vendor\.listingsLive\}/)
   assert.equal(modes.LISTINGS_OFF_NOTE, 'Shop holidays and maintenance of your own shop do not apply while seller listings are off.')
   assert.match(src('src/components/admin/VendorsBoard.tsx'), /\{LISTINGS_OFF_NOTE\}/)
+})
+
+test('under a hold the admin still sees the shop\'s holiday, with End holiday', () => {
+  const store = src('src/lib/catalog/admin-modes-store.ts')
+  // Filled from the columns, not from the mode in effect: a hold reports maintenance and would hide it.
+  assert.match(store, /holiday: s\.holidayStart && s\.holidayEnd && s\.holidayEnd >= today \? \{ start: s\.holidayStart, end: s\.holidayEnd \} : null,/)
+  assert.match(store, /holidayRunning: !!s\.holidayStart && !!s\.holidayEnd && s\.holidayStart <= today && today <= s\.holidayEnd,/)
+  assert.doesNotMatch(store, /holiday: m\.mode === 'holiday' \|\| m\.upcoming/)
+  const card = src('src/components/admin/ShopModeControls.tsx')
+  // The button depends on the holiday alone, never on the hold.
+  assert.match(card, /\{m\.holiday && <Button[^\n]*>End holiday<\/Button>\}/)
+  assert.match(card, /reopening it leaves it on holiday\./)
 })

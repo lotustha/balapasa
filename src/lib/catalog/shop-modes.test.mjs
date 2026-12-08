@@ -365,3 +365,140 @@ test('shop-state.ts, shop-face.ts and shop-modes.ts have no import line', () => 
     assert.doesNotMatch(read(file), /^\s*import\s/m, file)
   }
 })
+
+// ── A holiday whose order cutoff has passed is not moved or removed for free ──
+
+const WINDOWS = { acceptHours: 24, handoverDays: 3 }
+const D = 86_400_000
+/** One seller's shop, driven as the vendor routes drive it (save, change, remove), day by day. */
+function shopSim() {
+  let history = []
+  let current = { holidayStart: null, holidayEnd: null }
+  let savedAt = null
+  const since = now => (current.holidayStart ? modes.closedSince(modes.orderCutoff(current.holidayStart, WINDOWS, []), savedAt, now) : null)
+  const facts = now => ({ ...current, holidayClosedSince: since(now) })
+  const closesOn = now => start => { const day = modes._nepalDay(modes.orderCutoff(start, WINDOWS, [])); return day < modes._nepalDay(now) ? modes._nepalDay(now) : day }
+  const giveUp = now => {
+    const today = modes._nepalDay(now)
+    if (!current.holidayStart) return
+    const ended = modes.endHoliday(facts(now), now).history
+    history = history.map(h => (h.cancelledAt !== null || h.done || h.startDay !== current.holidayStart ? h
+      : ended.cancel ? { ...h, cancelledAt: now } : { ...h, startDay: ended.startDay ?? h.startDay, endDay: ended.endDay, done: true }))
+    void today
+    current = { holidayStart: null, holidayEnd: null }
+  }
+  return {
+    get history() { return history },
+    get current() { return current },
+    cost: now => modes.givingUpCost(facts(now), now, closesOn(now)),
+    save(start, end, now) {
+      const r = modes.validateHoliday({ start, end }, { now, current: facts(now), history, closesOn: closesOn(now) })
+      if ('error' in r) return r
+      giveUp(now)
+      history.push({ startDay: r.start, endDay: r.end, cancelledAt: null })
+      current = { holidayStart: r.start, holidayEnd: r.end }
+      savedAt = now
+      return r
+    },
+    remove(now) { giveUp(now) },
+    closed(now) {
+      const start = current.holidayStart
+      if (!start) return false
+      const today = modes._nepalDay(now)
+      if (current.holidayEnd < today) return false
+      return shopMode({ ...current, holidayCutoff: modes.orderCutoff(start, WINDOWS, []) }, now).mode === 'holiday'
+    },
+  }
+}
+
+test("the reviewer's shield: moving a one-day holiday on every three days is refused", () => {
+  const day = d => new Date(Date.parse('2027-03-01T06:00:00Z') + d * D) // a Monday, 11:45 Nepal
+  const shop = shopSim()
+  let closedDays = 0
+  let refusedOn = null
+  let refusal = null
+  for (let d = 0; d < 60; d++) {
+    const now = day(d)
+    // Every 3 days the owner presses "Change holiday": a 1-day holiday 4 days ahead.
+    if (d % 3 === 0 && refusedOn === null) {
+      const start = modes._addDays(modes._nepalDay(now), 4)
+      const r = shop.save(start, start, now)
+      if ('error' in r) { refusedOn = d; refusal = r.error }
+    }
+    if (shop.closed(now)) closedDays++
+  }
+  // The first save closes the shop at once (its cutoff is already behind); the second press is refused.
+  assert.equal(refusedOn, 3)
+  assert.match(refusal, /^Your shop has already stopped taking orders for this holiday, so changing it ends it today\. A new one can start on /)
+  // So the first holiday runs as saved: closed from the save to its one day, and never again in the 60.
+  assert.equal(closedDays, 5)
+  assert.equal(modes.heldDays(shop.history, '2027', modes._nepalDay(day(59))), 1)
+})
+
+test('removing a holiday after its cutoff and saving another counts the closed days and keeps the cool-down', () => {
+  const day = d => new Date(Date.parse('2027-03-01T06:00:00Z') + d * D)
+  const dayName = d => modes._nepalDay(day(d))
+  const shop = shopSim()
+  assert.deepEqual(shop.save(dayName(4), dayName(4), day(0)), { start: dayName(4), end: dayName(4) })
+  // Day 3: the shop has been closed since the save. The card says what giving it up costs.
+  // The next one named is the first a save would really accept: its cutoff must fall after the 7 days.
+  const cost = shop.cost(day(3))
+  assert.deepEqual({ days: cost.days, from: cost.from }, { days: 4, from: dayName(0) })
+  assert.ok(cost.nextFrom > dayName(11))
+  assert.equal(modes.givingUpCost({ holidayStart: dayName(4), holidayEnd: dayName(4), holidayClosedSince: day(0) }, day(3)).nextFrom, dayName(11))
+  shop.remove(day(3))
+  assert.ok('error' in shop.save(modes._addDays(cost.nextFrom, -1), modes._addDays(cost.nextFrom, -1), day(3)))
+  const probe = modes.validateHoliday({ start: cost.nextFrom, end: cost.nextFrom }, { now: day(3), current: {}, history: shop.history, closesOn: s => modes._nepalDay(modes.orderCutoff(s, WINDOWS, [])) })
+  assert.deepEqual(probe, { start: cost.nextFrom, end: cost.nextFrom })
+  // The four closed days are held days, for the year and for the cool-down.
+  assert.equal(modes.heldDays(shop.history, '2027', dayName(3)), 4)
+  assert.equal(shop.history.filter(h => h.cancelledAt !== null).length, 0)
+  // A new holiday may not close the shop inside the 7 days after: its cutoff counts, not only its first day.
+  for (const ahead of [4, 8, 11]) {
+    const r = shop.save(dayName(3 + ahead), dayName(3 + ahead), day(3))
+    assert.ok('error' in r, `start ${ahead} days ahead`)
+    assert.match(r.error, /^Your next holiday can start on .* at the earliest: 7 days after your last one ended\.$/)
+  }
+  // The same loop for 60 days stays within the normal limits.
+  const loop = shopSim()
+  let closed = 0
+  for (let d = 0; d < 60; d++) {
+    const now = day(d)
+    if (d % 3 === 0) { loop.remove(now); loop.save(dayName(d + 4), dayName(d + 4), now) }
+    if (loop.closed(now)) closed++
+  }
+  // Every day the shop was closed is a held day (the day a holiday is given up counts too), and
+  // between two closures it is open for the whole cool-down.
+  const held = loop.history.filter(h => h.cancelledAt === null)
+  assert.equal(closed, 15)
+  assert.equal(modes.heldDays(loop.history, '2027', dayName(59)), 20)
+  for (let i = 1; i < held.length; i++) assert.ok(held[i].startDay > modes._addDays(held[i - 1].endDay, 7), `${held[i - 1].endDay} then ${held[i].startDay}`)
+})
+
+test('changing or removing a holiday before its cutoff still costs nothing', () => {
+  const day = d => new Date(Date.parse('2027-03-01T06:00:00Z') + d * D)
+  const dayName = d => modes._nepalDay(day(d))
+  const shop = shopSim()
+  // Twenty days ahead: the cutoff is far off.
+  assert.ok(!('error' in shop.save(dayName(20), dayName(22), day(0))))
+  assert.equal(shop.closed(day(1)), false)
+  assert.equal(shop.cost(day(1)), null)
+  assert.ok(!('error' in shop.save(dayName(25), dayName(26), day(1))))
+  shop.remove(day(2))
+  assert.equal(shop.history.length, 2)
+  assert.ok(shop.history.every(h => h.cancelledAt !== null))
+  assert.equal(modes.heldDays(shop.history, '2027', dayName(40)), 0)
+  // And a new one is free of any cool-down.
+  assert.ok(!('error' in shop.save(dayName(6), dayName(6), day(2))))
+  // A shop with no cutoff (not selling on the website) is never closed early, so it is always free.
+  assert.equal(modes.closedSince(null, day(0), day(3)), null)
+  assert.deepEqual(modes.endHoliday({ holidayStart: dayName(4), holidayEnd: dayName(4), holidayClosedSince: null }, day(3)).history, { cancel: true })
+})
+
+test('closedSince is the cutoff, or the save when the holiday was saved after it', () => {
+  const cutoff = new Date('2027-03-02T00:00:00Z')
+  assert.equal(modes.closedSince(cutoff, new Date('2027-03-01T00:00:00Z'), new Date('2027-03-01T12:00:00Z')), null)
+  assert.equal(modes.closedSince(cutoff, new Date('2027-03-01T00:00:00Z'), new Date('2027-03-03T00:00:00Z')).getTime(), cutoff.getTime())
+  assert.equal(modes.closedSince(cutoff, new Date('2027-03-02T09:00:00Z'), new Date('2027-03-03T00:00:00Z')).toISOString(), '2027-03-02T09:00:00.000Z')
+  assert.equal(modes.closedSince(cutoff, null, new Date('2027-03-03T00:00:00Z')).getTime(), cutoff.getTime())
+})

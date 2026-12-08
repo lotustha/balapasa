@@ -7,7 +7,7 @@ import { addDays, formatNepalDay, formatNepalTime, nepalDayOf } from '@/lib/site
 import { PLATFORM_LISTINGS_OFF } from '@/lib/catalog/shop-modes'
 import {
   HOLIDAY_ENDED, HOLIDAY_OWNER_ONLY, HOLIDAY_REMOVED, MAINTENANCE_LABEL, MAINTENANCE_NOW_OFF, MAINTENANCE_NOW_ON, MAINTENANCE_OFF_HINT,
-  STORE_STATUS_TITLE, cutoffLine, handOverLine, holidayAhead, holidayLimits, holidaySaved, maintenanceHours, maintenanceOnHint, nowLine,
+  STORE_STATUS_TITLE, cutoffLine, givingUpLine, handOverLine, holidayAhead, holidayLimits, holidaySaved, maintenanceHours, maintenanceOnHint, nowLine,
 } from '@/lib/vendor/store-status-words'
 import type { StoreStatus } from '@/lib/vendor/store-status'
 
@@ -42,9 +42,9 @@ export default function StoreStatusCard({ shopId }: { shopId: string }) {
   const time = (iso: string) => formatNepalTime(new Date(iso), now)
   const holiday = status.holiday
   const ahead = holiday !== null && !status.holidayRunning
-  const closed = status.mode !== null || status.adminHold
+  const closed = status.mode !== null || status.adminHold || status.closedBeforeHoliday
   const maintenanceOn = status.mode === 'maintenance' && !status.adminHold
-  const NowIcon = status.adminHold ? Lock : closed ? (status.mode === 'holiday' ? CalendarDays : Wrench) : CircleCheck
+  const NowIcon = status.adminHold ? Lock : closed ? (status.mode === 'maintenance' ? Wrench : CalendarDays) : CircleCheck
   const handOver = handOverLine(status.handOverBy ? day(nepalDayOf(new Date(status.handOverBy))) : null)
 
   async function saveHoliday(e: React.FormEvent) {
@@ -85,7 +85,7 @@ export default function StoreStatusCard({ shopId }: { shopId: string }) {
           <NowIcon size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
           <span className="min-w-0 break-words">
             {nowLine({
-              mode: status.mode, adminHold: status.adminHold,
+              mode: status.mode, adminHold: status.adminHold, closedBeforeHoliday: status.closedBeforeHoliday,
               holidayUntil: holiday ? day(holiday.end) : null,
               maintenanceUntil: status.maintenanceEndsAt ? time(status.maintenanceEndsAt) : null,
             })}
@@ -108,6 +108,9 @@ export default function StoreStatusCard({ shopId }: { shopId: string }) {
               <div className="mt-2 space-y-1.5 text-sm text-slate-700">
                 <p>{ahead ? holidayAhead(day(holiday.start), day(holiday.end)) : `On holiday until ${day(holiday.end)}.`}</p>
                 {ahead && status.orderCutoff && <p>{cutoffLine(time(status.orderCutoff), new Date(status.orderCutoff).getTime() <= now.getTime())}</p>}
+                {ahead && status.givingUp && status.canHoliday && (
+                  <p data-giving-up className="font-semibold text-amber-900">{givingUpLine(status.givingUp.days, day(status.givingUp.from), day(status.givingUp.nextFrom))}</p>
+                )}
               </div>
             )}
             {handOver && <p className="mt-2 text-sm text-slate-700">{handOver}</p>}
