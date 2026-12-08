@@ -511,3 +511,60 @@ test('the bot writes what maintenanceNext and holidayNext give, and reports stat
   // The raw switches are not spread by hand any more.
   assert.doesNotMatch(text, /closed: want === 'on'/)
 })
+
+// ── Fixes from review ────────────────────────────────────────────────────────
+
+import { dropEndedWindow, END_PASSED } from './site-mode.ts'
+
+test('a closing whose end time has passed is refused, and one with no switch on is not', () => {
+  const now = new Date('2027-10-07T06:00:00Z')   // 11:45 in Nepal
+  const posted = over => ({ closed: true, ordersPaused: false, title: '', message: '', backBy: '', startsAt: '', endsAt: '', holiday: null, ...over })
+  assert.equal(END_PASSED, 'The end time has already passed.')
+  assert.deepEqual(validateMaintenance(posted({ endsAt: '2027-10-07T11:00' }), now, MAINTENANCE_DEFAULTS), { error: END_PASSED })
+  assert.deepEqual(validateMaintenance(posted({ endsAt: '2027-10-07T11:45' }), now, MAINTENANCE_DEFAULTS), { error: END_PASSED })
+  assert.deepEqual(validateMaintenance(posted({ closed: false, ordersPaused: true, startsAt: '2027-10-06T08:00', endsAt: '2027-10-06T22:00' }), now, MAINTENANCE_DEFAULTS), { error: END_PASSED })
+  assert.ok('value' in validateMaintenance(posted({ endsAt: '2027-10-07T11:46' }), now, MAINTENANCE_DEFAULTS))
+  // With both switches off the times do nothing, so they are not refused.
+  assert.ok('value' in validateMaintenance(posted({ closed: false, endsAt: '2027-10-07T11:00' }), now, MAINTENANCE_DEFAULTS))
+  // The bot's "on" and "pause" clear the schedule: what they write is always a valid value.
+  const ended = base({ closed: true, startsAt: '2027-10-06T08:00', endsAt: '2027-10-06T22:00' })
+  for (const want of ['on', 'pause', 'off']) {
+    assert.ok('value' in validateMaintenance(maintenanceNext(ended, want), now, ended), want)
+  }
+})
+
+test('a key that is not sent keeps what is stored, and an explicit empty value clears', () => {
+  const now = new Date('2027-10-01T06:00:00Z')
+  const stored = base({ closed: true, title: 'T', message: 'M', backBy: '2027-10-06T22:00', startsAt: '2027-10-05T08:00', endsAt: '2027-10-06T22:00', holiday: dashain() })
+  // An old browser tab posts the five old keys.
+  const old = validateMaintenance({ closed: true, ordersPaused: false, title: 'New', message: '', backBy: '' }, now, stored)
+  assert.deepEqual(old.value, { ...stored, title: 'New', message: '', backBy: '' })
+  // Nothing sent at all keeps everything.
+  assert.deepEqual(validateMaintenance({}, now, stored).value, stored)
+  // Explicit empties clear.
+  const cleared = validateMaintenance({ startsAt: '', endsAt: '', holiday: null }, now, stored)
+  assert.deepEqual(cleared.value, { ...stored, startsAt: '', endsAt: '', holiday: null })
+  // With nothing stored, missing keys are the defaults, as before.
+  assert.deepEqual(validateMaintenance({ closed: false }, now, MAINTENANCE_DEFAULTS).value, MAINTENANCE_DEFAULTS)
+})
+
+test('a stored closing that has ended is not carried into a later save', () => {
+  const now = new Date('2027-10-07T06:00:00Z')
+  const stored = base({ closed: true, title: 'T', startsAt: '2027-10-06T08:00', endsAt: '2027-10-06T22:00', holiday: dashain() })
+  assert.deepEqual(dropEndedWindow(stored, now), { ...stored, closed: false, ordersPaused: false, startsAt: '', endsAt: '' })
+  // The store is open either way.
+  assert.equal(effectiveSiteMode(stored, now).kind, effectiveSiteMode(dropEndedWindow(stored, now), now).kind)
+  // One still running, one not begun, and switches with no end are left alone.
+  for (const m of [
+    base({ closed: true, startsAt: '2027-10-06T08:00', endsAt: '2027-10-08T22:00' }),
+    base({ ordersPaused: true, startsAt: '2027-10-09T08:00', endsAt: '2027-10-10T22:00' }),
+    base({ closed: true }),
+    base({ endsAt: '2027-10-06T22:00' }),
+  ]) assert.equal(dropEndedWindow(m, now), m)
+  // An old tab that closes the store over an ended window closes it now, with no schedule.
+  const old = validateMaintenance({ closed: true, ordersPaused: false, title: '', message: '', backBy: '' }, now, stored)
+  assert.equal(old.value.closed, true)
+  assert.deepEqual([old.value.startsAt, old.value.endsAt], ['', ''])
+  // And one that sends nothing about the switches does not bring the ended closing back.
+  assert.equal(validateMaintenance({ title: 'x' }, now, stored).value.closed, false)
+})

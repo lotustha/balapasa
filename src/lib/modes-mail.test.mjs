@@ -96,3 +96,41 @@ test('with every shop orderable the reminder names what it named before', () => 
   assert.deepEqual([...orderableIds(products, () => null)], ['a', 'b'])
   assert.deepEqual([...orderableIds([], () => null)], [])
 })
+
+// ── Fixes from review: a cart waiting on a shop that is only closed for now ──
+
+import { cartDecision, waitingIds } from './abandoned-cart-lines.ts'
+
+test('a cart emptied only by a shop that is closed for now is not marked as reminded', () => {
+  const products = [
+    { id: 'house', shopId: null }, { id: 'limit', shopId: 's-limit' }, { id: 'idle', shopId: 's-idle' },
+  ]
+  const blockOf = shopId => (shopId === 's-limit' ? 'closed' : shopId === 's-idle' ? 'not-open' : null)
+  const orderable = orderableIds(products, blockOf)
+  const waiting = waitingIds(products, blockOf)
+  assert.deepEqual([...waiting], ['limit'])
+  const line = id => ({ id, name: String(id), quantity: 1, price: 10 })
+  // Only the closed shop's product: nothing to say now, and the cart waits.
+  assert.deepEqual(cartDecision([line('limit')], orderable, waiting), { items: [], mark: false })
+  // Beside a product that is gone for good, it still waits.
+  assert.deepEqual(cartDecision([line('limit'), line('gone')], orderable, waiting), { items: [], mark: false })
+  // Every line gone for good (hidden, blocked, or of a shop that does not sell): finished.
+  assert.deepEqual(cartDecision([line('gone'), line('idle')], orderable, waiting), { items: [], mark: true })
+  // Something to name: the reminder goes out and the cart is finished.
+  const sent = cartDecision([line('house'), line('limit')], orderable, waiting)
+  assert.deepEqual([sent.items.map(i => i.name), sent.mark], [['house'], true])
+  assert.equal(cartDecision([line(null)], orderable, waiting).mark, true)
+  // The house shop at its limit (products with no shop) waits too.
+  const full = shopId => (shopId === null ? 'closed' : null)
+  assert.deepEqual(cartDecision([line('house')], orderableIds(products, full), waitingIds(products, full)), { items: [], mark: false })
+})
+
+test('the recovery run skips a waiting cart before it sends or marks anything', () => {
+  const text = src('src/lib/abandoned-cart.ts')
+  const loop = text.slice(text.indexOf('for (const cart of eligible)'))
+  const skip = loop.indexOf('if (!mark) { waited++; continue }')
+  assert.ok(skip > 0)
+  assert.ok(skip < loop.indexOf('waAbandonedCart('))
+  assert.ok(skip < loop.indexOf('reminded: true'))
+  assert.match(text, /waitingIds\(products, shopId => blockFor\(scope, shopId\)\)/)
+})

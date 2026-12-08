@@ -4,7 +4,7 @@ import { sendEmailLogged } from '@/lib/email'
 import { render as renderEmail } from '@/lib/emails/registry'
 import { getSiteSettings } from '@/lib/site-settings'
 import { getShopScope, visibleWhere } from '@/lib/catalog/scope'
-import { parseCartItems, remindableLines, orderableIds } from '@/lib/abandoned-cart-lines'
+import { parseCartItems, remindableLines, cartDecision, orderableIds, waitingIds } from '@/lib/abandoned-cart-lines'
 import { blockFor } from '@/lib/catalog/shop-state'
 import { effectiveSiteMode } from '@/lib/site-mode'
 
@@ -37,17 +37,24 @@ export async function runAbandonedCartRecovery(): Promise<RecoveryResult> {
   const lines = new Map(eligible.map(cart => [cart.id, parseCartItems(cart.cartJson)]))
   const ids = [...new Set([...lines.values()].flat().map(l => l.id).filter((id): id is string => id !== null))]
   const scope = await getShopScope()
-  const visible = orderableIds(ids.length
+  const products = ids.length
     ? await prisma.product.findMany({ where: { id: { in: ids }, AND: visibleWhere(scope) }, select: { id: true, shopId: true } })
-    : [], shopId => blockFor(scope, shopId))
+    : []
+  const visible = orderableIds(products, shopId => blockFor(scope, shopId))
+  // Products of a shop that is only closed for now: their carts wait, unmarked, for it to reopen.
+  const waiting = waitingIds(products, shopId => blockFor(scope, shopId))
 
   let whatsapp = 0
   let email = 0
+  let waited = 0
 
   for (const cart of eligible) {
     // A line with no product id (a cart stored before the checkout sent one) is kept, as before.
     const items = remindableLines(lines.get(cart.id) ?? [], visible)
-    // Every line's product known and hidden: no reminder on either channel, but the cart is still marked.
+    const { mark } = cartDecision(lines.get(cart.id) ?? [], visible, waiting)
+    // Nothing to name now, and a line's shop is only closed for now: keep the cart for a later run.
+    if (!mark) { waited++; continue }
+    // Every line's product known and gone for good: no reminder on either channel, but the cart is still marked.
     if (items.length > 0) {
       // WhatsApp — the original channel.
       const waId = await waAbandonedCart(cart.phone, cart.name ?? '').catch(() => null)
@@ -86,6 +93,6 @@ export async function runAbandonedCartRecovery(): Promise<RecoveryResult> {
     })
   }
 
-  console.log(`[abandoned-cart] reminded total=${eligible.length} whatsapp=${whatsapp} email=${email}`)
-  return { total: eligible.length, whatsapp, email }
+  console.log(`[abandoned-cart] reminded total=${eligible.length - waited} waiting=${waited} whatsapp=${whatsapp} email=${email}`)
+  return { total: eligible.length - waited, whatsapp, email }
 }

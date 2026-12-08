@@ -38,6 +38,31 @@ export function orderableIds(
 }
 
 /**
+ * The products whose shop is only closed for now (its daily limit, a holiday, maintenance, a busy
+ * seller): `blockOf` answers 'closed'. They come back, so a cart waiting on them is not finished.
+ */
+export function waitingIds(
+  products: ReadonlyArray<{ id: string; shopId: string | null }>,
+  blockOf: (shopId: string | null) => unknown,
+): Set<string> {
+  return new Set(products.filter(p => blockOf(p.shopId) === 'closed').map(p => p.id))
+}
+
+/**
+ * What to do with one cart. `items` are the lines to name (empty = send nothing). `mark` says
+ * whether the cart is finished (`reminded`): yes when a reminder goes out, and yes when every line
+ * is gone for good (hidden or blocked products). A cart with nothing to name now but a line whose
+ * shop is only closed for now is left unmarked, so the first run after the shop reopens reminds it.
+ */
+export function cartDecision(
+  lines: CartLine[], orderable: ReadonlySet<string>, waiting: ReadonlySet<string>,
+): { items: AbandonedCartItem[]; mark: boolean } {
+  const items = remindableLines(lines, orderable)
+  if (items.length > 0) return { items, mark: true }
+  return { items, mark: !lines.some(l => l.id !== null && waiting.has(l.id)) }
+}
+
+/**
  * The lines a reminder names: a line whose product is known and no longer visible (blocked, or of a
  * banned or hidden shop) is left out. A line with no id is unknown, not hidden, and is kept, so a
  * cart stored without ids is reminded exactly as before.

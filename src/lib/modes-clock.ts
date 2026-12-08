@@ -13,6 +13,14 @@ export function settleDecision(latest: Date | null, marker: number | null): { re
   return { revalidate: true, marker: at }
 }
 
+/** Server: how long one process trusts the boundaries it last read before reading them again. */
+export const BOUNDARY_CACHE_MS = 30_000
+
+/** Server: true while the boundaries read at `readAtMs` may be used again (null = never read). */
+export function boundariesFresh(readAtMs: number | null, nowMs: number): boolean {
+  return readAtMs !== null && nowMs >= readAtMs && nowMs - readAtMs < BOUNDARY_CACHE_MS
+}
+
 /** Browser: true once per `nextChangeAt` value, and only when that instant has passed. */
 export function shouldSettle(nextChangeAt: string | null, nowMs: number, lastSettledFor: string | null): boolean {
   if (!nextChangeAt || nextChangeAt === lastSettledFor) return false

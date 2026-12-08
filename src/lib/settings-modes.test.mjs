@@ -79,3 +79,45 @@ test('the Store status tab has the spec\'s three blocks and its exact choices', 
   // No text under 12px in this tab.
   assert.doesNotMatch(section.slice(0, section.indexOf('\n}\n')), /text-\[1[01]px\]|<Hint>/)
 })
+
+// ── Fixes from review ────────────────────────────────────────────────────────
+
+test('nothing in Store status can be saved before the stored value has loaded', () => {
+  const text = src(PAGE)
+  const section = text.slice(text.indexOf('function MaintenanceSection()'))
+  const body = section.slice(0, section.indexOf('\n}\n'))
+  assert.match(body, /const \[loaded, setLoaded\] = useState\(false\)/)
+  // The post itself refuses, and all three save buttons and Remove holiday are disabled.
+  assert.match(body, /async function post\([^)]*\) \{\n\s*if \(!loaded\) return/)
+  assert.match(body, /<SaveBtn section="maintenance" saving=\{saving\} saved=\{saved\} disabled=\{!loaded\} \/>/)
+  assert.match(body, /<SaveBtn section="holiday" saving=\{saving\} saved=\{saved\} disabled=\{!loaded\} \/>/)
+  assert.equal(body.split('disabled={!loaded || saving !== null}').length - 1, 2)
+  // A failed load says so and sets nothing as loaded.
+  assert.match(body, /catch \{\n\s*setLoaded\(false\); setLoadFailed\(true\)/)
+  assert.match(body, /The store status could not be loaded, so nothing can be saved here yet\./)
+  assert.match(text, /disabled=\{disabled \|\| saving === section\}/)
+})
+
+test('every save builds on the stored value without a closing that has ended', () => {
+  const text = src(PAGE)
+  const section = text.slice(text.indexOf('function MaintenanceSection()'))
+  assert.match(section, /const base = dropEndedWindow\(stored, now\)/)
+  assert.match(section, /post\('holiday', \{ \.\.\.base, holiday: h \}\)/)
+  assert.match(section, /post\('holiday', \{ \.\.\.base, holiday: null \}\)/)
+  assert.match(section, /post\('maintenance', \{\n\s*\.\.\.base,/)
+  assert.doesNotMatch(section, /\.\.\.stored/)
+})
+
+test('a holiday the page can see is wrong is refused beside the button, not by the browser', () => {
+  const text = src(PAGE)
+  const section = text.slice(text.indexOf('function MaintenanceSection()'))
+  // The browser's own date check would stop the submit silently, with no message in the page.
+  assert.match(section, /<form onSubmit=\{saveHoliday\} noValidate /)
+  const save = section.slice(section.indexOf('function saveHoliday'), section.indexOf('const draftReady'))
+  assert.match(save, /if \(h\.endsOn < h\.startsOn\) \{ setErrors\(\{ holiday: "The holiday's last day is before its first day\." \}\); return \}/)
+  assert.ok(save.indexOf('setErrors') < save.indexOf("post('holiday'"))
+  // The same words as the server's.
+  const now = new Date('2027-10-01T06:00:00Z')
+  const r = validateMaintenance({ holiday: { startsOn: '2027-10-10', endsOn: '2027-10-08', orders: 'paused', title: 'Dashain' } }, now, parseMaintenance(null))
+  assert.equal(r.error, "The holiday's last day is before its first day.")
+})

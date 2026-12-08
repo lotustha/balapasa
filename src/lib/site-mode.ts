@@ -276,7 +276,30 @@ function checkHoliday(raw: unknown, now: Date, stored: SiteHoliday | null): Chec
   return { value: { startsOn, endsOn, orders, title: title.trim(), message: text, noticeDays: notice } }
 }
 
-/** The server's check of a posted MAINTENANCE_JSON. Missing keys take the defaults; unknown keys are refused. */
+/** True when a start-and-end window of maintenance is stored and its end has passed: it closes nothing any more. */
+function windowEnded(m: Pick<Maintenance, 'closed' | 'ordersPaused' | 'endsAt'>, now: Date): boolean {
+  if (!(m.closed || m.ordersPaused) || !m.endsAt) return false
+  const end = nepalInstant(m.endsAt)
+  return !!end && end.getTime() <= now.getTime()
+}
+
+/**
+ * The stored value without a maintenance window that has ended: both switches off, no start, no
+ * end. The store is already open then, so this changes nothing a customer sees. The settings form
+ * starts from it, so a finished closing is never posted back as if it were a new one.
+ */
+export function dropEndedWindow(m: Maintenance, now: Date): Maintenance {
+  return windowEnded(m, now) ? { ...m, closed: false, ordersPaused: false, startsAt: '', endsAt: '' } : m
+}
+
+export const END_PASSED = 'The end time has already passed.'
+
+/**
+ * The server's check of a posted MAINTENANCE_JSON. Unknown keys are refused. A key that is not
+ * sent keeps what is stored (an old browser tab posting the five old keys cannot wipe the schedule
+ * or the holiday); an explicit empty value clears. A stored window that has ended is not carried
+ * over that way.
+ */
 export function validateMaintenance(raw: unknown, now: Date, stored: Maintenance): { value: Maintenance } | { error: string } {
   if (!isPlainObject(raw)) return { error: 'The store status is not in the expected form.' }
   const unknown = Object.keys(raw).find(k => !KEYS.includes(k))
@@ -287,13 +310,16 @@ export function validateMaintenance(raw: unknown, now: Date, stored: Maintenance
   for (const k of ['title', 'message', 'backBy', 'startsAt', 'endsAt']) {
     if (raw[k] !== undefined && typeof raw[k] !== 'string') return { error: `"${k}" must be text.` }
   }
-  const title = (raw.title as string | undefined) ?? ''
-  const message = (raw.message as string | undefined) ?? ''
+  const kept = dropEndedWindow(stored, now)
+  const title = (raw.title as string | undefined) ?? kept.title
+  const message = (raw.message as string | undefined) ?? kept.message
+  const closed = (raw.closed as boolean | undefined) ?? kept.closed
+  const ordersPaused = (raw.ordersPaused as boolean | undefined) ?? kept.ordersPaused
   if (title.length > TITLE_MAX) return { error: `The title can be at most ${TITLE_MAX} characters.` }
   if (message.length > MESSAGE_MAX) return { error: `The message can be at most ${MESSAGE_MAX} characters.` }
   const times: Record<'backBy' | 'startsAt' | 'endsAt', string> = { backBy: '', startsAt: '', endsAt: '' }
   for (const k of ['backBy', 'startsAt', 'endsAt'] as const) {
-    const v = (raw[k] as string | undefined) ?? ''
+    const v = (raw[k] as string | undefined) ?? kept[k]
     if (v === '') continue
     if (!nepalInstant(v)) return { error: `"${k}" is not a date and time.` }
     times[k] = normalizeNepalTime(v)
@@ -301,11 +327,13 @@ export function validateMaintenance(raw: unknown, now: Date, stored: Maintenance
   if (times.startsAt && times.endsAt && nepalInstant(times.endsAt)!.getTime() <= nepalInstant(times.startsAt)!.getTime()) {
     return { error: 'The end time must be after the start time.' }
   }
-  const holiday = checkHoliday(raw.holiday, now, stored.holiday)
+  // A closing whose end is not ahead would be saved and never close anything.
+  if (windowEnded({ closed, ordersPaused, endsAt: times.endsAt }, now)) return { error: END_PASSED }
+  const holiday = checkHoliday('holiday' in raw ? raw.holiday : stored.holiday, now, stored.holiday)
   if ('error' in holiday) return holiday
   return {
     value: {
-      closed: raw.closed === true, ordersPaused: raw.ordersPaused === true, title, message,
+      closed, ordersPaused, title, message,
       backBy: times.backBy, startsAt: times.startsAt, endsAt: times.endsAt, holiday: holiday.value,
     },
   }

@@ -21,7 +21,7 @@ import {
   type HeroBadge, type FaqItem, type StoreBanner, type StorePopup, type Maintenance, type SiteHoliday,
 } from '@/lib/site-settings-shared'
 import {
-  effectiveSiteMode, siteModeSummary, clearMaintenance, checkoutBlock, saturdayAfter, nepalInstant, addDays, normalizeNepalTime,
+  effectiveSiteMode, siteModeSummary, clearMaintenance, dropEndedWindow, checkoutBlock, saturdayAfter, nepalInstant, addDays, normalizeNepalTime,
   HOLIDAY_SATURDAY_WARNING, NOTICE_DAYS_MAX, SITE_HOLIDAY_MAX_DAYS,
 } from '@/lib/site-mode'
 import { CONTROL_KEY, CONTROL_DEFAULTS, parseControls } from '../../../../../scripts/daraz/controls.mjs'
@@ -122,9 +122,9 @@ function SecretInput({ label, value, onChange, placeholder, hint, testStatus }: 
   )
 }
 
-function SaveBtn({ section, saving, saved }: { section: string; saving: string | null; saved: string | null }) {
+function SaveBtn({ section, saving, saved, disabled = false }: { section: string; saving: string | null; saved: string | null; disabled?: boolean }) {
   return (
-    <button type="submit" disabled={saving === section}
+    <button type="submit" disabled={disabled || saving === section}
       className="flex items-center gap-2 min-h-11 px-5 py-2.5 bg-primary hover:bg-primary-dark disabled:opacity-50 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer shadow-md shadow-primary/15">
       {saving === section
         ? <><Loader2 size={14} className="animate-spin" /> Saving…</>
@@ -1877,28 +1877,41 @@ function MaintenanceSection() {
   const [saving, setSaving] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [errors, setErrors] = useState<{ maintenance?: string; holiday?: string; off?: string }>({})
+  // Nothing may be saved before the stored value is on the page: a save posts the whole value, so
+  // posting the empty defaults would reopen a closed store and remove the holiday.
+  const [loaded, setLoaded] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   const fill = useCallback((value: Maintenance) => {
     setStored(value)
-    setM(value)
-    setStartAt(!!value.startsAt); setStart(splitTime(value.startsAt))
-    setEndAt(!!value.endsAt); setEnd(splitTime(value.endsAt))
+    // The forms start without a closing that has already ended (the store is open again).
+    const draft = dropEndedWindow(value, new Date())
+    setM(draft)
+    setStartAt(!!draft.startsAt); setStart(splitTime(draft.startsAt))
+    setEndAt(!!draft.endsAt); setEnd(splitTime(draft.endsAt))
     setH(value.holiday ?? HOLIDAY_DRAFT)
   }, [])
 
   const load = useCallback(async () => {
-    const { settings: s } = await fetch('/api/admin/settings').then(r => r.json())
-    if (s) fill(parseMaintenance(s.MAINTENANCE_JSON))
+    try {
+      const res = await fetch('/api/admin/settings')
+      const { settings: s } = await res.json()
+      if (!res.ok || !s) throw new Error('no settings')
+      fill(parseMaintenance(s.MAINTENANCE_JSON))
+      setLoaded(true); setLoadFailed(false)
+    } catch {
+      setLoaded(false); setLoadFailed(true)
+    }
   }, [fill])
 
   useEffect(() => {
-    fetch('/api/admin/settings').then(r => r.json()).then(({ settings: s }) => {
-      if (s) fill(parseMaintenance(s.MAINTENANCE_JSON))
-    }).catch(() => {})
-  }, [fill])
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read of what is stored
+    load()
+  }, [load])
 
   // Saves one whole value; the server answers 400 with the reason when it refuses it.
   async function post(part: 'maintenance' | 'holiday' | 'off', value: Maintenance) {
+    if (!loaded) return
     setSaving(part); setSaved(null); setErrors({})
     try {
       const res = await fetch('/api/admin/settings', {
@@ -1923,7 +1936,7 @@ function MaintenanceSection() {
     if (startAt && !(start.date && start.time)) { setErrors({ maintenance: 'Give the start a date and a time, or choose Now.' }); return }
     if (endAt && !(end.date && end.time)) { setErrors({ maintenance: 'Give the end a date and a time, or choose When I switch it off.' }); return }
     post('maintenance', {
-      ...stored,
+      ...base,
       closed: m.closed, ordersPaused: m.ordersPaused, title: m.title, message: m.message, backBy: m.backBy,
       startsAt: startAt ? `${start.date}T${start.time}` : '',
       endsAt: endAt ? `${end.date}T${end.time}` : '',
@@ -1932,7 +1945,11 @@ function MaintenanceSection() {
 
   function saveHoliday(e: React.FormEvent) {
     e.preventDefault()
-    post('holiday', { ...stored, holiday: h })
+    // Said here, in the page, so the reason is read beside the button (the server says the same).
+    if (!h.title.trim()) { setErrors({ holiday: 'Give the holiday a title, for example Dashain.' }); return }
+    if (!h.startsOn || !h.endsOn) { setErrors({ holiday: "Give the holiday's first and last day as dates." }); return }
+    if (h.endsOn < h.startsOn) { setErrors({ holiday: "The holiday's last day is before its first day." }); return }
+    post('holiday', { ...base, holiday: h })
   }
 
   // What the draft holiday will say, read at the moments customers will read it.
@@ -1944,6 +1961,8 @@ function MaintenanceSection() {
   const beforeMode = before ? effectiveSiteMode(draft, before) : null
 
   const now = new Date()
+  // What every save builds on: the stored value, without a closing that has already ended.
+  const base = dropEndedWindow(stored, now)
   const lines = siteModeSummary(stored, now)
   const anythingSet = stored.closed || stored.ordersPaused || !!stored.startsAt || !!stored.endsAt || !!stored.holiday
   const switchOn = m.closed || m.ordersPaused
@@ -1951,6 +1970,15 @@ function MaintenanceSection() {
 
   return (
     <div className="space-y-6">
+      {loadFailed && (
+        <div className="space-y-3">
+          <SectionError text="The store status could not be loaded, so nothing can be saved here yet. Check your connection and load it again." />
+          <button type="button" onClick={() => load()}
+            className="min-h-11 px-5 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm rounded-xl transition-colors cursor-pointer">
+            Load again
+          </button>
+        </div>
+      )}
       {/* ── 1. Maintenance ─────────────────────────────────────────── */}
       <form onSubmit={saveMaintenance} className="space-y-6" aria-label="Maintenance">
         <InfoBanner icon={Wrench} color={pending === 'open' ? 'bg-green-50 border border-green-100 text-green-700' : 'bg-amber-50 border border-amber-200 text-amber-800'}>
@@ -2031,12 +2059,12 @@ function MaintenanceSection() {
 
         <SectionError text={errors.maintenance ?? null} />
         <div className="flex justify-end">
-          <SaveBtn section="maintenance" saving={saving} saved={saved} />
+          <SaveBtn section="maintenance" saving={saving} saved={saved} disabled={!loaded} />
         </div>
       </form>
 
       {/* ── 2. Holiday ─────────────────────────────────────────────── */}
-      <form onSubmit={saveHoliday} className="space-y-6" aria-label="Holiday">
+      <form onSubmit={saveHoliday} noValidate className="space-y-6" aria-label="Holiday">
         <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
           <SectionTitle>Holiday</SectionTitle>
           <p className={smallText + ' -mt-2'}>
@@ -2121,12 +2149,12 @@ function MaintenanceSection() {
         <SectionError text={errors.holiday ?? null} />
         <div className="flex flex-wrap justify-end gap-3">
           {stored.holiday && (
-            <button type="button" disabled={saving !== null} onClick={() => post('holiday', { ...stored, holiday: null })}
+            <button type="button" disabled={!loaded || saving !== null} onClick={() => post('holiday', { ...base, holiday: null })}
               className="flex items-center gap-2 min-h-11 px-5 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-bold text-sm rounded-xl transition-colors cursor-pointer">
               <Trash2 size={14} aria-hidden="true" /> Remove holiday
             </button>
           )}
-          <SaveBtn section="holiday" saving={saving} saved={saved} />
+          <SaveBtn section="holiday" saving={saving} saved={saved} disabled={!loaded} />
         </div>
       </form>
 
@@ -2145,7 +2173,7 @@ function MaintenanceSection() {
         {anythingSet && (
           <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <p className={smallText + ' max-w-md'}>Switch off opens the store now and removes the start and end time and the holiday, so nothing closes it again later. Your title and message are kept.</p>
-            <button type="button" disabled={saving !== null} onClick={() => post('off', clearMaintenance(stored))}
+            <button type="button" disabled={!loaded || saving !== null} onClick={() => post('off', clearMaintenance(stored))}
               className="flex items-center gap-2 min-h-11 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-sm rounded-xl transition-colors cursor-pointer">
               {saving === 'off' ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Switching off…</> : saved === 'off' ? <><CheckCircle2 size={14} aria-hidden="true" /> Switched off</> : 'Switch off'}
             </button>

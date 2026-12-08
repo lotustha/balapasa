@@ -140,3 +140,24 @@ test('ModeClock settles, then refreshes, and leaves the retries to retryAfter', 
   assert.doesNotMatch(clock, /setInterval|location\.reload/)
   assert.match(clock, /return null/)
 })
+
+// ── Fixes from review: the boundaries are read at most every 30 seconds ──────
+
+import { BOUNDARY_CACHE_MS, boundariesFresh } from './modes-clock.ts'
+
+test('the boundaries are read again only after 30 seconds, or when forgotten', () => {
+  assert.equal(BOUNDARY_CACHE_MS, 30_000)
+  assert.equal(boundariesFresh(null, 1_000_000), false)
+  assert.equal(boundariesFresh(1_000_000, 1_000_000), true)
+  assert.equal(boundariesFresh(1_000_000, 1_029_999), true)
+  assert.equal(boundariesFresh(1_000_000, 1_030_000), false)
+  // A clock that went backwards reads again.
+  assert.equal(boundariesFresh(1_000_000, 999_999), false)
+  const text = src('src/lib/modes-settle.ts')
+  // One database read in the file, behind the freshness check.
+  assert.equal(text.split('prisma.').length - 1, 1)
+  assert.match(text, /if \(cached && boundariesFresh\(cached\.at, now\.getTime\(\)\)\) return cached\.times\n\s*const row = await prisma\.appSetting\.findUnique/)
+  assert.match(text, /const times = await readBoundaries\(now\)/)
+  // Saving the store status forgets them at once.
+  assert.match(src('src/app/api/admin/settings/route.ts'), /if \(entries\.some\(\(\[k\]\) => k === MAINTENANCE_KEY\)\) forgetModeBoundaries\(\)/)
+})

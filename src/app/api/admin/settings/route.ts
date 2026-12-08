@@ -15,6 +15,7 @@ import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 import { themeKeysIn } from '@/lib/theme/active'
 import { parseMaintenance } from '@/lib/site-settings-shared'
 import { validateMaintenance } from '@/lib/site-mode'
+import { forgetModeBoundaries } from '@/lib/modes-settle'
 import { CONTROL_KEY, keepStoredMargin } from '../../../../../scripts/daraz/controls.mjs'
 
 const SECRET_KEYS = new Set([
@@ -168,6 +169,8 @@ export async function POST(req: NextRequest) {
     if (entries.some(([k]) => PUBLIC_SITE_KEYS.has(k))) {
       revalidatePath('/', 'layout')
     }
+    // New start and end times: the boundary check must not go on using the ones it read before.
+    if (entries.some(([k]) => k === MAINTENANCE_KEY)) forgetModeBoundaries()
     if (entries.some(([k]) => k.startsWith('RESEND_'))) {
       invalidateEmailConfigCache()
     }
