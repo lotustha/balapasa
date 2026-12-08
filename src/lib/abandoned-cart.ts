@@ -4,32 +4,42 @@ import { sendEmailLogged } from '@/lib/email'
 import { render as renderEmail } from '@/lib/emails/registry'
 import { getSiteSettings } from '@/lib/site-settings'
 import { getShopScope, visibleWhere } from '@/lib/catalog/scope'
-import { parseCartItems, remindableLines } from '@/lib/abandoned-cart-lines'
+import { parseCartItems, remindableLines, orderableIds } from '@/lib/abandoned-cart-lines'
+import { blockFor } from '@/lib/catalog/shop-state'
+import { effectiveSiteMode } from '@/lib/site-mode'
 
-interface RecoveryResult { total: number; whatsapp: number; email: number }
+interface RecoveryResult { total: number; whatsapp: number; email: number; skipped?: 'orders-blocked' }
 
 // Send recovery reminders for every cart left unpaid past its reminder window.
 // WhatsApp goes to the captured phone; the email channel is best-effort — it
 // only fires when the phone maps to a registered Profile with an email. Each
 // cart is marked `reminded` exactly once so reminders never repeat. Idempotent
 // and safe to re-run (the `reminded:false` filter drops already-nudged carts).
+//
+// While the store takes no orders (closed, ordering paused, or a holiday that pauses orders) it
+// sends nothing and marks nothing: the carts are reminded on the first run after ordering reopens.
 export async function runAbandonedCartRecovery(): Promise<RecoveryResult> {
+  const settings = await getSiteSettings()
+  if (effectiveSiteMode(settings.maintenance, new Date()).ordersBlocked) {
+    return { total: 0, whatsapp: 0, email: 0, skipped: 'orders-blocked' }
+  }
+
   const eligible = await prisma.cartAbandonment.findMany({
     where: { reminded: false, expiresAt: { lt: new Date() } },
   })
   if (eligible.length === 0) return { total: 0, whatsapp: 0, email: 0 }
 
-  const settings = await getSiteSettings()
   const cartUrl  = settings.storeUrl + '/cart'
 
-  // A reminder names only products a shopper can still see: a product the admin has blocked,
-  // or one of a banned or hidden shop, is left out. One read for every cart.
+  // A reminder names only products a shopper can still see and order: a product the admin has
+  // blocked, or one of a banned or hidden shop, is left out, and so is one whose shop takes no
+  // orders now (blockFor). One read for every cart.
   const lines = new Map(eligible.map(cart => [cart.id, parseCartItems(cart.cartJson)]))
   const ids = [...new Set([...lines.values()].flat().map(l => l.id).filter((id): id is string => id !== null))]
   const scope = await getShopScope()
-  const visible = new Set(ids.length
-    ? (await prisma.product.findMany({ where: { id: { in: ids }, AND: visibleWhere(scope) }, select: { id: true } })).map(p => p.id)
-    : [])
+  const visible = orderableIds(ids.length
+    ? await prisma.product.findMany({ where: { id: { in: ids }, AND: visibleWhere(scope) }, select: { id: true, shopId: true } })
+    : [], shopId => blockFor(scope, shopId))
 
   let whatsapp = 0
   let email = 0

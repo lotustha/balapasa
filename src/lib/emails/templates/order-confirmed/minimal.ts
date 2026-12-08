@@ -2,6 +2,7 @@ import 'server-only'
 import type { EmailVariant } from '../../registry'
 import { emailLayout, escapeHtml, escapeAttr, formatNpr } from '../../layout'
 import type { OrderConfirmationData } from '../../order-confirmation'
+import { dispatchParagraph } from '../../dispatch-note'
 
 function render(data: OrderConfirmationData): { subject: string; html: string } {
   const short    = data.orderId.slice(0, 8).toUpperCase()
@@ -56,7 +57,7 @@ function render(data: OrderConfirmationData): { subject: string; html: string } 
       <tr><td colspan="2" style="border-top:1px solid #E5E7EB;padding-top:8px;"></td></tr>
       <tr><td style="padding:4px 0;font-size:15px;color:#111827;font-weight:700;">Total</td>
           <td align="right" style="padding:4px 0;font-size:15px;color:#111827;font-weight:700;">${formatNpr(data.total)}</td></tr>
-    </table>
+    </table>${dispatchParagraph(data.dispatchNote, escapeHtml)}
 
     <p style="margin:24px 0 4px;font-size:12px;color:#6B7280;letter-spacing:0.05em;text-transform:uppercase;font-weight:600;">Deliver to</p>
     <p style="margin:0;font-size:13px;color:#374151;line-height:1.55;">

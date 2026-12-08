@@ -2,6 +2,7 @@ import 'server-only'
 import type { EmailVariant } from '../../registry'
 import { emailLayout, escapeHtml, escapeAttr, formatNpr } from '../../layout'
 import type { OrderConfirmationData } from '../../order-confirmation'
+import { dispatchParagraph } from '../../dispatch-note'
 
 function render(data: OrderConfirmationData): { subject: string; html: string } {
   const short    = data.orderId.slice(0, 8).toUpperCase()
@@ -56,7 +57,7 @@ function render(data: OrderConfirmationData): { subject: string; html: string } 
 
     <p style="margin:8px 0 0;font-size:11px;color:#94A3B8;line-height:1.45;">
       ${formatNpr(data.subtotal)} subtotal · ${couponLine}${autoLine}${data.deliveryCharge === 0 ? 'FREE' : formatNpr(data.deliveryCharge)} delivery
-    </p>
+    </p>${dispatchParagraph(data.dispatchNote, escapeHtml)}
 
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:14px;background:#F1F5F9;border-radius:10px;">
       <tr><td style="padding:10px 12px;font-size:12px;color:#475569;line-height:1.5;">

@@ -1,5 +1,6 @@
 import 'server-only'
 import { emailLayout, escapeHtml, escapeAttr, formatNpr } from './layout'
+import { dispatchParagraph } from './dispatch-note'
 
 export interface OrderEmailItem {
   name:     string
@@ -23,6 +24,9 @@ export interface OrderConfirmationData {
   paymentMethod:  string
   items:          OrderEmailItem[]
   magicLinkUrl?:  string | null
+  // "<holiday>: orders placed now are sent from <day>." when the order was placed during a holiday
+  // that still takes orders; absent otherwise, and the mail is then unchanged.
+  dispatchNote?:  string | null
   // Brand identity — drives header, footer, subject line. Required so this
   // template stays portable across SaaS-resold instances of the storefront.
   siteUrl:        string
@@ -118,7 +122,7 @@ export function renderOrderConfirmation(data: OrderConfirmationData): { subject:
         <td style="padding:6px 0;font-size:16px;color:#0F172A;font-weight:800;">Total</td>
         <td align="right" style="padding:6px 0;font-size:20px;color:#16A34A;font-weight:800;">${formatNpr(data.total)}</td>
       </tr>
-    </table>
+    </table>${dispatchParagraph(data.dispatchNote, escapeHtml)}
 
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:24px;background:#FAFBFF;border-radius:16px;border:1px solid #E2E8F0;">
       <tr><td style="padding:18px 20px;">

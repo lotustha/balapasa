@@ -594,7 +594,7 @@ test('the till and add-item refuse a blocked product with a product check, not a
 test('the abandoned-cart reminder keeps only visible products', () => {
   const text = src('src/lib/abandoned-cart.ts')
   assert.match(text, /visibleWhere\(scope\)/)
-  assert.match(text, /where: \{ id: \{ in: ids \}, AND: visibleWhere\(scope\) \}, select: \{ id: true \}/)
+  assert.match(text, /where: \{ id: \{ in: ids \}, AND: visibleWhere\(scope\) \}, select: \{ id: true, shopId: true \}/)
   // Which lines survive is behaviour, tested on the checkout's real JSON in abandoned-cart.test.mjs.
   assert.match(text, /remindableLines\(/)
 })

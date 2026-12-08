@@ -19,8 +19,9 @@ export async function POST() {
   const auth = await requireRole('STAFF')
   if ('error' in auth) return auth.error
   try {
-    const { total, whatsapp, email } = await runAbandonedCartRecovery()
-    return Response.json({ sent: whatsapp, email, total })
+    const { total, whatsapp, email, skipped } = await runAbandonedCartRecovery()
+    // `skipped` is added only while the store takes no orders: nothing was sent or marked.
+    return Response.json({ sent: whatsapp, email, total, ...(skipped ? { skipped } : {}) })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
   }

@@ -26,6 +26,18 @@ export function parseCartItems(json: string): CartLine[] {
 }
 
 /**
+ * The products a reminder may name: of the visible ones, those whose shop can be ordered from now.
+ * `blockOf` is the scope's answer for a shop (null = it can be ordered from); a shop that is
+ * closed or not selling gives a reason, and its products are left out like hidden ones.
+ */
+export function orderableIds(
+  products: ReadonlyArray<{ id: string; shopId: string | null }>,
+  blockOf: (shopId: string | null) => unknown,
+): Set<string> {
+  return new Set(products.filter(p => blockOf(p.shopId) === null).map(p => p.id))
+}
+
+/**
  * The lines a reminder names: a line whose product is known and no longer visible (blocked, or of a
  * banned or hidden shop) is left out. A line with no id is unknown, not hidden, and is kept, so a
  * cart stored without ids is reminded exactly as before.

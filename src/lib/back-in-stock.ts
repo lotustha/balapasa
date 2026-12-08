@@ -5,6 +5,7 @@ import { render } from '@/lib/emails/registry'
 import { sendEmailLogged } from '@/lib/email'
 import { getSiteSettings } from '@/lib/site-settings'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { effectiveSiteMode } from '@/lib/site-mode'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -30,7 +31,16 @@ export async function subscribeBackInStock(
 // stamps `notifiedAt` so they are never double-notified. Idempotent and safe to
 // re-run. A cron — not a per-write hook — so it covers EVERY restock path
 // (admin adjust, product edit, POS, import, cancel/return restock) uniformly.
-export async function runBackInStockNotifications(): Promise<{ notified: number; productsInStock: number }> {
+//
+// While the store takes no orders (closed, ordering paused, or a holiday that pauses orders) it
+// does nothing and stamps nothing: subscribers are told when ordering reopens, not invited to buy
+// what they cannot order.
+export async function runBackInStockNotifications(): Promise<{ notified: number; productsInStock: number; skipped?: 'orders-blocked' }> {
+  const settings = await getSiteSettings()
+  if (effectiveSiteMode(settings.maintenance, new Date()).ordersBlocked) {
+    return { notified: 0, productsInStock: 0, skipped: 'orders-blocked' }
+  }
+
   const pending = await prisma.backInStockSubscription.findMany({
     where:  { notifiedAt: null },
     select: { id: true, productId: true, email: true },
@@ -57,7 +67,6 @@ export async function runBackInStockNotifications(): Promise<{ notified: number;
   }
   if (inStock.size === 0) return { notified: 0, productsInStock: 0 }
 
-  const settings = await getSiteSettings()
   const notifiedIds: string[] = []
 
   for (const sub of pending) {

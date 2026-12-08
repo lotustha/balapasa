@@ -10,6 +10,9 @@ import { getCurrentUser } from '@/lib/auth'
 import { getActiveTheme } from '@/lib/theme/server'
 import { Btn, Notice, OutcomeCard } from '@/components/market/ui'
 import SummaryCard, { type SummaryRow } from '@/components/market/SummaryCard'
+import { getSiteSettings } from '@/lib/site-settings'
+import { effectiveSiteMode, nepalDayOf } from '@/lib/site-mode'
+import { dispatchLineFor } from '@/lib/emails/dispatch-note'
 
 // noindex is inherited from /checkout/layout.tsx; restated here so the
 // behaviour is grep-able and a refactor of the layout can't silently expose
@@ -68,6 +71,13 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
     }
   }
 
+  // The "sent from" line of a holiday that still takes orders, decided from the order's own time:
+  // an order placed before the holiday never shows it, and one placed during it keeps it until its
+  // dispatch day, also after the holiday has ended.
+  const settings = await getSiteSettings()
+  const placedMode = effectiveSiteMode(settings.maintenance, order.createdAt)
+  const dispatchLine = dispatchLineFor(placedMode.dispatchFrom, nepalDayOf(new Date())) ? placedMode.strip : null
+
   const orderShort = order.orderCode ?? order.id.slice(0, 8).toUpperCase()
   const itemCount  = order.items.reduce((s, i) => s + i.quantity, 0)
 
@@ -89,6 +99,7 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
           )}>
           <p>Thank you, {order.buyerName || order.name}. We will confirm your order shortly.</p>
           {packageLine && <p>{packageLine}</p>}
+          {dispatchLine && <p role="status" data-site-mode="holiday">{dispatchLine}</p>}
           {order.email && <p>The confirmation and receipt go to {order.email}.</p>}
         </OutcomeCard>
 
@@ -161,6 +172,7 @@ export default async function CheckoutSuccessPage({ params, searchParams }: Page
             <span className="text-xs font-bold text-slate-700">Order #{orderShort}</span>
           </div>
           {packageLine && <p className="mt-3 text-sm font-semibold text-slate-700">{packageLine}</p>}
+          {dispatchLine && <p role="status" data-site-mode="holiday" className="mt-3 text-sm font-semibold text-amber-900">{dispatchLine}</p>}
         </div>
 
         {/* Guest signup card (claim + 10% off) */}

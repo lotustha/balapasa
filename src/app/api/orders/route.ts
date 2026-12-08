@@ -690,6 +690,8 @@ export async function POST(req: NextRequest) {
               image:    it.image,
             })),
             magicLinkUrl: claimUrl,
+            // Placed during a holiday that still takes orders: the mail says when it is sent.
+            dispatchNote: siteMode.dispatchFrom ? siteMode.strip : null,
             siteUrl:      settings.storeUrl,
             siteName:     settings.siteName,
             tagline:      settings.seo.description,
