@@ -6,6 +6,7 @@ import { useRegisterProduct, useProductContext } from '@/context/ProductContext'
 import { discountPercent } from '@/lib/utils'
 import { estimateDelivery, estimateDeliveryByCoords, isInValleyCoords, type DeliveryEstimate as Estimate } from '@/lib/delivery-zone'
 import { notTakingReason, type ShopLive } from '@/lib/catalog/shop-face'
+import { holidayEstimate } from '@/lib/site-mode'
 import type { FollowState } from '@/components/shop/FollowButton'
 import type { ClientProduct, ClientSlimProduct, ProductOrdering } from '@/app/(shop)/products/[slug]/types'
 
@@ -355,7 +356,17 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     requestLocation()
   }, [mounted, requestLocation])
 
-  const effectiveEstimate = geoEstimate ?? deliveryEstimate
+  // During a site holiday that takes orders nothing is sent before the day the strip under the
+  // header carries, so the estimate says that day instead of "today". Read in the browser: the
+  // cached page is the same for everyone.
+  const dispatchFrom = useMemo(
+    () => (mounted ? document.querySelector('[data-dispatch-from]')?.getAttribute('data-dispatch-from') ?? null : null),
+    [mounted],
+  )
+  const effectiveEstimate = useMemo(
+    () => holidayEstimate(geoEstimate ?? deliveryEstimate, dispatchFrom, new Date()),
+    [geoEstimate, deliveryEstimate, dispatchFrom],
+  )
 
   // Hydrate wishlist state on mount so the heart shows the right colour
   // immediately when the user revisits a product they already saved.

@@ -442,3 +442,23 @@ export function holidayNext(current: Maintenance, want: 'off'): Maintenance {
 export function statusText(m: Maintenance, now: Date): string {
   return siteModeSummary(m, now).join('\n')
 }
+
+/**
+ * The product page's delivery estimate during a site holiday that still takes orders: nothing
+ * is sent before `dispatchFrom` (the strip under the header carries that day), so "As fast as
+ * today" would be wrong. Any other time, and a day that is not later than today, leaves the
+ * estimate as it is.
+ */
+export function holidayEstimate<T extends { sameDay: boolean; primary: string; short: string; note: string }>(
+  estimate: T | null, dispatchFrom: string | null | undefined, now: Date,
+): T | null {
+  if (!estimate || typeof dispatchFrom !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dispatchFrom)) return estimate
+  if (dispatchFrom <= nepalDayOf(now)) return estimate
+  const day = formatNepalDay(dispatchFrom, now)
+  return {
+    ...estimate, sameDay: false,
+    primary: `Sent from ${day}`,
+    short: 'After the holiday',
+    note: 'We are on holiday. Orders placed now are sent from that day, and delivery times count from then.',
+  }
+}

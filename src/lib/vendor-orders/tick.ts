@@ -8,6 +8,7 @@ import { applyDueChanges, ownerEmails } from './admin'
 import { getSellingSettings } from './settings'
 import { warnDecision, reconcileDue, tickFresh, TICK_KEY, TICK_FRESH_MINUTES, RECONCILE_KEY } from './tick-rules'
 import { reconcileAll as reconcileAllJs } from '../../../scripts/vendor/credit-sql.mjs'
+import { settleModeBoundaries } from '@/lib/modes-settle'
 
 // The tick (POST /api/cron/vendor-selling, every few minutes from the server's cron). It applies
 // every deadline through applyDue (each change through actOnVendorOrder with actor 'system', so
@@ -168,6 +169,9 @@ export async function runTick(now: Date = new Date()): Promise<TickResult> {
   await writeSetting(TICK_KEY, now.toISOString())
   // Pages cached while checkout was not live have no buy buttons.
   if (!tickFresh(previous, now, TICK_FRESH_MINUTES)) rebuild()
+  // A boundary that has passed (a shop's holiday, its order cutoff, the end of a maintenance, the
+  // site's own): the storefront is rebuilt, so no visitor has to be the one who settles it. Never throws.
+  await settleModeBoundaries(now)
   console.log(`[vendor-tick] ${JSON.stringify(out)}`)
   return out
 }
