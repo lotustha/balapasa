@@ -101,6 +101,8 @@ export async function middleware(request: NextRequest) {
 
 // /api/admin/upload is left out on purpose: a request that passes through here is buffered and cut
 // off at 10 MB, which would break video uploads (up to 200 MB). That route checks the role itself.
+// /api/vendor/product-video/ (a seller's product video) is left out for the same reason: its route
+// starts every method with requireVendor.
 export const config = {
-  matcher: ['/admin/:path*', '/account/:path*', '/api/admin/((?!upload).*)', '/vendor/:path*', '/api/vendor/:path*', '/preview/:path*'],
+  matcher: ['/admin/:path*', '/account/:path*', '/api/admin/((?!upload).*)', '/vendor/:path*', '/api/vendor/((?!product-video/).*)', '/preview/:path*'],
 }

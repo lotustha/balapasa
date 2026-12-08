@@ -20,6 +20,7 @@ import { BLOCK_MATCH_SQL, IDENTITY_REFUSAL_ACCOUNT, SHOP_BANNED_VENDOR, identiti
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
+import { videoSummary } from '@/lib/video/rules.mjs'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
 import {
   DONE_WORDS, ageText, copyLine, markColumn, pageWithin, printKind, printState, sayStale, unprintedWhere,
@@ -544,6 +545,8 @@ export interface VendorProduct {
   variants: number; updatedAt: Date; shopId: string
   /** "Sold out on the website": the seller's own switch (setSoldOutHere). */
   soldOutHereAt: Date | null
+  /** The product's video as the seller is told about it (src/lib/video). */
+  video: { state: 'none' | 'processing' | 'failed' | 'ready'; url: string | null; poster: string | null }
   /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
   blocked: VendorProductBlock | null
 }
@@ -557,6 +560,7 @@ export interface ProductFilters { shopId?: string | null; q?: string | null; sta
 const vendorProductSelect = {
   id: true, name: true, slug: true, images: true, sku: true, price: true, salePrice: true, stock: true,
   trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, soldOutHereAt: true, _count: { select: { variants: true } },
+  videoUrl: true, videoPending: true, videoPoster: true, videoStatus: true,
 } satisfies Prisma.ProductSelect
 
 /**
@@ -605,8 +609,9 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
     blockedIds,
   ) : []
   const blockOf = new Map(blocks.map(({ productId, ...b }) => [productId, b]))
-  const products = rows.map(({ images, _count, shopId, blockedAt, ...p }) => ({
+  const products = rows.map(({ images, _count, shopId, blockedAt, videoUrl, videoPending, videoPoster, videoStatus, ...p }) => ({
     ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',
+    video: videoSummary({ videoUrl, videoPending, videoPoster, videoStatus }) as VendorProduct['video'],
     blocked: blockedAt ? blockOf.get(p.id) ?? null : null,
   }))
   return { products, total, page, totalPages }
