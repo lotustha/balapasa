@@ -142,11 +142,13 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
     setBooking(false)
   }
 
-  const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => setDraft(d => ({ ...d, [k]: e.target.value }))
+  // Any change to the draft makes the "Save as" places of a refused correction stale: they go.
+  const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement>) => { setConflict([]); setDraft(d => ({ ...d, [k]: e.target.value })) }
   // The stored pin says where the OLD address is: once the text changes it would outvote the
   // correction, so it leaves the fields with the first changed character (staff may type a new one).
   const setAddressText = (e: React.ChangeEvent<HTMLInputElement>) => {
     const address = e.target.value
+    setConflict([])
     setDraft(d => ({ ...d, address, ...pinFieldsAfterAddressEdit({ lat: d.lat, lng: d.lng }, order, address) }))
   }
   const pinDropped = order.lat !== null && order.lng !== null && draft.lat === '' && draft.lng === ''

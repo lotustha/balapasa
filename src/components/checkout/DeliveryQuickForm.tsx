@@ -38,7 +38,7 @@ import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import {
   canQuote, choiceAfterQuote, quoteKey, savedAddressText, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
-  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, pinAfterAddressEdit, pinAfterCityPick, MIN_CITY_CHARS, PIN_OUTSIDE_NEPAL, type PinPlace,
+  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, pinAfterAddressEdit, pinAfterCityPick, pinToHandUp, MIN_CITY_CHARS, PIN_OUTSIDE_NEPAL, type PinPlace,
 } from '@/lib/delivery/quick-form'
 import type { QuotedOption } from '@/lib/delivery/quote'
 import type { Candidate, ResolvedCity } from '@/lib/delivery/resolve-address'
@@ -103,12 +103,12 @@ interface QuoteAnswer {
 }
 
 /** What is known about where an address text is: from a quote or from /api/shipping/city. */
-interface Place { addr: string; city: ResolvedCity | null; candidates: Candidate[]; district?: string; municipality?: string; pinIgnored: boolean }
+interface Place { addr: string; city: ResolvedCity | null; candidates: Candidate[]; district?: string; municipality?: string }
 
-function placeOf(addr: string, a: { resolved?: Destination; city?: ResolvedCity | null; needsArea?: Candidate[]; pinIgnored?: boolean }): Place {
+function placeOf(addr: string, a: { resolved?: Destination; city?: ResolvedCity | null; needsArea?: Candidate[] }): Place {
   return {
     addr: addr.trim(), city: a.city ?? null, candidates: Array.isArray(a.needsArea) ? a.needsArea : [],
-    district: a.resolved?.district, municipality: a.resolved?.municipality, pinIgnored: a.pinIgnored === true,
+    district: a.resolved?.district, municipality: a.resolved?.municipality,
   }
 }
 
@@ -358,6 +358,9 @@ export default function DeliveryQuickForm({
   // Where the address is, and the city key it was answered for (see the city section below).
   const [place, setPlace] = useState<Place | null>(null)
   const [placeKey, setPlaceKey] = useState('')
+  // The pin a route answered `pinIgnored` for (outside Nepal): shown with a note, never handed up.
+  const [ignoredPin, setIgnoredPin] = useState<{ lat: number; lng: number } | null>(null)
+  const pinUp = pinToHandUp(pin, ignoredPin)
   const cKey = cityKey({ address, lat: pin?.lat, lng: pin?.lng, pick: pick ?? undefined })
   const [answer, setAnswer] = useState<QuoteAnswer | null>(null)
   const [answeredKey, setAnsweredKey] = useState('')
@@ -417,6 +420,7 @@ export default function DeliveryQuickForm({
         const a = data as QuoteAnswer
         setAnswer(a); setAnsweredKey(sentKey)
         setPlace(placeOf(address, a)); setPlaceKey(sentCityKey)
+        setIgnoredPin(a.pinIgnored === true ? pin : null)
         setChosenId(choiceAfterQuote(a.options, chosenRef.current, forced, a.unresolved === true))
       } catch (e) {
         if (e instanceof Error && e.name === 'AbortError') return
@@ -469,6 +473,7 @@ export default function DeliveryQuickForm({
         if (ctrl.signal.aborted) return
         if (!res.ok || !data) { setCityFailedKey(cKey); return }
         setPlace(placeOf(address, data)); setPlaceKey(cKey)
+        setIgnoredPin(data.pinIgnored === true ? pin : null)
       } catch {
         // Aborted: a newer lookup is on its way. Offline or a broken answer: no city line.
         if (!ctrl.signal.aborted) setCityFailedKey(cKey)
@@ -523,7 +528,7 @@ export default function DeliveryQuickForm({
   }, [mapSeen])
   const areaCentre = useMemo(() => knownCentre(placeNow?.district, placeNow?.municipality), [placeNow?.district, placeNow?.municipality])
   const pinNote = !pin ? null
-    : placeNow?.pinIgnored ? PIN_OUTSIDE_NEPAL
+    : !pinUp ? PIN_OUTSIDE_NEPAL
     : pinFound && pinFound.lat === pin.lat && pinFound.lng === pin.lng ? `Pinned near ${pinFound.text}`
     : city?.source === 'pin' ? `Pinned in ${city.label}`
     : 'Pinned on the map'
@@ -554,7 +559,8 @@ export default function DeliveryQuickForm({
   const signedIn = !!account
   const value: QuickFormValue = useMemo(() => ({
     deliverTo, phone, name, address,
-    ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
+    // Not a pin the server ignored (outside Nepal): the order and a saved address get no coordinates then.
+    ...(pinUp ? { lat: pinUp.lat, lng: pinUp.lng } : {}),
     district: chosenDistrict || undefined,
     resolved, option, quoteToken: option?.token ?? null,
     email, newsOptIn: newsOptIn && !!email.trim(),
@@ -563,7 +569,7 @@ export default function DeliveryQuickForm({
     structured, savedAddressId: savedId,
     saveAddress: signedIn && !savedId && saveAddress, saveLabel,
     problem, quoting: loading,
-  }), [deliverTo, phone, name, address, pin, chosenDistrict, resolved, option, email, newsOptIn, buyerName, buyerPhone,
+  }), [deliverTo, phone, name, address, pinUp, chosenDistrict, resolved, option, email, newsOptIn, buyerName, buyerPhone,
     structured, savedId, signedIn, saveAddress, saveLabel, problem, loading])
 
   const onChangeRef = useRef(onChange)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   canQuote, quoteItems, quoteKey, selectorAddressText, savedAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
   cityKey, pinAddressText, pinFoundText, addressAfterPin, cityChoices, MIN_CITY_CHARS,
-  pinAfterAddressEdit, pinAfterCityPick, pinInNepal, shippingLookupBucket, usablePin,
+  pinAfterAddressEdit, pinAfterCityPick, pinInNepal, shippingLookupBucket, usablePin, pinToHandUp,
 } from './quick-form.ts'
 import { NEPAL_DISTRICT_NAMES } from '../../data/nepal-districts.ts'
 import { normaliseNepalMobile } from './phone.ts'
@@ -218,4 +218,14 @@ test('usablePin: a pin outside Nepal is ignored and flagged, never refused', () 
   assert.deepEqual(usablePin(undefined, undefined), { pinIgnored: false })
   assert.deepEqual(usablePin(27.7, undefined), { pinIgnored: false })
   assert.deepEqual(usablePin('27.7', '85.3'), { pinIgnored: false })
+})
+
+test('pinToHandUp: a pin the server ignored is not handed up; any other pin is', () => {
+  const bad = { lat: 0, lng: 0 }
+  const good = { lat: 27.7172, lng: 85.324 }
+  assert.equal(pinToHandUp(bad, { lat: 0, lng: 0 }), null)
+  assert.equal(pinToHandUp(good, null), good)
+  assert.equal(pinToHandUp(good, bad), good) // the customer moved the pin since: the new one counts
+  assert.equal(pinToHandUp(null, bad), null)
+  assert.equal(pinToHandUp(null, null), null)
 })

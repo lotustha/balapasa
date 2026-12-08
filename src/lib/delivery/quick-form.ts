@@ -68,6 +68,16 @@ export function usablePin(lat: unknown, lng: unknown): { pin?: Coords; pinIgnore
 }
 
 /**
+ * The pin the form hands up (to the order, a seller's package, "save this address"): none when it
+ * is the pin a route answered `pinIgnored` for. The pin stays in the form, with its note under
+ * the map, until the customer moves or removes it.
+ */
+export function pinToHandUp(pin: Coords | null, ignored: Coords | null): Coords | null {
+  if (!pin) return null
+  return ignored && ignored.lat === pin.lat && ignored.lng === pin.lng ? null : pin
+}
+
+/**
  * The map pin after the address text changed. A pin says where the address is, so it stays
  * while the text still names that place:
  *   typed       the customer wrote in the field. `pinText` is the text the pin goes with (what
