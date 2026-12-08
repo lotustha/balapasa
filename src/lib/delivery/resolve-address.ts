@@ -47,13 +47,16 @@ export interface ResolveHint {
   /** A candidate id from an earlier answer ("hsn:<id>"), or "place:<district>" for any real district. */
   pick?: string
   /**
-   * The district a pin was reverse-geocoded to. When it is a known district it decides: the
-   * destination is in it, cities outside it are dropped and the answer is confident.
+   * The district a pin was reverse-geocoded to. When it is a known district it decides (the
+   * destination is in it, cities outside it are dropped, the answer is confident), unless the
+   * text alone confidently names another district: then both are offered and nothing is decided.
    */
   pinDistrict?: string
 }
 
 export interface ResolveDeps {
+  /** canonicalDistrict of src/data/nepal-districts.ts: one name per district, whatever the spelling. */
+  canonicalDistrict?: (name: string) => string | undefined
   normPnd: (s: string) => string
   matchBranchForAddress: <T extends PndBranchLite>(branches: T[], atoms: string[]) => { branch: T; score: number } | null
 }
@@ -67,6 +70,8 @@ export interface Resolved {
   candidates: Candidate[]
   /** Null while nothing is decided (not confident). */
   city: ResolvedCity | null
+  /** The pin's district, when the hint named a known one: a destination elsewhere is not at the pin. */
+  pinDistrict?: string
 }
 
 const NAME_PER_WORD = 100
@@ -78,8 +83,6 @@ const PLACE_MUNI_PER_WORD = 20
 const PLACE_DISTRICT_PER_WORD = 10
 const PLACE_MARGIN = 10
 const MAX_CANDIDATES = 5
-/** How far down the ranking candidates are looked for: several zones often share one label. */
-const MAX_CANDIDATE_SCAN = 40
 const MAX_GRAM = 3
 /** Same floor as resolveBranchForAddress in pickndrop.ts: rejects single weak substring hits. */
 const PND_MIN_SCORE = 3
@@ -95,6 +98,15 @@ const flat = (s: string) => s.toLowerCase().replace(NON_WORD, '')
 /** Kathmandu, Lalitpur or Bhaktapur. */
 export function isValleyDistrict(district: string | null | undefined): boolean {
   return !!district && VALLEY_DISTRICTS.has(flat(district))
+}
+
+/**
+ * Whether a pin's coordinates belong on a destination: not when the pin is in a known district
+ * and the destination is in another one or in none yet (the customer chose the place they typed,
+ * or has still to choose). The caller's `pinDistrict` is Resolved.pinDistrict.
+ */
+export function pinIsAt(dest: { district?: string }, pinDistrict: string | undefined): boolean {
+  return !pinDistrict || dest.district === pinDistrict
 }
 
 /**
@@ -206,9 +218,31 @@ export function resolveAddressWith(
   const segments = [...pieces, ...extra]
   const tokens = tokensOf(segments, key)
 
+  // District names arrive in several spellings (the courier list, the geocoder, the address
+  // data): they are compared by their canonical name, and shown as it.
+  const canonCache = new Map<string, string | undefined>()
+  /** A district as nepal-districts spells it ("Kathmandu District", "KAVREPALANCHOK" too), or undefined. */
+  const knownDistrict = (name: string): string | undefined => {
+    if (canonCache.has(name)) return canonCache.get(name)
+    let out = deps.canonicalDistrict?.(name)
+    if (!out) {
+      const k = key(name.replace(/\bdistrict\b/i, ' '))
+      if (k) {
+        for (const p of lists.provinces) for (const x of p.districts) if (!out && key(x.name) === k) out = x.name
+        // Without the full list: the courier cities name the districts nepal-addresses lacks.
+        if (!out) { const c = lists.hsnCities.find(x => x.district && key(x.district) === k); if (c?.district) out = titleCase(c.district) }
+      }
+    }
+    canonCache.set(name, out)
+    return out
+  }
+  const districtName = (d: string): string => knownDistrict(d) ?? titleCase(d)
+  const dk = (d: string): string => key(knownDistrict(d) ?? d)
+  const inDistrict = (c: HsnCityLite, district: string) => !!c.district && dk(c.district) === dk(district)
+
   // Places (district / municipality) named in the text.
   const places = matchPlaces(lists.provinces, tokens, key)
-  const placeDistricts = new Set(places.map(h => key(h.district)))
+  const placeDistricts = new Set(places.map(h => dk(h.district)))
   const bestPlace = isConfident(places.map(placeScore), 1) ? places[0] : undefined
 
   // Hello Service cities.
@@ -220,7 +254,7 @@ export function resolveAddressWith(
     for (const e of idx.nearby.get(t) ?? []) add(e.item, NEARBY + NEARBY_EXTRA_WORD * (e.words - 1))
   }
   for (const [c, s] of scored) {
-    if (c.district && placeDistricts.has(key(c.district))) scored.set(c, s + DISTRICT_BOOST)
+    if (c.district && placeDistricts.has(dk(c.district))) scored.set(c, s + DISTRICT_BOOST)
   }
   const ranked = [...scored].sort((a, b) => b[1] - a[1] || a[0].id - b[0].id)
 
@@ -236,22 +270,7 @@ export function resolveAddressWith(
     return { branch: m.branch.branch_name }
   }
 
-  const provinceDistrictName = (d: string): string => {
-    const k = key(d)
-    for (const p of lists.provinces) for (const x of p.districts) if (key(x.name) === k) return x.name
-    return titleCase(d)
-  }
   const valley = (district: string | undefined) => isValleyDistrict(district)
-  /** A district name as nepal-addresses spells it ("Kathmandu District" too), or undefined. */
-  const knownDistrict = (name: string): string | undefined => {
-    const k = key(name.replace(/\bdistrict\b/i, ' '))
-    if (!k) return undefined
-    for (const p of lists.provinces) for (const x of p.districts) if (key(x.name) === k) return x.name
-    // nepal-addresses does not list every district; the courier's cities name the rest.
-    for (const c of lists.hsnCities) if (c.district && key(c.district) === k) return titleCase(c.district)
-    return undefined
-  }
-  const inDistrict = (c: HsnCityLite, district: string) => !!c.district && key(c.district) === key(district)
 
   const build = (o: { district?: string; municipality?: string; inValley: boolean; hsn?: Destination['hsn']; pndNames: (string | undefined)[] }): Destination => {
     const dest: Destination = { text: raw, inValley: hint?.inValley ?? o.inValley }
@@ -263,57 +282,94 @@ export function resolveAddressWith(
     return dest
   }
 
-  const hsnCandidate = (c: HsnCityLite, place: PlaceHit | undefined = bestPlace): Candidate => {
-    const samePlace = place && (!c.district || key(c.district) === key(place.district))
-    const district = samePlace ? place.district : c.district ? provinceDistrictName(c.district) : undefined
+  /** Where a courier city is, and how the customer reads it. Cheap: no branch is matched. */
+  const hsnPlace = (c: HsnCityLite, place: PlaceHit | undefined = bestPlace) => {
+    const samePlace = place && (!c.district || dk(c.district) === dk(place.district))
+    const district = samePlace ? place.district : c.district ? districtName(c.district) : undefined
     const municipality = samePlace ? place.muni : undefined
+    const town = titleCase(c.name)
+    return { district, municipality, label: cityLabel({ town, district, inValley: c.inValley }) ?? town }
+  }
+  const hsnCandidate = (c: HsnCityLite, place: PlaceHit | undefined = bestPlace): Candidate => {
+    const { district, municipality, label } = hsnPlace(c, place)
     return {
       id: `hsn:${c.id}`,
-      label: cityLabel({ town: titleCase(c.name), district, inValley: c.inValley }) ?? titleCase(c.name),
+      label,
       dest: build({ district, municipality, inValley: c.inValley, hsn: { cityId: c.id, cityName: c.name }, pndNames: [c.name, municipality, district] }),
     }
   }
+  const placeLabel = (h: PlaceHit) => cityLabel({ town: h.muni, district: h.district }) ?? h.district
   const placeCandidate = (h: PlaceHit): Candidate => ({
     id: `place:${h.district}`,
-    label: cityLabel({ town: h.muni, district: h.district }) ?? h.district,
+    label: placeLabel(h),
     dest: build({ district: h.district, municipality: h.muni, inValley: valley(h.district), pndNames: [h.muni, h.district] }),
   })
   /** The destination inside one district: its best-ranked city when the text matched one, else the place. */
   const inDistrictCandidate = (district: string): Candidate => {
-    const place = places.find(p => key(p.district) === key(district)) ?? { district, districtScore: 0, muniScore: 0 }
+    const place = places.find(p => dk(p.district) === dk(district)) ?? { district, districtScore: 0, muniScore: 0 }
     const city = ranked.find(r => inDistrict(r[0], district))
     return city ? hsnCandidate(city[0], place) : placeCandidate(place)
   }
   const done = (c: Candidate, source: ResolvedCity['source'], offered: Candidate[]): Resolved => ({
     dest: c.dest, confident: true, candidates: offered,
     city: { label: c.label, ...(c.dest.district ? { district: c.dest.district } : {}), source },
+    ...(pinDistrict ? { pinDistrict } : {}),
   })
+  const sameDistrict = (a: string | undefined, b: string | undefined) => !!a && !!b && dk(a) === dk(b)
 
-  // A pin in a known district decides: nothing is asked, whatever the text matched elsewhere.
+  // A pin in a known district decides, unless the text on its own confidently says another
+  // district: then neither wins silently, and the customer is shown both (the text's place first).
   const pinDistrict = hint?.pinDistrict ? knownDistrict(hint.pinDistrict) : undefined
-  if (pinDistrict) return done(inDistrictCandidate(pinDistrict), 'pin', [])
+  if (pinDistrict) {
+    const pinned = inDistrictCandidate(pinDistrict)
+    const typed = resolveAddressWith(lists, text, undefined, deps)
+    if (!typed.confident || !typed.city || !typed.dest.district || sameDistrict(typed.dest.district, pinDistrict)) {
+      return done(pinned, 'pin', [])
+    }
+    const written: Candidate = {
+      id: typed.dest.hsn ? `hsn:${typed.dest.hsn.cityId}` : `place:${typed.dest.district}`,
+      label: typed.city.label,
+      dest: typed.dest,
+    }
+    const both = [written, pinned]
+    const pick = hint?.pick
+    if (pick) {
+      const district = pick.startsWith('place:') ? knownDistrict(pick.slice(6)) : undefined
+      const chosen = both.find(c => c.id === pick) ?? (district ? both.find(c => sameDistrict(c.dest.district, district)) : undefined)
+      if (chosen) return done(chosen, chosen === pinned ? 'pin' : 'pick', both)
+    }
+    // Nothing of either place: no partner is asked until the customer says which.
+    return { dest: { text: raw, inValley: false }, confident: false, candidates: both, city: null, pinDistrict }
+  }
 
   // The pool that decides: cities when any city matched, otherwise places.
   const useCities = ranked.length > 0
-  // Every city within the margin of the top one is in the same district: zones of one city.
-  const oneDistrictTie = (): boolean => {
-    const first = ranked[0][0].district
-    if (!first) return false
-    return ranked.filter(r => ranked[0][1] - r[1] < MARGIN).every(r => inDistrict(r[0], first))
+  // Every city within the margin of the top one reads the same to the customer ("Kathmandu"):
+  // zones of one city, never their question. Two towns of one district outside the valley differ.
+  const oneLabelTie = (): boolean => {
+    const first = flat(hsnPlace(ranked[0][0]).label)
+    return ranked.filter(r => ranked[0][1] - r[1] < MARGIN).every(r => flat(hsnPlace(r[0]).label) === first)
   }
   const confident = useCities
-    ? isConfident(ranked.map(r => r[1]), MARGIN) || oneDistrictTie()
+    ? isConfident(ranked.map(r => r[1]), MARGIN) || oneLabelTie()
     : isConfident(places.map(placeScore), PLACE_MARGIN)
-  // One candidate per place as the customer reads it: the best-ranked of each label.
+  // One candidate per place as the customer reads it, the best-ranked zone of each. Kathmandu
+  // valley places first, then by score, then by name.
   const top = (): Candidate[] => {
+    const pool = useCities
+      ? ranked.map(([c, score]) => {
+          const p = hsnPlace(c)
+          return { label: p.label, valley: p.district ? valley(p.district) : c.inValley, score, id: c.id, make: () => hsnCandidate(c) }
+        })
+      : places.map((h, i) => ({ label: placeLabel(h), valley: valley(h.district), score: placeScore(h), id: i, make: () => placeCandidate(h) }))
+    pool.sort((a, b) => Number(b.valley) - Number(a.valley) || b.score - a.score || a.label.localeCompare(b.label) || a.id - b.id)
     const out: Candidate[] = []
     const seen = new Set<string>()
-    const n = Math.min(useCities ? ranked.length : places.length, MAX_CANDIDATE_SCAN)
-    for (let i = 0; i < n && out.length < MAX_CANDIDATES; i++) {
-      const c = useCities ? hsnCandidate(ranked[i][0]) : placeCandidate(places[i])
-      if (seen.has(flat(c.label))) continue
-      seen.add(flat(c.label))
-      out.push(c)
+    for (const p of pool) {
+      if (out.length >= MAX_CANDIDATES) break
+      if (seen.has(flat(p.label))) continue
+      seen.add(flat(p.label))
+      out.push(p.make())
     }
     return out
   }

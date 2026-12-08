@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {
   canQuote, quoteItems, quoteKey, selectorAddressText, savedAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
   cityKey, pinAddressText, pinFoundText, addressAfterPin, cityChoices, MIN_CITY_CHARS,
+  pinAfterAddressEdit, pinAfterCityPick, pinInNepal, shippingLookupBucket,
 } from './quick-form.ts'
+import { NEPAL_DISTRICT_NAMES } from '../../data/nepal-districts.ts'
 import { normaliseNepalMobile } from './phone.ts'
 
 // ── The city line, the pin and the city chooser (owner's additions of 2026-12-08) ──────────────
@@ -139,4 +141,58 @@ test('needsDistrictFor: only a cart with seller items and no resolved district',
   assert.equal(needsDistrictFor(true, null), true)
   assert.equal(needsDistrictFor(true, { district: 'Kaski' }), false)
   assert.equal(needsDistrictFor(false, null), false)
+})
+
+// ── Review fixes ────────────────────────────────────────────────────────────────────────────────
+
+test('pinAfterAddressEdit: typing or the dropdown form removes the pin; the pin\'s own text keeps it', () => {
+  const pin = { lat: 27.71, lng: 85.29 }
+  // The customer writes another address, or takes a suggestion: the pin said where the old one was.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal, Kathmandu', to: 'Lakeside, Pokhara' }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal, Kathmandu', to: 'Bafal, Kathmandu, house 12' }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal', to: '' }), null)
+  // The same text (a space at the end) is not another address.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'typed', from: 'Bafal', to: 'Bafal ' }), pin)
+  // The text the pin wrote does not remove the pin.
+  assert.equal(pinAfterAddressEdit(pin, { by: 'pin' }), pin)
+  // The dropdown form: its own coordinates when it has both, otherwise no pin at all.
+  assert.deepEqual(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: 28.2, lng: 83.98 } }), { lat: 28.2, lng: 83.98 })
+  assert.equal(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: 28.2 } }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'selector', coords: { lat: null, lng: null } }), null)
+  assert.equal(pinAfterAddressEdit(pin, { by: 'selector' }), null)
+  // No pin stays no pin.
+  assert.equal(pinAfterAddressEdit(null, { by: 'typed', from: 'a', to: 'b' }), null)
+  assert.equal(pinAfterAddressEdit(null, { by: 'pin' }), null)
+})
+
+test('pinAfterCityPick: choosing against the pin removes it; any other choice keeps it', () => {
+  const pin = { lat: 27.71, lng: 85.29 }
+  // The typed place against the pinned one: only the pinned candidate carries the coordinates.
+  const conflict = [
+    { id: 'hsn:1340', dest: { text: 'Lakeside, Pokhara' } },
+    { id: 'hsn:1454', dest: { text: 'Lakeside, Pokhara', lat: 27.71, lng: 85.29 } },
+  ]
+  assert.equal(pinAfterCityPick(pin, conflict, 'hsn:1340'), null)
+  assert.equal(pinAfterCityPick(pin, conflict, 'hsn:1454'), pin)
+  assert.equal(pinAfterCityPick(pin, conflict, 'place:Morang'), null) // another district from the full list
+  // An ordinary question (every candidate is at the pin, or there is no question): the pin stays.
+  const all = conflict.map(c => ({ ...c, dest: { ...c.dest, lat: 27.71, lng: 85.29 } }))
+  assert.equal(pinAfterCityPick(pin, all, 'hsn:1340'), pin)
+  assert.equal(pinAfterCityPick(pin, all, 'place:Morang'), pin)
+  assert.equal(pinAfterCityPick(pin, [], 'place:Morang'), pin)
+  assert.equal(pinAfterCityPick(null, conflict, 'hsn:1454'), null)
+})
+
+test('pinInNepal: a box around the country; the two shipping routes share one bucket', () => {
+  for (const [lat, lng] of [[27.7172, 85.324], [28.2096, 83.9856], [26.4525, 87.2718], [29.9, 80.6], [28.6, 81.6]]) assert.equal(pinInNepal(lat, lng), true)
+  for (const [lat, lng] of [[0, 0], [85.324, 27.7172], [28.6139, 77.209], [22.5726, 88.3639], [39.9, 116.4], [NaN, 85], [27, Infinity]]) assert.equal(pinInNepal(lat, lng), false)
+  assert.equal(shippingLookupBucket('1.2.3.4'), 'shipping-quote:1.2.3.4')
+})
+
+test('the city chooser lists all 77 districts', () => {
+  const all = cityChoices([], NEPAL_DISTRICT_NAMES, '')
+  assert.equal(all.length, 77)
+  assert.deepEqual(all.slice(0, 3).map(c => c.label), ['Kathmandu', 'Lalitpur', 'Bhaktapur'])
+  for (const name of ['Humla', 'Kavre', 'Chitwan', 'Rukum East', 'Nawalparasi East']) assert.ok(all.some(c => c.id === `place:${name}`), name)
+  assert.deepEqual(cityChoices([], NEPAL_DISTRICT_NAMES, 'nawal').map(c => c.label), ['Nawalparasi (Bardaghat Susta West)', 'Nawalparasi East'])
 })

@@ -366,6 +366,9 @@ async function quoteForOrder(order: Order) {
   let needsArea: unknown[] = []
   if (!dest) {
     const pin = order.lat !== null && order.lng !== null ? { lat: order.lat, lng: order.lng } : undefined
+    // Text and pin in one district: the pin decides inside it. In two districts: nothing is
+    // chosen for staff, `needsArea` offers both (the written place first) and the chip they
+    // click is saved through the address correction.
     const resolved = await resolveAddress(`${order.address}, ${order.city}`, pin)
     dest = resolved.dest
     needsArea = resolved.confident ? [] : resolved.candidates

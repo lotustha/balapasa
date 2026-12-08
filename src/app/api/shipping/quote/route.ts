@@ -15,6 +15,9 @@ import { applyDeliveryRules } from '@/lib/delivery/rules'
 import { hashItems, signQuote } from '@/lib/delivery/quote-token'
 import { quoteSecret } from '@/lib/delivery/quote-secret'
 import { buildQuote, cityChoicesOf } from '@/lib/delivery/quote'
+import {
+  PIN_OUTSIDE_NEPAL, SHIPPING_LOOKUPS_PER_WINDOW, SHIPPING_LOOKUP_WINDOW_MS, pinInNepal, shippingLookupBucket,
+} from '@/lib/delivery/quick-form'
 
 // POST /api/shipping/quote (spec section 6): the delivery options for a mobile number, a free-text
 // address and the cart, each with what the customer pays and a signed token for /api/orders.
@@ -28,8 +31,7 @@ import { buildQuote, cityChoicesOf } from '@/lib/delivery/quote'
 
 // The form asks again after every pause in typing, and customers behind one mobile-carrier
 // address share a bucket, so the limit is generous: it is there to stop a script, not a shopper.
-const QUOTES_PER_WINDOW = 300
-const WINDOW_MS = 5 * 60 * 1000
+// The bucket and its size are shared with /api/shipping/city (shippingLookupBucket).
 const MIN_ADDRESS = 6
 
 const bad = (error: string) => Response.json({ error }, { status: 400 })
@@ -40,10 +42,10 @@ export async function POST(req: Request) {
   // the checkout, so nothing is counted.
   const ip = clientIp(req)
   if (ip !== 'unknown') {
-    const key = `shipping-quote:${ip}`
-    const wait = blockedFor(key, QUOTES_PER_WINDOW)
+    const key = shippingLookupBucket(ip)
+    const wait = blockedFor(key, SHIPPING_LOOKUPS_PER_WINDOW)
     if (wait > 0) return tooManyAttempts(wait)
-    recordAttempt(key, WINDOW_MS)
+    recordAttempt(key, SHIPPING_LOOKUP_WINDOW_MS)
   }
 
   let body: Record<string, unknown>
@@ -60,6 +62,9 @@ export async function POST(req: Request) {
   }
   const address = typeof body.address === 'string' ? body.address.trim() : ''
   if (address.length < MIN_ADDRESS) return bad(`Enter your address (at least ${MIN_ADDRESS} characters)`)
+  // A pin outside Nepal is refused before anything is priced or the map is asked about it.
+  const lat = num(body.lat), lng = num(body.lng)
+  if (lat !== undefined && lng !== undefined && !pinInNepal(lat, lng)) return bad(PIN_OUTSIDE_NEPAL)
 
   // The cart as sent: its hash goes into every token, and /api/orders compares it.
   const items = Array.isArray(body.items) ? body.items : []
@@ -79,7 +84,6 @@ export async function POST(req: Request) {
   if (!priced.ok) return bad(priced.error)
   const house = planSplit(priced.lines, scope.platformShopIds, {}).house
 
-  const lat = num(body.lat), lng = num(body.lng)
   const resolved = await resolveAddress(
     address,
     lat !== undefined && lng !== undefined ? { lat, lng } : undefined,

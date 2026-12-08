@@ -36,6 +36,63 @@ export function cityKey(v: { address: string; lat?: number; lng?: number; pick?:
   return JSON.stringify([v.address.trim(), v.lat ?? null, v.lng ?? null, v.pick ?? null])
 }
 
+// One rate-limit bucket for /api/shipping/quote and /api/shipping/city: the form asks one or the
+// other after each pause in typing, so together they are one stream of lookups. Many customers of
+// one mobile carrier share an address: the limit is there to stop a script, not a shopper.
+export const SHIPPING_LOOKUPS_PER_WINDOW = 300
+export const SHIPPING_LOOKUP_WINDOW_MS = 5 * 60 * 1000
+export const shippingLookupBucket = (ip: string): string => `shipping-quote:${ip}`
+/** What both routes answer for a pin outside Nepal. */
+export const PIN_OUTSIDE_NEPAL = 'The map pin is outside Nepal. Move the pin or remove it.'
+
+export interface Coords { lat: number; lng: number }
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/**
+ * A box around Nepal, a little wider than the border. A pin outside it is a mistake (a saved 0,0,
+ * swapped numbers): the quote and city routes refuse it instead of asking the map about it.
+ */
+export function pinInNepal(lat: number, lng: number): boolean {
+  return finite(lat) && finite(lng) && lat >= 26.2 && lat <= 30.6 && lng >= 79.9 && lng <= 88.3
+}
+
+/**
+ * The map pin after the address text changed. A pin says where the address is, so it only stays
+ * while the text is the one it was set with:
+ *   typed     the customer wrote in the field or took a suggestion: the pin is removed (unless the
+ *             text is the same once trimmed);
+ *   selector  the dropdown form was applied: its own coordinates when it has both, else no pin;
+ *   pin       the pin itself wrote the text: it stays.
+ */
+export function pinAfterAddressEdit(
+  pin: Coords | null,
+  edit: { by: 'typed'; from: string; to: string } | { by: 'selector'; coords?: { lat?: number | null; lng?: number | null } | null } | { by: 'pin' },
+): Coords | null {
+  if (edit.by === 'pin') return pin
+  if (edit.by === 'typed') return edit.from.trim() === edit.to.trim() ? pin : null
+  const c = edit.coords
+  return c && finite(c.lat) && finite(c.lng) ? { lat: c.lat, lng: c.lng } : null
+}
+
+/**
+ * The map pin after the customer chose a city. When the choices are the typed place against the
+ * pinned one (only the pinned one carries coordinates), choosing anything else says the pin is
+ * wrong: it is removed. In every other case the pin stays.
+ */
+export function pinAfterCityPick<P>(
+  pin: P | null,
+  candidates: { id: string; dest?: { lat?: number; lng?: number } }[],
+  pickedId: string,
+): P | null {
+  if (!pin) return null
+  const at = (c: { dest?: { lat?: number; lng?: number } }) => finite(c.dest?.lat) && finite(c.dest?.lng)
+  const mixed = candidates.some(at) && !candidates.every(at)
+  if (!mixed) return pin
+  const picked = candidates.find(c => c.id === pickedId)
+  return picked && at(picked) ? pin : null
+}
+
 /** What a map pin found (the reverse lookup's names); any of it may be missing. */
 export interface PinPlace { suburb?: string; neighbourhood?: string; street?: string; city?: string; district?: string }
 

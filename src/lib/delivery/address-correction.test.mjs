@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canCorrectAddress, parseAddressCorrection as parse } from './address-correction.ts'
+import { canCorrectAddress, parseAddressCorrection as parse, pinFieldsAfterAddressEdit } from './address-correction.ts'
 import { normaliseNepalMobile } from './phone.ts'
 import { normaliseEmail } from '../normalise-email.ts'
 
@@ -54,4 +54,19 @@ test('parseAddressCorrection: says what is wrong', () => {
   assert.match(err({ ...good, email: 'not-an-email' }), /email/i)
   assert.match(err({ ...good, lat: 27.7, lng: undefined }), /pin/i)
   assert.match(err({ ...good, lat: 200, lng: 85 }), /pin/i)
+})
+
+test('pinFieldsAfterAddressEdit: the stored pin leaves the fields once the address text changes', () => {
+  const stored = { address: 'Bafal, Kathmandu', lat: 27.71, lng: 85.29 }
+  const fields = { lat: '27.71', lng: '85.29' }
+  assert.deepEqual(pinFieldsAfterAddressEdit(fields, stored, 'Lakeside, Pokhara'), { lat: '', lng: '' })
+  // The same address (or only spaces around it): nothing changes.
+  assert.equal(pinFieldsAfterAddressEdit(fields, stored, 'Bafal, Kathmandu'), fields)
+  assert.equal(pinFieldsAfterAddressEdit(fields, stored, ' Bafal, Kathmandu '), fields)
+  // Coordinates staff typed themselves are theirs to keep.
+  const typed = { lat: '28.2096', lng: '83.9856' }
+  assert.equal(pinFieldsAfterAddressEdit(typed, stored, 'Lakeside, Pokhara'), typed)
+  // An order without a pin has nothing to drop.
+  const none = { lat: '', lng: '' }
+  assert.equal(pinFieldsAfterAddressEdit(none, { address: 'Bafal', lat: null, lng: null }, 'Pokhara'), none)
 })

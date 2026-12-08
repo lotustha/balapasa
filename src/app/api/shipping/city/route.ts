@@ -1,7 +1,9 @@
 import { blockedFor, recordAttempt, clientIp, tooManyAttempts } from '@/lib/rate-limit'
 import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { cityChoicesOf } from '@/lib/delivery/quote'
-import { MIN_CITY_CHARS } from '@/lib/delivery/quick-form'
+import {
+  MIN_CITY_CHARS, PIN_OUTSIDE_NEPAL, SHIPPING_LOOKUPS_PER_WINDOW, SHIPPING_LOOKUP_WINDOW_MS, pinInNepal, shippingLookupBucket,
+} from '@/lib/delivery/quick-form'
 
 // POST /api/shipping/city: the city an address resolves to, before a quote is possible (the
 // mobile number is not in yet, or the address is still shorter than a quote needs). The checkout
@@ -11,10 +13,7 @@ import { MIN_CITY_CHARS } from '@/lib/delivery/quick-form'
 //   in  { address, lat?, lng?, pick? }
 //   out { resolved, city, needsArea }
 
-// The form asks after every pause in typing and one mobile-carrier address is shared by many
-// customers: the limit stops a script, not a shopper. Kept apart from the quote's own bucket.
-const LOOKUPS_PER_WINDOW = 300
-const WINDOW_MS = 5 * 60 * 1000
+// Counted in the quote route's bucket (shippingLookupBucket): the form asks one or the other.
 const MAX_ADDRESS = 2000
 
 const bad = (error: string) => Response.json({ error }, { status: 400 })
@@ -23,10 +22,10 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 export async function POST(req: Request) {
   const ip = clientIp(req)
   if (ip !== 'unknown') {
-    const key = `shipping-city:${ip}`
-    const wait = blockedFor(key, LOOKUPS_PER_WINDOW)
+    const key = shippingLookupBucket(ip)
+    const wait = blockedFor(key, SHIPPING_LOOKUPS_PER_WINDOW)
     if (wait > 0) return tooManyAttempts(wait)
-    recordAttempt(key, WINDOW_MS)
+    recordAttempt(key, SHIPPING_LOOKUP_WINDOW_MS)
   }
 
   let body: Record<string, unknown>
@@ -41,6 +40,8 @@ export async function POST(req: Request) {
   const address = typeof body.address === 'string' ? body.address.trim().slice(0, MAX_ADDRESS) : ''
   const lat = num(body.lat), lng = num(body.lng)
   const pin = lat !== undefined && lng !== undefined ? { lat, lng } : undefined
+  // Checked before the map is asked about it, as /api/geocode/reverse checks its own range.
+  if (pin && !pinInNepal(pin.lat, pin.lng)) return bad(PIN_OUTSIDE_NEPAL)
   // A pin alone says where: the address may still be empty.
   if (address.length < MIN_CITY_CHARS && !pin) return bad(`Enter at least ${MIN_CITY_CHARS} characters of the address`)
 

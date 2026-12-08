@@ -14,7 +14,8 @@ import { HSN_BUNDLED_CITIES } from '@/data/hsn-cities'
 import { isInValleyCoords } from '@/lib/delivery-zone'
 import { geocodeReverse } from '@/lib/geocode'
 import { normPnd, matchBranchForAddress } from '@/lib/pndBranchMatch'
-import { resolveAddressWith, type HsnCityLite, type Resolved } from './resolve-address'
+import { canonicalDistrict } from '@/data/nepal-districts'
+import { resolveAddressWith, pinIsAt, type HsnCityLite, type Resolved } from './resolve-address'
 
 const HSN_TTL_MS = 60_000
 const REVERSE_TIMEOUT_MS = 4_000
@@ -99,10 +100,10 @@ export async function resolveAddress(
     { provinces: NEPAL_PROVINCES, pndBranches: pnd.branches, hsnCities },
     text,
     { inValley: p ? isInValleyCoords(p.lat, p.lng) : undefined, extraTokens: place?.tokens, pinDistrict: place?.district, pick },
-    { normPnd, matchBranchForAddress },
+    { normPnd, matchBranchForAddress, canonicalDistrict },
   )
   const out = { ...r, pndBranchesUnavailable: pnd.unavailable }
   if (!p) return out
-  const withPin = <T extends { lat?: number; lng?: number }>(d: T): T => ({ ...d, lat: p.lat, lng: p.lng })
+  const withPin = <T extends { lat?: number; lng?: number; district?: string }>(d: T): T => (pinIsAt(d, r.pinDistrict) ? { ...d, lat: p.lat, lng: p.lng } : d)
   return { ...out, dest: withPin(r.dest), candidates: r.candidates.map(c => ({ ...c, dest: withPin(c.dest) })) }
 }

@@ -85,6 +85,22 @@ export function parseAddressCorrection(
   return { ok: true, value: { name, phone, address, email, pin, pick } }
 }
 
+/**
+ * The panel's pin fields after staff changed the address text. The stored pin belongs to the old
+ * address: while the fields still hold it, they are cleared (staff may type new coordinates);
+ * coordinates staff typed themselves, or the unchanged address, are left alone.
+ */
+export function pinFieldsAfterAddressEdit(
+  fields: { lat: string; lng: string },
+  stored: { address: string; lat: number | null; lng: number | null },
+  address: string,
+): { lat: string; lng: string } {
+  if (stored.lat === null || stored.lng === null) return fields
+  if (address.trim() === stored.address.trim()) return fields
+  const stillStored = fields.lat.trim() === String(stored.lat) && fields.lng.trim() === String(stored.lng)
+  return stillStored ? { lat: '', lng: '' } : fields
+}
+
 // The status-log line is a fixed sentence (ADDRESS_CORRECTED_COMMENT in status-log-text.ts): the
 // customer and the public track page read it, so the old details and who changed them stay in
 // the row's payload.

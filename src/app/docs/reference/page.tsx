@@ -684,10 +684,13 @@ export default function ReferencePage() {
             computed on the server from <code>items</code> (house package only; seller packages are priced by
             /api/checkout/quote). The address is resolved to a Hello Service city, a Pick &amp; Drop branch and a valley
             flag. <code>city</code> is that place as the customer reads it (&quot;Kathmandu&quot;, &quot;Birtamod,
-            Jhapa&quot;) with what decided it: the text, a pin (whose district wins) or the customer&apos;s pick. Courier
-            zones of one district are never asked about; when the address could be in several districts,{' '}
-            <code>needsArea</code> lists one candidate per place and the client asks again with <code>pick</code> (the
-            candidates stay in the answer after a pick). <code>POST /api/shipping/city</code> takes{' '}
+            Jhapa&quot;) with what decided it: the text, a pin (whose district wins, unless the text alone clearly names another
+            district: then both are offered) or the customer&apos;s pick. Courier zones that read as one city
+            (&quot;Kathmandu&quot;) are never asked about; when the address could be several places,{' '}
+            <code>needsArea</code> lists one candidate per place, Kathmandu valley first, and the client asks again with{' '}
+            <code>pick</code> (the candidates stay in the answer after a pick; <code>place:&lt;District&gt;</code> works
+            for any of the 77 districts in any spelling). A pin outside Nepal is refused with 400.{' '}
+            <code>POST /api/shipping/city</code> (counted in the same rate limit) takes{' '}
             <code>address</code>, <code>lat</code>, <code>lng</code> and <code>pick</code> and answers only{' '}
             <code>resolved</code>, <code>city</code> and <code>needsArea</code>, for showing the city before a quote is
             possible. Every option carries <code>finalCharge</code> (free delivery, subsidy and Express

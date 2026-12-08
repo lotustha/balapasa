@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { resolveAddressWith, cityLabel, isValleyDistrict } from './resolve-address.ts'
+import { resolveAddressWith, cityLabel, isValleyDistrict, pinIsAt } from './resolve-address.ts'
 import { normPnd, matchBranchForAddress } from '../pndBranchMatch.ts'
 import { tagInValley } from './hsn-valley.ts'
 import { NEPAL_PROVINCES } from '../../data/nepal-addresses.ts'
+import { canonicalDistrict, NEPAL_DISTRICTS, NEPAL_DISTRICT_NAMES } from '../../data/nepal-districts.ts'
 import { HSN_CITY_DISTRICT } from '../../data/hsn-districts.ts'
 import { HSN_BUNDLED_CITIES } from '../../data/hsn-cities.ts'
 
@@ -17,7 +18,7 @@ const hsnCities = snap.map(c => {
   return { ...row, inValley: tagInValley(row, new Set(), HSN_CITY_DISTRICT), district: HSN_CITY_DISTRICT[c.id] }
 })
 const lists = { provinces: NEPAL_PROVINCES, pndBranches: pnd.message.data.branches, hsnCities }
-const deps = { normPnd, matchBranchForAddress }
+const deps = { normPnd, matchBranchForAddress, canonicalDistrict }
 const resolve = (text, hint) => resolveAddressWith(lists, text, hint, deps)
 const withoutText = dest => ({ ...dest, text: undefined })
 
@@ -180,8 +181,9 @@ const fakeLists = {
   hsnCities: [
     { id: 1, name: 'FAKE NORTH', nearbyLocations: 'FAKE CHOWK, FAKE TOLE', inValley: true, district: 'KATHMANDU' },
     { id: 2, name: 'FAKE WEST', nearbyLocations: 'FAKE CHOWK, FAKE TOLE', inValley: true, district: 'KATHMANDU' },
-    { id: 3, name: 'FAKE BAZAR', nearbyLocations: 'FAKE CHOWK', inValley: false, district: 'KASKI' },
+    { id: 3, name: 'FAKE BAZAR', nearbyLocations: 'FAKE CHOWK, FAKE PUL', inValley: false, district: 'KASKI' },
     { id: 4, name: 'KASKI', nearbyLocations: 'FAKE GAUN', inValley: false, district: 'KASKI' },
+    { id: 5, name: 'FAKE HAAT', nearbyLocations: 'FAKE PUL', inValley: false, district: 'KASKI' },
   ],
 }
 const resolveFake = (text, hint) => resolveAddressWith(fakeLists, text, hint, deps)
@@ -218,7 +220,7 @@ test('"Bafal" against the bundled list: Kathmandu, in the valley, nothing to ask
   assert.equal(resolveBundled('Bafal, Kathmandu').dest.hsn.cityName, 'SWOYAMBHU')
 })
 
-test('zones of one district that tie are settled silently, in ranked order', () => {
+test('zones of one city that tie are settled silently, in ranked order', () => {
   const r = resolveFake('Fake tole')
   assert.equal(r.confident, true)
   assert.deepEqual(r.candidates, [])
@@ -278,18 +280,16 @@ test('place:<district> works for any real district; an unknown one is ignored', 
   assert.equal(resolveBundled('ghar ko najik', { pick: 'place:Nowhere' }).confident, false)
 })
 
-test('a pin decides the district: Lalitpur over text that matched a Kathmandu zone', () => {
-  const text = resolveBundled('Kalanki')
-  assert.equal(text.dest.district, 'Kathmandu')
-  assert.equal(text.dest.hsn.cityName, 'KALANKI')
-
-  const r = resolveBundled('Kalanki', { inValley: true, pinDistrict: 'Lalitpur', extraTokens: ['Lalitpur'] })
+test('a pin decides the district when the text does not confidently say another one', () => {
+  // "Bafal chowk" alone is asked about (Kathmandu or Kohalpur): a pin in Lalitpur settles it.
+  assert.equal(resolveBundled('Bafal chowk').confident, false)
+  const r = resolveBundled('Bafal chowk', { inValley: true, pinDistrict: 'Lalitpur', extraTokens: ['Lalitpur'] })
   assert.equal(r.confident, true)
   assert.equal(r.dest.district, 'Lalitpur')
   assert.equal(r.dest.inValley, true)
-  assert.notEqual(r.dest.hsn?.cityName, 'KALANKI') // the Kathmandu zone is dropped
   assert.deepEqual(r.candidates, [])
   assert.deepEqual(r.city, { label: 'Lalitpur', district: 'Lalitpur', source: 'pin' })
+  assert.equal(r.pinDistrict, 'Lalitpur')
 
   // A pin settles an address that would otherwise be asked about, and outranks a pick.
   const pinned = resolveFake('Fake chowk', { pinDistrict: 'Kaski District', pick: 'hsn:1' })
@@ -297,6 +297,145 @@ test('a pin decides the district: Lalitpur over text that matched a Kathmandu zo
   assert.deepEqual(pinned.dest.hsn, { cityId: 3, cityName: 'FAKE BAZAR' })
   assert.deepEqual(pinned.candidates, [])
 
+  // The text and the pin agree: the pin's district, the zone the text named.
+  const agree = resolveBundled('Kalanki', { pinDistrict: 'Kathmandu District', extraTokens: ['Kathmandu'] })
+  assert.deepEqual(agree.city, { label: 'Kathmandu', district: 'Kathmandu', source: 'pin' })
+  assert.equal(agree.dest.hsn.cityName, 'KALANKI')
+
   // A district the lookup names that we do not know changes nothing.
+  const text = resolveBundled('Kalanki')
   assert.deepEqual(resolveBundled('Kalanki', { pinDistrict: 'Nowhere' }).city, text.city)
+  assert.equal(resolveBundled('Kalanki', { pinDistrict: 'Nowhere' }).pinDistrict, undefined)
+})
+
+// ── Review fixes ────────────────────────────────────────────────────────────────────────────────
+
+test('a tie is settled silently only when every tied city reads the same to the customer', () => {
+  // Valley zones all read "Kathmandu": no question.
+  const valley = resolveBundled('Bafal')
+  assert.equal(valley.confident, true)
+  assert.deepEqual(valley.candidates, [])
+  assert.equal(valley.city.label, 'Kathmandu')
+
+  // Two towns of one district outside the valley are two places: asked, never guessed.
+  const fake = resolveFake('Fake pul')
+  assert.equal(fake.confident, false)
+  assert.equal(fake.city, null)
+  assert.equal(fake.dest.hsn, undefined)
+  assert.deepEqual(fake.candidates.map(c => c.label), ['Fake Bazar, Kaski', 'Fake Haat, Kaski'])
+
+  // The real list: "Kathauna" is near three towns of Saptari. One candidate per town.
+  const r = resolveBundled('Kathauna')
+  assert.equal(r.confident, false)
+  assert.equal(r.city, null)
+  assert.deepEqual(r.candidates.map(c => c.label), ['Arnaha, Saptari', 'Kalyanpur, Saptari', 'Rupani, Saptari'])
+  assert.deepEqual(r.candidates.map(c => c.dest.hsn.cityName), ['ARNAHA', 'KALYANPUR', 'RUPANI'])
+  assert.deepEqual(resolveBundled('Khaulara').candidates.map(c => c.dest.hsn.cityName), ['BADIGAD', 'BURTIBANG'])
+  assert.deepEqual(resolveBundled('Kataiya').candidates.map(c => c.dest.hsn.cityName), ['BHAIRAHAWA', 'KOTIHAWA', 'THUTIPIPAL'])
+  // Picking one of them decides.
+  assert.equal(resolveBundled('Kathauna', { pick: r.candidates[1].id }).dest.hsn.cityName, 'KALYANPUR')
+})
+
+test('candidates: Kathmandu valley places first, then by score, then by name', () => {
+  const kalimati = resolveBundled('Kalimati').candidates.map(c => c.label)
+  assert.equal(kalimati[0], 'Kathmandu')
+  assert.deepEqual(kalimati.slice(1), [...kalimati.slice(1)].sort((a, b) => a.localeCompare(b))) // equal scores: by name
+  assert.equal(resolveBundled('Balaju chowk').candidates[0].label, 'Kathmandu')
+
+  // Invented: the valley zone scores lowest and is still first; a higher score beats a name.
+  const cities = [
+    { id: 1, name: 'ZETA TOWN', nearbyLocations: 'SAME PLACE', inValley: false, district: 'KASKI' },
+    { id: 2, name: 'ALPHA TOWN', nearbyLocations: 'SAME', inValley: false, district: 'MORANG' },
+    { id: 3, name: 'BETA TOWN', nearbyLocations: 'SAME', inValley: false, district: 'JHAPA' },
+    { id: 4, name: 'VALLEY ZONE', nearbyLocations: 'SAME', inValley: true, district: 'BHAKTAPUR' },
+  ]
+  const r = resolveAddressWith({ provinces: NEPAL_PROVINCES, pndBranches: [], hsnCities: cities }, 'Same place', undefined, deps)
+  assert.equal(r.confident, false)
+  assert.deepEqual(r.candidates.map(c => c.label), ['Bhaktapur', 'Zeta Town, Kaski', 'Alpha Town, Morang', 'Beta Town, Jhapa'])
+})
+
+test('text that confidently names another district than the pin: both are offered, the text first', () => {
+  const hint = { inValley: true, pinDistrict: 'Kathmandu', extraTokens: ['Kathmandu'] }
+  const r = resolveBundled('Lakeside, Pokhara', hint)
+  assert.equal(r.confident, false)
+  assert.equal(r.city, null)
+  assert.equal(r.dest.district, undefined) // nothing of either place: no partner is asked yet
+  assert.equal(r.dest.hsn, undefined)
+  assert.equal(r.pinDistrict, 'Kathmandu')
+  assert.deepEqual(r.candidates.map(c => c.label), ['Pokhara, Kaski', 'Kathmandu'])
+  assert.equal(r.candidates[0].dest.hsn.cityName, 'POKHARA')
+  assert.equal(r.candidates[0].dest.inValley, false) // the text's place keeps its own valley flag
+  assert.equal(r.candidates[1].dest.district, 'Kathmandu')
+
+  // The customer says which: the typed place (by candidate id or by district), or the pin.
+  const typed = resolveBundled('Lakeside, Pokhara', { ...hint, pick: r.candidates[0].id })
+  assert.deepEqual(typed.city, { label: 'Pokhara, Kaski', district: 'Kaski', source: 'pick' })
+  assert.equal(typed.candidates.length, 2)
+  assert.equal(resolveBundled('Lakeside, Pokhara', { ...hint, pick: 'place:Kaski' }).dest.hsn.cityName, 'POKHARA')
+  const pinned = resolveBundled('Lakeside, Pokhara', { ...hint, pick: r.candidates[1].id })
+  assert.deepEqual(pinned.city, { label: 'Kathmandu', district: 'Kathmandu', source: 'pin' })
+
+  // The pin's coordinates only belong on a destination in the pin's district.
+  assert.equal(pinIsAt(pinned.dest, pinned.pinDistrict), true)
+  assert.equal(pinIsAt(typed.dest, typed.pinDistrict), false)
+  assert.equal(pinIsAt(r.dest, r.pinDistrict), false)
+  assert.equal(pinIsAt({ district: 'Kaski' }, undefined), true) // no known pin district: as before
+
+  // A Kathmandu zone typed, a pin in Lalitpur: asked too.
+  const kalanki = resolveBundled('Kalanki', { inValley: true, pinDistrict: 'Lalitpur', extraTokens: ['Lalitpur'] })
+  assert.equal(kalanki.confident, false)
+  assert.deepEqual(kalanki.candidates.map(c => c.label), ['Kathmandu', 'Lalitpur'])
+})
+
+test('all 77 districts, one canonical name each, whatever the spelling', () => {
+  assert.equal(NEPAL_DISTRICTS.length, 77)
+  assert.equal(new Set(NEPAL_DISTRICT_NAMES).size, 77)
+  assert.equal(new Set(NEPAL_DISTRICTS.map(d => d.province)).size, 7)
+  for (const d of NEPAL_DISTRICTS) assert.equal(canonicalDistrict(d.name), d.name)
+
+  // Every district nepal-addresses lists is spelled the same here, under the same province.
+  for (const p of NEPAL_PROVINCES) for (const d of p.districts) {
+    assert.equal(canonicalDistrict(d.name), d.name, d.name)
+    assert.equal(NEPAL_DISTRICTS.find(x => x.name === d.name)?.province, p.name, d.name)
+  }
+
+  // Every district of the courier list maps to a canonical one, and together they cover all 77.
+  const courier = new Set([...Object.values(HSN_CITY_DISTRICT), ...HSN_BUNDLED_CITIES.map(c => c.district).filter(Boolean)])
+  const mapped = new Set()
+  for (const d of courier) {
+    const c = canonicalDistrict(d)
+    assert.ok(c, `no canonical district for ${d}`)
+    mapped.add(c)
+  }
+  assert.equal(mapped.size, 77)
+
+  // The map geocoder's spellings and the courier's.
+  for (const [spelled, name] of [
+    ['Makawanpur', 'Makwanpur'], ['Chitawan', 'Chitwan'], ['Tanahun', 'Tanahu'], ['Sindhupalchowk', 'Sindhupalchok'],
+    ['Kapilvastu', 'Kapilbastu'], ['Dhanusa', 'Dhanusha'], ['Nawalpur', 'Nawalparasi East'], ['Kavre', 'Kavre'],
+    ['KAVREPALANCHOK', 'Kavre'], ['Kavrepalanchok District', 'Kavre'], ['NAWALPARASI WEST', 'Nawalparasi (Bardaghat Susta West)'],
+    ['NAWALPARASI EAST', 'Nawalparasi East'], ['Kathmandu District', 'Kathmandu'], ['  lalitpur ', 'Lalitpur'],
+  ]) assert.equal(canonicalDistrict(spelled), name, spelled)
+  for (const no of ['Nowhere', '', null, undefined, 'District']) assert.equal(canonicalDistrict(no), undefined)
+})
+
+test('district spellings through the resolver: a pick or a pin in any spelling keeps the courier city', () => {
+  // The chooser sends the canonical name; the courier list says KAVREPALANCHOK.
+  for (const pick of ['place:Kavre', 'place:Kavrepalanchok', 'place:KAVREPALANCHOK']) {
+    const r = resolveBundled('Banepa', { pick })
+    assert.deepEqual(r.city, { label: 'Banepa, Kavre', district: 'Kavre', source: 'pick' }, pick)
+    assert.equal(r.dest.hsn.cityName, 'BANEPA', pick)
+  }
+  // A district nepal-addresses does not list is still a real one.
+  assert.deepEqual(resolveBundled('ghar ko najik', { pick: 'place:Humla' }).city, { label: 'Humla', district: 'Humla', source: 'pick' })
+
+  // The geocoder's spelling of a pin's district.
+  const hetauda = resolveBundled('Hetauda', { pinDistrict: 'Makawanpur', extraTokens: ['Makawanpur'] })
+  assert.deepEqual(hetauda.city, { label: 'Hetauda, Makwanpur', district: 'Makwanpur', source: 'pin' })
+  assert.equal(hetauda.dest.hsn.cityName, 'HETAUDA')
+  assert.equal(resolveBundled('ghar', { pinDistrict: 'Chitawan' }).city.label, 'Chitwan')
+  assert.equal(resolveBundled('ghar', { pinDistrict: 'Nawalpur' }).city.label, 'Nawalparasi East')
+
+  // A district named in the text boosts the courier's cities in it, however the courier spells it.
+  assert.equal(resolveBundled('Banepa, Kavre').dest.hsn.cityName, 'BANEPA')
 })

@@ -5,6 +5,7 @@ import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import { resolveAddress } from '@/lib/delivery/resolve-address-server'
+import { pinIsAt } from '@/lib/delivery/resolve-address'
 import { orderCity } from '@/lib/delivery/order-quote'
 import { ADDRESS_CORRECTED_COMMENT } from '@/lib/delivery/status-log-text'
 import {
@@ -49,6 +50,18 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       resolved = await resolveAddress(`${v.address}, ${order.city.trim()}`, v.pin, v.pick)
     }
 
+    // The address names one place and the pin is in another district: neither is saved over the
+    // other. Staff make them agree (or clear the pin), or say which with `pick`.
+    if (!resolved.confident && resolved.pinDistrict && resolved.candidates.length > 1) {
+      const [written, pinned] = resolved.candidates
+      return Response.json({
+        error: `The address says ${written.label} but the map pin is in ${pinned.label}. Change the address or the pin so they agree, or clear the pin.`,
+        needsArea: resolved.candidates,
+      }, { status: 409 })
+    }
+    // A pin only stays on the order when the destination is in the pin's district.
+    const pin = v.pin && pinIsAt(resolved.dest, resolved.pinDistrict) ? v.pin : undefined
+
     const [updated] = await prisma.$transaction([
       prisma.order.update({
         where: { id, ...HOUSE_ORDER },
@@ -57,8 +70,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
           phone:        v.phone,
           address:      v.address,
           city:         orderCity(resolved.dest) || order.city,
-          lat:          v.pin ? v.pin.lat : null,
-          lng:          v.pin ? v.pin.lng : null,
+          lat:          pin ? pin.lat : null,
+          lng:          pin ? pin.lng : null,
           ...(v.email !== undefined ? { email: v.email } : {}),
           deliveryDest: resolved.dest as object,
         },
@@ -75,7 +88,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
           payload: {
             by: auth.user.name ?? auth.user.email ?? null,
             before: { name: order.name, phone: order.phone, address: order.address, city: order.city, lat: order.lat, lng: order.lng, email: order.email },
-            after:  { name: v.name, phone: v.phone, address: v.address, lat: v.pin?.lat ?? null, lng: v.pin?.lng ?? null },
+            after:  { name: v.name, phone: v.phone, address: v.address, lat: pin?.lat ?? null, lng: pin?.lng ?? null },
           },
         },
       }),
