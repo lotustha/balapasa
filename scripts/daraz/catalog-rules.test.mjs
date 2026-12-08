@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { CONTROL_DEFAULTS } from './controls.mjs'
+import { CONTROL_DEFAULTS, parseControls } from './controls.mjs'
 import {
   HOUSE_SHOP_SLUG, PERCENT_MIN, PERCENT_MAX, SMALL_SHOP,
   parsePercent, applyPriceRule, shopControls, planOptions, catalogGuard, splitConflicts,
@@ -723,7 +723,7 @@ test('housePricing: a variant\'s Daraz price is its own or the product\'s visibl
   assert.deepEqual([...housePricing(all, { products: [stored()], variants }, { mode: 'PERCENT', value: 10 }).noHold], ['DZ-9900000701'])
 })
 
-test('darazFigures: this run\'s Daraz prices for the planned products, except a held move of a product already stored', () => {
+test('darazFigures: this run\'s Daraz prices for the planned products, except a product whose move is held', () => {
   const all = [
     dz({ variants: dzVariants() }),
     dz({ sku: 'DZ-9900000702', price: 500, salePrice: null, variants: [{ sku: 'DZ-81', price: null }] }),
@@ -735,12 +735,10 @@ test('darazFigures: this run\'s Daraz prices for the planned products, except a 
     priceChanges: [{ sku: 'DZ-9900000702', held: true }, { sku: 'DZ-9900000703', held: true }],
     variantChanges: [],
   }
+  // 702 has figures stored; 703 has none and the website (1000 / 800) is not at Daraz's 700: neither is stored.
   const rows = [stored({ sku: 'DZ-9900000702', darazPrice: 450 }), stored({ sku: 'DZ-9900000703', darazPrice: null })]
   const out = darazFigures(all, planned, plan, { products: rows, variants: [] })
-  assert.deepEqual(out.products, [
-    { sku: 'DZ-9900000701', price: 1000, salePrice: 800 },
-    { sku: 'DZ-9900000703', price: 700, salePrice: null },
-  ])
+  assert.deepEqual(out.products, [{ sku: 'DZ-9900000701', price: 1000, salePrice: 800 }])
   assert.deepEqual(out.variants, [{ sku: 'DZ-71', price: 800 }, { sku: 'DZ-72', price: 950 }])
   // A held variant move counts as held for its product.
   const vplan = { priceChanges: [], variantChanges: [{ productSku: 'DZ-9900000701', priceUpdates: [{ sku: 'DZ-72', held: true }] }] }
@@ -748,4 +746,56 @@ test('darazFigures: this run\'s Daraz prices for the planned products, except a 
   assert.equal(vout.products.some(p => p.sku === 'DZ-9900000701'), false)
   assert.equal(vout.variants.some(v => v.sku === 'DZ-71'), false)
   assert.deepEqual(vout.variants, [{ sku: 'DZ-81', price: 500 }])
+})
+
+// The whole first-run story, through planShop as the job runs it: site rows, then two runs.
+const siteRow = (over = {}) => ({ id: 'p1', sku: 'DZ-9900000701', name: 'Invented Kettle', price: 1000, salePrice: null, salePriceExpiresAt: null, isActive: true, contentHash: null, variants: [], ...over })
+const rawItem = price => [{ item_id: 9900000701, status: 'Active', attributes: { name: 'Invented Kettle' }, images: ['https://img.example.invalid/a.jpg'], primary_category: 990001, skus: [{ SkuId: 71, Status: 'active', price, special_price: 0, quantity: 5 }] }]
+const houseRun = (price, site, row, shopDefault, controls = parseControls(null)) => {
+  const all = mapShop(rawItem(price), HOUSE, NOW)
+  const pricing = { products: [row], variants: [] }
+  const margin = housePricing(all, pricing, shopDefault)
+  const { mapped, plan, full } = planShop(rawItem(price), [site], HOUSE, controls, { now: NOW, reprice: margin.reprice, noHold: margin.noHold })
+  const figures = darazFigures(all, mapped, full, pricing, { pricesApplied: controls.websitePrices })
+  return { plan, figures, noHold: margin.noHold }
+}
+
+test('a Daraz move held on the first run after deploy stores nothing, so the next run holds it again', () => {
+  const PLUS5 = { mode: 'PERCENT', value: 5 }
+  const row = stored({ price: 1000, salePrice: null, darazPrice: null, darazSalePrice: null })
+  const one = houseRun(1500, siteRow(), row, NONE)
+  assert.equal(one.plan.priceChanges[0].held, true)
+  assert.deepEqual(one.figures.products, [])
+  // Run 2 under a +5% default: still nothing stored, so not a rule move, and held again.
+  const two = houseRun(1500, siteRow(), row, PLUS5)
+  assert.equal(two.noHold.size, 0)
+  assert.deepEqual([two.plan.priceChanges[0].new.price, two.plan.priceChanges[0].held], [1575, true])
+  assert.deepEqual(two.figures.products, [])
+})
+
+test('a rule saved before the first run is held once, stored, and released by the next run', () => {
+  const PLUS25 = { mode: 'PERCENT', value: 25 }
+  const row = stored({ price: 1000, salePrice: null, darazPrice: null, darazSalePrice: null })
+  // The website is at Daraz's own 1000: the +25% is the rule's alone.
+  const one = houseRun(1000, siteRow(), row, PLUS25)
+  assert.equal(one.plan.priceChanges[0].held, true)
+  assert.deepEqual(one.figures.products, [{ sku: 'DZ-9900000701', price: 1000, salePrice: null }])
+  const two = houseRun(1000, siteRow(), { ...row, darazPrice: 1000 }, PLUS25)
+  assert.deepEqual([two.plan.priceChanges[0].new.price, two.plan.priceChanges[0].held], [1250, false])
+})
+
+test('a move that arrives while website prices are switched off stores nothing, and is held when they come back', () => {
+  const PLUS5 = { mode: 'PERCENT', value: 5 }
+  const off = { ...parseControls(null), websitePrices: false }
+  const row = stored({ price: 1050, salePrice: null, darazPrice: 1000, darazSalePrice: null })
+  const site = siteRow({ price: 1050 })
+  const one = houseRun(1500, site, row, PLUS5, off)
+  assert.deepEqual(one.plan.priceChanges, [])
+  assert.deepEqual(one.figures.products, [])
+  // Switched back on: the stored 1000 is not Daraz's 1500, so the +50% is Daraz's move and is held.
+  const two = houseRun(1500, site, row, PLUS5)
+  assert.equal(two.noHold.size, 0)
+  assert.equal(two.plan.priceChanges[0].held, true)
+  // A product with no move at all still has its figures stored while the switch is off.
+  assert.deepEqual(houseRun(1000, site, row, PLUS5, off).figures.products, [{ sku: 'DZ-9900000701', price: 1000, salePrice: null }])
 })

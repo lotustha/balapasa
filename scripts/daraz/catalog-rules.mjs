@@ -197,8 +197,10 @@ export function planShop(raw, existing, shop, controls, { applyHeld = false, now
   const mapped = skip.size ? all.filter(m => !skip.has(m.sku)) : all
   const site = skip.size ? existing.filter(e => !skip.has(e.sku)) : existing
   const options = planOptions(controls, shop, { applyHeld })
-  const { plan, off } = limitSitePlan(planSync(mapped, site, noHold ? { ...options, noHold } : options), shopControls(controls, shop))
-  return { mapped, plan, off }
+  // `full` is the plan before the switches trim it: darazFigures reads the price moves this run did not make.
+  const full = planSync(mapped, site, noHold ? { ...options, noHold } : options)
+  const { plan, off } = limitSitePlan(full, shopControls(controls, shop))
+  return { mapped, plan, off, full }
 }
 
 // ── The house shop's margin over Daraz ───────────────────────────────────────
@@ -274,23 +276,42 @@ export function housePricing(all, pricing, shopDefault) {
 
 /**
  * The Daraz figures to store after a run: Daraz's own prices (from `all`, never the repriced products) for every
- * product planned (`planned`) and its variants. A product whose move is held this run and that already has stored
- * figures keeps them, so the next run still sees Daraz's move and holds it again instead of releasing it as a
- * rule move. One with nothing stored yet stores them: a rule saved before the first run waits one run at most.
+ * product planned (`planned`) and its variants.
+ *   full           planSync's plan before the switches trimmed it (planShop's `full`)
+ *   pricesApplied  false when the website prices switch is off: no price move of `full` was made this run
+ * The stored figures are the Daraz prices the website's prices were last brought in step with. So a product
+ * with a price move this run did not make (held for its size, rejected by an admin, or left out by the switch)
+ * stores nothing, with or without figures stored before: the next run still measures Daraz's whole move against
+ * the website and holds it, instead of releasing it as a rule move, and a rule save or default margin applied
+ * meanwhile reprices from the figures the website's price came from (or waits, when there are none).
+ * One exception, so a rule saved before the first run after deploy is not held for ever: nothing is stored yet
+ * and the website's prices equal Daraz's own of this run. The whole move then comes from the rule; the figures
+ * are stored and the next run releases it (housePricing's noHold).
  * → { products: [{ sku, price, salePrice }], variants: [{ sku, price }] }
  */
-export function darazFigures(all, planned, plan, pricing) {
-  const held = new Set([
-    ...plan.priceChanges.filter(c => c.held).map(c => c.sku),
-    ...plan.variantChanges.filter(vc => vc.priceUpdates.some(u => u.held)).map(vc => vc.productSku),
+export function darazFigures(all, planned, full, pricing, { pricesApplied = true } = {}) {
+  const pending = new Set([
+    ...full.priceChanges.filter(c => c.held || (!pricesApplied && c.priceChanged !== false)).map(c => c.sku),
+    ...full.variantChanges.filter(vc => vc.priceUpdates.some(u => u.held || !pricesApplied)).map(vc => vc.productSku),
   ])
-  const storedOf = new Map(pricing.products.map(r => [r.sku, r.darazPrice]))
+  const rowOf = new Map(pricing.products.map(r => [r.sku, r]))
+  const variantRows = new Map(pricing.variants.map(v => [v.sku, v]))
+  // The website still shows Daraz's own prices of this run, so nothing Daraz did is waiting: only a rule is.
+  const inStep = m => {
+    const r = rowOf.get(m.sku)
+    if (!r || r.darazPrice != null) return false
+    if (!sameMoney(r.price, m.price) || !sameMoney(r.salePrice, m.salePrice)) return false
+    return (m.variants ?? []).every(v => {
+      const h = variantRows.get(v.sku)
+      return !h || h.productSku !== m.sku || sameMoney(h.price, v.price)
+    })
+  }
   const daraz = new Map(all.map(m => [m.sku, m]))
   const products = [], variants = []
   for (const p of planned) {
     const m = daraz.get(p.sku)
     if (!m) continue
-    if (held.has(m.sku) && storedOf.get(m.sku) != null) continue
+    if (pending.has(m.sku) && !inStep(m)) continue
     products.push({ sku: m.sku, price: m.price, salePrice: m.salePrice ?? null })
     for (const v of m.variants ?? []) variants.push({ sku: v.sku, price: darazVariantPrice(m, v) })
   }

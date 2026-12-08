@@ -11,7 +11,7 @@ import {
 import CreatableSelect, { type SelectOption } from '@/components/ui/CreatableSelect'
 import BrandInput from '@/components/ui/BrandInput'
 import VariantsEditor, { type VOption, type VVariant } from '@/components/admin/VariantsEditor'
-import { sameOptionList, seedVariants, type SavedOption, type SavedVariant } from '@/lib/admin/variant-edit'
+import { countDroppedVariants, sameOptionList, seedVariants, type SavedOption, type SavedVariant } from '@/lib/admin/variant-edit'
 import ImageUploader from '@/components/admin/ImageUploader'
 import VideoUploader    from '@/components/admin/VideoUploader'
 import RichTextEditor  from '@/components/admin/RichTextEditor'
@@ -1245,6 +1245,15 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
         image: v.image || null,
       })) : undefined,
     }
+
+    // Saved variants that are on the shop and are not among the rows being sent are deleted by this save,
+    // with their Daraz link and picture. An option edit can do that without anything on the page saying so.
+    const dropped = mode === 'edit' ? countDroppedVariants(savedVariants.variants, payload.variants) : 0
+    if (dropped > 0 && !window.confirm(
+      `Saving will delete ${dropped} saved variant${dropped === 1 ? '' : 's'} that ${dropped === 1 ? 'is' : 'are'} on the shop now, ` +
+      `because ${dropped === 1 ? 'it is' : 'they are'} no longer in the Variants section. ` +
+      `${dropped === 1 ? 'Its' : 'Their'} Daraz link and picture will be lost.\n\nOK: save and delete. Cancel: go back without saving.`,
+    )) { setSaving(false); return }
 
     const url    = mode === 'create' ? '/api/products' : `/api/products/${productId}`
     const method = mode === 'create' ? 'POST'          : 'PATCH'

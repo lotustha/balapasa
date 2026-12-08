@@ -357,7 +357,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   const pricing = isHouse ? await loadPricing(db, scope) : null
   const margin = pricing ? housePricing(all, pricing, { mode: controls.marginMode ?? 'NONE', value: controls.marginValue ?? 0 }) : null
   const marginOptions = margin ? { reprice: margin.reprice, noHold: margin.noHold } : {}
-  const { mapped, plan, off } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, ...marginOptions })
+  const { mapped, plan, off, full } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, ...marginOptions })
 
   // A blacklisted product with no row on the site is never created again, for every shop, the house shop too.
   const unblocked = withoutBlocked(plan.create, match)
@@ -452,7 +452,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
       await db.query('ROLLBACK')
       throw err
     }
-    if (pricing) await storeDarazFigures(db, scope, darazFigures(all, mapped, plan, pricing))
+    if (pricing) await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices }))
   }
 
   if (!dryRun) {

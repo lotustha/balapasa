@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  buildState, planReprice, readListing, fetchItems, itemIdsOf, previewDefault, ruleState,
+  buildState, planReprice, readListing, fetchItems, itemIdsOf, previewDefault, ruleState, approveHeldWrite, HELD_MANUAL,
 } from './daraz-price-rules.mjs'
 import { mapProduct } from '../../scripts/daraz/map.mjs'
 
@@ -104,11 +104,41 @@ test('planReprice: a sale that is no longer below the price is dropped with its 
   assert.deepEqual(plan.product, { price: 1, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null })
 })
 
-test('planReprice: an expiry already past is cleared when a sale remains', () => {
+test('planReprice: a sale that ended on the website is dropped, never brought back from the stored figures', () => {
+  // The sync holds the removal of a deep sale and keeps the old stored figures, so they still carry it.
+  const ended = { price: 1000, salePrice: 600, salePriceStartsAt: new Date('2026-11-20T00:00:00Z'), salePriceExpiresAt: new Date('2026-12-07T06:00:00Z'), darazPrice: 1000, darazSalePrice: 600 }
+  const same = planReprice(product(ended), [], { mode: 'SAME', value: 0, own: false }, now)
+  assert.deepEqual(same.product, { price: 1000, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null })
+  // The customer paid 1000 before and pays 1000 after: recorded, as no move.
+  assert.deepEqual(same.history, { oldPrice: 1000, newPrice: 1000, oldSalePrice: 600, newSalePrice: null, changePercent: 0 })
+  const plus = planReprice(product(ended), [], PLUS10, now)
+  assert.deepEqual(plus.product, { price: 1100, salePrice: null, salePriceStartsAt: null, salePriceExpiresAt: null })
+  assert.equal(plus.history.changePercent, 10)
+  // A variant is priced against the regular price, not the ended sale.
+  const withVariant = planReprice(product(ended), [variant({ darazPrice: 1000, price: null })], PLUS10, now)
+  assert.deepEqual(withVariant.variants, [])
+  // An end exactly now has passed.
+  assert.equal(planReprice(product({ ...ended, salePriceExpiresAt: now }), [], PLUS10, now).product.salePrice, null)
+})
+
+test('planReprice: a sale that has not started keeps its dates and stays scheduled', () => {
+  const starts = new Date('2026-12-10T00:00:00Z'), ends = new Date('2026-12-20T00:00:00Z')
+  const p = product({ price: 1000, salePrice: 800, salePriceStartsAt: starts, salePriceExpiresAt: ends, darazPrice: 1000, darazSalePrice: 800 })
+  assert.deepEqual(planReprice(p, [], PLUS10, now).product, { price: 1100, salePrice: 880, salePriceStartsAt: starts, salePriceExpiresAt: ends })
+})
+
+test('planReprice: figures just read from Daraz (Check now) put a live sale back after an ended one, without dates', () => {
   const p = product({ price: 1000, salePrice: 800, salePriceExpiresAt: new Date('2026-12-01T00:00:00Z'), darazPrice: 1000, darazSalePrice: 800 })
-  const plan = planReprice(p, [], PLUS10, now)
-  assert.equal(plan.product.salePriceExpiresAt, null)
-  assert.equal(plan.product.salePrice, 880)
+  const plan = planReprice(p, [], PLUS10, now, { fresh: true })
+  assert.deepEqual(plan.product, { price: 1100, salePrice: 880, salePriceStartsAt: null, salePriceExpiresAt: null })
+})
+
+test('previewDefault: an ended sale is not revived by a default, and the example shows the regular price', () => {
+  const ended = product({ price: 1000, salePrice: 600, salePriceExpiresAt: new Date('2026-12-07T00:00:00Z'), darazPrice: 1000, darazSalePrice: 600, variants: [] })
+  const r = previewDefault([ended], { mode: 'NONE', value: 0 }, { now, isLive: () => false })
+  assert.equal(r.changes, 1)
+  assert.deepEqual(r.examples, [{ name: 'Lamp', old: 1000, new: 1000 }])
+  assert.equal(r.planned[0].plan.product.salePrice, null)
 })
 
 test('planReprice: variant prices equal to the product visible collapse to null; others follow', () => {
@@ -138,6 +168,24 @@ test('planReprice: SAME sets the Daraz price', () => {
   const plan = planReprice(product({ price: 1100 }), [], { mode: 'SAME', value: 0, own: true }, now)
   assert.equal(plan.product.price, 1000)
   assert.equal(plan.history.changePercent, -9.1)
+})
+
+// ── Approving a held price ──────────────────────────────────────────────────
+
+test('approveHeldWrite: the held price is written and the stale stored Daraz figures are cleared', () => {
+  const row = { newPrice: 1500, newSalePrice: null }
+  const out = approveHeldWrite({ sku: 'DZ-111' }, row, PLUS10)
+  assert.deepEqual(out, { data: { price: 1500, salePrice: null, darazPrice: null, darazSalePrice: null, darazPriceAt: null } })
+  // With nothing stored, a rule save or a default applied before the next sync waits instead of undoing it.
+  assert.equal(planReprice(product({ ...out.data }), [], PLUS10, now), null)
+  assert.deepEqual(approveHeldWrite({ sku: 'DZ-111' }, { newPrice: 1500, newSalePrice: 1200 }, { mode: 'SAME', value: 0, own: false }).data.salePrice, 1200)
+})
+
+test('approveHeldWrite: a Manual product is refused; a product that is not from Daraz keeps the old write', () => {
+  const manual = approveHeldWrite({ sku: 'DZ-111' }, { newPrice: 1500, newSalePrice: null }, { mode: 'MANUAL', value: 0, own: true })
+  assert.equal(manual.status, 409)
+  assert.equal(manual.error, HELD_MANUAL)
+  assert.deepEqual(approveHeldWrite({ sku: 'HAND-1' }, { newPrice: 1500, newSalePrice: null }, PLUS10), { data: { price: 1500, salePrice: null } })
 })
 
 // ── Check now ───────────────────────────────────────────────────────────────

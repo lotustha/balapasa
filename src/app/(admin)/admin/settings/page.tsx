@@ -2032,18 +2032,30 @@ function DarazSection({ saving, saved, onSave }: {
   const [c, setC] = useState<DarazControls>(CONTROL_DEFAULTS)
   const [loaded, setLoaded] = useState(false)
 
+  const [loadFailed, setLoadFailed] = useState(false)
+
+  // Saving writes every switch at once, so the page saves only what it really loaded: a failed load (the
+  // settings route answers 200 with an error when the database is down) leaves no Save button.
   useEffect(() => {
-    fetch('/api/admin/settings').then(r => r.json()).then(({ settings: s }) => {
-      if (s) setC(parseControls(s[CONTROL_KEY]))
+    fetch('/api/admin/settings').then(async r => {
+      const d = await r.json()
+      if (!r.ok || d.error || !d.settings) throw new Error('not loaded')
+      setC(parseControls(d.settings[CONTROL_KEY]))
       setLoaded(true)
-    }).catch(() => setLoaded(true))
+    }).catch(() => setLoadFailed(true))
   }, [])
 
   const set = <K extends keyof DarazControls>(key: K, value: DarazControls[K]) => setC(x => ({ ...x, [key]: value }))
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    onSave('daraz', { [CONTROL_KEY]: JSON.stringify(parseControls(JSON.stringify(c))) })
+    if (!loaded) return
+    // The default margin is not sent: only its own Apply (POST /api/admin/daraz/margin) changes it, and the
+    // settings route keeps the saved one whatever arrives.
+    const switches: Record<string, unknown> = { ...parseControls(JSON.stringify(c)) }
+    delete switches.marginMode
+    delete switches.marginValue
+    onSave('daraz', { [CONTROL_KEY]: JSON.stringify(switches) })
   }
 
   const allOff = !c.websiteSync && !c.mirrorSync
@@ -2123,6 +2135,11 @@ function DarazSection({ saving, saved, onSave }: {
           hint="A message listing what a sync changed. Off: only failures are reported." />
       </div>
 
+      {loadFailed && (
+        <p role="alert" className="text-sm font-semibold text-red-600">
+          The saved Daraz settings could not be loaded, so what is shown here is not what is saved. Reload the page before changing anything.
+        </p>
+      )}
       <div className="flex justify-end">
         {loaded && <SaveBtn section="daraz" saving={saving} saved={saved} />}
       </div>

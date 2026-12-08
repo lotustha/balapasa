@@ -436,6 +436,10 @@ const IS_FIGURES = {
   reads: sql => /price_rule|daraz_price/.test(sql) && /^\s*SELECT/.test(sql),
 }
 const paidOf = m => (m.salePrice != null && m.salePrice < m.price ? m.salePrice : m.price)
+const heldSkus = new Set([
+  ...golden.plans.default.plan.priceChanges.filter(c => c.held).map(c => c.sku),
+  ...golden.plans.default.plan.variantChanges.filter(vc => vc.priceUpdates.some(u => u.held)).map(vc => vc.productSku),
+])
 
 test('a house run stores Daraz\'s own prices after the plan commits, scoped like every other statement', async () => {
   for (const shop of [HOUSE, NO_HOUSE_SHOP]) {
@@ -452,11 +456,14 @@ test('a house run stores Daraz\'s own prices after the plan commits, scoped like
       if (shop === HOUSE) assert.ok(c.params.includes('shop-house'))
       else assert.ok(!/shop_id = \$/.test(c.sql))
     }
-    // Every mapped product, at the Daraz price (the golden mapping), and every mapped variant.
-    assert.deepEqual(products.params[0], golden.mapped.map(m => m.sku))
-    assert.deepEqual(products.params[1], golden.mapped.map(m => m.price))
-    assert.deepEqual(products.params[2], golden.mapped.map(m => m.salePrice))
-    const vs = golden.mapped.flatMap(m => m.variants.map(v => [v.sku, v.price ?? paidOf(m)]))
+    // Every mapped product, at the Daraz price (the golden mapping), and every mapped variant, except the
+    // products whose move the run holds: those wait for an approval, with nothing stored.
+    assert.ok(heldSkus.size > 0, 'the fixture holds a price move')
+    const kept = golden.mapped.filter(m => !heldSkus.has(m.sku))
+    assert.deepEqual(products.params[0], kept.map(m => m.sku))
+    assert.deepEqual(products.params[1], kept.map(m => m.price))
+    assert.deepEqual(products.params[2], kept.map(m => m.salePrice))
+    const vs = kept.flatMap(m => m.variants.map(v => [v.sku, v.price ?? paidOf(m)]))
     assert.deepEqual(variants.params[0], vs.map(v => v[0]))
     assert.deepEqual(variants.params[1], vs.map(v => v[1]))
     // The rules and stored figures are read with the same scope.
@@ -486,7 +493,12 @@ test('with no margin the house run says nothing about one; with a default it pri
   assert.ok(create.length > 0)
   assert.deepEqual(inserts(db).map(c => c.params[P.price]), create.map(m => Math.max(1, Math.round(m.price * 1.1))))
   // What is stored as the Daraz price is still Daraz's own.
-  assert.deepEqual(pick(db, IS_FIGURES.products)[0].params[1], golden.mapped.map(m => m.price))
+  const stored = pick(db, IS_FIGURES.products)[0].params
+  const daraz = new Map(golden.mapped.map(m => [m.sku, m.price]))
+  assert.ok(stored[0].length > 0)
+  assert.deepEqual(stored[1], stored[0].map(sku => daraz.get(sku)))
+  // And the two moves Daraz made that the run holds are still not stored.
+  for (const sku of heldSkus) assert.ok(!stored[0].includes(sku), sku)
 })
 
 test('a stored MANUAL rule keeps the site price through a house run', async () => {

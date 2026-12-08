@@ -66,22 +66,27 @@ export function buildState({ product, variants, shopDefault, saleLive, listed = 
  *       variants: [{ id, price }]   only the variants whose price moves,
  *       history: { oldPrice, newPrice, oldSalePrice, newSalePrice, changePercent } | null   when price or sale moved,
  *       changed: boolean }          anything to write at all
- * Only active variants with a stored Daraz price are priced. A sale that remains keeps its dates, unless its end
- * has already passed (the new sale would never show); a sale that goes takes its dates with it.
+ * Only active variants with a stored Daraz price are priced. A sale that remains keeps its dates; a sale that goes
+ * takes its dates with it.
+ * A website sale whose end has passed is not brought back from the stored figures: they may be as old as that
+ * sale (the sync keeps them while it holds the sale's removal), and a sale with its dates cleared would be live
+ * and open-ended. The sale is dropped; the daily sync, which knows Daraz's current sale and its window, sets the
+ * next one. Only `fresh` figures (Check now has just read the live listing) put a sale back, without dates.
  */
-export function planReprice(product, variants, effective, now = new Date()) {
+export function planReprice(product, variants, effective, now = new Date(), { fresh = false } = {}) {
   if (effective?.mode === 'MANUAL' || product.darazPrice == null) return null
+  const expired = product.salePriceExpiresAt != null && new Date(product.salePriceExpiresAt) <= now
   const priced = variants.filter(v => v.isActive !== false && v.darazPrice != null)
   const r = priceWith(effective, {
     price: Number(product.darazPrice),
-    salePrice: money(product.darazSalePrice),
+    salePrice: expired && !fresh ? null : money(product.darazSalePrice),
     variants: priced.map(v => ({ key: v.id, price: Number(v.darazPrice) })),
   })
   if (!r || r.price == null) return null
 
   let startsAt = product.salePriceStartsAt ?? null
   let expiresAt = product.salePriceExpiresAt ?? null
-  if (r.salePrice == null || (expiresAt != null && new Date(expiresAt) <= now)) { startsAt = null; expiresAt = null }
+  if (r.salePrice == null || expired) { startsAt = null; expiresAt = null }
   const next = { price: r.price, salePrice: r.salePrice, salePriceStartsAt: startsAt, salePriceExpiresAt: expiresAt }
 
   const old = { price: Number(product.price), salePrice: money(product.salePrice) }
@@ -93,13 +98,35 @@ export function planReprice(product, variants, effective, now = new Date()) {
 
   let history = null
   if (priceMoved) {
-    const before = paid(old), after = paid(next)
+    // An ended sale was not what the customer paid: the move is measured from the regular price.
+    const before = expired ? old.price : paid(old), after = paid(next)
     history = {
       oldPrice: old.price, newPrice: next.price, oldSalePrice: old.salePrice, newSalePrice: next.salePrice,
       changePercent: before > 0 ? round1(((after - before) / before) * 100) : 0,
     }
   }
   return { product: next, variants: variantWrites, history, changed: priceMoved || datesMoved || variantWrites.length > 0 }
+}
+
+// ── Approving a held price ──────────────────────────────────────────────────
+
+export const HELD_MANUAL = 'This product is set to Manual, so prices from Daraz are not applied to it. Reject this change, or change the product\'s rule first.'
+
+/**
+ * What approving a held move (a price_history row the sync wrote as HELD) writes to its product.
+ *   → { error, status } for a house Daraz product whose rule is MANUAL: the sync leaves its prices alone, and so
+ *     does an approval (a row written before the rule was set would otherwise slip through);
+ *   → { data } otherwise: the row's price and sale price. For a Daraz product (SKU DZ-<item id>) the stored Daraz
+ *     figures are cleared with them. They are still the ones from before the move (the sync does not store a held
+ *     move), so a rule save or a default margin applied before the next sync would reprice from the old Daraz
+ *     price and undo the approval. Cleared, those applies wait, and the next sync stores Daraz's current figures.
+ * A row worked out under an earlier rule never reaches here: saving a rule takes its HELD rows out of the queue.
+ */
+export function approveHeldWrite(product, row, effective) {
+  const daraz = /^DZ-\d+$/.test(String(product.sku ?? ''))
+  if (daraz && effective?.mode === 'MANUAL') return { error: HELD_MANUAL, status: 409 }
+  const data = { price: Number(row.newPrice), salePrice: money(row.newSalePrice) }
+  return { data: daraz ? { ...data, darazPrice: null, darazSalePrice: null, darazPriceAt: null } : data }
 }
 
 // ── Check now ───────────────────────────────────────────────────────────────

@@ -69,6 +69,30 @@ export function parseControls(raw) {
   return out
 }
 
+/**
+ * The controls JSON the general settings save may store: what was sent, with the margin pair as it is saved now.
+ * The default margin has one writer, POST /api/admin/daraz/margin, which previews, reprices and records the
+ * change. A settings page holding an older copy (another tab, another admin, a load that failed) must not write
+ * its marginMode / marginValue back with an unrelated switch: the next sync would reprice every follower.
+ *   incoming  the JSON text the page sent      stored  the saved JSON text, or null
+ * → JSON text. The pair is the stored one, or absent when nothing valid is stored. Text that is not a JSON
+ *   object is answered as an object holding only the stored pair.
+ */
+export function keepStoredMargin(incoming, stored) {
+  const objectOf = raw => {
+    try {
+      const v = raw ? JSON.parse(raw) : {}
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+    } catch { return {} }
+  }
+  const rest = { ...objectOf(incoming) }
+  delete rest.marginMode
+  delete rest.marginValue
+  const saved = objectOf(stored)
+  const margin = parseDefault(saved.marginMode, saved.marginValue)
+  return JSON.stringify(margin.error ? rest : { ...rest, marginMode: margin.mode, marginValue: margin.value })
+}
+
 /** Reads the switches with a pg client. A read failure returns the defaults (everything on). */
 export async function loadControls(db) {
   try {

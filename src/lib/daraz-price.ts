@@ -5,9 +5,9 @@ import { getDarazControls } from '@/lib/daraz-admin'
 import { isSaleLive } from '@/lib/sale-status'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isHouseProduct } from '@/lib/catalog/shop-state'
-import { CONTROL_KEY } from '../../scripts/daraz/controls.mjs'
+import { CONTROL_KEY, parseControls } from '../../scripts/daraz/controls.mjs'
 import { effectiveRule, parseDefault, parseRule, ruleOfRow, underMargin } from '../../scripts/daraz/margin.mjs'
-import { buildState, itemIdsOf, planReprice, previewDefault, readListing } from './daraz-price-rules.mjs'
+import { approveHeldWrite, buildState, itemIdsOf, planReprice, previewDefault, readListing } from './daraz-price-rules.mjs'
 
 // The product edit page's Daraz price card and the shop default margin over Daraz (Settings → Daraz), for the
 // house shop's Daraz products only. The figures come from the columns the daily sync fills (daraz_price and
@@ -42,6 +42,7 @@ export type ListingReader = (itemIds: string[]) => Promise<unknown[]>
 const NOT_DARAZ = 'This product did not come from Daraz'
 const OTHER_SHOP = "This product belongs to a seller's shop. Its price follows that shop's own Daraz rule"
 const HISTORY_SOURCE = 'margin-rule'
+const HELD_SUPERSEDED = 'SUPERSEDED'
 const BULK_TIMEOUT_MS = 120_000
 
 const PRODUCT_SELECT = {
@@ -100,6 +101,19 @@ async function writePlan(tx: Tx, product: { id: string; sku: string | null; name
   }
 }
 
+const sameRule = (a: { mode: string; value: number }, b: { mode: string; value: number }) => a.mode === b.mode && a.value === b.value
+
+/** The house shop's waiting (HELD) price moves of these SKUs stop waiting: the rule they were worked out under
+ *  has changed. The next sync holds the move again at the new figure if it is still a large one. */
+async function supersedeHeld(tx: Tx, skus: string[]) {
+  if (!skus.length) return
+  const { houseShopId } = await getShopScope()
+  await tx.priceHistory.updateMany({
+    where: { status: 'HELD', sku: { in: skus }, OR: [{ shopId: null }, ...(houseShopId ? [{ shopId: houseShopId }] : [])] },
+    data: { status: HELD_SUPERSEDED },
+  })
+}
+
 /** GET: the card's state. A product the card does not apply to answers eligible: false with the reason. */
 export async function getDarazPriceState(id: string): Promise<{ state: DarazPriceState } | Failure> {
   const loaded = await loadProduct(id)
@@ -125,7 +139,10 @@ export async function savePriceRule(id: string, mode: unknown, value: unknown): 
   const applied = await prisma.$transaction(async tx => {
     await tx.product.update({ where: { id }, data: { priceRule: rule?.mode ?? null, priceRuleValue: rule ? rule.value : null } })
     const fresh = await tx.product.findUniqueOrThrow({ where: { id }, select: PRODUCT_SELECT })
-    const plan = planReprice(fresh, fresh.variants, effectiveOf(fresh, defaults))
+    const effective = effectiveOf(fresh, defaults)
+    // A price the sync is holding was worked out under the old rule: it is no longer the one to approve.
+    if (!sameRule(effectiveOf(loaded.product, defaults), effective) && fresh.sku) await supersedeHeld(tx, [fresh.sku])
+    const plan = planReprice(fresh, fresh.variants, effective)
     if (plan) await writePlan(tx, fresh, plan)
     return plan !== null
   })
@@ -160,7 +177,8 @@ export async function checkDarazPrice(id: string, read: ListingReader): Promise<
     await tx.product.update({ where: { id }, data: { darazPrice: listing.price, darazSalePrice: listing.salePrice, darazPriceAt: new Date() } })
     for (const v of listing.variants) await tx.productVariant.update({ where: { id: v.id }, data: { darazPrice: v.darazPrice } })
     const fresh = await tx.product.findUniqueOrThrow({ where: { id }, select: PRODUCT_SELECT })
-    const plan = planReprice(fresh, fresh.variants, effectiveOf(fresh, defaults))
+    // The figures were read from Daraz a moment ago: a sale they carry is live there now.
+    const plan = planReprice(fresh, fresh.variants, effectiveOf(fresh, defaults), new Date(), { fresh: true })
     if (plan) await writePlan(tx, fresh, plan)
     return plan !== null
   })
@@ -212,14 +230,33 @@ export async function setShopMargin(mode: unknown, value: unknown, preview: bool
       const raw = row?.value ? JSON.parse(row.value) : {}
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) saved = raw
     } catch { saved = {} }
+    const before = parseControls(row?.value)
     const value = JSON.stringify({ ...saved, marginMode: margin.mode, marginValue: margin.value })
     await tx.appSetting.upsert({ where: { key: CONTROL_KEY }, create: { key: CONTROL_KEY, value }, update: { value } })
+
+    // Prices the sync is holding for the default's followers were worked out under the old default.
+    if (!sameRule(effectiveRule(null, { mode: before.marginMode, value: before.marginValue }), effectiveRule(null, margin))) {
+      const { houseShopId } = await getShopScope()
+      const rows = await tx.product.findMany({
+        where: { sku: { startsWith: 'DZ-' }, OR: [{ shopId: null }, ...(houseShopId ? [{ shopId: houseShopId }] : [])] },
+        select: { sku: true, priceRule: true, priceRuleValue: true },
+      })
+      await supersedeHeld(tx, rows.filter(p => ruleOfRow(p.priceRule, p.priceRuleValue) == null).map(p => p.sku ?? '').filter(Boolean))
+    }
 
     // Read inside the transaction, so a rule saved a moment ago is seen.
     const r = previewDefault(await storedDarazProducts(tx), margin, { now, isLive: liveOf })
     for (const { product, plan } of r.planned) await writePlan(tx, product as PriceProduct, plan)
     return { total: r.total, changes: r.changes }
   }, { timeout: BULK_TIMEOUT_MS })
+}
+
+/**
+ * Approving a held price move (Daraz page). → { error, status } when it must not be applied, else the product
+ * fields to write. A house Daraz product's stored Daraz figures are cleared with it (approveHeldWrite says why).
+ */
+export async function heldApproval(product: { sku: string | null; priceRule: string | null; priceRuleValue: number | null }, row: { newPrice: number; newSalePrice: number | null }) {
+  return approveHeldWrite(product, row, effectiveOf(product, await shopDefault()))
 }
 
 /** Whether a product's effective rule is a margin over Daraz (push-price refuses those: pushing would cancel it). */

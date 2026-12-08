@@ -473,7 +473,7 @@ const ALLOWED = {
   // Staff and admin readers.
   'src/lib/bot-commands.ts': { unfiltered: 2, reason: 'the staff bot: reads by id after searchProductIds (which hides blocked products) and the most-viewed report' },
   'src/lib/daraz-admin.ts': { unfiltered: 1, reason: 'admin held prices on the house Daraz shop' },
-  'src/lib/daraz-price.ts': { unfiltered: 4, reason: "admin Daraz price card and default margin: a blocked house product still follows Daraz's price and stays hidden" },
+  'src/lib/daraz-price.ts': { unfiltered: 5, reason: "admin Daraz price card and default margin (the fifth reads the SKUs of the default's followers, to take their held prices out of the queue when the default changes): a blocked house product still follows Daraz's price and stays hidden" },
   'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden' },
   'src/lib/vendor/site-orders.ts': { unfiltered: 1, reason: 'the SKUs of the lines of a website order already placed, blocked or not' },
   'src/lib/vendor/site-print.ts': { unfiltered: 1, reason: 'the SKUs printed on the pick list of website orders already placed, blocked or not' },

@@ -39,9 +39,18 @@ The new columns are empty until the first daily sync after the deploy, or until 
 
 After that first sync, saving a rule or applying the default reprices at once, in one transaction, with a `price_history` row (source `margin-rule`).
 
+## What is stored, and what is held
+
+- The stored Daraz price of a product is the one its website price was last brought in step with. A product whose move a run did not make (held for its size, rejected by an admin, or left out because Website prices is switched off) stores nothing that run, so the next run still measures Daraz's whole move and holds it. This is so on the first sync after deploy too: a product whose website price already differs from Daraz by more than the hold stays "Not checked yet" until its held price is approved or rejected.
+- One exception: nothing is stored yet and the website price equals Daraz's. A rule saved before the first sync that moves such a product by more than the hold is held once, its Daraz price is stored, and the following sync applies it.
+- Approving a held price clears the product's stored Daraz price, so the card says "Not checked yet" and rule saves wait until the next sync stores the current one. Approval is refused for a product set to Manual.
+- Saving a product's rule, or applying a different default, takes the held prices of the products it covers out of the queue (`price_history.status` becomes `SUPERSEDED`): they were worked out under the old rule. The next sync holds the move again at the new figure if it is still a large one.
+- A website sale whose end date has passed is never brought back by a rule save or a default: the sale is dropped and the sync sets the next one. Only Check now, which has just read the live listing, puts a sale back.
+- The default margin has one writer, its own Apply button. The Settings page's Save does not send it, and the settings route keeps the saved margin whatever arrives.
+
 ## Checks run
 
-- the test globs: 2077 pass, 0 fail;
+- the test globs: 2093 pass, 0 fail;
 - `npx tsc --noEmit`: the 6 known errors only;
 - eslint on the changed files: no new problems;
 - on a local dev server against the local database, read only: `GET /api/admin/products/<id>/daraz-price` for a house Daraz product with 9 variants answered `eligible: true` with every variant, "Not checked yet" figures (no stored Daraz price locally), and the form block; `PUT` as a manager answered 403. No rule was saved, Check now was not pressed and Apply was not pressed.

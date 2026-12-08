@@ -18,12 +18,16 @@ const db = {
 }
 
 // GET: is the "also update Daraz?" question switched on (Settings → Daraz), and which shop is
-// the website's own, so the question is asked only for that shop's products.
+// the website's own, so the question is asked only for that shop's products. `margin` is the shop default
+// margin over Daraz: with a product's own rule it tells the browser not to ask for a product under a margin.
 export async function GET() {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) return guard.error
   const [controls, scope] = await Promise.all([getDarazControls(), getShopScope()])
-  return Response.json({ enabled: controls.websitePricePush, houseShopId: scope.houseShopId })
+  return Response.json({
+    enabled: controls.websitePricePush, houseShopId: scope.houseShopId,
+    margin: { mode: controls.marginMode, value: Number(controls.marginValue) || 0 },
+  })
 }
 
 // POST { productId }: puts the product's current website price on its Daraz listing in the
