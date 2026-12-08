@@ -136,8 +136,12 @@ const TOP_N = 5
 
 export type TrendingRow = Prisma.ProductGetPayload<{ select: typeof PUBLIC_PRODUCT_SELECT }>
 
-/** The top five by the trending score, as rows, and the time they were scored at. Never sample products. */
-export async function trendingRows(scope: ShopScope): Promise<{ now: Date; rows: TrendingRow[] }> {
+/**
+ * The top five by the trending score, as rows, and the time they were scored at. Never sample
+ * products. `take` is for the home page's banner hero, which fills a row of six; every other
+ * caller leaves it out and gets the five it always got.
+ */
+export async function trendingRows(scope: ShopScope, take: number = TOP_N): Promise<{ now: Date; rows: TrendingRow[] }> {
   const now      = new Date()
   const day7ago  = new Date(now.getTime() - 7  * 86400000)
   const day30ago = new Date(now.getTime() - 30 * 86400000)
@@ -207,7 +211,7 @@ export async function trendingRows(scope: ShopScope): Promise<{ now: Date; rows:
 
   const rows = scored
     .sort((a, b) => b.score - a.score)
-    .slice(0, TOP_N)
+    .slice(0, take)
     .map(({ row }) => row)
   return { now, rows }
 }
