@@ -1,6 +1,10 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { saveFile, recordMediaAsset } from '@/lib/upload'
+import { getCurrentUser } from '@/lib/auth'
+import { acceptRemote } from '@/lib/video/store'
+import { downloadDarazVideo } from '@/lib/video/download.mjs'
+import { pageVideoOf } from '@/lib/video/rules.mjs'
 
 async function reuploadImage(sourceUrl: string, baseName?: string): Promise<string> {
   const res = await fetch(sourceUrl, {
@@ -29,6 +33,8 @@ export interface ExtractedProduct {
   price:          number
   salePrice?:     number
   images:         string[]
+  /** The page's video, copied here and being converted: the address its web copy will have. */
+  videoUrl?:      string
   brand?:         string
   sku?:           string
   category?:      string
@@ -258,12 +264,30 @@ export async function POST(req: NextRequest) {
     images           = reuploaded
   }
 
+  // A Daraz page's video, when the page states one in a standard way (og:video, schema.org) and
+  // it is on a Daraz host: downloaded inside the limits, checked, and converted in the background
+  // like an upload. Any failure leaves the import without a video; it never fails the import.
+  let videoUrl: string | undefined
+  let videoNote: string | undefined
+  const pageVideo = isDaraz ? pageVideoOf(html) : null
+  if (pageVideo) {
+    try {
+      const me = await getCurrentUser()
+      const taken = await acceptRemote(file => downloadDarazVideo(pageVideo, file), { baseName: productName, uploadedBy: me?.sub ?? null })
+      if (taken.ok) videoUrl = taken.url
+      else videoNote = `The page's video was not copied: ${taken.error}`
+    } catch (e) {
+      videoNote = `The page's video was not copied: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
   const product: ExtractedProduct = {
     name:           partial.name           ?? 'Imported Product',
     description:    partial.description    ?? '',
     price:          partial.price          ?? 0,
     salePrice:      partial.salePrice,
     images,
+    videoUrl,
     brand:          partial.brand,
     sku:            partial.sku,
     category:       partial.category,
@@ -289,6 +313,8 @@ export async function POST(req: NextRequest) {
     source:               host,
     total_images:         product.images.length,
     uploaded_locally: uploadedCount,
+    video:            videoUrl ? 'processing' : pageVideo ? 'not-copied' : 'none',
+    ...(videoNote ? { videoNote } : {}),
     mappedCategoryId,     // pre-selected category if mapping exists
   })
 }

@@ -22,6 +22,7 @@ import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } 
 import { cleanHtml } from './clean-html.mjs'
 import { ensureSupplier, insertOptions, insertProduct, insertVariant, slugify } from './store.mjs'
 import { SELLING_SCHEMA_SQL, vendorStockSql } from './stock-plan.mjs'
+import { darazVideoOf } from '../../src/lib/video/rules.mjs'
 
 // ── The lock ─────────────────────────────────────────────────────────────────
 
@@ -249,6 +250,25 @@ async function fillDarazIds(db, scope, raw, mapped) {
   return products.rowCount + variants.rowCount
 }
 
+// A product's video on Daraz (the `video` attribute, when it is an address on a Daraz host): its address is
+// written on the product and the product is marked QUEUED, for video-copy-lib.mjs to download and convert
+// after the run. Only where the address is new, so an unchanged video is never downloaded twice; and never
+// over a video somebody set by hand (video_url without video_source) or an upload still being converted.
+// Taken from the raw answer: a merged family carries the video of the item it is named after.
+async function queueVideos(db, scope, raw) {
+  const named = raw.map(p => ({ sku: `DZ-${p.item_id}`, video: darazVideoOf(p) })).filter(v => v.video)
+  const wanted = named.filter(v => v.video.url)
+  if (wanted.length === 0) return { queued: 0, unread: named.length }
+  const res = await db.query(
+    `UPDATE products p SET video_source = d.url, video_status = 'QUEUED'
+       FROM unnest($1::text[], $2::text[]) AS d(sku, url)
+      WHERE p.sku = d.sku AND ${scope.sql('p.', 3)}
+        AND p.video_source IS DISTINCT FROM d.url
+        AND (p.video_url IS NULL OR p.video_source IS NOT NULL) AND p.video_pending IS NULL`,
+    [wanted.map(v => v.sku), wanted.map(v => v.video.url), ...scope.params])
+  return { queued: res.rowCount, unread: named.length - wanted.length }
+}
+
 /** True for a mapped product the customer apps could not show: a price that is not a number above 0, a stock
  *  that is not a whole number, or a picture address that is not text. Checked on a vendor's new products. */
 export function notCopyable(m) {
@@ -465,6 +485,9 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     const flags = switches.homepageFlags ? await refreshFlags(db, scope, mapped) : { changed: 0, redated: 0 }
     if (flags.changed || flags.redated) lines.push(`homepage flags updated on ${flags.changed} products, listing dates aligned on ${flags.redated}`)
     await fillDarazIds(db, scope, raw, mapped)
+    const videos = await queueVideos(db, scope, raw)
+    if (videos.queued) lines.push(`videos to copy from Daraz: ${videos.queued}`)
+    if (videos.unread) lines.push(`Daraz names a video on ${videos.unread} products, but not as an address on a Daraz host: not copied`)
     // Title, description, brand and pictures follow Daraz for a vendor shop. The slug never changes.
     for (const c of content) {
       await db.query(
