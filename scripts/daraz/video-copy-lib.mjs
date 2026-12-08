@@ -44,11 +44,24 @@ export const CLAIM_SQL =
   `UPDATE products SET video_attempt_at = now(), video_attempts = COALESCE(video_attempts, 0) + 1
     WHERE id = (SELECT p.id FROM products p LEFT JOIN shops s ON s.id = p.shop_id
                  WHERE ${QUEUED_SQL}
+                   AND COALESCE(p.video_attempts, 0) < $2
                    AND (p.video_attempt_at IS NULL OR p.video_attempt_at < now() - make_interval(mins => $1))
                  ORDER BY p.video_attempt_at ASC NULLS FIRST, p.id
                  LIMIT 1 FOR UPDATE OF p SKIP LOCKED)
       AND video_status = 'QUEUED'
     RETURNING id, name, video_source AS source, video_url AS current, video_attempts AS attempts`
+
+/**
+ * Gives up the products whose tries are used up without one of them ever ending: a try is
+ * counted when the product is claimed, so a video that stops the whole process every time (and
+ * so never comes back with a failure) still reaches the limit. Not one claimed a moment ago:
+ * another run may be on its last try right now.
+ */
+export const GIVE_UP_SQL =
+  `UPDATE products SET video_status = 'FAILED'
+    WHERE video_status = 'QUEUED' AND video_source IS NOT NULL AND COALESCE(video_attempts, 0) >= $2
+      AND (video_attempt_at IS NULL OR video_attempt_at < now() - make_interval(mins => $1))
+    RETURNING id, name`
 
 async function removeIfUnused(db, address) {
   const stem = stemOfAddress(address)
@@ -101,13 +114,18 @@ export async function copyQueuedVideos(db, { limit = VIDEOS_PER_RUN, dryRun = fa
       WHERE id = $4 AND video_status = 'QUEUED' AND video_source = $5`, [status, url, poster, row.id, row.source])
   const title = row => `video of "${String(row.name).slice(0, 40)}"`
 
+  for (const row of (await db.query(GIVE_UP_SQL, [DARAZ_CLAIM_MINUTES, DARAZ_MAX_ATTEMPTS])).rows ?? []) {
+    log(`  ${title(row)}: given up after ${DARAZ_MAX_ATTEMPTS} tries that never finished`)
+    out.failed++
+  }
+
   for (let taken = 0; taken < limit; taken++) {
     if (now() - started >= budgetMs) {
       out.stopped = 'time'
       log(`  the time for videos in this run (${Math.round(budgetMs / 60_000)} minutes) is used up`)
       break
     }
-    const row = (await db.query(CLAIM_SQL, [DARAZ_CLAIM_MINUTES])).rows[0]
+    const row = (await db.query(CLAIM_SQL, [DARAZ_CLAIM_MINUTES, DARAZ_MAX_ATTEMPTS])).rows[0]
     if (!row) break
 
     if (!isDarazMediaUrl(row.source)) {

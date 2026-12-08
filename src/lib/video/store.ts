@@ -10,8 +10,8 @@ import { receiveToFile } from './receive.mjs'
 import { convertWaiting } from './worker.mjs'
 import {
   NEEDS_FFMPEG_FORMAT, NOT_A_VIDEO, TOO_BIG, UPLOAD_MAX_BYTES,
-  containerOf, extOfKind, fileState, pendingRowDecision, pendingWork, posterAddress, removeDecision, saveDecision,
-  sniffVideo, stemOfAddress, videoAddress, videoStem,
+  containerOf, extOfKind, fileState, pendingRowDecision, pendingWork, posterAddress, removableVideo, removeDecision, retryDue,
+  saveDecision, sniffVideo, stemOfAddress, videoAddress, videoStem, workerRuns,
 } from './rules.mjs'
 
 // The product video on this server. An upload is answered at once with the address its web copy
@@ -27,12 +27,15 @@ import {
 //   <stem>.<ext>         a checked original, waiting to be converted
 //   <stem>.lock          the worker that has it ({"pid"}: a dead worker's lock is taken over)
 //   <stem>.tries         how many times its conversion failed for a reason that may pass
+//   <stem>.wait          the time before which it is not tried again (after a failed try, or a busy machine)
 //   <stem>.failed        given up, with the reason
 //   <stem>.<pid>.out.mp4.part, .poster.jpg.part   ffmpeg's output until it is whole
 
 const VIDEO_DIR = () => join(process.cwd(), 'uploads', 'videos')
 const IMAGE_DIR = () => join(process.cwd(), 'uploads', 'images')
 const INCOMING = () => join(process.cwd(), 'private-uploads', 'video-incoming')
+/** <stem> files holding the id of the product whose own video upload made the video (see removeIfUnused). */
+const OWNERS = () => join(process.cwd(), 'private-uploads', 'video-owner')
 const EXTS = ['mp4', 'webm', 'avi']
 
 export type VideoFileState = 'PROCESSING' | 'FAILED' | 'READY' | 'PLAIN'
@@ -128,6 +131,9 @@ const failRows = (stem: string) =>
 async function convertOne(stem: string) {
   const input = await waitingFile(stem)
   if (!input) return
+  // Not before the time its last try set: a scan in between leaves it alone.
+  const waitFile = join(INCOMING(), `${stem}.wait`)
+  if (!retryDue(await readFile(waitFile, 'utf8').catch(() => null), Date.now())) return
   // Two workers never take the same file; a lock whose process is gone is taken over.
   const lock = await tryLock(join(INCOMING(), `${stem}.lock`))
   if (!lock) return
@@ -151,9 +157,13 @@ async function convertOne(stem: string) {
       removeOriginal: async () => {
         // With it goes the half-written output of a run that was killed (this stem's lock is ours, so nobody is writing one).
         const halves = (await readdir(INCOMING()).catch(() => [] as string[])).filter(name => name.startsWith(`${stem}.`) && name.endsWith('.part'))
-        await Promise.all([input, triesFile, ...halves.map(name => join(INCOMING(), name))].map(file => unlink(file).catch(() => {})))
+        await Promise.all([input, triesFile, waitFile, ...halves.map(name => join(INCOMING(), name))].map(file => unlink(file).catch(() => {})))
       },
-      retryLater: scanLater,
+      // The time is written down first: any scan before it (an upload, a status page, a restart) passes the file by.
+      retryLater: async ms => {
+        await writeFile(waitFile, String(Date.now() + ms)).catch(() => {})
+        scanLater(ms + 1000)
+      },
       log: line => console.warn(`[video] ${stem}: ${line}`),
     })
     if (end === 'ready') console.log(`[video] ${stem}: ready`)
@@ -215,7 +225,8 @@ export async function resumePending(force = false): Promise<void> {
     const leftovers = [...work.staleLocks, ...work.staleParts.filter(name => !queue.arriving.has(join(dir, name)))]
     await Promise.all(leftovers.map(name => unlink(join(dir, name)).catch(() => {})))
     if (work.stems.length > 0 && await haveFfmpeg()) for (const stem of work.stems) enqueue(stem)
-    await reconcileRows(now)
+    // Not on a developer's machine: pointed at another database, it has none of that database's files.
+    if (workerRuns(process.env)) await reconcileRows(now)
   } catch (e) {
     console.warn('[video] could not look for waiting videos (non-fatal):', e)
   }
@@ -223,7 +234,7 @@ export async function resumePending(force = false): Promise<void> {
 
 /** Called once when the server starts: what was waiting is taken up at once, and looked for again every five minutes. */
 export function startVideoWorker(): void {
-  if (queue.started) return
+  if (queue.started || !workerRuns(process.env)) return
   queue.started = true
   void resumePending(true)
   setInterval(() => { void resumePending() }, 5 * 60_000).unref?.()
@@ -358,27 +369,47 @@ export async function videoColumnsFor(submitted: unknown, current: VideoRow | nu
 export const removedVideoColumns = () => removeDecision() as VideoColumns
 
 /**
- * Removes a video of ours that no product points at any more: the web copy, its cover, a
- * waiting original, and its line in the media library. A link, or a file some product still
- * uses, is left alone.
+ * Removes the video a product let go of, when that product's own video upload made it (the
+ * seller's upload: markOwnVideo) and no product points at it any more: the web copy, its cover,
+ * a waiting original, and its line in the media library. Everything else is left alone: a link,
+ * a file some product still uses, and above all a video somebody put in the media library,
+ * which stays there when it is taken off a product, as pictures do.
  */
-export async function removeIfUnused(address: string | null | undefined): Promise<void> {
+export async function removeIfUnused(address: string | null | undefined, productId: string): Promise<void> {
   const stem = stemOfAddress(address)
   if (!stem || !address) return
   try {
+    const ownerFile = join(OWNERS(), stem)
+    const owner = await readFile(ownerFile, 'utf8').catch(() => null)
+    if (owner === null) return
     const used = await prisma.product.count({ where: { OR: [{ videoUrl: address }, { videoPending: address }] } })
-    if (used > 0) return
+    if (!removableVideo({ owner, productId, used })) return
     const waiting = await waitingFile(stem)
     await Promise.all([
       unlink(join(VIDEO_DIR(), `${stem}.mp4`)).catch(() => {}),
       unlink(join(IMAGE_DIR(), `${stem}-poster.jpg`)).catch(() => {}),
       unlink(join(INCOMING(), `${stem}.failed`)).catch(() => {}),
       unlink(join(INCOMING(), `${stem}.tries`)).catch(() => {}),
+      unlink(join(INCOMING(), `${stem}.wait`)).catch(() => {}),
+      unlink(ownerFile).catch(() => {}),
       waiting ? unlink(waiting).catch(() => {}) : null,
     ])
     await prisma.mediaAsset.deleteMany({ where: { url: address } })
   } catch (e) {
     console.warn('[video] could not remove an old video (non-fatal):', e)
+  }
+}
+
+/** Notes that a video was made by the video upload of this one product: only such a file is ever deleted with it. */
+export async function markOwnVideo(address: string, productId: string): Promise<void> {
+  const stem = stemOfAddress(address)
+  if (!stem) return
+  try {
+    await mkdir(OWNERS(), { recursive: true })
+    await writeFile(join(OWNERS(), stem), productId)
+  } catch (e) {
+    // Without the note the file is simply never deleted.
+    console.warn('[video] could not note whose video this is (non-fatal):', e)
   }
 }
 

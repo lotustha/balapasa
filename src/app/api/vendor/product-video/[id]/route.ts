@@ -5,7 +5,7 @@ import { getProductVideo, removeProductVideo, setProductVideo, videoShopOf } fro
 import { cappedFormData, declaredTooBig, isRawVideo } from '@/lib/video/request'
 import { oneAtATime } from '@/lib/video/receive.mjs'
 import { resumePending } from '@/lib/video/store'
-import { FFMPEG_MISSING, NOT_A_VIDEO, ONE_AT_A_TIME, TOO_BIG } from '@/lib/video/rules.mjs'
+import { FFMPEG_MISSING, NOT_A_VIDEO, ONE_AT_A_TIME, VIDEO_FORM_TOO_BIG } from '@/lib/video/rules.mjs'
 
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
@@ -63,7 +63,7 @@ export async function POST(req: Request, ctx: Ctx) {
     let stream = req.body as ReadableStream<Uint8Array> | null
     if (!isRawVideo(req)) {
       const form = await cappedFormData(req)
-      if (form === 'too-big') return refuse(TOO_BIG, 413)
+      if (form === 'too-big' || form === 'too-big-video') return refuse(VIDEO_FORM_TOO_BIG, 413)
       const file = form?.get('file')
       stream = file && typeof file !== 'string' ? file.stream() as ReadableStream<Uint8Array> : null
     }

@@ -2,7 +2,7 @@ import 'server-only'
 import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
-import { acceptStream, canConvert, removedVideoColumns, removeIfUnused, resumePending, videoColumnsFor, VIDEO_ROW_SELECT } from '@/lib/video/store'
+import { acceptStream, canConvert, markOwnVideo, removedVideoColumns, removeIfUnused, resumePending, videoColumnsFor, VIDEO_ROW_SELECT } from '@/lib/video/store'
 import { videoSummary } from '@/lib/video/rules.mjs'
 import { ownProductWhere, ownProductWrite } from './product-video-rules.mjs'
 
@@ -64,13 +64,15 @@ export async function setProductVideo(access: VendorAccess, productId: string, s
   if (!product) return null
   const taken = await acceptStream(stream, { baseName: product.name, uploadedBy })
   if (!taken.ok) return taken
+  // This file was made for this product alone: it may be deleted with it (a library video never is).
+  await markOwnVideo(taken.url, product.id)
   const before = product.videoUrl || product.videoPending
   const columns = await videoColumnsFor(taken.url, product)
   if (columns) {
     // The shop is named again in the write: the row is changed only while it is still this vendor's.
     await prisma.product.updateMany({ where: ownProductWrite(access, product), data: columns })
   }
-  await removeIfUnused(before)
+  await removeIfUnused(before, product.id)
   refresh(product.slug)
   return { ok: true, video: videoSummary({ ...product, ...columns }) as ProductVideo, ffmpeg: taken.ffmpeg }
 }
@@ -84,7 +86,7 @@ export async function removeProductVideo(access: VendorAccess, productId: string
   if (!product) return null
   const before = product.videoUrl || product.videoPending
   await prisma.product.updateMany({ where: ownProductWrite(access, product), data: removedVideoColumns() })
-  await removeIfUnused(before)
+  await removeIfUnused(before, product.id)
   refresh(product.slug)
   return { video: { state: 'none', url: null, poster: null } }
 }

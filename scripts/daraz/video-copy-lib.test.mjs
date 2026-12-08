@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mkdir, stat, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { CLAIM_SQL, copyQueuedVideos } from './video-copy-lib.mjs'
+import { CLAIM_SQL, GIVE_UP_SQL, copyQueuedVideos } from './video-copy-lib.mjs'
 import { DARAZ_CLAIM_MINUTES, DARAZ_MAX_ATTEMPTS } from '../../src/lib/video/rules.mjs'
 
 // No database, no network, no ffmpeg: a recording db and stand-in tools. The statements are
@@ -248,4 +248,31 @@ test('the catalog run queues a video once per file, never over one set or remove
     assert.ok(found.index > job.indexOf('await refreshRanks(db)'))
     assert.ok(found.index < job.lastIndexOf('await db.end()'))
   }
+})
+
+test('a video that stops the whole process every time still reaches the limit of tries', async () => {
+  // The try is counted when the product is claimed, in the claim itself.
+  const claim = CLAIM_SQL.replace(/\s+/g, ' ')
+  assert.match(claim, /^UPDATE products SET video_attempt_at = now\(\), video_attempts = COALESCE\(video_attempts, 0\) \+ 1 /)
+  assert.ok(claim.includes('AND COALESCE(p.video_attempts, 0) < $2'), 'never claimed once its tries are used up')
+  // And a product whose tries are used up without one ever coming back is given up by the next run.
+  const sql = GIVE_UP_SQL.replace(/\s+/g, ' ')
+  assert.match(sql, /^UPDATE products SET video_status = 'FAILED' WHERE video_status = 'QUEUED' AND video_source IS NOT NULL AND COALESCE\(video_attempts, 0\) >= \$2 /)
+  assert.ok(sql.includes('video_attempt_at < now() - make_interval(mins => $1)'), 'not one another run claimed a moment ago')
+
+  const db = fakeDb({ queued: [row()] })
+  const inner = db.query.bind(db)
+  db.query = async (text, params) => {
+    const got = await inner(text, params)
+    return text.trim() === GIVE_UP_SQL.trim() ? { rows: [{ id: 'crasher', name: 'SEED Crasher' }], rowCount: 1 } : got
+  }
+  const lines = []
+  const out = await copyQueuedVideos(db, { tools: tools(), log: l => lines.push(l) })
+  assert.equal(out.failed, 1)
+  assert.equal(out.copied, 1, 'the others are worked as usual')
+  assert.match(lines[0], new RegExp(`video of "SEED Crasher": given up after ${DARAZ_MAX_ATTEMPTS} tries that never finished`))
+  const sweep = db.calls.find(c => c.sql.trim() === GIVE_UP_SQL.trim())
+  assert.deepEqual(sweep.params, [DARAZ_CLAIM_MINUTES, DARAZ_MAX_ATTEMPTS])
+  assert.ok(db.calls.indexOf(sweep) < db.calls.findIndex(c => c.sql.trim() === CLAIM_SQL.trim()), 'before anything is claimed')
+  assert.deepEqual(claims(db)[0].params, [DARAZ_CLAIM_MINUTES, DARAZ_MAX_ATTEMPTS])
 })

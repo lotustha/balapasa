@@ -298,8 +298,9 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
       await refreshRanksQuietly()
       revalidatePath('/', 'layout')
     }
-    // The video the product had, when it was replaced or taken off and no other product uses it.
-    if (replacedVideo) await removeIfUnused(replacedVideo)
+    // The video the product had: deleted only when this product's own video upload made it and
+    // nothing else uses it. A video from the media library stays in the library, as pictures do.
+    if (replacedVideo) await removeIfUnused(replacedVideo, id)
     return Response.json(product)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

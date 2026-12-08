@@ -16,7 +16,7 @@ import { afterFailure } from './rules.mjs'
  *   failRows: () => Promise<void>,
  *   record: (bytes: number) => Promise<void>,
  *   removeOriginal: () => Promise<void>,
- *   retryLater: (ms: number) => void,
+ *   retryLater: (ms: number) => void | Promise<void>,
  *   log: (line: string) => void,
  * }} io
  *   copyBytes: the size of the web copy when it and its cover are already in place (a run that
@@ -33,10 +33,10 @@ export async function convertWaiting(io) {
   if (bytes === null) {
     const done = await io.optimise()
     if (!done.ok) {
-      if (done.busy || done.missing) { io.retryLater(60_000); return 'later' }
+      if (done.busy || done.missing) { await io.retryLater(60_000); return 'later' }
       const tries = await io.bumpTries()
       io.log(`${done.error} (try ${tries})`)
-      if (afterFailure({ permanent: done.permanent, tries }) === 'retry') { io.retryLater(tries * 60_000); return 'retry' }
+      if (afterFailure({ permanent: done.permanent, tries }) === 'retry') { await io.retryLater(tries * 60_000); return 'retry' }
       await io.writeFailed(done.error)
       return giveUp(io)
     }

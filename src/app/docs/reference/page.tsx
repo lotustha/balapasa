@@ -401,7 +401,8 @@ export default function ReferencePage() {
               { name: 'stock', type: 'number', required: false, desc: 'Defaults to 10' },
               { name: 'images / tags', type: 'string[]', required: false, desc: 'Arrays' },
               { name: 'isFeatured, isNew, isTaxable, trackInventory, freeDelivery, isDealOfTheDay', type: 'boolean', required: false, desc: 'Flags' },
-              { name: 'brand, sku, barcode, videoUrl', type: 'string', required: false, desc: 'Catalog metadata' },
+              { name: 'brand, sku, barcode', type: 'string', required: false, desc: 'Catalog metadata' },
+              { name: 'videoUrl', type: 'string', required: false, desc: 'The product video: the url returned by POST /api/admin/upload for a video (a /uploads/videos/… path), or an https YouTube or Vimeo link. Any other address is refused with 400. Empty removes the video' },
               { name: 'weight, length, width, height', type: 'number', required: false, desc: 'Shipping dimensions' },
             ]}
           />
@@ -409,7 +410,12 @@ export default function ReferencePage() {
         </EndpointCard>
 
         <EndpointCard method="GET · PATCH · DELETE" path="/api/products/[id]" auth="GET public · write STAFF (intended)" title="Read, update, or delete one product">
-          <p>PATCH accepts the same fields as POST (all optional). DELETE removes the product.</p>
+          <p>
+            PATCH accepts the same fields as POST (all optional). DELETE removes the product. With{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">videoUrl</code>, also send{' '}
+            <code className="font-[family-name:var(--font-jetbrains)]">videoUrlWas</code> (the value the form was opened with): the video is
+            changed only when the two differ. An uploaded video plays once its conversion has finished.
+          </p>
         </EndpointCard>
 
         <EndpointCard method="GET" path="/api/products/slug/[slug]" auth="Public" title="Full product detail by slug">

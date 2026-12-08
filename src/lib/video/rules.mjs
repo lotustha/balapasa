@@ -338,7 +338,8 @@ export function removeDecision() {
  */
 export function saveDecision({ submitted, loaded, current, state, poster }) {
   const next = String(submitted ?? '').trim()
-  const shown = current?.videoUrl || current?.videoPending || ''
+  // Trimmed on both sides: an old address saved with a stray space is "no change", not a new video.
+  const shown = String(current?.videoUrl || current?.videoPending || '').trim()
   if (next === shown) return null
   if (loaded !== undefined && loaded !== null && next === String(loaded).trim()) return null
   if (!next) return removeDecision()
@@ -492,3 +493,37 @@ export function servableUpload(segments) {
   if (segments.some(s => typeof s !== 'string' || s === '' || s.startsWith('.') || s.includes('/') || s.includes('\\'))) return false
   return !/\.(part|tmp|download|lock)$/i.test(segments[segments.length - 1])
 }
+
+// ── Small decisions added after the second review ────────────────────────────
+
+/** What a form with a video in it is told when it is over the form limit (a page loaded before videos were sent on their own). */
+export const VIDEO_FORM_TOO_BIG = 'Videos are uploaded differently now. Reload the page and try again.'
+
+/** Whether the start of a multipart body shows a video file in it (its part says Content-Type: video/...). */
+export const formHoldsVideo = head => /content-type:\s*video\//i.test(String(head ?? ''))
+
+/**
+ * Whether a video file may be deleted when a product lets go of it. Only a file the product's
+ * own video upload made for that very product (`owner` is the product id written beside the
+ * upload), and only when no product uses it. Anything else, a video put in the media library
+ * on purpose above all, stays where it is, as pictures do.
+ */
+export const removableVideo = ({ owner, productId, used }) =>
+  typeof owner === 'string' && owner.trim() !== '' && owner.trim() === productId && used === 0
+
+/**
+ * Whether a waiting original may be tried now. `text` is what its wait marker holds (the time
+ * of the next try, in ms), or null without one. An unreadable marker never holds a file back.
+ */
+export function retryDue(text, now) {
+  const at = Number(String(text ?? '').trim())
+  return !(Number.isFinite(at) && at > 0) || now >= at
+}
+
+/**
+ * Whether this process looks after waiting videos by itself (the start-up scan, the timer, and
+ * marking rows whose file is gone). Not during a build, and not under `next dev` unless
+ * VIDEO_WORKER_DEV=1: a developer's machine pointed at another database has none of its files.
+ */
+export const workerRuns = env =>
+  env?.NEXT_PHASE !== 'phase-production-build' && (env?.NODE_ENV !== 'development' || env?.VIDEO_WORKER_DEV === '1')

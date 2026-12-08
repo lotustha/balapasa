@@ -2,7 +2,7 @@ import { saveFile, recordMediaAsset } from '@/lib/upload'
 import { getCurrentUser, requireRole } from '@/lib/auth'
 import { acceptStream, acceptUpload, type Accepted } from '@/lib/video/store'
 import { cappedFormData, declaredTooBig, isRawVideo } from '@/lib/video/request'
-import { FFMPEG_MISSING } from '@/lib/video/rules.mjs'
+import { FFMPEG_MISSING, VIDEO_FORM_TOO_BIG } from '@/lib/video/rules.mjs'
 
 const IMAGE_MAX = 10  * 1024 * 1024   // 10 MB
 
@@ -38,6 +38,7 @@ export async function POST(req: Request) {
   }
 
   const form = await cappedFormData(req)
+  if (form === 'too-big-video') return Response.json({ error: VIDEO_FORM_TOO_BIG }, { status: 413 })
   if (form === 'too-big') return Response.json({ error: 'File too large (max 10 MB for a picture)' }, { status: 413 })
   const file = form?.get('file')
   if (!file || typeof file === 'string') return Response.json({ error: 'No file provided' }, { status: 400 })

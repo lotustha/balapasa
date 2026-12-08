@@ -8,6 +8,7 @@ import {
   BAD_VIDEO_ADDRESS, DARAZ_MAX_ATTEMPTS, LOST_AFTER_MS, MAX_TRIES, PART_STALE_MS, STALE_LOCK_MS,
   afterFailure, allowedVideoAddress, darazAttempt, lockVerdict, nextPollMs, pendingRowDecision, pendingWork,
   rangeAnswer, saveDecision, servableUpload, staleLeftovers, videoKey,
+  VIDEO_FORM_TOO_BIG, formHoldsVideo, removableVideo, retryDue, workerRuns,
 } from './rules.mjs'
 import { convertWaiting } from './worker.mjs'
 import { byteCap, oneAtATime, receiveToFile } from './receive.mjs'
@@ -410,11 +411,96 @@ test('no upload route collects a body it has not capped', () => {
 test('the worker starts with the server, and the status routes take up what a restart left', () => {
   const hook = src('../../instrumentation.ts')
   assert.ok(hook.includes('export async function register()') && hook.includes('startVideoWorker()'))
-  assert.ok(hook.includes("process.env.NEXT_RUNTIME !== 'nodejs'") && hook.includes("'phase-production-build'"))
+  // The import is inside the runtime check, as the Next guide has it: the edge copy never reaches fs or child_process.
+  const inNode = hook.indexOf("if (process.env.NEXT_RUNTIME === 'nodejs') {")
+  assert.ok(inNode > 0 && inNode < hook.indexOf("await import('@/lib/video/store')"))
+  assert.ok(!hook.startsWith('import ') && !hook.includes('\nimport '), 'nothing is imported at the top of the file')
+  assert.ok(hook.includes("'phase-production-build'"))
+  assert.ok(hook.includes("process.env.NODE_ENV === 'development' && process.env.VIDEO_WORKER_DEV !== '1'"))
   const store = src('./store.ts')
   assert.ok(store.includes('void resumePending(true)'))
   assert.ok(store.includes('await reconcileRows(now)'))
   assert.ok(src('../../app/api/vendor/product-video/[id]/route.ts').includes('void resumePending()'))
   assert.ok(src('../../app/api/admin/video-status/route.ts').includes('void resumePending()'))
   assert.ok(src('../vendor/product-video.ts').includes('void resumePending()'))
+})
+
+// ── The leftovers of the second review ───────────────────────────────────────
+
+test("a video is deleted with its product only when that product's own upload made it", () => {
+  assert.equal(removableVideo({ owner: 'p1', productId: 'p1', used: 0 }), true)
+  assert.equal(removableVideo({ owner: 'p1\n', productId: 'p1', used: 0 }), true)
+  // From the media library (no note of an owner): it stays in the library, as pictures do.
+  assert.equal(removableVideo({ owner: null, productId: 'p1', used: 0 }), false)
+  assert.equal(removableVideo({ owner: '', productId: 'p1', used: 0 }), false)
+  // Made for another product, or still used by one.
+  assert.equal(removableVideo({ owner: 'p2', productId: 'p1', used: 0 }), false)
+  assert.equal(removableVideo({ owner: 'p1', productId: 'p1', used: 1 }), false)
+  const store = src('./store.ts')
+  const remove = store.slice(store.indexOf('export async function removeIfUnused('), store.indexOf('export async function markOwnVideo('))
+  assert.ok(remove.includes('if (owner === null) return'), 'without the note nothing is even counted')
+  assert.ok(remove.indexOf('removableVideo({ owner, productId, used })') < remove.indexOf('unlink('), 'asked before anything is deleted')
+  assert.equal(store.match(/mediaAsset\.deleteMany/g).length, 1)
+  // Only the seller's upload writes the note; the admin's library upload never does.
+  assert.ok(src('../vendor/product-video.ts').includes('await markOwnVideo(taken.url, product.id)'))
+  assert.ok(!src('../../app/api/admin/upload/route.ts').includes('markOwnVideo'))
+  assert.ok(src('../../app/api/products/[id]/route.ts').includes('await removeIfUnused(replacedVideo, id)'))
+})
+
+test('a failed try is not tried again before the time it set, whoever looks at the folder', async () => {
+  assert.equal(retryDue(null, 1000), true, 'no marker: never tried, or tried and due')
+  assert.equal(retryDue('5000', 4999), false)
+  assert.equal(retryDue('5000', 5000), true)
+  assert.equal(retryDue('5000\n', 9000), true)
+  assert.equal(retryDue('not a number', 1), true, 'an unreadable marker never holds a file back')
+  assert.equal(retryDue('', 1), true)
+  // The time is written before the try is given back, and the worker waits for the writing.
+  const { io, calls } = recorder({ optimise: { ok: false, error: 'slow', permanent: false } })
+  let written = false
+  io.retryLater = async ms => { await new Promise(r => setTimeout(r, 5)); written = true; calls.push(`retryLater:${ms}`) }
+  assert.equal(await convertWaiting(io), 'retry')
+  assert.equal(written, true)
+  const store = src('./store.ts')
+  const one = store.slice(store.indexOf('async function convertOne('), store.indexOf('async function reconcileRows('))
+  assert.ok(one.indexOf('if (!retryDue(') > 0 && one.indexOf('if (!retryDue(') < one.indexOf('await tryLock('), 'asked before the file is taken')
+  assert.ok(one.includes('await writeFile(waitFile, String(Date.now() + ms))'))
+})
+
+test('the worker looks after waiting videos only in a running server, and under next dev only when asked', () => {
+  assert.equal(workerRuns({ NODE_ENV: 'production' }), true)
+  assert.equal(workerRuns({ NODE_ENV: 'production', NEXT_PHASE: 'phase-production-build' }), false)
+  assert.equal(workerRuns({ NODE_ENV: 'development' }), false)
+  assert.equal(workerRuns({ NODE_ENV: 'development', VIDEO_WORKER_DEV: '1' }), true)
+  assert.equal(workerRuns({ NODE_ENV: 'development', VIDEO_WORKER_DEV: 'true' }), false)
+  const store = src('./store.ts')
+  // A developer's machine never marks the rows of the database it is pointed at.
+  assert.ok(store.includes('if (workerRuns(process.env)) await reconcileRows(now)'))
+  assert.ok(store.includes('if (queue.started || !workerRuns(process.env)) return'))
+})
+
+test('an old address with a stray space is "no change", not a refused save', () => {
+  const legacy = ' https://cdn.example.com/old.mp4 '
+  const current = { videoUrl: legacy, videoPending: null }
+  // An older page sends the address back as it got it; a newer one sends what it was opened with too.
+  assert.equal(saveDecision({ submitted: legacy, current, state: 'PLAIN' }), null)
+  assert.equal(saveDecision({ submitted: legacy.trim(), current, state: 'PLAIN' }), null)
+  assert.equal(saveDecision({ submitted: legacy.trim(), loaded: legacy, current, state: 'PLAIN' }), null)
+  assert.equal(saveDecision({ submitted: `${legacy}\n`, loaded: legacy.trim(), current: { videoUrl: null, videoPending: null }, state: 'PLAIN' }), null)
+  // Really changed: still decided as before.
+  assert.equal(saveDecision({ submitted: '', loaded: legacy, current, state: 'PLAIN' }).videoStatus, 'REMOVED')
+})
+
+test('a form that is too big says so in the words that fit what is in it', () => {
+  const part = type => `------x\r\nContent-Disposition: form-data; name="file"; filename="a"\r\nContent-Type: ${type}\r\n\r\n`
+  assert.equal(formHoldsVideo(part('video/mp4')), true)
+  assert.equal(formHoldsVideo(part('VIDEO/QuickTime')), true)
+  assert.equal(formHoldsVideo(`------x\r\nContent-Disposition: form-data; name="name"\r\n\r\nLamp\r\n${part('video/webm')}`), true)
+  assert.equal(formHoldsVideo(part('image/png')), false)
+  assert.equal(formHoldsVideo(''), false)
+  assert.equal(VIDEO_FORM_TOO_BIG, 'Videos are uploaded differently now. Reload the page and try again.')
+  const admin = src('../../app/api/admin/upload/route.ts')
+  assert.ok(admin.indexOf("form === 'too-big-video'") < admin.indexOf("form === 'too-big')"), 'asked first')
+  assert.ok(admin.includes("if (form === 'too-big-video') return Response.json({ error: VIDEO_FORM_TOO_BIG }, { status: 413 })"))
+  assert.ok(src('../../app/api/vendor/product-video/[id]/route.ts').includes('refuse(VIDEO_FORM_TOO_BIG, 413)'))
+  assert.ok(src('./request.ts').includes("formHoldsVideo(head) ? 'too-big-video' : 'too-big'"))
 })
