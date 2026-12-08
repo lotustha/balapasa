@@ -42,8 +42,8 @@ export function cityKey(v: { address: string; lat?: number; lng?: number; pick?:
 export const SHIPPING_LOOKUPS_PER_WINDOW = 300
 export const SHIPPING_LOOKUP_WINDOW_MS = 5 * 60 * 1000
 export const shippingLookupBucket = (ip: string): string => `shipping-quote:${ip}`
-/** What both routes answer for a pin outside Nepal. */
-export const PIN_OUTSIDE_NEPAL = 'The map pin is outside Nepal. Move the pin or remove it.'
+/** What the form says when a route answers `pinIgnored`. */
+export const PIN_OUTSIDE_NEPAL = 'The pin is outside Nepal and was ignored.'
 
 export interface Coords { lat: number; lng: number }
 
@@ -51,10 +51,20 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 
 /**
  * A box around Nepal, a little wider than the border. A pin outside it is a mistake (a saved 0,0,
- * swapped numbers): the quote and city routes refuse it instead of asking the map about it.
+ * swapped numbers): the quote and city routes ignore it (usablePin) instead of asking the map about it.
  */
 export function pinInNepal(lat: number, lng: number): boolean {
   return finite(lat) && finite(lng) && lat >= 26.2 && lat <= 30.6 && lng >= 79.9 && lng <= 88.3
+}
+
+/**
+ * The pin a shipping route resolves with. A pin outside Nepal is dropped and flagged, so the
+ * address is resolved by its text alone and a saved address with bad coordinates still checks
+ * out; half a pin (one number) is no pin and nothing to flag.
+ */
+export function usablePin(lat: unknown, lng: unknown): { pin?: Coords; pinIgnored: boolean } {
+  if (!finite(lat) || !finite(lng)) return { pinIgnored: false }
+  return pinInNepal(lat, lng) ? { pin: { lat, lng }, pinIgnored: false } : { pinIgnored: true }
 }
 
 /**

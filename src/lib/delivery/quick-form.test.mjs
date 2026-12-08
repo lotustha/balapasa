@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   canQuote, quoteItems, quoteKey, selectorAddressText, savedAddressText, choiceAfterQuote, needsDistrictFor, MIN_ADDRESS_CHARS, QUOTE_DEBOUNCE_MS,
   cityKey, pinAddressText, pinFoundText, addressAfterPin, cityChoices, MIN_CITY_CHARS,
-  pinAfterAddressEdit, pinAfterCityPick, pinInNepal, shippingLookupBucket,
+  pinAfterAddressEdit, pinAfterCityPick, pinInNepal, shippingLookupBucket, usablePin,
 } from './quick-form.ts'
 import { NEPAL_DISTRICT_NAMES } from '../../data/nepal-districts.ts'
 import { normaliseNepalMobile } from './phone.ts'
@@ -208,4 +208,14 @@ test('the city chooser lists all 77 districts', () => {
   assert.deepEqual(all.slice(0, 3).map(c => c.label), ['Kathmandu', 'Lalitpur', 'Bhaktapur'])
   for (const name of ['Humla', 'Kavre', 'Chitwan', 'Rukum East', 'Nawalparasi East']) assert.ok(all.some(c => c.id === `place:${name}`), name)
   assert.deepEqual(cityChoices([], NEPAL_DISTRICT_NAMES, 'nawal').map(c => c.label), ['Nawalparasi (Bardaghat Susta West)', 'Nawalparasi East'])
+})
+
+test('usablePin: a pin outside Nepal is ignored and flagged, never refused', () => {
+  assert.deepEqual(usablePin(27.7172, 85.324), { pin: { lat: 27.7172, lng: 85.324 }, pinIgnored: false })
+  assert.deepEqual(usablePin(0, 0), { pinIgnored: true })
+  assert.deepEqual(usablePin(85.324, 27.7172), { pinIgnored: true }) // the numbers swapped
+  // No pin, or half of one: nothing to ignore.
+  assert.deepEqual(usablePin(undefined, undefined), { pinIgnored: false })
+  assert.deepEqual(usablePin(27.7, undefined), { pinIgnored: false })
+  assert.deepEqual(usablePin('27.7', '85.3'), { pinIgnored: false })
 })

@@ -49,7 +49,8 @@ export interface ResolveHint {
   /**
    * The district a pin was reverse-geocoded to. When it is a known district it decides (the
    * destination is in it, cities outside it are dropped, the answer is confident), unless the
-   * text alone confidently names another district: then both are offered and nothing is decided.
+   * text names outright (a city, municipality or district name, never a nearby place) somewhere
+   * in another district outside the valley pair: then both are offered and nothing is decided.
    */
   pinDistrict?: string
 }
@@ -317,15 +318,39 @@ export function resolveAddressWith(
   })
   const sameDistrict = (a: string | undefined, b: string | undefined) => !!a && !!b && dk(a) === dk(b)
 
-  // A pin in a known district decides, unless the text on its own confidently says another
-  // district: then neither wins silently, and the customer is shown both (the text's place first).
+  // The districts the text names OUTRIGHT: a courier city by its own name, a municipality or a
+  // district. Never a nearby-location hit: "house 12" or "near hospital" matches some town's
+  // list of nearby places somewhere in Nepal, and that says nothing about where the customer is.
+  const namedOutright = (): Set<string> => {
+    const out = new Set<string>()
+    const textTokens = tokensOf(pieces, key)
+    for (const t of textTokens) for (const e of idx.names.get(t) ?? []) if (e.item.district) out.add(dk(e.item.district))
+    for (const h of matchPlaces(lists.provinces, textTokens, key)) out.add(dk(h.district))
+    // Districts the address data does not list ("Humla"): one word or two ("Rukum East").
+    for (const piece of pieces) {
+      const w = wordsOf(piece)
+      for (let i = 0; i < w.length; i++) {
+        for (const name of [w[i], i + 1 < w.length ? `${w[i]} ${w[i + 1]}` : '']) {
+          const d = name ? deps.canonicalDistrict?.(name) : undefined
+          if (d) out.add(dk(d))
+        }
+      }
+    }
+    return out
+  }
+
+  // A pin in a known district decides. The one exception: the text names outright a place in
+  // another district, and the two are not both in the Kathmandu valley (there the pin always
+  // decides). Then neither wins silently: the customer is shown both, the text's place first.
   const pinDistrict = hint?.pinDistrict ? knownDistrict(hint.pinDistrict) : undefined
   if (pinDistrict) {
     const pinned = inDistrictCandidate(pinDistrict)
     const typed = resolveAddressWith(lists, text, undefined, deps)
-    if (!typed.confident || !typed.city || !typed.dest.district || sameDistrict(typed.dest.district, pinDistrict)) {
-      return done(pinned, 'pin', [])
-    }
+    const elsewhere = typed.confident && !!typed.city && !!typed.dest.district
+      && !sameDistrict(typed.dest.district, pinDistrict)
+      && !(valley(typed.dest.district) && valley(pinDistrict))
+      && namedOutright().has(dk(typed.dest.district))
+    if (!elsewhere || !typed.city || !typed.dest.district) return done(pinned, 'pin', [])
     const written: Candidate = {
       id: typed.dest.hsn ? `hsn:${typed.dest.hsn.cityId}` : `place:${typed.dest.district}`,
       label: typed.city.label,
@@ -353,8 +378,8 @@ export function resolveAddressWith(
   const confident = useCities
     ? isConfident(ranked.map(r => r[1]), MARGIN) || oneLabelTie()
     : isConfident(places.map(placeScore), PLACE_MARGIN)
-  // One candidate per place as the customer reads it, the best-ranked zone of each. Kathmandu
-  // valley places first, then by score, then by name.
+  // One candidate per place as the customer reads it, the best-ranked zone of each. By score;
+  // between equal scores Kathmandu valley places first, then by name.
   const top = (): Candidate[] => {
     const pool = useCities
       ? ranked.map(([c, score]) => {
@@ -362,7 +387,7 @@ export function resolveAddressWith(
           return { label: p.label, valley: p.district ? valley(p.district) : c.inValley, score, id: c.id, make: () => hsnCandidate(c) }
         })
       : places.map((h, i) => ({ label: placeLabel(h), valley: valley(h.district), score: placeScore(h), id: i, make: () => placeCandidate(h) }))
-    pool.sort((a, b) => Number(b.valley) - Number(a.valley) || b.score - a.score || a.label.localeCompare(b.label) || a.id - b.id)
+    pool.sort((a, b) => b.score - a.score || Number(b.valley) - Number(a.valley) || a.label.localeCompare(b.label) || a.id - b.id)
     const out: Candidate[] = []
     const seen = new Set<string>()
     for (const p of pool) {

@@ -61,6 +61,8 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
   const [saving, setSaving] = useState(false)
   const [booking, setBooking] = useState(false)
   const [error, setError] = useState('')
+  // The correction was refused because the address and the pin name two places: the two, to choose from.
+  const [conflict, setConflict] = useState<Candidate[]>([])
   const [corrected, setCorrected] = useState(false)   // the address was saved in this visit
 
   // A quote request is "wanted" for one key; its answer is stored with the key it answered, so
@@ -97,7 +99,7 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
     : { differs: false, text: null }
 
   async function saveAddress(pick?: string) {
-    setSaving(true); setError('')
+    setSaving(true); setError(''); setConflict([])
     try {
       const lat = draft.lat.trim() === '' ? undefined : Number(draft.lat)
       const lng = draft.lng.trim() === '' ? undefined : Number(draft.lng)
@@ -106,7 +108,11 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
         body: JSON.stringify({ name: draft.name, phone: draft.phone, address: draft.address, email: draft.email, lat, lng, pick }),
       })
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(body.error ?? 'Could not save the address'); setSaving(false); return }
+      if (!res.ok) {
+        setError(body.error ?? 'Could not save the address')
+        if (res.status === 409 && Array.isArray(body.needsArea)) setConflict(body.needsArea as Candidate[])
+        setSaving(false); return
+      }
       onOrderChange(body.order)
       const o = body.order as PanelOrder   // the saved values: the phone and email come back normalised
       setDraft({ phone: o.phone, name: o.name, address: o.address, email: o.email ?? '', lat: o.lat === null ? '' : String(o.lat), lng: o.lng === null ? '' : String(o.lng) })
@@ -292,6 +298,19 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
       )}
 
       {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
+      {conflict.length > 0 && (
+        <div className="space-y-1.5" role="group" aria-label="Choose the place to save">
+          <p className="text-[11px] text-slate-500">Or choose the right place. The map pin is only kept when it is in that place.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {conflict.map(c => (
+              <button key={c.id} type="button" onClick={() => saveAddress(c.id)} disabled={saving}
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-full border border-slate-200 bg-white hover:border-primary text-slate-700 cursor-pointer disabled:opacity-50">
+                Save as {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <DeliveryChargeEditor orderId={orderId} order={order} onSaved={onOrderChange} />
     </div>

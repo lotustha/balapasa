@@ -336,13 +336,17 @@ test('a tie is settled silently only when every tied city reads the same to the 
   assert.equal(resolveBundled('Kathauna', { pick: r.candidates[1].id }).dest.hsn.cityName, 'KALYANPUR')
 })
 
-test('candidates: Kathmandu valley places first, then by score, then by name', () => {
+test('candidates: by score; between equal scores Kathmandu valley first, then by name', () => {
   const kalimati = resolveBundled('Kalimati').candidates.map(c => c.label)
   assert.equal(kalimati[0], 'Kathmandu')
   assert.deepEqual(kalimati.slice(1), [...kalimati.slice(1)].sort((a, b) => a.localeCompare(b))) // equal scores: by name
   assert.equal(resolveBundled('Balaju chowk').candidates[0].label, 'Kathmandu')
 
-  // Invented: the valley zone scores lowest and is still first; a higher score beats a name.
+  // Exact names outrank a weak valley match: Kathmandu is not listed ahead of them.
+  const named = resolveBundled('Birtamod, Damak, Bafal chowk').candidates.map(c => c.label)
+  assert.deepEqual(named.slice(0, 3), ['Birtamod, Jhapa', 'Damak, Jhapa', 'Kathmandu'])
+
+  // Invented: a higher score is first; among equal scores the valley zone, then by name.
   const cities = [
     { id: 1, name: 'ZETA TOWN', nearbyLocations: 'SAME PLACE', inValley: false, district: 'KASKI' },
     { id: 2, name: 'ALPHA TOWN', nearbyLocations: 'SAME', inValley: false, district: 'MORANG' },
@@ -351,7 +355,7 @@ test('candidates: Kathmandu valley places first, then by score, then by name', (
   ]
   const r = resolveAddressWith({ provinces: NEPAL_PROVINCES, pndBranches: [], hsnCities: cities }, 'Same place', undefined, deps)
   assert.equal(r.confident, false)
-  assert.deepEqual(r.candidates.map(c => c.label), ['Bhaktapur', 'Zeta Town, Kaski', 'Alpha Town, Morang', 'Beta Town, Jhapa'])
+  assert.deepEqual(r.candidates.map(c => c.label), ['Zeta Town, Kaski', 'Bhaktapur', 'Alpha Town, Morang', 'Beta Town, Jhapa'])
 })
 
 test('text that confidently names another district than the pin: both are offered, the text first', () => {
@@ -381,10 +385,10 @@ test('text that confidently names another district than the pin: both are offere
   assert.equal(pinIsAt(r.dest, r.pinDistrict), false)
   assert.equal(pinIsAt({ district: 'Kaski' }, undefined), true) // no known pin district: as before
 
-  // A Kathmandu zone typed, a pin in Lalitpur: asked too.
+  // Inside the valley the pin always decides, whatever zone or district the text names.
   const kalanki = resolveBundled('Kalanki', { inValley: true, pinDistrict: 'Lalitpur', extraTokens: ['Lalitpur'] })
-  assert.equal(kalanki.confident, false)
-  assert.deepEqual(kalanki.candidates.map(c => c.label), ['Kathmandu', 'Lalitpur'])
+  assert.deepEqual(kalanki.city, { label: 'Lalitpur', district: 'Lalitpur', source: 'pin' })
+  assert.deepEqual(kalanki.candidates, [])
 })
 
 test('all 77 districts, one canonical name each, whatever the spelling', () => {
@@ -438,4 +442,32 @@ test('district spellings through the resolver: a pick or a pin in any spelling k
 
   // A district named in the text boosts the courier's cities in it, however the courier spells it.
   assert.equal(resolveBundled('Banepa, Kavre').dest.hsn.cityName, 'BANEPA')
+})
+
+test('a pin is only questioned by a place named outright, never by a nearby-name hit', () => {
+  const ktm = { inValley: true, pinDistrict: 'Kathmandu', extraTokens: ['Kathmandu'] }
+  // Ordinary detail a customer adds after pinning: some of it matches a far town's nearby list.
+  for (const text of ['house 12', 'near hospital', 'Shanti tole, house 7', 'second floor, blue gate', 'opposite the school', 'House 12, near the temple']) {
+    const r = resolveBundled(text, ktm)
+    assert.equal(r.confident, true, text)
+    assert.deepEqual(r.candidates, [], text)
+    assert.equal(r.city.source, 'pin', text)
+    assert.equal(r.dest.district, 'Kathmandu', text)
+  }
+  // A valley district against a valley pin follows the pin.
+  const lalitpur = resolveBundled('Balkumari, Kathmandu', { inValley: true, pinDistrict: 'Lalitpur', extraTokens: ['Lalitpur'] })
+  assert.deepEqual(lalitpur.city, { label: 'Lalitpur', district: 'Lalitpur', source: 'pin' })
+  assert.deepEqual(lalitpur.candidates, [])
+  assert.equal(resolveBundled('Bhaktapur', ktm).city.source, 'pin')
+
+  // A city, a municipality or a district named outright elsewhere still asks, the text first.
+  for (const [text, first] of [['Lakeside, Pokhara', 'Pokhara, Kaski'], ['Dharan', null], ['ghar, Humla', null], ['Kaski', null]]) {
+    const r = resolveBundled(text, ktm)
+    assert.equal(r.confident, false, text)
+    assert.equal(r.city, null, text)
+    assert.equal(r.candidates.length, 2, text)
+    if (first) assert.equal(r.candidates[0].label, first, text)
+    assert.equal(r.candidates[1].label, 'Kathmandu', text)
+  }
+  assert.match(resolveBundled('Dharan', ktm).candidates[0].label, /Dharan/)
 })

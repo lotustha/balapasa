@@ -38,7 +38,7 @@ import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { normaliseEmail } from '@/lib/normalise-email'
 import {
   canQuote, choiceAfterQuote, quoteKey, savedAddressText, selectorAddressText, QUOTE_DEBOUNCE_MS, MIN_ADDRESS_CHARS, type QuoteLine,
-  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, pinAfterAddressEdit, pinAfterCityPick, MIN_CITY_CHARS, type PinPlace,
+  addressAfterPin, cityChoices, cityKey, pinAddressText, pinFoundText, pinAfterAddressEdit, pinAfterCityPick, MIN_CITY_CHARS, PIN_OUTSIDE_NEPAL, type PinPlace,
 } from '@/lib/delivery/quick-form'
 import type { QuotedOption } from '@/lib/delivery/quote'
 import type { Candidate, ResolvedCity } from '@/lib/delivery/resolve-address'
@@ -99,16 +99,16 @@ export interface DeliveryQuickFormProps {
 }
 
 interface QuoteAnswer {
-  resolved: Destination; city?: ResolvedCity | null; needsArea: Candidate[]; options: QuotedOption[]; errors: string[]; unresolved?: boolean
+  resolved: Destination; city?: ResolvedCity | null; needsArea: Candidate[]; options: QuotedOption[]; errors: string[]; unresolved?: boolean; pinIgnored?: boolean
 }
 
 /** What is known about where an address text is: from a quote or from /api/shipping/city. */
-interface Place { addr: string; city: ResolvedCity | null; candidates: Candidate[]; district?: string; municipality?: string }
+interface Place { addr: string; city: ResolvedCity | null; candidates: Candidate[]; district?: string; municipality?: string; pinIgnored: boolean }
 
-function placeOf(addr: string, a: { resolved?: Destination; city?: ResolvedCity | null; needsArea?: Candidate[] }): Place {
+function placeOf(addr: string, a: { resolved?: Destination; city?: ResolvedCity | null; needsArea?: Candidate[]; pinIgnored?: boolean }): Place {
   return {
     addr: addr.trim(), city: a.city ?? null, candidates: Array.isArray(a.needsArea) ? a.needsArea : [],
-    district: a.resolved?.district, municipality: a.resolved?.municipality,
+    district: a.resolved?.district, municipality: a.resolved?.municipality, pinIgnored: a.pinIgnored === true,
   }
 }
 
@@ -523,6 +523,7 @@ export default function DeliveryQuickForm({
   }, [mapSeen])
   const areaCentre = useMemo(() => knownCentre(placeNow?.district, placeNow?.municipality), [placeNow?.district, placeNow?.municipality])
   const pinNote = !pin ? null
+    : placeNow?.pinIgnored ? PIN_OUTSIDE_NEPAL
     : pinFound && pinFound.lat === pin.lat && pinFound.lng === pin.lng ? `Pinned near ${pinFound.text}`
     : city?.source === 'pin' ? `Pinned in ${city.label}`
     : 'Pinned on the map'
