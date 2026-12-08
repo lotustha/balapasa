@@ -10,9 +10,10 @@ import ProductPriceDialog from '@/components/vendor/ProductPriceDialog'
 import { NEW_OPTION_NOTE } from '@/lib/vendor/manual-price.mjs'
 import { REVIEW_BATCH_MAX } from '@/lib/catalog/blacklist'
 import { useVendor } from '@/components/vendor/VendorShell'
+import ProductVideoField, { type ProductVideoState } from '@/components/vendor/ProductVideoField'
 import { NOT_COPIED_TO_SITE, PRODUCT_STATES, shownPrice, stockText } from '@/lib/vendor/catalog-view'
 
-interface Shop extends SummaryShop { abilities: { products: boolean; priceRule: boolean } }
+interface Shop extends SummaryShop { abilities: { products: boolean; priceRule: boolean; edit?: boolean } }
 interface Product {
   id: string; name: string; image: string | null; sku: string | null; price: number; salePrice: number | null
   stock: number; trackInventory: boolean; isActive: boolean; variants: number
@@ -22,6 +23,8 @@ interface Product {
   ownRule?: string | null
   /** Daraz added an option since the seller last saved a price they typed for this product. */
   newOption?: boolean
+  /** The product's video (the seller's own, or the one copied from Daraz). */
+  video?: ProductVideoState
   /** The block that hides it, as the seller may read it. */
   blocked: (CardEntry & { blockId: string; since: string }) | null
 }
@@ -212,6 +215,12 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                             {p.newOption && <span className="mt-0.5 block font-bold text-amber-800">{NEW_OPTION_NOTE}</span>}
                           </p>
                           <Button variant="quiet" icon={Tag} onClick={() => { setSent(null); setPricing(p.id) }} aria-label={`Change the price of ${p.name}`}>Change price</Button>
+                        </div>
+                      )}
+                      {/* The product's one video: owners and managers of the shop. */}
+                      {shop.abilities.edit && !block && (
+                        <div className="mt-2 sm:mt-0 sm:col-span-4">
+                          <ProductVideoField key={p.id} productId={p.id} name={p.name} initial={p.video ?? { state: 'none', url: null, poster: null }} />
                         </div>
                       )}
                       {block && (

@@ -158,7 +158,7 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
     images: product.images, brand: product.brand, sku: product.sku,
     rating: product.rating, reviewCount: product.reviewCount,
     isNew: product.isNew, isTaxable: product.isTaxable,
-    videoUrl: product.videoUrl, weight: product.weight,
+    videoUrl: product.videoUrl, videoPoster: product.videoPoster, weight: product.weight,
     length: product.length, width: product.width, height: product.height,
     faqs: Array.isArray(product.aiFaqJson)
       ? (product.aiFaqJson as unknown as Array<{ q: string; a: string }>)

@@ -109,6 +109,15 @@ model Product {
   width                Float? // centimetres
   height               Float? // centimetres
   videoUrl             String?     @map("video_url")
+  // The product video (src/lib/video). video_url only ever holds a video that can be played: while an upload
+  // is being converted, its address-to-be waits in video_pending. video_source is the Daraz address a copy came from.
+  videoPoster          String?     @map("video_poster")
+  videoStatus          String?     @map("video_status") // QUEUED | PROCESSING | READY | FAILED | REMOVED (taken off by hand: no Daraz copy brings one back); empty = a link, or a file kept as uploaded
+  videoPending         String?     @map("video_pending")
+  videoSource          String?     @map("video_source")
+  // The Daraz copy's tries for the queued video, and when the last one began (a run claims a product by stamping it).
+  videoAttempts        Int?        @map("video_attempts")
+  videoAttemptAt       DateTime?   @map("video_attempt_at")
   aiFaqJson            Json?       @map("ai_faq_json") // [{ q, a }, ...] — Gemini-generated FAQ
   aiDescAt             DateTime?   @map("ai_desc_at") // last time AI rewrote description
   aiFaqAt              DateTime?   @map("ai_faq_at") // last time AI generated FAQ

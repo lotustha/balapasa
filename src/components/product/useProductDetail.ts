@@ -514,6 +514,11 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
 
   // ── Video ───────────────────────────────────────────────────────────────
   const video = parseVideo(p?.videoUrl)
+  // The cover: the one made with the web copy; YouTube's own for a link; else the first photo.
+  const videoPoster: string | null = !video ? null
+    : p?.videoPoster ? p.videoPoster
+    : video.kind === 'youtube' ? `https://img.youtube.com/vi/${video.id}/hqdefault.jpg`
+    : video.kind === 'file' ? (p?.images[0] ?? null) : null
   const [playingVideo, setPlayingVideo] = useState(false)
 
   // ── View tracking + recently viewed ─────────────────────────────────────
@@ -630,7 +635,7 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     notTaking, follow, setFollow, onShopLive,
     // gallery
     images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, blobs,
-    video, playingVideo, setPlayingVideo,
+    video, videoPoster, playingVideo, setPlayingVideo,
     // selection, price, stock
     options, selected, selectOption, activeVariant,
     saleActive, effectivePrice, originalPrice, discount, cartName, variantStock, qtyMax,

@@ -27,6 +27,7 @@ import { withShopLock, syncShopCatalog, syncShopStock, fixtureReads, recordShopR
 import { RUN_LOCK_TRIES, RUN_LOCK_WAIT_MS } from './shop-lock.mjs'
 import { assertLocalOnly } from '../vendor/local-only.mjs'
 import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
+import { copyQueuedVideos } from './video-copy-lib.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -118,6 +119,13 @@ for (const shop of shops) {
 // recorded, so a failure here is logged and changes neither a status nor the exit code.
 if (copied > 0) {
   try { await refreshRanks(db) } catch (err) { console.error(`rank refresh failed: ${err.message}`) }
+}
+
+// The videos the runs queued are downloaded and converted last, once, after every lock is given back: a slow
+// conversion delays no catalog, and a failure is logged and changes no status. Under the switch for copying
+// pictures. Never on a stock-only run (it queues nothing) or a run read from a file.
+if (copied > 0 && !STOCK_ONLY && !FIXTURE && controls.copyImages) {
+  try { await copyQueuedVideos(db) } catch (err) { console.error(`video copy failed: ${err.message}`) }
 }
 
 await db.end()

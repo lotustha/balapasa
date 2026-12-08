@@ -23,7 +23,7 @@ const PRODUCT_COLUMNS = {
   isActive: true, isFeatured: true, isNew: true, isTaxable: true, trackInventory: true,
   freeDelivery: true, brand: true, sku: true,
   weight: true, length: true, width: true, height: true,
-  videoUrl: true, aiFaqJson: true, kind: true, digitalDeliveryNote: true, planId: true,
+  videoUrl: true, videoPoster: true, aiFaqJson: true, kind: true, digitalDeliveryNote: true, planId: true,
   boughtTogetherIds: true, viewCount: true, rating: true, reviewCount: true,
   shopId: true, featuredByAdmin: true, createdAt: true, updatedAt: true,
 } as const

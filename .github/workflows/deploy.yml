@@ -75,5 +75,51 @@ jobs:
               rm -rf .next-old
               echo "::endgroup::"
             }
+            # ffmpeg makes the web copy of a product video (src/lib/video). It is installed once, when
+            # it is missing, without asking anything, and only after both sites are deployed: the
+            # sites never wait for it (they look for ffmpeg again every minute, so no restart is
+            # needed). A server that refuses (no root, no package manager, no network) is left as it
+            # is: videos are stored as uploaded, and the admin's product form says so.
+            # One limit for the whole step, FFMPEG_LIMIT seconds, so a slow mirror costs minutes and never
+            # the job. It is kept in two ways. What only talks to the network (the package lists, the
+            # download of the packages) runs under `timeout` with the seconds that are left: stopping a
+            # download breaks nothing. The install itself is then made from the downloaded files, with
+            # no network, and is never killed: a package manager stopped part-way through configuring
+            # leaves its database locked or half-written. It is not started once the time is used up,
+            # and it waits for another install's lock only as long as its own option says.
+            ensure_ffmpeg() {
+              if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+                echo "ffmpeg is installed"
+                return 0
+              fi
+              AS_ROOT=""
+              if [ "$(id -u)" != "0" ]; then
+                AS_ROOT="sudo -n"
+              fi
+              FFMPEG_LIMIT=240
+              FFMPEG_DEADLINE=$((SECONDS + FFMPEG_LIMIT))
+              APT_LIMITS="-o DPkg::Lock::Timeout=60 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::Retries=1"
+              RPM_LIMITS="--setopt=timeout=20 --setopt=retries=1"
+              if command -v apt-get >/dev/null 2>&1; then
+                timeout -k 10 "$((FFMPEG_DEADLINE - SECONDS))" $AS_ROOT env DEBIAN_FRONTEND=noninteractive apt-get $APT_LIMITS update -q </dev/null || echo "apt-get update did not finish; trying with the lists that are there"
+                [ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1
+                timeout -k 10 "$((FFMPEG_DEADLINE - SECONDS))" $AS_ROOT env DEBIAN_FRONTEND=noninteractive apt-get $APT_LIMITS install -y -q --no-install-recommends --download-only ffmpeg </dev/null || return 1
+                [ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1
+                $AS_ROOT env DEBIAN_FRONTEND=noninteractive apt-get $APT_LIMITS install -y -q --no-install-recommends --no-download ffmpeg </dev/null || return 1
+              elif command -v dnf >/dev/null 2>&1; then
+                timeout -k 10 "$((FFMPEG_DEADLINE - SECONDS))" $AS_ROOT dnf $RPM_LIMITS install -y -q --downloadonly ffmpeg </dev/null || return 1
+                [ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1
+                $AS_ROOT dnf $RPM_LIMITS install -y -q --cacheonly ffmpeg </dev/null || return 1
+              elif command -v yum >/dev/null 2>&1; then
+                timeout -k 10 "$((FFMPEG_DEADLINE - SECONDS))" $AS_ROOT yum $RPM_LIMITS --setopt=exit_on_lock=1 install -y -q --downloadonly ffmpeg </dev/null || return 1
+                [ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1
+                $AS_ROOT yum $RPM_LIMITS --setopt=exit_on_lock=1 install -y -q --cacheonly ffmpeg </dev/null || return 1
+              else
+                echo "no package manager this script knows"
+                return 1
+              fi
+              command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1
+            }
             deploy_app /www/wwwroot/balapasa               balapasa
             deploy_app /www/wwwroot/dinesh.mugenstream.fun dinesh.mugenstream.fun
+            ensure_ffmpeg || echo "::warning::ffmpeg is not installed and could not be installed; product videos are stored as uploaded. Install it by hand (for example: apt-get install -y ffmpeg)."

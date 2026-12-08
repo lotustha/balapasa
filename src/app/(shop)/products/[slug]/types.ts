@@ -8,6 +8,8 @@ export interface ClientProduct {
   images: string[]; brand: string | null; sku: string | null
   rating: number; reviewCount: number; isNew: boolean; isTaxable: boolean
   videoUrl: string | null
+  /** The cover picture made with an optimised video; absent for a link or an older upload. */
+  videoPoster?: string | null
   salePriceStartsAt:    string | null
   salePriceExpiresAt:   string | null
   saleInitialStock:     number | null

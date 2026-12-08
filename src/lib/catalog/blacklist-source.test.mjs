@@ -483,7 +483,7 @@ const ALLOWED = {
   'src/lib/catalog/admin.ts': { unfiltered: 4, reason: 'admin catalog deletes of a whole shop' },
   'src/lib/catalog/blacklist-store.ts': { unfiltered: 4, reason: 'admin blacklist writes read products to build and clear blocks' },
   'src/app/api/products/route.ts': { unfiltered: 1, reason: "the staff POST's bundle-part check, platform products only, like the PATCH's; the order gate and the stock UPDATE refuse a blocked part" },
-  'src/app/api/products/[id]/route.ts': { unfiltered: 5, reason: 'the staff-only select and the staff PATCH and DELETE lookups; the bundle part list is filtered by listShopWhere' },
+  'src/app/api/products/[id]/route.ts': { unfiltered: 6, reason: 'the staff-only select and the staff PATCH (its video columns too) and DELETE lookups; the bundle part list is filtered by listShopWhere' },
   'src/app/(preview)/preview/products/[slug]/page.tsx': { unfiltered: 1, reason: 'the admin preview, behind mayPreview; it reads only the shop id, and canOpen then refuses a blocked product' },
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
@@ -498,6 +498,8 @@ const ALLOWED = {
   'scripts/look/quiet.mjs': { unfiltered: 1, reason: 'parks and restores stock around a test order' },
   'scripts/daraz/import-website.mjs': { unfiltered: 1, reason: 'one-off replace-everything import run by staff; it inserts through store.mjs' },
   'scripts/daraz/localize-images.mjs': { unfiltered: 2, reason: 'staff maintenance tool that copies image files; changes no visibility' },
+  'scripts/daraz/video-copy-lib.mjs': { unfiltered: 4, reason: 'counts and claims the videos the catalog run queued, finds a copy another product already has, and asks whether a file is still used; changes no visibility' },
+  'src/lib/video/store.ts': { unfiltered: 3, reason: 'the video worker finds the products waiting for a converted file (to point them at it, and to settle rows a crash left), and asks whether a file is still used; changes no visibility' },
   'scripts/daraz/regroup-categories.mjs': { unfiltered: 2, reason: 'one-off category regrouping run by staff' },
 }
 

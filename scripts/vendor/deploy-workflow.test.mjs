@@ -105,6 +105,73 @@ test('deploy_app is still called for both sites', () => {
     [['/www/wwwroot/balapasa', 'balapasa'], ['/www/wwwroot/dinesh.mugenstream.fun', 'dinesh.mugenstream.fun']])
 })
 
+// ── ffmpeg, for product videos ──────────────────────────────────────────────
+// Installed when it is missing, without a question, and never a reason for a deploy to stop:
+// without it the shop stores videos as uploaded and the admin says so.
+
+test('ffmpeg is installed when missing, once, after the sites, and a refusal only warns', () => {
+  const open = at('ensure_ffmpeg() {')
+  const close = lines.findIndex((l, i) => i > open && l === '}')
+  assert.ok(open > 0 && close > open)
+  const call = lines.findIndex(l => l.startsWith('ensure_ffmpeg ||'))
+  assert.equal(lines.filter(l => l.startsWith('ensure_ffmpeg ')).length, 1, 'called once')
+  assert.match(lines[call], /^ensure_ffmpeg \|\| echo "::warning::ffmpeg is not installed/, 'a failed install is a warning, not a stop')
+  // After both sites: an install that is slow or refused takes nothing from the deploy's time.
+  const lastSite = lines.findLastIndex(l => l.startsWith('deploy_app /'))
+  assert.ok(close < lines.findIndex(l => l.startsWith('deploy_app /')), 'defined before the sites')
+  assert.ok(lastSite > 0 && call > lastSite, 'called after the last site')
+  // Outside deploy_app: one install serves both sites.
+  const deployOpen = at('deploy_app() {')
+  const deployClose = lines.findIndex((l, i) => i > deployOpen && l === '}')
+  assert.ok(deployClose < open)
+
+  const body = lines.slice(open + 1, close)
+  // Idempotent: the first thing it does is look, and it leaves when both programs are there.
+  assert.equal(body[0], 'if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then')
+  assert.equal(body[2], 'return 0')
+  assert.equal(body.at(-1), 'command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1', 'it answers by what is there afterwards')
+  assert.equal(body.filter(l => /^if\b/.test(l)).length, body.filter(l => l === 'fi').length)
+  // Non-interactive: every install says yes by itself, reads no terminal, and sudo never asks for a password.
+  const installs = body.filter(l => /\b(apt-get|dnf|yum) \S+.* (install|update) /.test(l))
+  assert.equal(installs.length, 7)
+  // One limit for the whole step. What only uses the network runs under `timeout` with the
+  // seconds that are left; the install from the downloaded files is never killed (a package
+  // manager stopped part-way through configuring leaves its database locked or broken) and
+  // is not started once the time is used up.
+  assert.ok(body.includes('FFMPEG_LIMIT=240') && body.includes('FFMPEG_DEADLINE=$((SECONDS + FFMPEG_LIMIT))'))
+  const LIMITED = 'timeout -k 10 "$((FFMPEG_DEADLINE - SECONDS))" $AS_ROOT '
+  const networkOnly = l => / update /.test(l) || /--download-only|--downloadonly/.test(l)
+  for (const l of installs) {
+    assert.match(l, /<\/dev\/null( \|\| (return 1|echo "[^"]*"))?$/, l)
+    if (/ install /.test(l)) assert.match(l, / install -y /, l)
+    assert.match(l, /\b(apt-get \$APT_LIMITS|dnf \$RPM_LIMITS|yum \$RPM_LIMITS) /, l)
+    if (networkOnly(l)) assert.ok(l.startsWith(LIMITED), `limited: ${l}`)
+    else {
+      assert.ok(l.startsWith('$AS_ROOT '), `never killed: ${l}`)
+      assert.match(l, /--no-download|--cacheonly/, `made from what was downloaded, with no network: ${l}`)
+      assert.ok(l.endsWith('|| return 1'), l)
+      // Straight before it: the time is checked, so the remaining seconds above are never zero or less.
+      assert.equal(body[body.indexOf(l) - 1], '[ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1')
+    }
+  }
+  assert.equal(installs.filter(l => !networkOnly(l)).length, 3, 'one real install per package manager')
+  // `timeout 0` would mean no limit: every limited line but the first follows a check of the time.
+  for (const l of installs.filter(networkOnly).filter(l => !/ update /.test(l) && l.includes('apt-get'))) {
+    assert.equal(body[body.indexOf(l) - 1], '[ "$SECONDS" -lt "$FFMPEG_DEADLINE" ] || return 1')
+  }
+  assert.ok(!body.some(l => /\b(kill|pkill)\b \S/.test(l)), 'nothing else in it kills a process')
+  assert.equal(body.filter(l => /\btimeout -k/.test(l)).length, 4)
+  const apt = body.find(l => l.startsWith('APT_LIMITS='))
+  assert.match(apt, /DPkg::Lock::Timeout=\d+/, "apt waits for another install's lock itself, for a stated time")
+  assert.match(apt, /Acquire::http::Timeout=\d+/)
+  assert.match(apt, /Acquire::Retries=\d/)
+  const waits = [...apt.matchAll(/Timeout=(\d+)/g)].map(m => Number(m[1]))
+  assert.ok(waits.every(s => s <= 120), 'short waits: a dead mirror costs seconds, not the deploy')
+  assert.match(body.find(l => l.startsWith('RPM_LIMITS=')), /--setopt=timeout=\d+ --setopt=retries=\d/)
+  assert.ok(body.includes('AS_ROOT="sudo -n"'))
+  assert.ok(installs.filter(l => l.includes('apt-get')).every(l => l.includes('DEBIAN_FRONTEND=noninteractive')))
+})
+
 test('the workflow never names a developer-only script or the opt-in', () => {
   for (const word of ['ALLOW_SEED_DB', 'seed-catalog', 'isolation-check', 'storefront-snapshot', '--fixture', 'hide-vendor-products']) {
     assert.ok(!text.includes(word), word)

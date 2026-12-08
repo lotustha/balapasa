@@ -20,6 +20,7 @@ import { BLOCK_MATCH_SQL, IDENTITY_REFUSAL_ACCOUNT, SHOP_BANNED_VENDOR, identiti
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
+import { videoSummary } from '@/lib/video/rules.mjs'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
 import { ruleOfRow } from '../../../scripts/daraz/margin.mjs'
 import { parseShopRule, ruleWords, shopRuleColumns, shopRuleOfRow } from '../../../scripts/daraz/shop-rule.mjs'
@@ -596,6 +597,8 @@ export interface VendorProduct {
   ownRule: string | null
   /** Daraz added an option since the seller last saved a price they typed for this product ("New option from Daraz: check its price"). */
   newOption: boolean
+  /** The product's video as the seller is told about it (src/lib/video). */
+  video: { state: 'none' | 'processing' | 'failed' | 'queued' | 'ready'; url: string | null; poster: string | null }
   /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
   blocked: VendorProductBlock | null
 }
@@ -616,6 +619,7 @@ const vendorProductSelect = {
   id: true, name: true, slug: true, images: true, sku: true, price: true, salePrice: true, stock: true,
   trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, soldOutHereAt: true, priceRule: true, priceRuleValue: true, priceRuleAt: true,
   _count: { select: { variants: true } },
+  videoUrl: true, videoPending: true, videoPoster: true, videoStatus: true,
 } satisfies Prisma.ProductSelect
 
 /**
@@ -669,10 +673,11 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
   const options = typedIds.length ? await prisma.productVariant.findMany({
     where: { productId: { in: typedIds }, isActive: true }, select: { id: true, productId: true, isActive: true, createdAt: true, attachedAt: true },
   }) : []
-  const products = rows.map(({ images, _count, shopId, blockedAt, priceRule, priceRuleValue, priceRuleAt, ...p }) => ({
+  const products = rows.map(({ images, _count, shopId, blockedAt, priceRule, priceRuleValue, priceRuleAt, videoUrl, videoPending, videoPoster, videoStatus, ...p }) => ({
     ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',
     ownRule: ownRuleWords(priceRule, priceRuleValue),
     newOption: newOptionIds({ priceRule, priceRuleAt }, options.filter(o => o.productId === p.id)).length > 0,
+    video: videoSummary({ videoUrl, videoPending, videoPoster, videoStatus }) as VendorProduct['video'],
     blocked: blockedAt ? blockOf.get(p.id) ?? null : null,
   }))
   return { products, total, page, totalPages }

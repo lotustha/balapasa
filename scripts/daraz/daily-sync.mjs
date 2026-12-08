@@ -24,6 +24,7 @@ import { HOUSE_SHOP_SLUG } from './catalog-rules.mjs'
 import { withShopLock, syncShopCatalog, fixtureReads, recordShopResult } from './catalog-lib.mjs'
 import { assertLocalOnly } from '../vendor/local-only.mjs'
 import { refreshRanks } from '../catalog/rank-refresh-lib.mjs'
+import { copyQueuedVideos } from './video-copy-lib.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -94,6 +95,13 @@ try {
 // recorded: a failure here is logged and changes neither its status nor the exit code.
 if (copied) {
   try { await refreshRanks(db) } catch (err) { console.error(`rank refresh failed: ${err.message}`) }
+}
+
+// The videos the run queued are downloaded and converted last, after the lock is given back and the run is
+// recorded: a slow conversion delays nothing, and a failure is logged and changes neither. Under the switch
+// for copying pictures (both are Daraz's media on this server). Never on a run read from a file.
+if (copied && !FIXTURE && controls.copyImages) {
+  try { await copyQueuedVideos(db) } catch (err) { console.error(`video copy failed: ${err.message}`) }
 }
 
 await db.end()

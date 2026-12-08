@@ -11,6 +11,8 @@ import {
   PUBLIC_DETAIL_SELECT, PUBLIC_REVIEWS_SELECT, STAFF_ONLY_SELECT, toPublicDetail, type DetailRow,
 } from '@/lib/catalog/public-product'
 import { planVariantWrites } from '@/lib/admin/variant-edit'
+import { removeIfUnused, videoColumnsFor, VIDEO_ROW_SELECT } from '@/lib/video/store'
+import { allowedVideoAddress, BAD_VIDEO_ADDRESS } from '@/lib/video/rules.mjs'
 
 /** A variant as the admin form sends it. `id` is the saved row's, when it has one. */
 type VariantBody = {
@@ -80,7 +82,8 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
     // edit form reads them from here): a second read that a customer's request never makes.
     const staff = hasRole(me?.role, 'STAFF')
     const staffOnly = staff
-      ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true } })
+      // videoPending, videoStatus: a video still being converted, which the edit form shows and keeps.
+      ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true, videoPending: true, videoStatus: true } })
       : null
     const row: DetailRow = { ...shown, ...staffOnly }
     const takingOrders = blockFor(scope, shown.shopId) === null
@@ -173,6 +176,20 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
     // Editable SEO FAQ → aiFaqJson (admin form can now edit, not just AI-generate).
     if (faqs   !== undefined) data.aiFaqJson = Array.isArray(faqs) ? faqs : null
     if (body.featuredByAdmin !== undefined) data.featuredByAdmin = body.featuredByAdmin
+    // The video. This route used to drop `videoUrl`, so a video added on the edit page was never
+    // saved. Nothing is written when the form left it as it was: `videoUrlWas` is the address the
+    // form was opened with, so a form that did not touch the video cannot clear one the Daraz
+    // run attached meanwhile. A changed video is one of ours or a YouTube / Vimeo link, nothing else.
+    let replacedVideo: string | null = null
+    if (body.videoUrl !== undefined) {
+      const current = await prisma.product.findUnique({ where: { id }, select: VIDEO_ROW_SELECT })
+      const columns = await videoColumnsFor(body.videoUrl, current, body.videoUrlWas)
+      if (columns) {
+        if (!allowedVideoAddress(body.videoUrl)) return Response.json({ error: BAD_VIDEO_ADDRESS }, { status: 400 })
+        Object.assign(data, columns)
+        replacedVideo = current?.videoUrl || current?.videoPending || null
+      }
+    }
 
     // If the body includes variant fields, treat them as the full desired state. Options are
     // replaced wholesale; variant rows are updated in place (see below).
@@ -281,6 +298,9 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
       await refreshRanksQuietly()
       revalidatePath('/', 'layout')
     }
+    // The video the product had: deleted only when this product's own video upload made it and
+    // nothing else uses it. A video from the media library stays in the library, as pictures do.
+    if (replacedVideo) await removeIfUnused(replacedVideo, id)
     return Response.json(product)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

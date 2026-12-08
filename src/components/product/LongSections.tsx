@@ -1,13 +1,14 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import {
-  CheckCircle, ChevronRight, FileText, HelpCircle, Link2, List, Package, Play, PlayCircle, RotateCcw, ShoppingBag, Truck,
+  CheckCircle, ChevronRight, FileText, HelpCircle, Link2, List, Package, Play, RotateCcw, ShoppingBag, Truck,
 } from 'lucide-react'
 import DeferOnVisible from '@/components/ui/DeferOnVisible'
 import { formatPrice } from '@/lib/utils'
 import { productHref } from '@/lib/catalog/shop-face'
 import type { ClientProduct, ClientSlimProduct } from '@/app/(shop)/products/[slug]/types'
-import { embedSrc, type ProductDetail } from './useProductDetail'
+import type { ProductDetail } from './useProductDetail'
+import ProductVideo from './ProductVideo'
 
 /** The Classic "Fast Delivery / Returns" pair and the share buttons (WhatsApp, Facebook, X, Telegram, copy link). */
 export function GuaranteesShare({ p, d }: { p: ClientProduct; d: ProductDetail }) {
@@ -236,7 +237,7 @@ export function CategoryLink({ p, d }: { p: ClientProduct; d: ProductDetail }) {
 
 /** "Product Video", full width, loaded when it comes near. Nothing for a product with no video. */
 export function VideoSection({ p, d }: { p: ClientProduct; d: ProductDetail }) {
-  const { video, images, playingVideo, setPlayingVideo } = d
+  const { video, videoPoster } = d
   if (!video) return null
   return (
           <DeferOnVisible minHeight={400}>
@@ -246,27 +247,8 @@ export function VideoSection({ p, d }: { p: ClientProduct; d: ProductDetail }) {
             </h2>
             <div className="glass-panel overflow-hidden">
               <div className="relative" style={{ paddingBottom:'56.25%' }}>
-                {video.kind === 'file' ? (
-                  // Uploaded file: native controls, first product image as poster.
-                  <video src={video.src} controls preload="metadata" playsInline
-                    poster={images[0]} className="absolute inset-0 w-full h-full object-contain bg-black" />
-                ) : playingVideo ? (
-                  <iframe src={embedSrc(video)!}
-                    className="absolute inset-0 w-full h-full" allow="autoplay; fullscreen" allowFullScreen title={`${p.name} video`} />
-                ) : (
-                  <>
-                    {/* YouTube has a thumbnail; Vimeo doesn't, so use a dark tile. */}
-                    {video.kind === 'youtube'
-                      ? <Image src={`https://img.youtube.com/vi/${video.id}/maxresdefault.jpg`} alt={`${p.name} video thumbnail`} fill className="object-cover" sizes="100vw" />
-                      : <div className="absolute inset-0 bg-slate-900" />}
-                    <div className="absolute inset-0 bg-black/30" />
-                    <button onClick={() => setPlayingVideo(true)} className="absolute inset-0 flex items-center justify-center cursor-pointer group">
-                      <div className="w-20 h-20 rounded-full bg-surface/90 flex items-center justify-center shadow-xl transition-all group-hover:scale-110 group-hover:bg-surface">
-                        <PlayCircle size={40} className="text-primary fill-primary" />
-                      </div>
-                    </button>
-                  </>
-                )}
+                {/* The cover until the customer taps: nothing of the video loads before that. */}
+                <ProductVideo v={video} poster={videoPoster} title={p.name} />
               </div>
             </div>
           </section>
