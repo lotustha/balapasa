@@ -2779,7 +2779,6 @@
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) :is(.font-heading) { font-family: var(--th-font-heading); }
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) button:disabled { opacity: 1; }
 [data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-\[36px\] { min-height: 44px; }
-[data-shell="marketplace"] :is(.mk-acct-main, [data-mk-skin]) .min-h-[36px] { min-height: 44px; }
 
 /* Decorative tints in hues that mean nothing (the stat and history icons' squares) take the
    layout's sunk colour and ink. Red, green, amber and yellow stay: they say danger, done, warning. */
