@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { getDarazControls } from '@/lib/daraz-admin'
+import { productUnderMargin } from '@/lib/daraz-price'
 import { isSaleLive } from '@/lib/sale-status'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isHouseProduct, NOT_HOUSE_DARAZ } from '@/lib/catalog/shop-state'
@@ -9,18 +10,24 @@ import { darazItemId, pushPriceToDaraz } from '../../../../../../scripts/daraz/p
 
 export const dynamic = 'force-dynamic'
 
+const UNDER_MARGIN = 'This product follows a margin over Daraz. Set its rule to Same as Daraz or Manual to push the website price.'
+
 // The Daraz scripts talk to the database through pg's query(); this gives them the same over Prisma.
 const db = {
   query: async (sql: string, params: unknown[] = []) => ({ rows: await prisma.$queryRawUnsafe<Record<string, string>[]>(sql, ...params) }),
 }
 
 // GET: is the "also update Daraz?" question switched on (Settings → Daraz), and which shop is
-// the website's own, so the question is asked only for that shop's products.
+// the website's own, so the question is asked only for that shop's products. `margin` is the shop default
+// margin over Daraz: with a product's own rule it tells the browser not to ask for a product under a margin.
 export async function GET() {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) return guard.error
   const [controls, scope] = await Promise.all([getDarazControls(), getShopScope()])
-  return Response.json({ enabled: controls.websitePricePush, houseShopId: scope.houseShopId })
+  return Response.json({
+    enabled: controls.websitePricePush, houseShopId: scope.houseShopId,
+    margin: { mode: controls.marginMode, value: Number(controls.marginValue) || 0 },
+  })
 }
 
 // POST { productId }: puts the product's current website price on its Daraz listing in the
@@ -39,6 +46,7 @@ export async function POST(req: NextRequest) {
     where: { id: body.productId },
     select: {
       name: true, sku: true, shopId: true, price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
+      priceRule: true, priceRuleValue: true,
       variants: { where: { isActive: true, price: { not: null } }, select: { sku: true, price: true } },
     },
   })
@@ -50,6 +58,8 @@ export async function POST(req: NextRequest) {
   }
   const itemId = darazItemId(product.sku)
   if (!itemId) return Response.json({ error: 'This product did not come from Daraz, so there is no listing to update' }, { status: 400 })
+  // Its website price is Daraz's plus a margin: putting it on Daraz would raise Daraz and the margin with it.
+  if (await productUnderMargin(product)) return Response.json({ error: UNDER_MARGIN }, { status: 409 })
 
   // A sale that has ended is not sent; one that starts later is sent with its start date.
   const ended = product.salePriceExpiresAt != null && product.salePriceExpiresAt <= new Date()

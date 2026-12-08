@@ -109,6 +109,13 @@ export const REQUIRED_SCHEMA = [
   { table: 'logistics_settings', column: 'require_signed_webhook' },
   { table: 'hsn_cities' },
   { table: 'newsletter_subscribers' },
+  // The margin over Daraz (product-daraz-margin plan, Task 2): the daily sync reads and writes them.
+  { table: 'products', column: 'daraz_price' },
+  { table: 'products', column: 'daraz_sale_price' },
+  { table: 'products', column: 'daraz_price_at' },
+  { table: 'products', column: 'price_rule' },
+  { table: 'products', column: 'price_rule_value' },
+  { table: 'product_variants', column: 'daraz_price' },
 ]
 
 /**

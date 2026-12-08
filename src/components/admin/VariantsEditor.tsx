@@ -127,6 +127,8 @@ interface Props {
   initialOptions?: VOption[]
   /** The product's saved variants (from seedVariants): the editor starts on, showing exactly these. */
   initialVariants?: VVariant[]
+  /** Prices set outside the editor (the Daraz price card applied a rule), by variant id. A new `seq` applies them once. */
+  priceUpdate?: { seq: number; byId: Record<string, string> }
 }
 
 const COMMON_OPTIONS = ['Size', 'Color', 'Material', 'Storage', 'Style', 'Length', 'Width']
@@ -238,7 +240,7 @@ function OptionRow({
 
 // ── Main VariantsEditor ─────────────────────────────────────────────────────
 
-export default function VariantsEditor({ basePrice, baseSku, productImages, onChange, initialOptions, initialVariants }: Props) {
+export default function VariantsEditor({ basePrice, baseSku, productImages, onChange, initialOptions, initialVariants, priceUpdate }: Props) {
   const hasSaved = !!initialVariants?.length
   // Saved rows a removal of the whole section would delete (hidden ones are left alone).
   const savedActive = initialVariants?.filter(v => v.isActive !== false).length ?? 0
@@ -293,6 +295,21 @@ export default function VariantsEditor({ basePrice, baseSku, productImages, onCh
       && !window.confirm(`This removes all ${savedActive} variant${savedActive === 1 ? '' : 's'} when you save. Continue?`)) return
     setEnabled(e => !e)
   }
+
+  // Prices written by the server (a Daraz rule applied): rows matched by id take them, so a later save
+  // sends what is stored. Rows without an id are new and have no stored price to follow.
+  const appliedSeq = useRef(priceUpdate?.seq ?? 0)
+  useEffect(() => {
+    if (!priceUpdate || priceUpdate.seq === appliedSeq.current) return
+    appliedSeq.current = priceUpdate.seq
+    const { byId } = priceUpdate
+    if (!variantsRef.current.some(v => v.id && v.id in byId)) return
+    const next = variantsRef.current.map(v => (v.id && v.id in byId ? { ...v, price: byId[v.id] } : v))
+    variantsRef.current = next
+    setVariants(next)
+    if (enabled) onChange(options.filter(o => o.name.trim() && o.values.length), next)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [priceUpdate])
 
   // Don't call onChange inside setState updater — compute next state directly
   const updateVariant = useCallback((index: number, patch: Partial<VVariant>) => {

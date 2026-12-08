@@ -84,6 +84,15 @@ test('the required schema names what this code needs, and the blacklist it sits 
   assert.equal(new Set(names).size, names.length, 'no name twice')
 })
 
+test('the required schema names the margin over Daraz columns', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  for (const name of [
+    'products.daraz_price', 'products.daraz_sale_price', 'products.daraz_price_at', 'products.price_rule', 'products.price_rule_value',
+    'product_variants.daraz_price',
+  ]) assert.ok(names.includes(name), name)
+  assert.equal(REQUIRED_SCHEMA.length, 42)
+})
+
 test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {
   const seed = fs.readFileSync(new URL('./seed-catalog.mjs', import.meta.url), 'utf8')
   const remove = seed.slice(seed.indexOf('async function remove()'))

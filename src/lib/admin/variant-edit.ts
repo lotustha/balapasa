@@ -105,12 +105,24 @@ function isGeneratedTitle(title: string, options: Record<string, string>): boole
   return parts.length === values.length && parts.every((p, i) => p === values[i])
 }
 
+/** True when the row's option values are exactly these values, whatever the options are called. */
+function sameValues(options: Record<string, string>, combo: string[]): boolean {
+  const have = Object.values(options).sort()
+  const want = [...combo].sort()
+  return have.length > 0 && have.length === want.length && have.every((v, i) => v === want[i])
+}
+
 /**
- * The variant rows for the current options. Each combination takes a previous row matched by
- * its options map first, then by title, and keeps that row's id, sku, price, stock, picture and
- * active flag; a previous row is used once at most. A matched row's own title is kept unless it
- * was only its values joined by " / " (then it follows the new option order). Combinations with
- * no previous row come from `fresh`.
+ * The variant rows for the current options. Each combination takes a previous row and keeps
+ * that row's id, sku, price, stock, picture and active flag; a previous row is used once at
+ * most. Rows are matched in three rounds over all combinations, a closer match always first:
+ * by the options map, then by title, then by the option values alone, whatever the options are
+ * called (an option renamed: a row with a title of its own would otherwise match nothing and
+ * be replaced by an empty one). In every round a row shown on the shop wins over a hidden one:
+ * the sync leaves a re-listed colour's old row hidden beside the new active row with the same
+ * options, and the hidden one must not take the place of the row customers buy.
+ * A matched row's own title is kept unless it was only its values joined by " / " (then it
+ * follows the new option order). Combinations with no previous row come from `fresh`.
  */
 export function regenerateVariants(
   validOptions: VOption[],
@@ -121,21 +133,53 @@ export function regenerateVariants(
     (acc, o) => acc.flatMap(x => o.values.map(y => [...x, y])),
     [[]],
   )
+  const titles = combos.map(combo => combo.join(' / '))
+  const maps = combos.map(combo => Object.fromEntries(validOptions.map((o, j) => [o.name, combo[j]])) as Record<string, string>)
+
   const used = new Set<number>()
-  return combos.map((combo, i) => {
-    const title = combo.join(' / ')
-    const optMap = Object.fromEntries(validOptions.map((o, j) => [o.name, combo[j]]))
-    let at = previous.findIndex((v, k) => !used.has(k) && sameOptions(v.options, optMap))
-    if (at < 0) at = previous.findIndex((v, k) => !used.has(k) && v.title === title)
-    if (at < 0) return fresh(title, optMap, i)
-    used.add(at)
+  const taken = new Map<number, number>()            // combination index -> previous index
+  const rounds: ((v: VVariant, i: number) => boolean)[] = [
+    (v, i) => sameOptions(v.options, maps[i]),
+    (v, i) => v.title === titles[i],
+    (v, i) => sameValues(v.options, combos[i]),
+  ]
+  for (const matches of rounds) {
+    combos.forEach((_combo, i) => {
+      if (taken.has(i)) return
+      const free = (v: VVariant, k: number) => !used.has(k) && matches(v, i)
+      let at = previous.findIndex((v, k) => v.isActive !== false && free(v, k))
+      if (at < 0) at = previous.findIndex(free)
+      if (at < 0) return
+      used.add(at)
+      taken.set(i, at)
+    })
+  }
+
+  return combos.map((_combo, i) => {
+    const at = taken.get(i)
+    if (at === undefined) return fresh(titles[i], maps[i], i)
     const prev = previous[at]
     return {
       ...prev,
-      title: isGeneratedTitle(prev.title, prev.options) ? title : prev.title,
-      options: optMap,
+      title: isGeneratedTitle(prev.title, prev.options) ? titles[i] : prev.title,
+      options: maps[i],
     }
   })
+}
+
+/**
+ * How many saved variants shown on the shop a save would delete: the active saved rows that are
+ * not among the rows being sent (by id, or by a non-empty sku, as planVariantWrites matches
+ * them). 0 when the variants are not sent at all (`incoming` undefined: not touched).
+ */
+export function countDroppedVariants(
+  saved: { id?: string; sku?: string | null; isActive?: boolean | null }[],
+  incoming: { id?: string | null; sku?: string | null }[] | undefined,
+): number {
+  if (!incoming) return 0
+  const existing = saved.filter((v): v is typeof v & { id: string } => typeof v.id === 'string' && v.id !== '')
+    .map(v => ({ id: v.id, sku: v.sku ?? null, isActive: v.isActive !== false }))
+  return planVariantWrites(existing, incoming).deleteIds.length
 }
 
 export interface ExistingVariantRow { id: string; sku: string | null; isActive: boolean }

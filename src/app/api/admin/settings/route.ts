@@ -13,6 +13,7 @@ import { isRefusedSettingKey } from '@/lib/vendor-orders/selling-settings'
 import { TICK_KEY, TICK_SWITCH_MINUTES, TICK_STALE_TEXT, tickFresh } from '@/lib/vendor-orders/tick-rules'
 import { stampPublicSinceQuietly } from '@/lib/catalog/admin'
 import { themeKeysIn } from '@/lib/theme/active'
+import { CONTROL_KEY, keepStoredMargin } from '../../../../../scripts/daraz/controls.mjs'
 
 const SECRET_KEYS = new Set([
   'ANTHROPIC_API_KEY', 'GEMINI_API_KEY',
@@ -122,6 +123,14 @@ export async function POST(req: NextRequest) {
 
     if (entries.length === 0) {
       return Response.json({ success: true, saved: 0, message: 'Nothing to save (no changed values)' })
+    }
+
+    // The default margin over Daraz inside the Daraz controls has one writer, /api/admin/daraz/margin, which
+    // previews, reprices and records it. Whatever the page sent for the pair, the saved pair stays.
+    const controlsAt = entries.findIndex(([k]) => k === CONTROL_KEY)
+    if (controlsAt >= 0) {
+      const saved = await prisma.$queryRaw<{ value: string }[]>`SELECT value FROM app_settings WHERE key = ${CONTROL_KEY}`
+      entries[controlsAt] = [CONTROL_KEY, keepStoredMargin(entries[controlsAt][1], saved[0]?.value ?? null)]
     }
 
     for (const [key, value] of entries) {

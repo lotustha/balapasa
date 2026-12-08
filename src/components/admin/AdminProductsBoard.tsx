@@ -360,7 +360,12 @@ export default function AdminProductsBoard({ role }: { role: string }) {
       }
       setProducts(prev => prev.map(p => p.id === id ? { ...p, ...updated } : p))
       if ('price' in data || 'salePrice' in data) {
-        const note = await offerDarazPriceSync({ id, sku: updated.sku, name: updated.name, shopId: updated.shopId })
+        // The PATCH answers the whole row: its own price rule, with the shop default, says whether it follows
+        // a margin over Daraz. Such a product is not asked the question.
+        const note = await offerDarazPriceSync({
+          id, sku: updated.sku, name: updated.name, shopId: updated.shopId,
+          priceRule: updated.priceRule, priceRuleValue: updated.priceRuleValue,
+        })
         if (note) alert(note)
       }
     } catch (e) {

@@ -25,10 +25,12 @@ const MarketCard = dynamic(() => import('@/components/market/MarketCard'))
  * A product card. In the Marketplace layout it is MarketCard, which alone reads `rank`, `noShop`
  * and `sponsored`; otherwise it is exactly today's card, in the theme's four variants.
  */
-export default function ProductCard({ rank, noShop, sponsored, viewOnly, ...props }: {
+export default function ProductCard({ rank, noShop, sponsored, viewOnly, sizes, ...props }: {
   product: Product
   priority?: boolean
   linkBase?: string
+  /** Classic only: the picture's `sizes`, for a row whose columns are not the usual shelf's. */
+  sizes?: string
   /** Marketplace only: 1 to 5 in the trending row. */
   rank?: number
   /** Marketplace only: no shop line (a shop's own page). */
@@ -40,13 +42,13 @@ export default function ProductCard({ rank, noShop, sponsored, viewOnly, ...prop
 }) {
   const shell = useTheme().shell
   if (shell === 'marketplace') return <MarketCard {...props} rank={rank} noShop={noShop} sponsored={sponsored} viewOnly={viewOnly} />
-  return <ClassicCard {...props} />
+  return <ClassicCard {...props} sizes={sizes} />
 }
 
 // Without `shop` on the product and without `linkBase` the card's markup is what it always
 // was. With the marketplace on the product carries its shop, and the card names it under the
 // price; `linkBase` keeps the link inside the admin preview.
-function ClassicCard({ product: p, priority = false, linkBase }: { product: Product; priority?: boolean; linkBase?: string }) {
+function ClassicCard({ product: p, priority = false, linkBase, sizes }: { product: Product; priority?: boolean; linkBase?: string; sizes?: string }) {
   const router = useRouter()
   const href = productHref(linkBase, p.slug)
   // A seller's product cannot be ordered yet: the card opens its page and offers no add-to-cart.
@@ -132,7 +134,7 @@ function ClassicCard({ product: p, priority = false, linkBase }: { product: Prod
             alt={p.name}
             fill
             className="object-cover transition-transform duration-500 group-hover:scale-108"
-            sizes="(max-width:640px) 50vw, (max-width:1024px) 33vw, 25vw"
+            sizes={sizes ?? '(max-width:640px) 50vw, (max-width:1024px) 33vw, 25vw'}
             priority={priority}
           />
 

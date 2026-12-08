@@ -5,6 +5,8 @@ import Image from 'next/image'
 import { useEffect, useState } from 'react'
 import { ArrowRight, ShieldCheck, Sparkles, Star, Truck, Zap } from 'lucide-react'
 import Hero from '@/components/home/Hero'
+import ProductCard from '@/components/ui/ProductCard'
+import type { CardProduct } from '@/lib/catalog/public-product'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { formatPrice } from '@/lib/utils'
 import type { HeroSettings } from '@/lib/site-settings-shared'
@@ -43,55 +45,52 @@ function Badges({ hero, className }: { hero: HeroSettings; className: string }) 
   )
 }
 
-/** Wide accent-coloured banner: one message, one button, three popular products. */
-function BannerHero({ hero }: { hero: HeroSettings }) {
-  const picks = usePicks(3)
+// The hero row's columns: two on a phone, three on a tablet, six on a desktop (the page is 1280px wide at most).
+const PICK_SIZES = '(max-width:640px) 50vw, (max-width:1024px) 33vw, (max-width:1280px) 17vw, 210px'
+
+/**
+ * A slim accent-coloured headline strip with one button, and the shop's products straight under
+ * it: the deal of the day, live sales, then the most popular (the page reads them on the server,
+ * see src/lib/catalog/hero-picks.ts). A phone shows four, two to a row; a desktop six in a row.
+ * With no product to show it is the strip alone.
+ */
+function BannerHero({ hero, picks }: { hero: HeroSettings; picks: CardProduct[] }) {
   return (
-    <section className="px-4 sm:px-6 pt-4 pb-2" data-hero="banner">
-      <div
-        className="max-w-7xl mx-auto rounded-3xl overflow-hidden grid lg:grid-cols-[1.15fr_1fr] items-center"
-        style={{ background:'var(--clr-primary)', color: 'var(--th-on-accent)' }}
-      >
-        <div className="p-7 sm:p-12">
-          {hero.badgeText && (
-            <p className="inline-block text-[11px] font-bold uppercase tracking-[0.18em] px-3 py-1 rounded-full mb-5"
-              style={{ background:'var(--th-on-accent)', color: 'var(--clr-primary)' }}>
-              {hero.badgeText}
-            </p>
-          )}
-          <h1 className="font-heading font-extrabold text-4xl sm:text-5xl lg:text-6xl leading-[1.05] tracking-tight">
+    <section className="px-4 sm:px-6 pt-3 sm:pt-4 pb-2" data-hero="banner">
+      <div className="max-w-7xl mx-auto">
+        <div
+          className="rounded-2xl px-4 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-3 sm:gap-6"
+          style={{ background:'var(--clr-primary)', color: 'var(--th-on-accent)' }}
+        >
+          <h1 className="min-w-0 font-heading font-extrabold text-base sm:text-2xl leading-tight tracking-tight">
             {hero.headline1} {hero.headline2} {hero.accentWord}
           </h1>
-          <p className="mt-4 text-sm sm:text-base max-w-md opacity-85">{hero.subhead}</p>
-          <div className="mt-7 flex flex-wrap items-center gap-3">
-            <Link href={hero.ctaPrimaryUrl}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-bold transition-transform hover:-translate-y-0.5"
-              style={{ background:'var(--th-on-accent)', color: 'var(--clr-primary)' }}>
-              {hero.ctaPrimaryLabel} <ArrowRight size={15} />
-            </Link>
-            {hero.ctaSecondaryLabel && (
-              <Link href={hero.ctaSecondaryUrl}
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-bold border-2 border-current/40 hover:border-current transition-colors">
-                {hero.ctaSecondaryLabel}
+          <Link href={hero.ctaPrimaryUrl}
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-11 px-4 sm:px-5 rounded-xl text-sm font-bold whitespace-nowrap cursor-pointer transition-opacity duration-200 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+            style={{ background:'var(--th-on-accent)', color: 'var(--clr-primary)' }}>
+            {hero.ctaPrimaryLabel} <ArrowRight size={15} aria-hidden />
+          </Link>
+        </div>
+
+        {picks.length > 0 && (
+          <>
+            <ul className="mt-3 sm:mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4" data-hero-picks>
+              {picks.map((p, i) => (
+                // A phone shows the first four (two rows of two); wider screens show all six.
+                <li key={p.id} className={i >= 4 ? 'hidden sm:block' : undefined}>
+                  {/* The top row holds the page's largest picture (two on a phone, all six on a desktop): none is lazy-loaded. */}
+                  <ProductCard product={p} priority sizes={PICK_SIZES} />
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-center sm:justify-end">
+              <Link href={hero.ctaPrimaryUrl}
+                className="group inline-flex items-center gap-1.5 min-h-11 px-2 text-sm font-semibold text-slate-600 hover:text-primary transition-colors duration-200 cursor-pointer">
+                See all <ArrowRight size={14} aria-hidden className="transition-transform duration-200 group-hover:translate-x-1" />
               </Link>
-            )}
-          </div>
-          <Badges hero={hero} className="mt-7 opacity-90" />
-        </div>
-        <div className="hidden lg:grid grid-cols-3 gap-3 p-8 pl-0">
-          {picks.map((p, i) => (
-            <Link key={p.id} prefetch={false} href={`/products/${p.slug}`}
-              className={`th-neutral group rounded-2xl overflow-hidden bg-surface shadow-xl transition-transform hover:-translate-y-1 ${i === 1 ? 'translate-y-5' : ''}`}>
-              <div className="relative aspect-square">
-                {p.images[0] && <Image src={p.images[0]} alt={p.name} fill className="object-cover" sizes="180px" />}
-              </div>
-              <div className="p-2.5">
-                <p className="text-[11px] font-medium text-slate-600 line-clamp-1">{p.name}</p>
-                <p className="text-sm font-bold text-primary">{formatPrice(p.salePrice ?? p.price)}</p>
-              </div>
-            </Link>
-          ))}
-        </div>
+            </div>
+          </>
+        )}
       </div>
     </section>
   )
@@ -165,9 +164,10 @@ function CompactHero({ hero }: { hero: HeroSettings }) {
   )
 }
 
-export default function HomeHero({ hero }: { hero: HeroSettings }) {
+/** `picks`: the banner hero's products, already in their public card shape (the page reads them). */
+export default function HomeHero({ hero, picks = [] }: { hero: HeroSettings; picks?: CardProduct[] }) {
   const variant = useTheme().layout.hero
-  if (variant === 'banner') return <BannerHero hero={hero} />
+  if (variant === 'banner') return <BannerHero hero={hero} picks={picks} />
   if (variant === 'editorial') return <EditorialHero hero={hero} />
   if (variant === 'compact') return <CompactHero hero={hero} />
   return <Hero hero={hero} />

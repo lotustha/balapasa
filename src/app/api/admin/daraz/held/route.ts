@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isHouseProduct } from '@/lib/catalog/shop-state'
+import { heldApproval } from '@/lib/daraz-price'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,12 +32,24 @@ export async function POST(req: NextRequest) {
 
   const product = await prisma.product.findFirst({
     where: { sku: row.sku, OR: [{ shopId: null }, ...(scope.houseShopId ? [{ shopId: scope.houseShopId }] : [])] },
-    select: { id: true },
+    select: { id: true, sku: true, priceRule: true, priceRuleValue: true },
   })
   if (!product) return Response.json({ error: 'The product no longer exists' }, { status: 404 })
 
+  // A newer price row for the product (a later hold, a rule applied, an edit) means this one is out of date;
+  // the Daraz page no longer lists it either (getHeldPrices).
+  const newer = await prisma.priceHistory.findFirst({
+    where: { sku: row.sku, createdAt: { gt: row.createdAt }, OR: [{ shopId: null }, ...(scope.houseShopId ? [{ shopId: scope.houseShopId }] : [])] },
+    select: { id: true },
+  })
+  if (newer) return Response.json({ error: 'This price change is no longer waiting' }, { status: 409 })
+
+  // Refused for a Manual product; for a Daraz product the stored Daraz figures are cleared with the write.
+  const approval = await heldApproval(product, row)
+  if ('error' in approval) return Response.json({ error: approval.error }, { status: approval.status })
+
   await prisma.$transaction([
-    prisma.product.update({ where: { id: product.id }, data: { price: row.newPrice, salePrice: row.newSalePrice } }),
+    prisma.product.update({ where: { id: product.id }, data: approval.data }),
     prisma.priceHistory.update({ where: { id }, data: { status: 'APPLIED', source: 'approved' } }),
   ])
   revalidatePath('/', 'layout')

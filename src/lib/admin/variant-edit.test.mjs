@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { planVariantWrites, seedVariants, regenerateVariants, sameOptions, sameOptionList } from './variant-edit.ts'
+import { planVariantWrites, seedVariants, regenerateVariants, sameOptions, sameOptionList, countDroppedVariants } from './variant-edit.ts'
 
 const row = (over = {}) => ({ title: 'Red', sku: '', price: 100, stock: 1, image: null, options: { Color: 'Red' }, ...over })
 
@@ -200,4 +200,65 @@ test('a saved row is matched once even when two combinations could claim it', ()
   const previous = [{ id: 'v1', title: 'Red', options: { Color: 'Red' }, sku: 'S1', price: '', stock: '1', image: '', isActive: true }]
   const next = regenerateVariants([{ name: 'Color', values: ['Red', 'Red'] }], previous, fresh)
   assert.equal(next.filter(v => v.id === 'v1').length, 1)
+})
+
+const saved = (id, title, options, over = {}) => ({ id, title, options, sku: `DZ-${id}`, price: '', stock: '1', image: `${id}.jpg`, isActive: true, ...over })
+const existingOf = rows => rows.map(v => ({ id: v.id, sku: v.sku, isActive: v.isActive !== false }))
+
+test('an active row wins over a hidden row with the same options, so an option edit never deletes it', () => {
+  // The sync's state after a colour was re-listed on Daraz under a new SkuId: old row hidden, new row active.
+  const rows = [
+    saved('old', 'Black', { Color: 'Black' }, { isActive: false }),
+    saved('new', 'Black', { Color: 'Black' }),
+    saved('grn', 'Green', { Color: 'Green' }),
+  ]
+  const next = regenerateVariants([{ name: 'Color', values: ['Black', 'Green', 'Red'] }], rows, fresh)
+  assert.deepEqual(next.map(v => v.id), ['new', 'grn', undefined])
+  const plan = planVariantWrites(existingOf(rows), next)
+  assert.deepEqual(plan.update.map(v => v.id), ['new', 'grn'])
+  assert.equal(plan.create.length, 1)
+  assert.deepEqual(plan.deleteIds, [], 'the hidden row is left alone and nothing active is deleted')
+  // The same by title, when the options maps no longer match.
+  const byTitle = regenerateVariants([{ name: 'Colour', values: ['Black'] }], rows.slice(0, 2).map(v => ({ ...v, options: {} })), fresh)
+  assert.equal(byTitle[0].id, 'new')
+  // With no active row to take, the hidden one is still kept.
+  assert.equal(regenerateVariants([{ name: 'Color', values: ['Black'] }], rows.slice(0, 1), fresh)[0].id, 'old')
+})
+
+test('renaming an option keeps rows whose titles are their own', () => {
+  const rows = [saved('a', 'Midnight', { Color: 'Black' }), saved('b', 'Forest', { Color: 'Green' })]
+  const next = regenerateVariants([{ name: 'Colour', values: ['Black', 'Green'] }], rows, fresh)
+  assert.deepEqual(next.map(v => [v.id, v.title, v.options, v.image]), [
+    ['a', 'Midnight', { Colour: 'Black' }, 'a.jpg'],
+    ['b', 'Forest', { Colour: 'Green' }, 'b.jpg'],
+  ])
+  assert.deepEqual(planVariantWrites(existingOf(rows), next).deleteIds, [])
+  // Two options, both renamed.
+  const two = [saved('x', 'Small night', { Size: 'S', Color: 'Black' }), saved('y', 'Large night', { Size: 'L', Color: 'Black' })]
+  const renamed = regenerateVariants([{ name: 'Fit', values: ['S', 'L'] }, { name: 'Shade', values: ['Black'] }], two, fresh)
+  assert.deepEqual(renamed.map(v => v.id), ['x', 'y'])
+})
+
+test('a closer match is never lost to a looser one of an earlier combination', () => {
+  // "Black" by title could claim row t, which is the exact options match of the second combination.
+  const rows = [saved('t', 'Black', { Color: 'Night' }), saved('o', 'Dark', { Color: 'Black' })]
+  const next = regenerateVariants([{ name: 'Color', values: ['Black', 'Night'] }], rows, fresh)
+  assert.deepEqual(next.map(v => v.id), ['o', 't'])
+})
+
+test('a row with no option values matches no combination by values', () => {
+  const rows = [saved('n', 'Option 1', {})]
+  const next = regenerateVariants([{ name: 'Color', values: ['Black'] }], rows, fresh)
+  assert.equal(next[0].id, undefined)
+  // The save would delete it: the form counts that and asks first.
+  assert.equal(countDroppedVariants(rows, next), 1)
+})
+
+test('countDroppedVariants: active saved rows missing from what is sent, by id or sku; hidden ones and an untouched section do not count', () => {
+  const rows = [saved('a', 'A', {}), saved('b', 'B', {}), saved('h', 'H', {}, { isActive: false })]
+  assert.equal(countDroppedVariants(rows, undefined), 0)
+  assert.equal(countDroppedVariants(rows, [{ id: 'a' }, { id: 'b' }]), 0)
+  assert.equal(countDroppedVariants(rows, [{ id: 'a' }]), 1)
+  assert.equal(countDroppedVariants(rows, [{ sku: 'DZ-a' }, { sku: 'DZ-b' }]), 0)
+  assert.equal(countDroppedVariants(rows, []), 2)
 })

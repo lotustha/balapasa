@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CONTROL_DEFAULTS, parseControls, limitSitePlan, limitMirrorPlan } from './controls.mjs'
+import { CONTROL_DEFAULTS, parseControls, limitSitePlan, limitMirrorPlan, keepStoredMargin } from './controls.mjs'
 import { priceQuantityXml } from './mirror-plan.mjs'
 
 const on = CONTROL_DEFAULTS
@@ -108,4 +108,59 @@ test('mirror plan: new listings and sold-out marking switch off separately', () 
   assert.equal(plan.create.length, 0)
   assert.equal(plan.soldOut.length, 0)
   assert.equal(plan.updates.length, 3)
+})
+
+// ── The default margin over Daraz ────────────────────────────────────────────
+
+const margin = c => [c.marginMode, c.marginValue]
+
+test('the margin keys default to none and parse through parseDefault', () => {
+  assert.deepEqual(margin(CONTROL_DEFAULTS), ['NONE', 0])
+  const c = parseControls(JSON.stringify({ marginMode: 'PERCENT', marginValue: '12.34', websiteSync: false }))
+  assert.deepEqual([...margin(c), c.websiteSync], ['PERCENT', 12.3, false])
+  assert.deepEqual(margin(parseControls('{"marginMode":"AMOUNT","marginValue":-150}')), ['AMOUNT', -150])
+  assert.deepEqual(margin(parseControls('{"marginMode":"NONE","marginValue":40}')), ['NONE', 0])
+})
+
+test('a bad margin falls back to none, both keys together, and leaves the switches alone', () => {
+  for (const saved of [
+    { marginMode: 'PERCENT', marginValue: 500 }, { marginMode: 'AMOUNT', marginValue: 1.5 }, { marginMode: 'MANUAL', marginValue: 0 },
+    { marginMode: true, marginValue: 10 }, { marginMode: 'PERCENT' }, { marginValue: 10 }, { marginMode: 'PERCENT', marginValue: 'ten' },
+  ]) {
+    const c = parseControls(JSON.stringify({ ...saved, mirrorSync: false, priceHoldPercent: 35 }))
+    assert.deepEqual(margin(c), ['NONE', 0], JSON.stringify(saved))
+    assert.deepEqual([c.mirrorSync, c.priceHoldPercent, c.websiteSync], [false, 35, true])
+  }
+})
+
+test('the general settings save keeps the saved margin, whatever the page sent', () => {
+  const stored = JSON.stringify({ ...CONTROL_DEFAULTS, marginMode: 'PERCENT', marginValue: 10 })
+  // A tab opened before the margin was applied saves an unrelated switch with its old copy of the margin.
+  const stale = JSON.stringify({ ...CONTROL_DEFAULTS, ordersAlert: false })
+  const kept = parseControls(keepStoredMargin(stale, stored))
+  assert.deepEqual([...margin(kept), kept.ordersAlert], ['PERCENT', 10, false])
+  // The page's own margin never wins, in either direction.
+  const other = JSON.stringify({ ...CONTROL_DEFAULTS, marginMode: 'AMOUNT', marginValue: 500, websiteStock: false })
+  const merged = parseControls(keepStoredMargin(other, stored))
+  assert.deepEqual([...margin(merged), merged.websiteStock], ['PERCENT', 10, false])
+  // Nothing saved yet (or nothing valid): no margin is written at all.
+  for (const none of [null, '', '{bad', '"text"', '{"marginMode":"PERCENT","marginValue":500}']) {
+    const out = JSON.parse(keepStoredMargin(other, none))
+    assert.equal('marginMode' in out || 'marginValue' in out, false, String(none))
+    assert.equal(out.websiteStock, false)
+  }
+  // What was sent is not JSON: only the saved margin survives, and it still parses.
+  assert.deepEqual(JSON.parse(keepStoredMargin('{bad', stored)), { marginMode: 'PERCENT', marginValue: 10 })
+})
+
+test('the settings page round trip keeps the margin and the switches', () => {
+  const once = parseControls(JSON.stringify({ marginMode: 'AMOUNT', marginValue: 75, websitePrices: false, ordersAlert: false }))
+  assert.deepEqual(parseControls(JSON.stringify(once)), once)
+  assert.deepEqual([...margin(once), once.websitePrices, once.ordersAlert], ['AMOUNT', 75, false, false])
+  // Every other key is what it was before the margin existed.
+  const { marginMode, marginValue, ...rest } = CONTROL_DEFAULTS
+  const { marginMode: m2, marginValue: v2, ...parsedRest } = parseControls(JSON.stringify({ websiteSync: false }))
+  assert.deepEqual([marginMode, marginValue, m2, v2], ['NONE', 0, 'NONE', 0])
+  assert.deepEqual(parsedRest, { ...rest, websiteSync: false })
+  assert.ok(Object.values(rest).every(v => typeof v === 'boolean' || typeof v === 'number'))
 })

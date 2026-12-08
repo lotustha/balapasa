@@ -137,7 +137,9 @@ const NEW_FILES = [
   'scripts/vendor/local-only.mjs',
 ]
 // Older than this work and not edited by it: a revert leaves them as they are.
-const OLD_FILES = ['scripts/daraz/controls.mjs', 'scripts/daraz/families.mjs', 'scripts/daraz/map.mjs', 'scripts/daraz/plan-sync.mjs', 'scripts/daraz/utc.mjs']
+// margin.mjs came later (the margin over Daraz, which controls.mjs and catalog-rules.mjs import): a revert of
+// this work leaves it too.
+const OLD_FILES = ['scripts/daraz/controls.mjs', 'scripts/daraz/families.mjs', 'scripts/daraz/map.mjs', 'scripts/daraz/margin.mjs', 'scripts/daraz/plan-sync.mjs', 'scripts/daraz/utc.mjs']
 
 test('the backfill line loads exactly the files the deployment note says a rollback must keep', () => {
   assert.deepEqual(loadedBy(new URL('./assign-products.mjs', import.meta.url)), [...NEW_FILES, ...OLD_FILES].sort())

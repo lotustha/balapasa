@@ -15,7 +15,8 @@ import { readFileSync } from 'node:fs'
 import { createId } from '@paralleldrive/cuid2'
 import { chooseFlags } from './flags.mjs'
 import {
-  blockedSkus, catalogGuard, contentHash, darazIds, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls, splitConflicts, withoutBlocked,
+  blockedSkus, catalogGuard, contentHash, darazFigures, darazIds, housePricing, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls,
+  splitConflicts, withoutBlocked,
 } from './catalog-rules.mjs'
 import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
 import { cleanHtml } from './clean-html.mjs'
@@ -81,6 +82,35 @@ async function loadExisting(db, scope) {
   const byProduct = new Map()
   for (const v of variants) (byProduct.get(v.productId) ?? byProduct.set(v.productId, []).get(v.productId)).push(v)
   return products.map(p => ({ ...p, variants: byProduct.get(p.id) ?? [] }))
+}
+
+// The house shop's price rules, stored Daraz figures and current prices (for MANUAL), read for housePricing.
+// Deliberately not part of loadExisting: a vendor run never reads them.
+async function loadPricing(db, scope) {
+  const products = (await db.query(
+    `SELECT sku, price_rule AS "priceRule", price_rule_value AS "priceRuleValue", daraz_price AS "darazPrice", daraz_sale_price AS "darazSalePrice",
+            price, sale_price AS "salePrice", sale_price_starts_at AS "salePriceStartsAt", sale_price_expires_at AS "salePriceExpiresAt"
+       FROM products WHERE ${scope.sql('', 1)}`, scope.params)).rows
+  const variants = (await db.query(
+    `SELECT v.sku, p.sku AS "productSku", v.price, v.daraz_price AS "darazPrice"
+       FROM product_variants v JOIN products p ON p.id = v.product_id WHERE ${scope.sql('p.', 1)}`, scope.params)).rows
+  return { products, variants }
+}
+
+// Daraz's own prices of this run (darazFigures), one statement per table. Written after the plan commits, so a
+// product inserted by this run has its row.
+async function storeDarazFigures(db, scope, figures) {
+  const { products, variants } = figures
+  await db.query(
+    `UPDATE products p SET daraz_price = d.price, daraz_sale_price = d.sale, daraz_price_at = now()
+       FROM unnest($1::text[], $2::float8[], $3::float8[]) AS d(sku, price, sale)
+      WHERE p.sku = d.sku AND ${scope.sql('p.', 4)}`,
+    [products.map(p => p.sku), products.map(p => p.price), products.map(p => p.salePrice), ...scope.params])
+  await db.query(
+    `UPDATE product_variants v SET daraz_price = d.price
+       FROM unnest($1::text[], $2::float8[]) AS d(sku, price), products p
+      WHERE v.sku = d.sku AND p.id = v.product_id AND ${scope.sql('p.', 3)}`,
+    [variants.map(v => v.sku), variants.map(v => v.price), ...scope.params])
 }
 
 // Who already holds the SKUs of this Daraz answer, in any shop. A product with no shop is the house shop's.
@@ -322,7 +352,12 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     throw new Error(isHouse ? refusal : `${refusal}. If the shop really shrank, run once: node scripts/daraz/catalog-sync.mjs --shop ${shop.slug} --accept-shrink`)
   }
 
-  const { mapped, plan, off } = planShop(raw, existing, shop, controls, { applyHeld, now, skip })
+  // The house shop's margin over Daraz (margin.mjs). With no default and no product rules, reprice changes nothing
+  // and noHold is empty: the plan is today's.
+  const pricing = isHouse ? await loadPricing(db, scope) : null
+  const margin = pricing ? housePricing(all, pricing, { mode: controls.marginMode ?? 'NONE', value: controls.marginValue ?? 0 }) : null
+  const marginOptions = margin ? { reprice: margin.reprice, noHold: margin.noHold } : {}
+  const { mapped, plan, off, full } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, ...marginOptions })
 
   // A blacklisted product with no row on the site is never created again, for every shop, the house shop too.
   const unblocked = withoutBlocked(plan.create, match)
@@ -359,6 +394,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   ]
 
   if (off.length) lines.push(`switched off in settings, not done: ${off.join(', ')}`)
+  if (margin?.summary) lines.push(margin.summary)
   if (content.length) lines.push(`content refreshed on ${content.length} product${content.length === 1 ? '' : 's'}`)
   if (!isHouse && acceptShrink) lines.push('--accept-shrink was used: a much smaller catalog was accepted for this run')
 
@@ -416,6 +452,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
       await db.query('ROLLBACK')
       throw err
     }
+    if (pricing) await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices }))
   }
 
   if (!dryRun) {

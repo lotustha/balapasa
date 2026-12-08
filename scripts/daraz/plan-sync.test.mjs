@@ -124,3 +124,23 @@ test('a price that is not a number is held, never applied', () => {
   assert.equal(plan.priceChanges[0].held, true)
   assert.equal(planSync([mapped({ price: NaN })], [existing()], { applyHeld: true }).priceChanges[0].held, true)
 })
+
+test('noHold: a 50% move of a product named in it is applied, product and variants; without it held as today', () => {
+  const m = mapped({ price: 750, variants: [{ sku: 'DZ-10', title: 'A', price: 750, stock: 1, image: null, options: {} }, { sku: 'DZ-11', title: 'B', price: 900, stock: 1, image: null, options: {} }] })
+  const e = existing({ variants: [{ id: 'v10', sku: 'DZ-10', price: 500, isActive: true }, { id: 'v11', sku: 'DZ-11', price: 600, isActive: true }] })
+  const held = planSync([m], [e])
+  assert.equal(held.priceChanges[0].held, true)
+  assert.equal(held.priceChanges[0].changePercent, 50)
+  assert.ok(held.variantChanges[0].priceUpdates.every(u => u.held))
+  assert.deepEqual(planSync([m], [e], { noHold: new Set() }), held, 'an empty set is today')
+
+  const free = planSync([m], [e], { noHold: new Set(['DZ-1']) })
+  assert.equal(free.priceChanges[0].held, false)
+  assert.ok(free.variantChanges[0].priceUpdates.every(u => !u.held))
+  // Another product's SKU in the set changes nothing for this one.
+  assert.deepEqual(planSync([m], [e], { noHold: new Set(['DZ-2']) }), held)
+})
+
+test('noHold never releases a price that is not a number', () => {
+  assert.equal(planSync([mapped({ price: NaN })], [existing()], { noHold: new Set(['DZ-1']) }).priceChanges[0].held, true)
+})

@@ -14,7 +14,7 @@ function parseNepalTime(s) {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-function saleOf(sku, now) {
+export function saleOf(sku, now) {
   const special = Number(sku.special_price) || 0
   const price = Number(sku.price)
   if (special <= 0 || special >= price) return null
@@ -27,7 +27,7 @@ function saleOf(sku, now) {
   return { salePrice: special, startsAt: null, expiresAt: openEnded ? null : expiresAt }
 }
 
-const effectivePrice = (sku, now) => saleOf(sku, now)?.salePrice ?? Number(sku.price)
+export const effectivePrice = (sku, now) => saleOf(sku, now)?.salePrice ?? Number(sku.price)
 
 function dimension(v) {
   const n = parseFloat(v)

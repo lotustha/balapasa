@@ -125,7 +125,7 @@ export default function EditProduct({ id, role, block }: { id: string; role: str
   return (
     <>
       {block && <BlockStrip block={block} role={role} />}
-      <ProductForm mode="edit" productId={id} initial={data ?? undefined}
+      <ProductForm mode="edit" productId={id} role={role} initial={data ?? undefined}
         initialVariantOptions={saved.options} initialVariants={saved.variants} />
       {/* Reorder card lives under the form's main column — same max-width,
           padding, grid and card chrome so it reads as another form section. */}
