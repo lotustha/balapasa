@@ -24,11 +24,13 @@ import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { canAdvanceStatus, type MappedStatus } from '@/lib/delivery/status'
 import { mapHsnStatus } from '@/lib/delivery/hsn-status'
 import { mapPndPolledStatus } from '@/lib/tracking-map'
+import { partnerName } from '@/lib/print/label-partner'
 import type { DeliveryExceptionKind } from '@/lib/emails/types'
 
 export type CarrierSource = 'PICKNDROP' | 'HELLOSERVICE'
 
-const COURIER_NAME: Record<CarrierSource, string> = { PICKNDROP: 'Pick & Drop', HELLOSERVICE: 'Hello Service' }
+// The names a customer reads, the same as the printed label's.
+const COURIER_NAME: Record<CarrierSource, string> = { PICKNDROP: partnerName('PICKNDROP')!, HELLOSERVICE: partnerName('HELLOSERVICE')! }
 const LOG_TAG: Record<CarrierSource, string> = { PICKNDROP: 'pickndrop-webhook', HELLOSERVICE: 'helloservice-status' }
 
 export interface ApplyCarrierStatusArgs {

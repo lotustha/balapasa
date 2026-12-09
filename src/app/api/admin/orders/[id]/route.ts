@@ -14,6 +14,7 @@ import { requireRole } from '@/lib/auth'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 import { staffLogDetail } from '@/lib/delivery/status-log-text'
+import { partnerName } from '@/lib/print/label-partner'
 
 // A seller's order is neither read nor moved here: every handler refuses an order with a shop
 // (vendor orders are read under Vendors, Orders, which is ADMIN only).
@@ -74,11 +75,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
           sendShippingNotification(order.id, order.phone, order.trackingUrl!).catch(() => {})
         ).catch(() => {})
       }
+      // The partner the order is booked with; no partner named rather than a wrong one.
+      const via = partnerName(order.shippingProvider, order.shippingOption)
       pushOrderEvent({
         userId:  order.userId,
         orderId: order.id,
         title:   '🚚 Your order is on its way!',
-        body:    `Order #${order.id.slice(0, 8).toUpperCase()} has been shipped via Pathao.${order.trackingUrl ? ' Tap to track.' : ''}`,
+        body:    `Order #${order.id.slice(0, 8).toUpperCase()} has been shipped${via ? ` via ${via}` : ''}.${order.trackingUrl ? ' Tap to track.' : ''}`,
       }).catch(() => {})
       maybeSendStatusEmail('SHIPPED')
     }

@@ -6,6 +6,7 @@ import { customerMayCancel, customerStage, type Stage } from '@/lib/vendor-order
 import { getSellingTexts } from '@/lib/vendor-orders/settings'
 import { trackingLink } from '@/lib/vendor-orders/selling-settings'
 import { returnsLine } from '@/lib/vendor-orders/split'
+import { partnerName } from '@/lib/print/label-partner'
 
 // A seller's package, for the order's owner only: the shop, the stage in the customer's words, the
 // courier and tracking (a link only from the admin's courier list or the site's own page, never a
@@ -13,7 +14,6 @@ import { returnsLine } from '@/lib/vendor-orders/split'
 // No switch is read: an order that exists is shown whatever the switches say. Due deadlines are
 // applied first, so a stalled cron never shows a stale stage. 404 for a house order.
 
-const PROVIDER_NAME: Record<string, string> = { PICKNDROP: 'Pick & Drop', PATHAO: 'Pathao' }
 const FAILED_ATTEMPT = 'delivery_attempt_failed'
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -59,7 +59,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       courier = texts.couriers.find(c => c.key === shipment.carrierKey)?.name ?? "the seller's courier"
       trackingUrl = trackingLink(texts.couriers, shipment.carrierKey, shipment.trackingId)
     } else {
-      courier = PROVIDER_NAME[shipment.provider] ?? "the seller's courier"
+      courier = partnerName(shipment.provider) ?? "the seller's courier"
       trackingUrl = `${settings.storeUrl.replace(/\/+$/, '')}/track-order/${encodeURIComponent(code)}`
     }
   }
