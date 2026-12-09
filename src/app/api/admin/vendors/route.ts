@@ -4,6 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { CHECKOUT_KEY, LIVE_KEY } from '@/lib/catalog/shop-state'
 import { TICK_KEY, TICK_FRESH_MINUTES, tickAge, tickFresh } from '@/lib/vendor-orders/tick-rules'
+import { registerVendor } from '@/lib/vendor/admin-register'
+import { body } from '@/lib/vendor/http'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,4 +49,15 @@ export async function GET(req: NextRequest) {
     tick: { at: stamp ?? null, age: tickAge(stamp, now), fresh: tickFresh(stamp, now, TICK_FRESH_MINUTES) },
     counts: Object.fromEntries(STATUSES.map(s => [s, counts.find(c => c.status === s)?._count ?? 0])),
   })
+}
+
+// POST { name, contactName, phone, email, pan, shopName?, shopPhone?, pickupAddress? } → 201 { vendorId, shopId }.
+// The admin registers a seller: ACTIVE at once, with its first shop, and the owner is emailed a
+// claim link at `email`. Details on the blacklist are refused (409), as an approval would be.
+export async function POST(req: Request) {
+  const guard = await requireRole('ADMIN')
+  if ('error' in guard) return guard.error
+  const result = await registerVendor(guard.user.sub, await body(req))
+  if (!result.ok) return Response.json({ error: result.error }, { status: result.status })
+  return Response.json(result.data, { status: 201 })
 }

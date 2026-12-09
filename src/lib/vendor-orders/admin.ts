@@ -5,6 +5,8 @@ import { prisma } from '@/lib/prisma'
 import { prismaDb, txDb } from '@/lib/pg-adapter'
 import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { sendRateChange, sendTopUpDecided, sendWithdrawalDecided } from '@/lib/vendor/emails'
+import { ownerRecipients } from '@/lib/vendor/team-rules'
+import { getSetting } from '@/lib/appSettings'
 import { actOnVendorOrder, cancelOpenOrdersOfVendor } from './actions'
 import { parseBps, pendingDecision } from './commission'
 import { transition, type Action, type Stage } from './lifecycle'
@@ -70,7 +72,12 @@ function ledgerSentence(reason: string): string {
   return 'The credit ledger refused this.'
 }
 
-/** Each vendor's owners' email addresses. */
+/**
+ * Each vendor's owners' email addresses. A seller the admin registered has no owner until its claim
+ * link is used: its notices go to that link's address while the link works, and after it lapses to
+ * the platform's notification address, so the admin sees that nobody claimed it (ownerRecipients).
+ * The platform's own vendor never falls back.
+ */
 export async function ownerEmails(vendorIds: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>()
   if (!vendorIds.length) return out
@@ -81,6 +88,18 @@ export async function ownerEmails(vendorIds: string[]): Promise<Map<string, stri
     const e = email.get(o.profileId)
     if (!e) continue
     out.set(o.vendorId, [...(out.get(o.vendorId) ?? []), e])
+  }
+  const unowned = vendorIds.filter(id => !out.has(id))
+  if (!unowned.length) return out
+  const vendors = await prisma.vendor.findMany({
+    where: { id: { in: unowned }, isPlatform: false },
+    select: { id: true, invites: { where: { asOwner: true, acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' }, take: 1, select: { email: true } } },
+  })
+  if (!vendors.length) return out
+  const adminEmail = (await getSetting('ORDER_NOTIFICATION_EMAIL').catch(() => null)) ?? null
+  for (const v of vendors) {
+    const to = ownerRecipients({ isPlatform: false, owners: [], claimEmail: v.invites[0]?.email ?? null, adminEmail })
+    if (to.length) out.set(v.id, to)
   }
   return out
 }
