@@ -129,6 +129,7 @@ const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 const PARTNER_LOGO: Record<string, { src: string; w: number } | undefined> = {
   PATHAO:    { src: '/pathao.webp', w: 46 },
   PICKNDROP: { src: '/pick_n_drop.webp', w: 52 },
+  HELLOSERVICE: { src: '/hello_service.png', w: 48 },
 }
 
 // The seller's district dropdown: the districts the address data (and a seller's delivery terms) know.
