@@ -2,6 +2,9 @@ import { prisma } from '@/lib/prisma'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import QRCode from 'qrcode'
 import bwipjs from 'bwip-js/node'
+import path from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { labelPartner, labelTrackingId, parseDeliveryLogos, DELIVERY_LOGOS_KEY, LABEL_LOGO_FILES, type LabelOrder } from './label-partner'
 
 // Env-based defaults. DB-backed shop info (from app_settings) is overlaid per
 // request in buildStore(); `url` always stays on env — it backs functional QR
@@ -42,7 +45,7 @@ async function generateBarcodePng(text: string): Promise<string> {
 
 async function generateBarcodes(orders: Awaited<ReturnType<typeof fetchOrders>>): Promise<string[]> {
   return Promise.all(orders.map(order => {
-    const text = order.pathaoOrderId || order.pndOrderId || order.orderCode || order.id.slice(0, 12).toUpperCase()
+    const text = labelTrackingId(order) || order.orderCode || order.id.slice(0, 12).toUpperCase()
     return generateBarcodePng(text)
   }))
 }
@@ -59,12 +62,55 @@ async function generateQRSvgs(orders: Awaited<ReturnType<typeof fetchOrders>>, s
   }))
 }
 
+// ── Delivery partner on labels ────────────────────────────────────────────────
+
+const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+const LOGO_MIME: Record<string, string> = { '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' }
+let partnerLogos: Promise<Record<string, string>> | null = null
+
+/**
+ * The partner logos as data URIs, read once from public/. The print page is written into a new
+ * window from a fetched answer, where a path like /pathao.webp has no site to resolve against.
+ * A file that cannot be read is left out: the label then shows the partner's name alone.
+ */
+function loadPartnerLogos(): Promise<Record<string, string>> {
+  partnerLogos ??= (async () => {
+    const out: Record<string, string> = {}
+    await Promise.all(LABEL_LOGO_FILES.map(async file => {
+      try {
+        const buf = await readFile(path.join(process.cwd(), 'public', file))
+        out[file] = `data:${LOGO_MIME[path.extname(file)] ?? 'image/png'};base64,${buf.toString('base64')}`
+      } catch { /* name only */ }
+    }))
+    return out
+  })()
+  return partnerLogos
+}
+
+/**
+ * "SHIP VIA" with the partner's logo and name; nothing when the order names no partner.
+ * `logos` holds the built-in files by file name and the admin's uploads by partner key: an upload wins.
+ */
+function partnerBlock(order: LabelOrder, logos: Record<string, string>): string {
+  const p = labelPartner(order)
+  if (!p) return ''
+  const logo = logos[p.key] ?? (p.logo ? logos[p.logo] : undefined)
+  return `
+  <div class="carrier">
+    <span class="carrier-sec">SHIP VIA</span>
+    ${logo ? `<img class="carrier-logo" src="${esc(logo)}" alt="" />` : ''}
+    <span class="carrier-name">${esc(p.name)}</span>
+    ${p.detail ? `<span class="carrier-detail">${esc(p.detail)}</span>` : ''}
+  </div>`
+}
+
 // ── Document generators ───────────────────────────────────────────────────────
 
 // Invoice A6 — 105mm × 148mm compact
 function invoice(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, logoUrl = '', socialQrSvg = '') {
   return orders.map((order) => {
-    const trackId   = order.pathaoOrderId || order.pndOrderId || null
+    const trackId   = labelTrackingId(order)
     const invNo     = order.orderCode || order.id.slice(0, 8).toUpperCase()
     const isPartial = order.paymentMethod === 'PARTIAL_COD'
     const isCod     = order.paymentMethod === 'COD' || isPartial
@@ -300,7 +346,7 @@ function invoiceA4(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store
 }
 
 // Shipping Label — A6 (105mm × 148mm), one per page. Bottom: Code 128 barcode.
-function shippingLabel(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, barcodePngs: string[] = []) {
+function shippingLabel(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, barcodePngs: string[] = [], logos: Record<string, string> = {}) {
   return orders.map((order, idx) => {
     const barcodeDataUri = barcodePngs[idx] ?? ''
     const trackId   = order.pathaoOrderId || order.pndOrderId || null
@@ -315,7 +361,7 @@ function shippingLabel(orders: Awaited<ReturnType<typeof fetchOrders>>, store: S
   <div class="lbl-hdr">
     <div class="lbl-brand">${store.name}</div>
     <div class="lbl-ordno">#${displayNo}</div>
-  </div>
+  </div>${partnerBlock(order, logos)}
   <div class="lbl-from">
     <span class="lbl-sec">FROM</span>
     <span class="lbl-from-name">${store.name}</span>
@@ -359,12 +405,12 @@ function shippingLabel(orders: Awaited<ReturnType<typeof fetchOrders>>, store: S
 }
 
 // Air Waybill — unified for A6 (105×148mm) and A5 (148×210mm)
-function awb(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qrSvgs: string[] = [], size: 'a6' | 'a5' = 'a6') {
+function awb(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qrSvgs: string[] = [], size: 'a6' | 'a5' = 'a6', logos: Record<string, string> = {}) {
   const pageCls = size === 'a5' ? 'awb-a5-page' : 'awb-page'
   const qrDim   = size === 'a5' ? '35mm' : '26mm'
   return orders.map((order, idx) => {
     const qrSvg    = qrSvgs[idx] ?? ''
-    const trackId  = order.pathaoOrderId || order.pndOrderId || null
+    const trackId  = labelTrackingId(order)
     const awbNo    = trackId || order.orderCode || order.id.slice(0, 8).toUpperCase()
     const displayNo = order.orderCode || order.id.slice(0, 8).toUpperCase()
     const isPartial = order.paymentMethod === 'PARTIAL_COD'
@@ -376,7 +422,7 @@ function awb(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qrSv
   <div class="awb-hdr">
     <div class="awb-brand">${store.name}</div>
     <div class="awb-orderno">#${displayNo}</div>
-  </div>
+  </div>${partnerBlock(order, logos)}
   <div class="awb-from-row">
     <span class="awb-from-label">FROM</span>
     <span class="awb-from-val">${store.name} · ${store.address} · ${store.phone}</span>
@@ -423,10 +469,10 @@ function awb(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qrSv
 }
 
 // Air Waybill A4 — 210mm × 297mm professional layout
-function awbA4(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qrSvgs: string[] = []) {
+function awbA4(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qrSvgs: string[] = [], logos: Record<string, string> = {}) {
   return orders.map((order, idx) => {
     const qrSvg    = qrSvgs[idx] ?? ''
-    const trackId  = order.pathaoOrderId || order.pndOrderId || null
+    const trackId  = labelTrackingId(order)
     const awbNo    = trackId || order.orderCode || order.id.slice(0, 8).toUpperCase()
     const displayNo = order.orderCode || order.id.slice(0, 8).toUpperCase()
     const isPartial = order.paymentMethod === 'PARTIAL_COD'
@@ -445,6 +491,7 @@ function awbA4(orders: Awaited<ReturnType<typeof fetchOrders>>, store: Store, qr
       <div class="awb-a4-date">${date}</div>
     </div>
   </div>
+  ${partnerBlock(order, logos).trim()}
   <div class="awb-a4-addr-row">
     <div class="awb-a4-addr-box">
       <div class="awb-a4-addr-label">SENDER</div>
@@ -810,6 +857,23 @@ body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; color: #111;
 .lbl-bc-img { width: 100%; height: auto; display: block; image-rendering: crisp-edges; image-rendering: -webkit-optimize-contrast; }
 .lbl-bc-fallback { font-family: monospace; font-size: 9px; font-weight: 700; padding: 3mm 0; text-align: center; width: 100%; color: #111; border: 1px dashed #999; }
 
+/* ── Delivery partner ("SHIP VIA") on labels and waybills ── */
+.carrier { display: flex; align-items: center; gap: 2.5mm; border: 1.5px solid #111; border-radius: 4px; padding: 1.5mm 2.5mm; flex-shrink: 0; background: #fff; }
+.carrier-sec { font-size: 7px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; color: #888; flex-shrink: 0; }
+.carrier-logo { height: 9mm; width: auto; max-width: 38mm; object-fit: contain; flex-shrink: 0; display: block; }
+.carrier-name { font-size: 17px; font-weight: 900; color: #111; line-height: 1.1; }
+.carrier-detail { margin-left: auto; font-family: monospace; font-size: 13px; font-weight: 900; background: #111; color: #fff; padding: 0.5mm 2.5mm; border-radius: 2px; flex-shrink: 0; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.awb-page .carrier { padding: 1mm 2mm; gap: 1.5mm; border-width: 1px; border-radius: 3px; }
+.awb-page .carrier-sec { font-size: 6px; letter-spacing: 1px; }
+.awb-page .carrier-logo { height: 6mm; max-width: 26mm; }
+.awb-page .carrier-name { font-size: 11px; }
+.awb-page .carrier-detail { font-size: 9px; padding: 0.3mm 1.5mm; }
+.awb-a4-page .carrier { padding: 3mm 6mm; gap: 5mm; border-radius: 6px; }
+.awb-a4-page .carrier-sec { font-size: 9px; letter-spacing: 2px; }
+.awb-a4-page .carrier-logo { height: 13mm; max-width: 55mm; }
+.awb-a4-page .carrier-name { font-size: 22px; }
+.awb-a4-page .carrier-detail { font-size: 16px; padding: 1mm 4mm; }
+
 /* ── AWB A6 (105mm × 148mm) ── */
 .awb-page { width: 105mm; height: 148mm; padding: 3mm 4mm; margin: 0; display: flex; flex-direction: column; gap: 1.5mm; box-sizing: border-box; overflow: hidden; font-size: 9px; }
 .awb-page * { box-sizing: border-box; word-break: break-word; overflow-wrap: anywhere; }
@@ -981,7 +1045,7 @@ async function fetchOrders(ids: string[]) {
 async function fetchStoreSettings(): Promise<Record<string, string>> {
   try {
     const rows = await prisma.appSetting.findMany({
-      where: { key: { in: ['STORE_LOGO_URL', 'STORE_NAME', 'STORE_PHONE', 'STORE_EMAIL', 'STORE_ADDRESS', 'STORE_PAN', 'FACEBOOK_PAGE_ID', 'WHATSAPP_NUMBER'] } },
+      where: { key: { in: ['STORE_LOGO_URL', 'STORE_NAME', 'STORE_PHONE', 'STORE_EMAIL', 'STORE_ADDRESS', 'STORE_PAN', 'FACEBOOK_PAGE_ID', 'WHATSAPP_NUMBER', DELIVERY_LOGOS_KEY] } },
     })
     return Object.fromEntries(rows.map(r => [r.key, r.value]))
   } catch {
@@ -1011,24 +1075,28 @@ export async function renderPrintDocument(ids: string[], type = 'shipping'): Pro
     const isAwb        = ['awb', 'awb-a5', 'awb-a4'].includes(type)
     const needsBarcode = type === 'shipping' || type === 'all'
 
-    const [socialQrSvg, qrSvgs, barcodePngs] = await Promise.all([
+    const needsPartner = needsBarcode || isAwb
+    const [socialQrSvg, qrSvgs, barcodePngs, builtInLogos] = await Promise.all([
       isInvoice ? generateSocialQRSvg(store)    : Promise.resolve(''),
       isAwb     ? generateQRSvgs(orders, store)  : Promise.resolve(orders.map(() => '')),
       needsBarcode ? generateBarcodes(orders)   : Promise.resolve(orders.map(() => '')),
+      needsPartner ? loadPartnerLogos()         : Promise.resolve({} as Record<string, string>),
     ])
+
+    const logos: Record<string, string> = { ...builtInLogos, ...(needsPartner ? parseDeliveryLogos(storeDB[DELIVERY_LOGOS_KEY]) : {}) }
 
     let body = ''
     switch (type) {
       case 'invoice':      body = invoice(orders, store, logoUrl, socialQrSvg); break
       case 'invoice-a5':   body = invoiceA5(orders, store, logoUrl, socialQrSvg); break
       case 'invoice-a4':   body = invoiceA4(orders, store, logoUrl, socialQrSvg); break
-      case 'awb':          body = awb(orders, store, qrSvgs, 'a6'); break
-      case 'awb-a5':       body = awb(orders, store, qrSvgs, 'a5'); break
-      case 'awb-a4':       body = awbA4(orders, store, qrSvgs); break
+      case 'awb':          body = awb(orders, store, qrSvgs, 'a6', logos); break
+      case 'awb-a5':       body = awb(orders, store, qrSvgs, 'a5', logos); break
+      case 'awb-a4':       body = awbA4(orders, store, qrSvgs, logos); break
       case 'packing':      body = packingSlip(orders, store); break
       case 'packing-list': body = packingSlipCompact(orders, store); break
-      case 'all':          body = invoice(orders, store, logoUrl, socialQrSvg) + shippingLabel(orders, store, barcodePngs) + packingSlip(orders, store); break
-      default:             body = shippingLabel(orders, store, barcodePngs)
+      case 'all':          body = invoice(orders, store, logoUrl, socialQrSvg) + shippingLabel(orders, store, barcodePngs, logos) + packingSlip(orders, store); break
+      default:             body = shippingLabel(orders, store, barcodePngs, logos)
     }
 
     // Inject correct @page size after main CSS so it wins the cascade

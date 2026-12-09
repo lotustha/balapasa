@@ -28,6 +28,7 @@ import { CONTROL_KEY, CONTROL_DEFAULTS, parseControls } from '../../../../../scr
 import { defaultOfDraft, defaultWords, draftOf } from '@/lib/daraz-price-card.mjs'
 import GalleryPickerModal from '@/components/admin/GalleryPickerModal'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
+import DeliveryLogos from '@/components/admin/DeliveryLogos'
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -970,6 +971,9 @@ function DeliverySettingsPanel() {
 
       {/* Hello Service Nepal (house account) */}
       <HelloServiceSettings />
+
+      {/* The logo each partner prints with on labels */}
+      <DeliveryLogos />
     </div>
   )
 }
