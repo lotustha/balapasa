@@ -781,6 +781,15 @@ test('a platform shop\'s copies of house listings become offers on the house pro
   assert.match(out.lines[2], /new: 9 /)
 })
 
+test('an offer is priced by the shop\'s rule, and Daraz\'s own figures are kept beside it', async () => {
+  for (const [rule, prices] of [[{ priceRule: 'PERCENT', pricePercent: 10 }, [1045, 660, 495]], [{ priceRule: 'AMOUNT', priceAmount: -50 }, [900, 550, 400]], [{ priceRule: null, pricePercent: 10 }, [1045, 660, 495]]]) {
+    const db = fakeDb([offerTable, ...houseRows])
+    await run(db, { ...BALAPASA, ...rule }, { fetchRaw: async () => copiedRaw() })
+    const p = offerInsert(db).params
+    assert.deepEqual([p[6], p[8]], [[950, 600, 450], prices], JSON.stringify(rule))
+  }
+})
+
 test('an outside seller\'s TW- SKUs are its own products: its run looks for no offers', async () => {
   const db = fakeDb([offerTable, ...houseRows])
   await run(db, VENDOR, { fetchRaw: async () => copiedRaw() })
