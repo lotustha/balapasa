@@ -254,13 +254,17 @@ async function syncStock(db, scope, mapped, follow, { reserve = false } = {}) {
 
 // Daraz's own ids, written wherever they are still empty. The leaf category cannot be worked out from a SKU,
 // and a merged family's variants each belong to a different Daraz item.
+// A product's own SKU id (one-SKU products only, map.mjs) follows Daraz rather than filling once: a product that
+// gains options must stop carrying the id, which is then its variant's. Written only where it differs, so a run
+// that changes nothing writes nothing.
 async function fillDarazIds(db, scope, raw, mapped) {
   const ids = darazIds(raw, mapped)
+  const skuIdOf = new Map(mapped.map(m => [m.sku, m.darazSkuId ?? null]))
   const products = await db.query(
-    `UPDATE products p SET daraz_item_id = COALESCE(p.daraz_item_id, d.item), daraz_category_id = COALESCE(p.daraz_category_id, d.cat)
-       FROM unnest($1::text[], $2::text[], $3::text[]) AS d(sku, item, cat)
-      WHERE p.sku = d.sku AND ${scope.sql('p.', 4)} AND (p.daraz_item_id IS NULL OR p.daraz_category_id IS NULL)`,
-    [ids.products.map(p => p.sku), ids.products.map(p => p.itemId), ids.products.map(p => p.categoryId), ...scope.params])
+    `UPDATE products p SET daraz_item_id = COALESCE(p.daraz_item_id, d.item), daraz_category_id = COALESCE(p.daraz_category_id, d.cat), daraz_sku_id = d.sku_id
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS d(sku, item, cat, sku_id)
+      WHERE p.sku = d.sku AND ${scope.sql('p.', 5)} AND (p.daraz_item_id IS NULL OR p.daraz_category_id IS NULL OR p.daraz_sku_id IS DISTINCT FROM d.sku_id)`,
+    [ids.products.map(p => p.sku), ids.products.map(p => p.itemId), ids.products.map(p => p.categoryId), ids.products.map(p => skuIdOf.get(p.sku) ?? null), ...scope.params])
   const variants = await db.query(
     `UPDATE product_variants v SET daraz_sku_id = COALESCE(v.daraz_sku_id, d.sku_id), daraz_item_id = COALESCE(v.daraz_item_id, d.item)
        FROM unnest($1::text[], $2::text[], $3::text[]) AS d(sku, item, sku_id), products p

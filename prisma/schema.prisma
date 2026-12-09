@@ -134,7 +134,10 @@ model Product {
   // Daraz's own ids for a copied product. The SKU (DZ-<item id>) stays the unique key.
   darazItemId          String?     @map("daraz_item_id")
   darazCategoryId      String?     @map("daraz_category_id")
-  contentHash          String?     @map("content_hash") // what the catalog job last wrote, to skip unchanged rows
+  // Daraz's SKU id of a product that has one SKU (a product with options keeps its ids on the variants).
+  // Another shop's copy of the listing names this id, which is how its store offer finds the product.
+  darazSkuId           String?     @map("daraz_sku_id")
+  contentHash         String?     @map("content_hash") // what the catalog job last wrote, to skip unchanged rows
   featuredByAdmin      Boolean     @default(false) @map("featured_by_admin")
   rankScore            Float       @default(0) @map("rank_score") // written by the rank refresh job
   // Set while an active product block matches this row: a cache of product_blocks for the storefront.
@@ -163,10 +166,12 @@ model Product {
   options       ProductOption[]
   variants      ProductVariant[]
   blocks        ProductBlock[]
+  offers        ProductOffer[]
 
   // An index, not a unique: the SKU is already unique, and `prisma db push` stops for
   // confirmation when a unique constraint is added to a table that has rows.
   @@index([shopId, darazItemId])
+  @@index([darazSkuId])
   @@index([shopId, isActive])
   @@index([rankScore])
   @@map("products")
@@ -262,8 +267,43 @@ model ProductVariant {
   createdAt DateTime @default(now()) @map("created_at")
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  offers  ProductOffer[]
 
   @@map("product_variants")
+}
+
+// Another shop of the platform selling a house product: today Bala Pasa's Daraz copy of a TrendWave listing,
+// one row per SKU of the copy. Written by the catalog job only (scripts/daraz/offer-match.mjs decides, the
+// Bala Pasa run writes). The product page lists it beside the main buy box; nothing here is a product row,
+// so the store never shows the same product twice.
+// is_active is the admin's switch: the job sets it only on a new row, and an offer gone from Daraz drops to
+// stock 0 instead, so a switched-off offer stays off.
+model ProductOffer {
+  id             String   @id @default(cuid())
+  productId      String   @map("product_id")
+  variantId      String?  @map("variant_id") // null = the product itself (a product with one SKU)
+  shopId         String   @map("shop_id")
+  sellerSku      String   @map("seller_sku") // TW-<the house SKU id>, as the copy carries it on Daraz
+  darazItemId    String   @map("daraz_item_id") // the copy's own item and SKU on the other shop's Daraz
+  darazSkuId     String   @map("daraz_sku_id")
+  // Daraz's own figures for the copy, and the website prices after the shop's rule.
+  darazPrice     Float    @map("daraz_price")
+  darazSalePrice Float?   @map("daraz_sale_price")
+  price          Float
+  salePrice      Float?   @map("sale_price")
+  stock          Int      @default(0)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  shop    Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  // A new table, so a unique can be added without db push stopping to ask.
+  @@unique([shopId, darazSkuId])
+  @@index([productId])
+  @@map("product_offers")
 }
 
 model InventoryLog {
@@ -385,6 +425,9 @@ model OrderItem {
   // variant edits/deletions, same as productId.
   variantId    String? @map("variant_id")
   variantTitle String? @map("variant_title")
+  // The store offer it was bought from (product_offers), when not from the product's own shop. No FK, like
+  // productId: the order line outlives the offer.
+  offerId      String? @map("offer_id")
   quantity     Int
   price        Float
   name         String
@@ -1335,6 +1378,7 @@ model Shop {
   bans       ShopBan[]
   holidays     ShopHoliday[]
   maintenances ShopMaintenance[]
+  offers       ProductOffer[]
 
   @@index([vendorId])
   @@index([listed, status])
