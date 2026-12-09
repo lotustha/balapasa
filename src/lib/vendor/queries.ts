@@ -191,6 +191,56 @@ export interface ShopInput { name?: string; phone?: string | null; pickupAddress
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
+/** What insertShop writes. The name must already have passed shopNameProblem. */
+export interface NewShop {
+  name: string
+  phone?: unknown
+  pickupAddress?: unknown
+  /** Whether the vendor is the platform's own: its shops start on no price rule. */
+  isPlatform: boolean
+  /** The starting price columns, when the caller already read them (newShopColumns). */
+  startRule?: Awaited<ReturnType<typeof newShopColumns>>
+}
+
+/**
+ * Creates one shop row inside the caller's transaction: a free slug and the starting price rule.
+ * Shared by createShop, the admin's registration and Daraz connect, so a shop made any of these
+ * ways starts the same. A slug taken by another insert in the meantime throws P2002, which aborts
+ * the whole transaction: the caller retries the transaction (see withSlugRetry), never this call.
+ */
+export async function insertShop(tx: Prisma.TransactionClient, vendorId: string, input: NewShop): Promise<{ id: string; slug: string }> {
+  // A seller's new shop starts on the platform's rule of the moment (Vendors, "Sellers' prices against Daraz").
+  // It is copied onto the shop, so a later change of that setting does not move this shop's prices.
+  const startRule = input.startRule ?? await newShopColumns(input.isPlatform)
+  const name = clean(input.name, 80)
+  const base = shopSlug(name, () => false)
+  const existing = new Set((await tx.shop.findMany({ where: { slug: { startsWith: base.slice(0, 30) } }, select: { slug: true } })).map(s => s.slug))
+  return tx.shop.create({
+    data: {
+      vendorId, name, slug: shopSlug(name, s => existing.has(s)),
+      phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null,
+      ...startRule,
+    },
+    select: { id: true, slug: true },
+  })
+}
+
+/**
+ * Runs a transaction that inserts a shop up to three times: a slug race with another insert is
+ * caught by the unique index (P2002), and the next attempt reads the taken slugs again.
+ * Returns undefined when every attempt lost the race.
+ */
+export async function withSlugRetry<T>(run: () => Promise<T>): Promise<T | undefined> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await run()
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'P2002') throw e
+    }
+  }
+  return undefined
+}
+
 export async function createShop(access: VendorAccess, input: ShopInput): Promise<VendorShop | { error: string } | null> {
   // A seller ban takes shops.manage away; checked by name too, and again under the row lock below.
   if (access.vendorBanned || !access.can('shops.manage')) return null
@@ -198,42 +248,27 @@ export async function createShop(access: VendorAccess, input: ShopInput): Promis
   const problem = shopNameProblem(name)
   if (problem) return { error: problem }
 
-  // A seller's new shop starts on the platform's rule of the moment (Vendors, "Sellers' prices against Daraz").
-  // It is copied onto the shop, so a later change of that setting does not move this shop's prices.
+  // Read once, before the attempts, so every attempt writes the same starting rule.
   const startRule = await newShopColumns(access.isPlatform)
 
-  // The slug is checked against the table; a race with another insert is caught by the unique index.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const base = shopSlug(name, () => false)
-    const existing = new Set((await prisma.shop.findMany({ where: { slug: { startsWith: base.slice(0, 30) } }, select: { slug: true } })).map(s => s.slug))
-    try {
-      // A create has no WHERE, so the vendor row is locked first: a seller ban committed meanwhile
-      // leaves no row, and a ban that comes after waits for this shop and then bans it too.
-      const shop = await prisma.$transaction(async tx => {
-        const open = await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM vendors WHERE id = ${access.vendorId} AND banned_at IS NULL FOR UPDATE`
-        if (open.length === 0) return null
-        return tx.shop.create({
-          data: {
-            vendorId: access.vendorId, name, slug: shopSlug(name, s => existing.has(s)),
-            phone: clean(input.phone, 30) || null, pickupAddress: clean(input.pickupAddress, 500) || null,
-            ...startRule,
-          },
-          select: { id: true },
-        })
-      })
-      if (!shop) return null
-      // The creator is an owner, so the new shop is theirs to see without re-resolving access.
-      const full = await prisma.shop.findFirstOrThrow({ where: { id: shop.id }, select: shopSelect })
-      const facts = shopFacts(access, full, new Date())
-      return {
-        ...full, ordersToday: 0, ordersOpen: 0, products: 0, blocked: 0, ban: null, websiteOrdersToday: 0, ...facts,
-        abilities: { edit: true, connect: true, manage: true, syncLog: true, products: true, priceRule: !access.isPlatform },
-      }
-    } catch (e) {
-      if ((e as { code?: string }).code !== 'P2002') throw e
-    }
+  const shop = await withSlugRetry(() =>
+    // A create has no WHERE, so the vendor row is locked first: a seller ban committed meanwhile
+    // leaves no row, and a ban that comes after waits for this shop and then bans it too.
+    prisma.$transaction(async tx => {
+      const open = await tx.$queryRaw<{ ok: number }[]>`SELECT 1 AS ok FROM vendors WHERE id = ${access.vendorId} AND banned_at IS NULL FOR UPDATE`
+      if (open.length === 0) return null
+      return insertShop(tx, access.vendorId, { name, phone: input.phone, pickupAddress: input.pickupAddress, isPlatform: access.isPlatform, startRule })
+    }),
+  )
+  if (shop === undefined) return { error: 'Could not create the shop. Try a different name.' }
+  if (!shop) return null
+  // The creator is an owner, so the new shop is theirs to see without re-resolving access.
+  const full = await prisma.shop.findFirstOrThrow({ where: { id: shop.id }, select: shopSelect })
+  const facts = shopFacts(access, full, new Date())
+  return {
+    ...full, ordersToday: 0, ordersOpen: 0, products: 0, blocked: 0, ban: null, websiteOrdersToday: 0, ...facts,
+    abilities: { edit: true, connect: true, manage: true, syncLog: true, products: true, priceRule: !access.isPlatform },
   }
-  return { error: 'Could not create the shop. Try a different name.' }
 }
 
 export async function updateShop(access: VendorAccess, shopId: string, input: ShopInput): Promise<VendorShop | Refusal | null> {

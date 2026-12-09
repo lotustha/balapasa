@@ -253,8 +253,12 @@ test('createShop: a seller\'s new shop starts on the platform\'s rule of the mom
   assert.match(body(code, 'newShopColumns'), /return startColumns\(isPlatform, isPlatform \? 0 : await getSellerDefault\(\)\)/)
   const create = body(src('src/lib/vendor/queries.ts'), 'createShop')
   assert.match(create, /const startRule = await newShopColumns\(access\.isPlatform\)/)
-  // Written on the shop's own row at creation, in the one place a shop is made.
-  assert.match(create, /tx\.shop\.create\(\{\n\s+data: \{[\s\S]*?\.\.\.startRule,\n\s+\},/)
+  assert.match(create, /insertShop\(tx, access\.vendorId, \{[^}]*isPlatform: access\.isPlatform, startRule \}\)/)
+  // Written on the shop's own row at creation, in the one place a shop is made (insertShop, which
+  // createShop, the admin's registration and Daraz connect all use). Without a rule given it reads one.
+  const insert = body(src('src/lib/vendor/queries.ts'), 'insertShop')
+  assert.match(insert, /const startRule = input\.startRule \?\? await newShopColumns\(input\.isPlatform\)/)
+  assert.match(insert, /tx\.shop\.create\(\{\n\s+data: \{[\s\S]*?\.\.\.startRule,\n\s+\},/)
   assert.equal([...src('src/lib/vendor/queries.ts').matchAll(/shop\.create\(/g)].length, 1)
   // The default is read from the setting and nowhere else changes a shop: saving it touches app_settings only.
   const save = body(code, 'saveSellerDefault')
