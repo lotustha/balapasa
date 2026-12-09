@@ -1,7 +1,7 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { BackInStockData } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr, formatNpr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, formatNpr, absoluteUrl } from '../../layout'
 
 function render(data: BackInStockData): { subject: string; html: string } {
   const subject = `${data.productName} is back in stock`
@@ -19,7 +19,7 @@ function render(data: BackInStockData): { subject: string; html: string } {
       <tr>
         <td style="padding:16px;vertical-align:middle;width:96px;">
           ${data.imageUrl
-            ? `<img src="${escapeAttr(data.imageUrl)}" width="80" height="80" alt="" style="width:80px;height:80px;border-radius:12px;object-fit:cover;display:block;background:#F1F5F9;" />`
+            ? `<img src="${escapeAttr(absoluteUrl(data.imageUrl, data.siteUrl))}" width="80" height="80" alt="" style="width:80px;height:80px;border-radius:12px;object-fit:cover;display:block;background:#F1F5F9;" />`
             : `<div style="width:80px;height:80px;border-radius:12px;background:#F1F5F9;"></div>`}
         </td>
         <td style="padding:16px 16px 16px 0;vertical-align:middle;">

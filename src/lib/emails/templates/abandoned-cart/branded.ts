@@ -1,7 +1,7 @@
 import 'server-only'
 import type { EmailVariant } from '../../registry'
 import type { AbandonedCartData } from '../../types'
-import { emailLayout, escapeHtml, escapeAttr, formatNpr } from '../../layout'
+import { emailLayout, escapeHtml, escapeAttr, formatNpr, absoluteUrl } from '../../layout'
 
 function render(data: AbandonedCartData): { subject: string; html: string } {
   const subject = data.itemCount === 1
@@ -12,7 +12,7 @@ function render(data: AbandonedCartData): { subject: string; html: string } {
     <tr>
       <td style="padding:8px 0;vertical-align:middle;width:48px;">
         ${it.image
-          ? `<img src="${escapeAttr(it.image)}" width="44" height="44" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;display:block;background:#F1F5F9;" />`
+          ? `<img src="${escapeAttr(absoluteUrl(it.image, data.siteUrl))}" width="44" height="44" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;display:block;background:#F1F5F9;" />`
           : `<div style="width:44px;height:44px;border-radius:10px;background:#F1F5F9;"></div>`}
       </td>
       <td style="padding:8px 12px;vertical-align:middle;">

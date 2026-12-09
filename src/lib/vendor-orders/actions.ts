@@ -11,6 +11,7 @@ import {
 } from './lifecycle'
 import { sendVendorOrderNotices, sendAcceptReminders, type VendorChange } from './notices'
 import { parseTerms, packageDelivery } from './delivery-terms'
+import { partnerName } from '@/lib/print/label-partner'
 import { moveCredit as moveCreditJs } from '../../../scripts/vendor/credit-sql.mjs'
 import { addWorkingHours, addWorkingDays, workingHoursBetween } from '../../../scripts/vendor/working-time.mjs'
 
@@ -65,7 +66,6 @@ class LedgerRefused extends Error {
 const SOURCE: Record<Actor, string> = {
   customer: 'SYSTEM', owner: 'SELLER', manager: 'SELLER', packer: 'SELLER', courier: 'SYSTEM', system: 'SYSTEM', admin: 'ADMIN',
 }
-const PROVIDER_NAME: Record<string, string> = { PICKNDROP: 'Pick & Drop', PATHAO: 'Pathao' }
 
 interface LockedOrder {
   order_id: string; shop_id: string; vendor_id: string; stage: Stage; settlement: string; commission_paisa: number
@@ -283,16 +283,16 @@ async function notify(orderId: string, change: VendorChange, cancelReason: strin
     // any-order: the vendor order that just changed, for its own customer's notice
     const o = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, orderCode: true, name: true, email: true, phone: true, shopId: true } })
     if (!o?.shopId) return
-    const shop = await prisma.shop.findUnique({ where: { id: o.shopId }, select: { name: true } })
+    const shop = await prisma.shop.findUnique({ where: { id: o.shopId }, select: { name: true, logo: true } })
     const courier = shipment
       ? {
           name: shipment.provider === 'MANUAL'
             ? couriers.find(c => c.key === shipment.carrier_key)?.name ?? "the seller's courier"
-            : PROVIDER_NAME[shipment.provider] ?? "the seller's courier",
+            : partnerName(shipment.provider) ?? "the seller's courier",
           trackingId: shipment.tracking_id,
         }
       : null
-    await sendVendorOrderNotices(change, { ...o, shopId: o.shopId, shopName: shop?.name ?? 'The seller', cancelReason, courier })
+    await sendVendorOrderNotices(change, { ...o, shopId: o.shopId, shopName: shop?.name ?? 'The seller', shopLogo: shop?.logo ?? null, cancelReason, courier })
   } catch (e) {
     console.warn('[vendor-orders] notices failed (non-fatal):', e)
   }

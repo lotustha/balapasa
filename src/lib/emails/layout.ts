@@ -1,4 +1,5 @@
 import 'server-only'
+import { absoluteUrl, DEFAULT_EMAIL_LOGO } from './url'
 
 interface LayoutArgs {
   preheader?: string
@@ -16,14 +17,8 @@ interface LayoutArgs {
   logoUrl?:   string
 }
 
-// Mail clients require absolute image URLs. Accept an absolute logo as-is, treat
-// anything else as a path relative to the canonical store URL.
-function resolveLogoSrc(siteUrl: string, logoUrl?: string): string {
-  const base = siteUrl.replace(/\/+$/, '')
-  if (!logoUrl) return `${base}/logo.png`
-  if (/^https?:\/\//i.test(logoUrl)) return logoUrl
-  return `${base}/${logoUrl.replace(/^\/+/, '')}`
-}
+// Mail clients require absolute image URLs: every <img> in a template goes through absoluteUrl.
+export { absoluteUrl }
 
 // Mail-client-compatible layout (table-based). Inline styles only — many mail
 // clients strip <style> tags or do not respect CSS variables.
@@ -32,7 +27,7 @@ export function emailLayout({
 }: LayoutArgs): string {
   const pre     = preheader ?? ''
   const tag     = tagline   ?? 'Premium electronics, gadgets & beauty · Fast delivery'
-  const logoSrc = resolveLogoSrc(siteUrl, logoUrl)
+  const logoSrc = absoluteUrl(logoUrl || DEFAULT_EMAIL_LOGO, siteUrl)
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -100,11 +95,22 @@ export function formatNpr(amount: number): string {
 
 /**
  * "Sold by <shop>" for a seller's order. Empty without a seller, so a house mail renders exactly
- * as it did before the per-order templates gained the optional `seller` prop.
+ * as it did before the per-order templates gained the optional `seller` prop. The shop's logo
+ * shows before its name only as an absolute address (the caller makes it one: a relative one
+ * would be a broken picture in every mail client).
  */
-export function soldByLine(seller?: { name: string } | null): string {
+export function soldByLine(seller?: EmailSeller | null): string {
   if (!seller) return ''
-  return `<p style="margin:10px 0 0;font-size:13px;color:#475569;line-height:1.5;">Sold by <strong style="color:#0F172A;">${escapeHtml(seller.name)}</strong></p>`
+  const logo = seller.logoUrl && /^https?:\/\//i.test(seller.logoUrl)
+    ? `<img src="${escapeAttr(seller.logoUrl)}" width="20" height="20" alt="" style="width:20px;height:20px;border-radius:5px;object-fit:cover;vertical-align:middle;margin-right:6px;border:0;" />`
+    : ''
+  return `<p style="margin:10px 0 0;font-size:13px;color:#475569;line-height:1.5;">${logo}Sold by <strong style="color:#0F172A;">${escapeHtml(seller.name)}</strong></p>`
+}
+
+/** The shop a seller's order mail names. `logoUrl`: absolute, or left out. */
+export interface EmailSeller {
+  name: string
+  logoUrl?: string | null
 }
 
 /** The seller wording of a cancelled cash-on-delivery order. */
