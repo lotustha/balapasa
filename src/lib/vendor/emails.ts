@@ -24,7 +24,7 @@ async function send({ event, to, subject, lines, cta }: Notice): Promise<void> {
       ? `<p style="margin:22px 0 6px;"><a href="${escapeAttr(href)}" style="display:inline-block;background:#16A34A;color:#FFFFFF;font-weight:700;font-size:15px;text-decoration:none;padding:12px 22px;border-radius:12px;">${escapeHtml(cta.label)}</a></p>`
       : ''
     const html = emailLayout({
-      title: subject, preheader: lines[0], siteUrl: settings.storeUrl, siteName: settings.siteName, logoUrl: settings.logoUrl,
+      title: subject, preheader: lines[0], siteUrl: settings.storeUrl, siteName: settings.siteName, logoUrl: settings.emailLogoUrl,
       tagline: settings.seo.description,
       body: `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0F172A;">${escapeHtml(subject)}</h1>${lines.map(p).join('')}${button}`,
     })

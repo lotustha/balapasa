@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { requireRole } from '@/lib/auth'
 import { sendEmail, getEmailConfig } from '@/lib/email'
-import { getEvent, renderWithVariant, isEventId, type EventId } from '@/lib/emails/registry'
+import { getEvent, liveSample, renderWithVariant, isEventId, type EventId } from '@/lib/emails/registry'
 
 // POST { to: string, event?: EventId, variant?: string }
 // Sends a sample render to `to`. If event/variant are omitted, sends a generic
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     const rendered  = renderWithVariant(
       body.event as EventId,
       variantId,
-      event.sampleData,
+      await liveSample(body.event as EventId),
     )
     if (!rendered) {
       return Response.json({ error: `Variant "${variantId}" not found for event "${body.event}"` }, { status: 400 })

@@ -111,6 +111,7 @@ export interface SiteSettings {
   whatsappNumber:  string
   facebookPageId:  string  // Just the ID/handle, link built as https://facebook.com/{id}
   logoUrl:    string
+  emailLogoUrl: string  // The logo mails show: a PNG copy of a WebP logo, else the logo, else /logo.png
   faviconUrl: string
   gaMeasurementId: string  // GA4 Measurement ID (G-XXXXXXX); empty = GA disabled
   customHeadCode:  string  // Arbitrary <head> markup (meta tags, pixels) injected on the storefront
@@ -383,6 +384,7 @@ export const SITE_DEFAULTS: SiteSettings = {
   whatsappNumber: '',
   facebookPageId: '',
   logoUrl:    '/logo.png',
+  emailLogoUrl: '/logo.png',
   faviconUrl: '/favicon.ico',
   gaMeasurementId: '',
   customHeadCode:  '',
@@ -424,7 +426,7 @@ export const HERO_SETTING_KEYS = [
 ] as const
 
 export const SITE_SETTING_KEYS = [
-  'STORE_NAME', 'STORE_URL', 'STORE_LOGO_URL', 'STORE_FAVICON_URL',
+  'STORE_NAME', 'STORE_URL', 'STORE_LOGO_URL', 'STORE_LOGO_EMAIL_URL', 'STORE_FAVICON_URL',
   'STORE_EMAIL', 'STORE_PHONE', 'STORE_ADDRESS', 'WHATSAPP_NUMBER', 'FACEBOOK_PAGE_ID',
   'GA_MEASUREMENT_ID', 'CUSTOM_HEAD_CODE',
   'SEO_TITLE', 'SEO_DESCRIPTION', 'SEO_KEYWORDS',

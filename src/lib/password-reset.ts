@@ -38,7 +38,7 @@ export async function verifyResetToken(token: string): Promise<{ email: string; 
   }
 }
 
-export function resetEmail(d: { url: string; name?: string | null; siteName: string; siteUrl: string; tagline?: string }) {
+export function resetEmail(d: { url: string; name?: string | null; siteName: string; siteUrl: string; tagline?: string; logoUrl?: string }) {
   const greeting = d.name ? escapeHtml(d.name) : 'there'
   const body = `
     <div style="text-align:center;padding:8px 0 16px;">
@@ -61,7 +61,7 @@ export function resetEmail(d: { url: string; name?: string | null; siteName: str
     subject: `Reset your ${d.siteName} password`,
     html: emailLayout({
       preheader: `Choose a new password for ${d.siteName} (link expires in ${RESET_EXPIRY_MINUTES} minutes)`,
-      title: 'Reset your password', body, siteUrl: d.siteUrl, siteName: d.siteName, tagline: d.tagline,
+      title: 'Reset your password', body, siteUrl: d.siteUrl, siteName: d.siteName, tagline: d.tagline, logoUrl: d.logoUrl,
     }),
   }
 }

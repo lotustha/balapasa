@@ -8,6 +8,7 @@ import {
   parseBadges, parseFaq, parseBanner, parsePopup, parseMaintenance, splitBrandName, cleanBrandName,
   type SiteSettings,
 } from '@/lib/site-settings-shared'
+import { pickEmailLogo, EMAIL_LOGO_KEY } from '@/lib/emails/url'
 
 // Re-export so existing server callers (HERO_DEFAULTS, HERO_SETTING_KEYS, types)
 // keep working without import churn.
@@ -43,6 +44,7 @@ export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
       whatsappNumber: map.WHATSAPP_NUMBER   ?? SITE_DEFAULTS.whatsappNumber,
       facebookPageId: map.FACEBOOK_PAGE_ID  ?? SITE_DEFAULTS.facebookPageId,
       logoUrl:    map.STORE_LOGO_URL    || SITE_DEFAULTS.logoUrl,
+      emailLogoUrl: pickEmailLogo(map.STORE_LOGO_URL, map[EMAIL_LOGO_KEY]),
       faviconUrl: map.STORE_FAVICON_URL || SITE_DEFAULTS.faviconUrl,
       gaMeasurementId: map.GA_MEASUREMENT_ID ?? '',
       customHeadCode:  map.CUSTOM_HEAD_CODE  ?? '',

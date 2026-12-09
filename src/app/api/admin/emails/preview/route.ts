@@ -3,6 +3,7 @@ import { requireRole } from '@/lib/auth'
 import {
   isEventId,
   getEvent,
+  liveSample,
   renderWithVariant,
   type EventId,
 } from '@/lib/emails/registry'
@@ -28,9 +29,9 @@ export async function GET(req: NextRequest) {
   const event  = getEvent(eventId as EventId)
   const chosen = variantId || event.variants[0].id
 
-  // Shallow-clone the sampleData so per-request tweaks (e.g. status flips)
-  // don't leak into the shared registry sample.
-  const data: Record<string, unknown> = { ...(event.sampleData as object) }
+  // A fresh copy of the sample with the live store's address, name and mail logo, so
+  // per-request tweaks (e.g. status flips) don't leak into the shared registry sample.
+  const data = await liveSample(eventId as EventId)
   if (eventId === 'shipment-update' && (status === 'SHIPPED' || status === 'DELIVERED' || status === 'CANCELLED')) {
     data.status = status
   }
