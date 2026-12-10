@@ -1,6 +1,7 @@
 import { after } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { settleModeBoundaries } from '@/lib/modes-settle'
+import { settleHappyHour } from '@/lib/happy-hour-settle'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import { parseMaintenance, parseBanner, MAINTENANCE_FALLBACK_TITLE } from '@/lib/site-settings-shared'
 import { legacyMaintenance, storeConfigMode } from '@/lib/site-mode'
@@ -54,6 +55,7 @@ const PUBLIC_KEYS = [
 export async function GET() {
   // Cached pages catch up at a mode's start or end; after the response, never in its way.
   after(() => settleModeBoundaries(new Date()))
+  after(() => settleHappyHour(new Date()))
   try {
     const now = new Date()
     const [settings, enabledPaymentMethods, spotlight] = await Promise.all([

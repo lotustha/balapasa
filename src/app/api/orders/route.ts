@@ -6,7 +6,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { pushOrderEvent, pushToStaff } from '@/lib/push'
 import { sendOrderAlert } from '@/lib/wa-bot'
 import { priceOrderLines } from '@/lib/order-pricing'
-import { computeAutoDiscounts } from '@/lib/discounts'
+import { computeAutoDiscounts, computeBogoDiscount } from '@/lib/discounts'
 import { minimumDeliveryCharge } from '@/lib/delivery-floor'
 import { getRules as getDiscountRules } from '@/app/api/discount-rules/route'
 import { hasRole } from '@/lib/admin-access'
@@ -274,7 +274,13 @@ export async function POST(req: NextRequest) {
 
     // Recompute total from server values — never trust client `total`
     // The automatic order discount is derived from the store's own rules, not taken from the request.
-    const safeAutoDiscount = computeAutoDiscounts(await getDiscountRules(), subtotal).orderDiscount
+    // Buy-X-get-Y rules add the free units' prices, worked out from the house lines' server prices.
+    const autoRules = await getDiscountRules()
+    const safeAutoDiscount = Math.min(
+      subtotal,
+      computeAutoDiscounts(autoRules, subtotal).orderDiscount
+        + computeBogoDiscount(autoRules, items.map(i => ({ id: i.id, price: i.price, quantity: i.quantity }))),
+    )
     const totalBeforeGiftCard = Math.max(
       0,
       Number(subtotal) + effectiveDeliveryCharge - (serverCouponDiscount ?? 0) - safeAutoDiscount,

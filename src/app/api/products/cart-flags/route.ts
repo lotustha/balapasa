@@ -1,5 +1,6 @@
 import { NextRequest, after } from 'next/server'
 import { settleModeBoundaries } from '@/lib/modes-settle'
+import { settleHappyHour } from '@/lib/happy-hour-settle'
 import { prisma } from '@/lib/prisma'
 import { getBundleComponents, bundleAvailability } from '@/lib/bundle'
 import { getCurrentUser } from '@/lib/auth'
@@ -17,6 +18,7 @@ import { getShopScope, shopNameFor } from '@/lib/catalog/scope'
 export async function POST(req: NextRequest) {
   // Cached pages catch up at a mode's start or end; after the response, never in its way.
   after(() => settleModeBoundaries(new Date()))
+  after(() => settleHappyHour(new Date()))
   try {
     const body = await req.json() as { ids?: unknown; split?: unknown }
     const marked = body.split === 1

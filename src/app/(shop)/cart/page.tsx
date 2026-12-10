@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useCart, cartLineKey } from "@/context/CartContext";
 import { formatPrice, discountPercent } from "@/lib/utils";
-import { computeAutoDiscounts, type DiscountRule } from "@/lib/discounts";
+import { computeAutoDiscounts, computeBogoDiscount, type DiscountRule } from "@/lib/discounts";
 import { cartNotice } from "@/lib/catalog/shop-state";
 import dynamic from "next/dynamic";
 import { useTheme } from "@/components/theme/ThemeProvider";
@@ -161,7 +161,11 @@ export default function CartPage() {
   const houseSubtotal = sellerCart ? lineSum(houseGroup?.items ?? []) : subtotal;
   const orderableItems = sellerCart ? groups.filter(g => !g.notice).flatMap(g => g.items) : items;
   const orderableSubtotal = sellerCart ? lineSum(orderableItems) : subtotal;
-  const { deliverySubsidy, orderDiscount: autoDiscount } = computeAutoDiscounts(autoRules, houseSubtotal);
+  const { deliverySubsidy, orderDiscount } = computeAutoDiscounts(autoRules, houseSubtotal);
+  // Buy-X-get-Y on Bala Pasa's lines, as checkout charges it.
+  const houseLines = sellerCart ? (houseGroup?.items ?? []) : items;
+  const bogoDiscount = computeBogoDiscount(autoRules, houseLines.map(i => ({ id: i.id, price: i.salePrice ?? i.price, quantity: i.quantity })));
+  const autoDiscount = Math.min(houseSubtotal, orderDiscount + bogoDiscount);
   const grandTotal = Math.max(0, orderableSubtotal - autoDiscount);
 
   const deliveryFee = houseSubtotal >= freeThreshold ? 0 : BASE_DELIVERY;

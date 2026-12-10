@@ -1,5 +1,6 @@
 'use client'
 
+import { computeBogoDiscount } from '@/lib/discounts'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
@@ -378,7 +379,9 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
       const raw = r.percent ? Math.round((houseSubtotal * r.percent) / 100) : 0
       od += r.maxDiscount ? Math.min(raw, r.maxDiscount) : raw
     }
-    return { orderDiscount: od }
+    // Buy-X-get-Y on the house lines, as /api/orders charges it.
+    od += computeBogoDiscount(autoRules, houseItems.map(i => ({ id: i.id, price: i.salePrice ?? i.price, quantity: i.quantity })))
+    return { orderDiscount: Math.min(houseSubtotal, od) }
   })()
 
   const FREE_DELIVERY_THRESHOLD = freeThreshold

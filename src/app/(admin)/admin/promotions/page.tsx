@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react'
 import {
   Percent, Truck, Plus, Trash2, Save, Loader2,
-  CheckCircle2, ToggleLeft, ToggleRight, Zap, Info,
+  CheckCircle2, ToggleLeft, ToggleRight, Zap, Info, Gift,
   ArrowRight,
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import type { DiscountRule } from '@/app/api/discount-rules/route'
+import BogoRuleCard, { newBogoRule } from '@/components/admin/BogoRuleCard'
 
 const inputCls = 'w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-white text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all'
 
@@ -155,6 +156,7 @@ export default function PromotionsPage() {
 
   const deliveryRules = rules.filter(r => r.type === 'DELIVERY_SUBSIDY').sort((a, b) => a.minOrder - b.minOrder)
   const discountRules = rules.filter(r => r.type === 'ORDER_DISCOUNT').sort((a, b) => a.minOrder - b.minOrder)
+  const bogoRules     = rules.filter(r => r.type === 'BUY_X_GET_Y')
 
   async function saveAll() {
     setSaving(true); setSaved(false)
@@ -198,7 +200,8 @@ export default function PromotionsPage() {
           <p className="font-bold mb-0.5">How automatic rules work</p>
           <p className="text-xs leading-relaxed opacity-90">
             <strong>Delivery subsidies</strong>: the highest matching tier wins (NPR 5,000 → 100 off; NPR 10,000 → 200 off).<br />
-            <strong>Order discounts</strong>: all matching rules stack, each capped individually.
+            <strong>Order discounts</strong>: all matching rules stack, each capped individually.<br />
+            <strong>Buy X, get Y free</strong>: the cheapest units of the chosen products are free, in whole groups.
           </p>
         </div>
       </div>
@@ -258,6 +261,37 @@ export default function PromotionsPage() {
           ) : (
             discountRules.map(r => (
               <RuleCard key={r.id} rule={r}
+                onChange={u => setRules(prev => prev.map(x => x.id === r.id ? u : x))}
+                onDelete={() => setRules(prev => prev.filter(x => x.id !== r.id))} />
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* Buy X get Y */}
+      <section className="mt-10">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-1 h-5 rounded-full bg-violet-400" />
+            <h2 className="font-heading font-bold text-slate-800">Buy X, get Y free</h2>
+            {bogoRules.length > 0 && (
+              <span className="px-2 py-0.5 bg-violet-100 text-violet-700 text-[10px] font-bold rounded-full">
+                {bogoRules.length} rule{bogoRules.length !== 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+          <button onClick={() => setRules(prev => [...prev, newBogoRule()])}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-violet-600 bg-violet-50 hover:bg-violet-100 rounded-xl transition-colors cursor-pointer">
+            <Plus size={13} /> Add Rule
+          </button>
+        </div>
+        <div className="space-y-3">
+          {bogoRules.length === 0 ? (
+            <EmptyState icon={Gift} label="No buy-x-get-y rules" accentText="text-violet-500"
+              onClick={() => setRules(prev => [...prev, newBogoRule()])} />
+          ) : (
+            bogoRules.map(r => (
+              <BogoRuleCard key={r.id} rule={r}
                 onChange={u => setRules(prev => prev.map(x => x.id === r.id ? u : x))}
                 onDelete={() => setRules(prev => prev.filter(x => x.id !== r.id))} />
             ))

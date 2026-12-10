@@ -1,3 +1,5 @@
+import { after } from 'next/server'
+import { settleHappyHour } from '@/lib/happy-hour-settle'
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser, requireRole } from '@/lib/auth'
@@ -17,6 +19,8 @@ import {
 } from '@/lib/catalog/public-product'
 
 export async function GET(req: NextRequest) {
+  // Opens a happy hour that is due (throttled; never throws).
+  after(() => settleHappyHour(new Date()))
   const { searchParams } = req.nextUrl
   const category   = searchParams.get('category')
   const search     = searchParams.get('search')
@@ -77,7 +81,9 @@ export async function GET(req: NextRequest) {
     // A shopper's `shop=<id or slug>`: one visible shop's products (its store page in the app),
     // in the order asked for, never the ranked feed.
     const shopParam = searchParams.get('shop')
-    const ranked = !admin && !idsParam && !stock && !supplierId && !shopParam
+    // `video=1`: only products with a playable video (the app's reels feed), never the ranked feed.
+    const videoOnly = searchParams.get('video') === '1'
+    const ranked = !admin && !idsParam && !stock && !supplierId && !shopParam && !videoOnly
       && Number.isFinite(limit) && limit > 0
       && usesRanking({ marketplace: scope.marketplace, sort: searchParams.get('sort') })
 
@@ -129,6 +135,7 @@ export async function GET(req: NextRequest) {
         and.push(platformProductWhere(scope))
       }
     }
+    if (videoOnly) and.push({ NOT: [{ videoUrl: null }, { videoUrl: '' }] })
     if (and.length) where.AND = and
 
     // Shoppers get the shared ranked search. The admin product list keeps plain matching, because

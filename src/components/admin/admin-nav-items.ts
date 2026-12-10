@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Package, ShoppingBag, Users,
   Tag, Settings, Palette, BarChart3, Truck, Ticket, Zap, MessageCircle, DollarSign, Monitor,
   ShieldCheck, Gift, Boxes, Factory, Repeat, FileText, Download, Mail, Library, Sparkles, RotateCcw,
-  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan, ClipboardList, Percent,
+  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan, ClipboardList, Percent, Clock,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { hasRole, pageMinRole, type AdminRole } from '@/lib/admin-access'
@@ -53,6 +53,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       item('/admin/promotions', Zap,      'Promotions',  'flash sale deals discount'),
       item('/admin/coupons',    Ticket,   'Coupons',     'promo codes discount'),
+      item('/admin/happy-hour', Clock,    'Happy Hour',  'timed discount sale evening'),
       item('/admin/gift-cards', Gift,     'Gift Cards',  'vouchers'),
       item('/admin/seo-tools',  Sparkles, 'SEO Content', 'search google descriptions ai'),
     ],

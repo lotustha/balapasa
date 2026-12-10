@@ -16,7 +16,7 @@ const SPREAD_POOL = 1000
  * Returns:
  *  - flashSales: active products with salePrice and salePriceExpiresAt > now
  *  - publicCoupons: active coupons with no expiry or future expiry (public-safe fields only)
- *  - autoDiscountRules: cart-level quantity rules
+ *  - autoDiscountRules: a single unreachable rule (see below); real rules: /api/discount-rules
  */
 export async function GET(req: NextRequest) {
   const limit = parseInt(req.nextUrl.searchParams.get('limit') ?? '20', 10)
@@ -79,11 +79,12 @@ export async function GET(req: NextRequest) {
 
   const flashProducts = rowIds ? inOrderOf(rowIds, flashRead) : flashRead
 
-  // Auto-discount rules (static cart rules — extend this array to add more)
+  // These quantity discounts were a fixed list that checkout never applied, so the app showed a
+  // lower total than was charged. Installed apps read this key and fall back to that same list
+  // when it is empty, so it now holds one rule no cart can reach. The real automatic discounts
+  // are at /api/discount-rules, which the app now reads.
   const autoDiscountRules = [
-    { id: 'qty3', label: 'Buy 3+, get 5% off',     minQty: 3,  discountPct: 5  },
-    { id: 'qty5', label: 'Buy 5+, get 10% off',    minQty: 5,  discountPct: 10 },
-    { id: 'qty10','label': 'Buy 10+, get 15% off', minQty: 10, discountPct: 15 },
+    { id: 'none', label: '', minQty: 1_000_000, discountPct: 0 },
   ]
 
   return Response.json({
