@@ -39,12 +39,14 @@ export function followsMargin(
  * Nor for a product that follows a margin over Daraz: pushing the website price would cancel the margin, and
  * the push route refuses it anyway. `underMargin` says so when the caller knows (the edit page's Daraz price
  * card); left out, it is worked out from the product's own rule and the shop default (followsMargin).
- * Returns the text to show the admin, or null when nothing was asked.
+ * `ask` puts the question to the admin (the page's confirm dialog) and answers true to push.
+ * Returns what happened, for the page to show, or null when nothing was asked or the admin said no.
  */
 export async function offerDarazPriceSync(
   product: { id: string; sku?: string | null; name?: string; shopId: string | null | undefined; priceRule?: string | null; priceRuleValue?: number | null },
-  underMargin?: boolean,
-): Promise<string | null> {
+  underMargin: boolean | undefined,
+  ask: (productName: string | undefined) => Promise<boolean>,
+): Promise<DarazSyncOutcome | null> {
   if (underMargin) return null
   if (!isDarazSku(product.sku)) return null
   const { enabled, houseShopId, margin } = await pushState()
@@ -53,23 +55,31 @@ export async function offerDarazPriceSync(
   if (product.shopId != null && product.shopId !== houseShopId) return null
   if (underMargin === undefined && followsMargin(product, margin)) return null
 
-  const yes = window.confirm(
-    `Also update this price on Daraz?\n\n${product.name ? `${product.name.slice(0, 80)}\n\n` : ''}` +
-    'OK: the TrendWave and Bala Pasa Daraz shops get the same price now.\n' +
-    'Cancel: only the website changes, and the next Daraz sync will bring the Daraz price back to the website.',
-  )
-  if (!yes) return null
+  if (!(await ask(product.name))) return null
 
   try {
     const res = await fetch('/api/admin/daraz/push-price', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ productId: product.id }),
     })
     const data = await res.json().catch(() => ({}))
-    if (data.summary) return `${res.ok ? 'Daraz updated.' : 'Daraz was NOT fully updated.'}\n${String(data.summary).replace(/ \| /g, '\n')}`
-    return `Daraz was not updated: ${data.error ?? `HTTP ${res.status}`}`
+    return darazSyncOutcome(res.ok, data, res.status)
   } catch (e) {
-    return `Daraz was not updated: ${e instanceof Error ? e.message : String(e)}`
+    return { ok: false, title: 'Daraz was not updated', lines: [e instanceof Error ? e.message : String(e)] }
   }
+}
+
+/** What a price push did, as the page shows it: a title and one line per shop or reason. */
+export interface DarazSyncOutcome { ok: boolean; title: string; lines: string[] }
+
+/** The push route's answer as a DarazSyncOutcome. `summary` is 'Shop: result | Shop: result'. Pure. */
+export function darazSyncOutcome(ok: boolean, data: { summary?: unknown; error?: unknown }, status: number): DarazSyncOutcome {
+  if (data.summary) {
+    const lines = String(data.summary).split(' | ').map(l => l.trim()).filter(Boolean)
+    return ok
+      ? { ok: true, title: 'Price updated on Daraz', lines }
+      : { ok: false, title: 'Daraz was not fully updated', lines }
+  }
+  return { ok: false, title: 'Daraz was not updated', lines: [typeof data.error === 'string' && data.error ? data.error : `HTTP ${status}`] }
 }
 
 /** True when any price field differs between what was loaded and what is being saved. */

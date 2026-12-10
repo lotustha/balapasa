@@ -11,6 +11,8 @@ import {
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { offerDarazPriceSync } from '@/lib/daraz-push-client'
+import { useConfirm } from '@/components/ui/useConfirm'
+import { askDarazPush, showDarazOutcome } from '@/components/admin/darazPriceDialogs'
 import { previewProductHref } from '@/lib/catalog/preview'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
@@ -118,6 +120,7 @@ const PAGE_SIZE = 50
 /** The admin products list. A MANAGER page: `role` comes from the server page, and the blacklist controls are for ADMIN alone. */
 export default function AdminProductsBoard({ role }: { role: string }) {
   const isAdmin = role === 'ADMIN'
+  const { confirm, dialog } = useConfirm()
   const [products,    setProducts]    = useState<Product[]>([])
   const [total,       setTotal]       = useState(0)
   const [logs,        setLogs]        = useState<Log[]>([])
@@ -362,11 +365,11 @@ export default function AdminProductsBoard({ role }: { role: string }) {
       if ('price' in data || 'salePrice' in data) {
         // The PATCH answers the whole row: its own price rule, with the shop default, says whether it follows
         // a margin over Daraz. Such a product is not asked the question.
-        const note = await offerDarazPriceSync({
+        const outcome = await offerDarazPriceSync({
           id, sku: updated.sku, name: updated.name, shopId: updated.shopId,
           priceRule: updated.priceRule, priceRuleValue: updated.priceRuleValue,
-        })
-        if (note) alert(note)
+        }, undefined, askDarazPush(confirm))
+        if (outcome) await showDarazOutcome(confirm, outcome)
       }
     } catch (e) {
       setInlineError(e instanceof Error ? e.message : String(e))
@@ -375,7 +378,12 @@ export default function AdminProductsBoard({ role }: { role: string }) {
   }
 
   async function makeDealOfTheDay(p: Product) {
-    if (!confirm(`Make "${p.name}" the Deal of the Day for 24h with 20% off?`)) return
+    if (!(await confirm({
+      tone: 'primary',
+      title: 'Make this the Deal of the Day?',
+      message: `"${p.name}" gets 20% off for the next 24 hours.`,
+      confirmLabel: 'Make Deal of the Day',
+    }))) return
     const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
     const res = await fetch(`/api/products/${p.id}`, {
       method: 'PATCH',
@@ -387,7 +395,11 @@ export default function AdminProductsBoard({ role }: { role: string }) {
         isDealOfTheDay:      true,
       }),
     })
-    if (!res.ok) { const j = await res.json().catch(() => ({})); alert(j.error ?? 'Failed to set as DOTD'); return }
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}))
+      await confirm({ tone: 'danger', title: 'Could not set Deal of the Day', message: j.error ?? `HTTP ${res.status}`, confirmLabel: 'OK', hideCancel: true })
+      return
+    }
     window.location.href = `/admin/products/${p.id}/edit`
   }
 
@@ -526,6 +538,7 @@ export default function AdminProductsBoard({ role }: { role: string }) {
 
   return (
     <div className="p-4 md:p-8">
+      {dialog}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
         <div>

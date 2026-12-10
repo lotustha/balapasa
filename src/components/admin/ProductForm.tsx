@@ -17,6 +17,8 @@ import VideoUploader    from '@/components/admin/VideoUploader'
 import RichTextEditor  from '@/components/admin/RichTextEditor'
 import { exceeds, summarize, type Pkg, type CarrierLimits } from '@/lib/carrier-limits'
 import { offerDarazPriceSync, priceChanged } from '@/lib/daraz-push-client'
+import { useConfirm } from '@/components/ui/useConfirm'
+import { askDarazPush, showDarazOutcome } from '@/components/admin/darazPriceDialogs'
 import DarazPriceCard from '@/components/admin/DarazPriceCard'
 import type { DarazPriceState } from '@/lib/daraz-price'
 import { underMargin } from '../../../scripts/daraz/margin.mjs'
@@ -1031,6 +1033,7 @@ const inputCls = 'w-full px-3 py-2.5 rounded-xl text-sm border border-slate-200 
 
 export default function ProductForm({ initial, mode, productId, initialVariantOptions, initialVariants, role }: Props) {
   const router = useRouter()
+  const { confirm, dialog } = useConfirm()
   const [categories,      setCategories]      = useState<Category[]>([])
   const [suppliers,       setSuppliers]       = useState<Supplier[]>([])
   const [brands,          setBrands]          = useState<string[]>([])
@@ -1254,11 +1257,14 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
     // Saved variants that are on the shop and are not among the rows being sent are deleted by this save,
     // with their Daraz link and picture. An option edit can do that without anything on the page saying so.
     const dropped = mode === 'edit' ? countDroppedVariants(savedVariants.variants, payload.variants) : 0
-    if (dropped > 0 && !window.confirm(
-      `Saving will delete ${dropped} saved variant${dropped === 1 ? '' : 's'} that ${dropped === 1 ? 'is' : 'are'} on the shop now, ` +
-      `because ${dropped === 1 ? 'it is' : 'they are'} no longer in the Variants section. ` +
-      `${dropped === 1 ? 'Its' : 'Their'} Daraz link and picture will be lost.\n\nOK: save and delete. Cancel: go back without saving.`,
-    )) { setSaving(false); return }
+    if (dropped > 0 && !(await confirm({
+      tone: 'danger',
+      title: `Delete ${dropped} variant${dropped === 1 ? '' : 's'}?`,
+      message: `${dropped === 1 ? 'A saved variant that is' : `${dropped} saved variants that are`} on the shop now ${dropped === 1 ? 'is' : 'are'} no longer in the Variants section. ` +
+        `Saving deletes ${dropped === 1 ? 'it' : 'them'}, with ${dropped === 1 ? 'its' : 'their'} Daraz link and picture.`,
+      confirmLabel: 'Save and delete',
+      cancelLabel: 'Go back',
+    }))) { setSaving(false); return }
 
     const url    = mode === 'create' ? '/api/products' : `/api/products/${productId}`
     const method = mode === 'create' ? 'POST'          : 'PATCH'
@@ -1268,14 +1274,17 @@ export default function ProductForm({ initial, mode, productId, initialVariantOp
     if (!res.ok) { setError(data.error ?? 'Failed to save product'); setSaving(false); return }
     setSaved(true)
     if (mode === 'edit' && productId && priceChanged(priceBase.current, payload)) {
-      const note = await offerDarazPriceSync({ id: productId, sku: payload.sku, name: payload.name, shopId: data.shopId }, darazMargin)
-      if (note) alert(note)
+      const outcome = await offerDarazPriceSync(
+        { id: productId, sku: payload.sku, name: payload.name, shopId: data.shopId }, darazMargin, askDarazPush(confirm),
+      )
+      if (outcome) await showDarazOutcome(confirm, outcome)
     }
     setTimeout(() => router.push('/admin/products'), 1000)
   }
 
   return (
     <div className="p-8 max-w-5xl">
+      {dialog}
       {/* Header */}
       <div className="flex items-center gap-3 mb-7">
         <Link href="/admin/products"

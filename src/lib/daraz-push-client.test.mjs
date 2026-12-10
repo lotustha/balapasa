@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { followsMargin } from './daraz-push-client.ts'
+import { followsMargin, darazSyncOutcome } from './daraz-push-client.ts'
 
 const NONE = { mode: 'NONE', value: 0 }
 const PLUS10 = { mode: 'PERCENT', value: 10 }
@@ -21,4 +21,23 @@ test('a product\'s own rule replaces the default', () => {
   assert.equal(followsMargin({ priceRule: 'SAME', priceRuleValue: 0 }, PLUS10), false)
   assert.equal(followsMargin({ priceRule: 'MANUAL', priceRuleValue: null }, PLUS10), false)
   assert.equal(followsMargin({ priceRule: 'PERCENT', priceRuleValue: 0 }, PLUS10), false)
+})
+
+test('a full Daraz update is a success with one line per shop', () => {
+  assert.deepEqual(darazSyncOutcome(true, { summary: 'TrendWave: NPR 799 | Bala Pasa: NPR 799' }, 200), {
+    ok: true, title: 'Price updated on Daraz', lines: ['TrendWave: NPR 799', 'Bala Pasa: NPR 799'],
+  })
+})
+
+test('a partial Daraz update is a failure that keeps the per-shop lines', () => {
+  assert.deepEqual(darazSyncOutcome(false, { summary: 'TrendWave: NPR 799 | Bala Pasa: refused' }, 502), {
+    ok: false, title: 'Daraz was not fully updated', lines: ['TrendWave: NPR 799', 'Bala Pasa: refused'],
+  })
+})
+
+test('an error without a summary says why, or the HTTP status', () => {
+  assert.deepEqual(darazSyncOutcome(false, { error: 'Token expired' }, 401), {
+    ok: false, title: 'Daraz was not updated', lines: ['Token expired'],
+  })
+  assert.deepEqual(darazSyncOutcome(false, {}, 500), { ok: false, title: 'Daraz was not updated', lines: ['HTTP 500'] })
 })
