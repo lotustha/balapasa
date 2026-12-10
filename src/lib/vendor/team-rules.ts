@@ -44,6 +44,30 @@ export function canClaimOwnership(vendor: { isPlatform: boolean }, ownerCount: n
 }
 
 /**
+ * The address a new owner claim link goes to (the admin's "Resend claim link"): a corrected one when
+ * the admin types it, else the vendor's own email. Lowercased, as registration stores it, because
+ * the link is matched against the address its holder signs in with.
+ */
+export function claimLinkEmail(input: unknown, vendorEmail: string): { ok: true; email: string; changed: boolean } | { ok: false; error: string } {
+  const typed = typeof input === 'string' ? input.trim().slice(0, 120).toLowerCase() : ''
+  const current = vendorEmail.trim().toLowerCase()
+  const email = typed || current
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Enter a valid email address' }
+  return { ok: true, email, changed: email !== current }
+}
+
+/**
+ * Whether the admin may send a seller a new owner claim link: the same rule as claiming one (never the
+ * platform's vendor, never once an owner exists), and not while the seller is banned, since the
+ * claim would open the panel of an account that is shut. `ownerCount` is read under the vendor lock.
+ */
+export function canResendClaim(vendor: { isPlatform: boolean; banned: boolean }, ownerCount: number): Verdict {
+  const claim = canClaimOwnership(vendor, ownerCount)
+  if (!claim.ok) return claim
+  return vendor.banned ? { ok: false, error: 'Lift the seller ban first.' } : { ok: true }
+}
+
+/**
  * Who gets a notice meant for a vendor's owners: its owners; with none (an admin-registered vendor
  * nobody has claimed yet), the address its claim link went to; with no such link either, the
  * platform's own notification address. Empty for the platform's own vendor, whose owners are the
