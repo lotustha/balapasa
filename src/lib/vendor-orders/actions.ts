@@ -286,6 +286,8 @@ async function notify(orderId: string, change: VendorChange, cancelReason: strin
     const shop = await prisma.shop.findUnique({ where: { id: o.shopId }, select: { name: true, logo: true } })
     const courier = shipment
       ? {
+          // A typed courier (OTHER) is not named: carrier_name is the seller's free text and is
+          // never shown to a customer (schema), so only the admin's courier list names one.
           name: shipment.provider === 'MANUAL'
             ? couriers.find(c => c.key === shipment.carrier_key)?.name ?? "the seller's courier"
             : partnerName(shipment.provider) ?? "the seller's courier",

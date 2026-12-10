@@ -111,7 +111,7 @@ export interface SiteSettings {
   whatsappNumber:  string
   facebookPageId:  string  // Just the ID/handle, link built as https://facebook.com/{id}
   logoUrl:    string
-  emailLogoUrl: string  // The logo mails show: a PNG copy of a WebP logo, else the logo, else /logo.png
+  emailLogoUrl: string  // The logo mails show: the PNG copy of a WebP logo when made, else the logo, else /logo.png
   faviconUrl: string
   gaMeasurementId: string  // GA4 Measurement ID (G-XXXXXXX); empty = GA disabled
   customHeadCode:  string  // Arbitrary <head> markup (meta tags, pixels) injected on the storefront
@@ -143,7 +143,7 @@ export const HERO_DEFAULTS: HeroSettings = {
 
 export const SEO_DEFAULTS: SeoSettings = {
   title:       'Balapasa — Tech & Beauty Hub Nepal',
-  description: 'Shop electronics, gadgets, skincare & beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu via Pathao. 100% authentic products.',
+  description: 'Shop electronics, gadgets, skincare & beauty at the best prices in Nepal. Fast same-day delivery in Kathmandu. 100% authentic products.',
   keywords:    'online shopping Nepal, electronics Nepal, gadgets, beauty products, buy online Nepal, fast delivery Kathmandu, Balapasa',
 }
 
@@ -202,9 +202,9 @@ product page.
 - eSewa / Khalti: refunded to your wallet within 3–5 business days.`,
 
   shipping: `### Coverage
-- **Inside Ring Road, Kathmandu:** same-day delivery via Pathao.
+- **Inside Ring Road, Kathmandu:** same-day delivery.
 - **Kathmandu Valley:** 1–2 business days.
-- **Outside the Valley:** 3–7 business days via Pick & Drop logistics partners.
+- **Outside the Valley:** 3–7 business days via our delivery partners.
 
 ### Delivery charge
 Shown at checkout based on your address. Orders above the free-delivery

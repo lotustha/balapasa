@@ -56,6 +56,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   let trackingUrl: string | null = null
   if (shipment) {
     if (shipment.provider === 'MANUAL') {
+      // Never the seller's typed name (carrierName): free text that is never shown to a customer.
       courier = texts.couriers.find(c => c.key === shipment.carrierKey)?.name ?? "the seller's courier"
       trackingUrl = trackingLink(texts.couriers, shipment.carrierKey, shipment.trackingId)
     } else {
