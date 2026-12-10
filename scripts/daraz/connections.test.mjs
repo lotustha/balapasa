@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { syncable, catalogCopyable, HOUSE_SHOP_SQL, NO_HOUSE_SHOP, CATALOG_SHOPS_SQL, CATALOG_SHOP_BY_SLUG_SQL } from './connections.mjs'
+import { syncable, catalogCopyable, HOUSE_SHOP_SQL, NO_HOUSE_SHOP, CATALOG_SHOPS_SQL, CATALOG_SHOP_BY_SLUG_SQL, saveTokensParams, renewTokensParams } from './connections.mjs'
 
 const ok = { connectionStatus: 'CONNECTED', shopStatus: 'ACTIVE', vendorStatus: 'ACTIVE' }
 
@@ -84,4 +84,25 @@ test('the four shop SQLs carry the ban condition and the house SQL does not', ()
   const text = readSource(new URL('./connections.mjs', import.meta.url), 'utf8')
   assert.match(text, /s\.banned_at IS NOT NULL AS shop_banned, v\.banned_at IS NOT NULL AS vendor_banned/)
   assert.match(text, /shopBanned: Boolean\(row\.shop_banned\), vendorBanned: Boolean\(row\.vendor_banned\)/)
+})
+
+// ── Saving tokens: the parameters (what the statements do to rows: connections-db.test.mjs) ──
+
+const toks = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.UTC(2027, 0, 1), refreshExpiresAt: Date.UTC(2027, 5, 1) }
+
+test('an operator save passes no seller details, so who the account is stays as stored', () => {
+  const p = saveTokensParams('id1', 'shop1', 'sealed', toks)
+  assert.deepEqual(p.slice(5), [null, null, false, null])
+})
+
+test('a connect writes the seller id, account name, connected_at and an orders floor', () => {
+  const floor = new Date(Date.UTC(2026, 11, 10))
+  const p = saveTokensParams('id1', 'shop1', 'sealed', toks, { sellerId: '300123', accountName: 'Ram Gadgets', ordersFrom: floor })
+  assert.deepEqual(p.slice(5), ['300123', 'Ram Gadgets', true, floor])
+  assert.deepEqual(p.slice(0, 5), ['id1', 'shop1', 'sealed', new Date(toks.expiresAt), new Date(toks.refreshExpiresAt)])
+})
+
+test('tokens are never stored unsealed, on a save or a renewal', () => {
+  assert.ok(!saveTokensParams('i', 's', 'v1.x.y.z', toks).includes('a'), 'the plain access token is in the parameters')
+  assert.deepEqual(renewTokensParams('s', 'v1.x.y.z', toks), ['s', 'v1.x.y.z', new Date(toks.expiresAt), new Date(toks.refreshExpiresAt)])
 })

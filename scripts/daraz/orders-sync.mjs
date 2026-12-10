@@ -113,10 +113,11 @@ async function syncShop(target) {
   const accessToken = await token()
   const fetchedAt = new Date()
 
-  const mapped = afterFloor((await fetchOrders(accessToken, since)).map(o => mapOrder(o, shop)).filter(Boolean), floor)
+  const fetched = (await fetchOrders(accessToken, since)).map(o => mapOrder(o, shop)).filter(Boolean)
   const known = new Map((await db.query(
     `SELECT external_id, id, changed_at FROM marketplace_orders WHERE shop = $1 AND external_id = ANY($2::text[])`,
-    [shop, mapped.map(o => o.externalId)])).rows.map(r => [r.external_id, r]))
+    [shop, fetched.map(o => o.externalId)])).rows.map(r => [r.external_id, r]))
+  const mapped = afterFloor(fetched, floor, new Set(known.keys()))
 
   // Only orders that are new or changed need their items fetched again.
   const changed = mapped.filter(o => !known.has(o.externalId) || new Date(known.get(o.externalId).changed_at).getTime() !== o.changedAt.getTime())

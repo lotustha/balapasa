@@ -8,7 +8,14 @@
 // Renewing rotates the refresh token, so only ONE place may do it: the server sets DARAZ_TOKEN_RENEW=1.
 // A developer machine without that flag only ever reads, and cannot rotate production's token away.
 import { darazPost } from './api.mjs'
-import { loadConnection, saveTokens, markReauthNeeded } from './connections.mjs'
+import { loadConnection, renewTokens, markReauthNeeded } from './connections.mjs'
+import { sendReauthEmailOnce } from './reauth-email.mjs'
+
+/** The refresh token is dead: mark the connection, and tell the seller once (never a platform shop). */
+export async function reauthNeeded(db, shopId, { send = sendReauthEmailOnce } = {}) {
+  await markReauthNeeded(db, shopId)
+  await send(db, shopId)
+}
 
 const RENEW_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 const keyFor = shop => `daraz.tokens.${shop}`
@@ -56,9 +63,13 @@ export function renewalTargets(source, hasLegacyRow) {
 const legacyRowExists = async (db, shop) =>
   (await db.query('SELECT 1 FROM app_settings WHERE key = $1', [keyFor(shop)])).rows.length > 0
 
-// Saves a connection's renewed tokens everywhere renewalTargets says.
+// Saves a connection's renewed tokens everywhere renewalTargets says. A shop disconnected while
+// the renewal was under way stores nothing: its tokens were deleted on purpose.
 async function saveRenewed(db, connection, renewed) {
-  await saveTokens(db, connection.shopId, renewed)
+  if (!(await renewTokens(db, connection.shopId, renewed))) {
+    console.warn(`${connection.slug} was disconnected while its token was being renewed: the renewed token is not kept`)
+    return
+  }
   if (renewalTargets('connection', await legacyRowExists(db, connection.slug)).includes('legacy')) await saveLegacy(db, connection.slug, renewed)
 }
 
@@ -134,7 +145,7 @@ export async function getAccessToken(db, shop = 'trendwave', now = Date.now()) {
     return usable(connection.tokens, now, {
       label: shop,
       save: renewed => saveRenewed(db, connection, renewed),
-      onReauthorize: () => markReauthNeeded(db, connection.shopId),
+      onReauthorize: () => reauthNeeded(db, connection.shopId),
     })
   }
   const tokens = source === 'legacy' ? JSON.parse(legacyRow.value) : env
@@ -149,6 +160,6 @@ export async function getAccessTokenForShop(db, shopId, now = Date.now()) {
   return usable(connection.tokens, now, {
     label: connection.slug,
     save: renewed => saveRenewed(db, connection, renewed),
-    onReauthorize: () => markReauthNeeded(db, shopId),
+    onReauthorize: () => reauthNeeded(db, shopId),
   })
 }

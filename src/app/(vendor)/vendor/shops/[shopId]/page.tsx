@@ -82,7 +82,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
           {failed && <ErrorNote>{failed}</ErrorNote>}
           {done && <OkNote>{done}</OkNote>}
 
-          <DarazConnection shop={shop} onChanged={reload} />
+          <DarazConnection shop={shop} fixed={vendor.isPlatform && (shop.slug === 'trendwave' || shop.slug === 'balapasa')} onChanged={reload} />
 
           {/* The shop's prices against Daraz: an owner sets the rule, everyone who sees products reads it. Never a
               shop of the platform vendor: the house shop's prices are in Settings, Daraz, and its others take no rule. */}
