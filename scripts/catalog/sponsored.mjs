@@ -153,6 +153,23 @@ export function parseBooking(raw, today) {
   }
 }
 
+/**
+ * Whether the charge is the total the vendor was shown and confirmed (expectedPaisa, sent by the
+ * Buy dialog). A price the admin changed in between is refused with the new figure, never charged.
+ * A free booking needs no confirmation.
+ */
+export function quoteMatches(expectedPaisa, pricePaisa) {
+  if (pricePaisa === 0) return true
+  const n = typeof expectedPaisa === 'string' && /^\d+$/.test(expectedPaisa.trim()) ? Number(expectedPaisa.trim()) : expectedPaisa
+  return Number.isInteger(n) && n === pricePaisa
+}
+
+/** Whether this product (or, for a shop slot, this shop) already holds a booking of the slot on one of the days. */
+export function sameTargetBooked(held, b) {
+  return held.some(h => h.status === 'BOOKED' && h.startDay <= b.endDay && h.endDay >= b.startDay
+    && (b.productId ? h.productId === b.productId : !h.productId && h.shopId === b.shopId))
+}
+
 export function bookingPrice(pricePaisaPerDay, days) {
   return pricePaisaPerDay * days
 }
@@ -211,7 +228,11 @@ export function takeTurns(candidates, positions, at) {
  * A paged list's page with sponsored ids added at the positions (never past the end: a list of one
  * gets its card after it). A sponsored id is removed from its organic place first.
  */
-export function placeInList(organicIds, sponsored, positions) {
+// The same product booked twice (two bookings overlapping) is placed once.
+const uniqueBy = (xs, key) => { const seen = new Set(); return xs.filter(x => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true }) }
+
+export function placeInList(organicIds, sponsoredIn, positions) {
+  const sponsored = uniqueBy(sponsoredIn, x => x)
   const sponsoredIds = new Set(sponsored)
   const ids = organicIds.filter(id => !sponsoredIds.has(id))
   sponsored.forEach((id, i) => {
@@ -222,7 +243,8 @@ export function placeInList(organicIds, sponsored, positions) {
 }
 
 /** A row of `take`: sponsored items at the positions, the organic ones (less any sponsored) fill the rest. */
-export function placeInRow(organic, sponsored, positions, take) {
+export function placeInRow(organic, sponsoredIn, positions, take) {
+  const sponsored = uniqueBy(sponsoredIn, x => (typeof x === 'string' ? x : x.id ?? keyOf(x)))
   const chosen = sponsored.slice(0, positions.length)
   const ids = new Set(chosen.map(keyOf))
   const row = organic.filter(x => !ids.has(keyOf(x)))

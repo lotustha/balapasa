@@ -26,7 +26,7 @@ import { searchMatches } from '@/lib/product-search'
 import { moveCredit as moveCreditJs } from '../../../scripts/vendor/credit-sql.mjs'
 import { formatRs } from '../../../scripts/vendor/credit-rules.mjs'
 import {
-  SLOTS, SLOT_DEFAULTS, TICKS_PER_HOUR, parseBooking as parseBookingJs, bookingPrice, overlapping, refundPaisa, hiddenDaysRefund,
+  SLOTS, SLOT_DEFAULTS, TICKS_PER_HOUR, parseBooking as parseBookingJs, bookingPrice, quoteMatches, sameTargetBooked, overlapping, refundPaisa, hiddenDaysRefund,
   hoursShown, dayOutcome, takeTurns, nepalDayOf, isDay,
 } from '../../../scripts/catalog/sponsored.mjs'
 
@@ -45,6 +45,7 @@ export type SlotKey = keyof typeof SLOTS
 export const SLOT_KEYS = Object.keys(SLOTS) as SlotKey[]
 export const SOLD_OUT = 'No sponsored position is free on those days.'
 export const NOT_ON_SALE = 'This sponsored position is not on sale.'
+export const ALREADY_BOOKED = 'This is already booked in that position on some of those days.'
 export const MARKETPLACE_CLOSED = "Sponsored positions can be bought once sellers' shops are shown on the website."
 export const SLOT_PLACE: Record<SlotKey, string> = {
   HOME_PRODUCT: "Homepage: Featured products",
@@ -138,7 +139,7 @@ export async function updateSlot(key: string, raw: Record<string, unknown>): Pro
  */
 async function takeCapacity(
   tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
-  b: { slotKey: SlotKey; startDay: string; endDay: string; categoryId: string | null },
+  b: { slotKey: SlotKey; startDay: string; endDay: string; categoryId: string | null; productId: string | null; shopId: string },
 ): Promise<{ pricePaisaPerDay: number; capacity: number; onSale: boolean }> {
   await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `sponsored:${b.slotKey}`)
   // Read under the lock: a price or capacity the admin changed a moment ago is the one used.
@@ -146,8 +147,10 @@ async function takeCapacity(
   if (!slot) throw new Refusal(NOT_ON_SALE)
   const held = await tx.sponsoredBooking.findMany({
     where: { slotKey: b.slotKey, status: 'BOOKED', startDay: { lte: b.endDay }, endDay: { gte: b.startDay } },
-    select: { status: true, startDay: true, endDay: true, categoryId: true },
+    select: { status: true, startDay: true, endDay: true, categoryId: true, productId: true, shopId: true },
   })
+  // One product (or shop) holds one position of a slot at a time: two would show it twice.
+  if (sameTargetBooked(held, b)) throw new Refusal(ALREADY_BOOKED)
   const scoped = b.slotKey === 'CATEGORY_PRODUCT' ? b.categoryId : null
   if (overlapping(held, b.startDay, b.endDay, scoped) >= slot.capacity) throw new Refusal(SOLD_OUT)
   return slot
@@ -197,9 +200,26 @@ export async function buyBooking(access: VendorAccess, raw: unknown, now: Date =
   const warnPaisa = settings.warnRs * 100
   try {
     const booking = await prisma.$transaction(async tx => {
-      const slot = await takeCapacity(tx, { slotKey, startDay: parsed.startDay, endDay: parsed.endDay, categoryId })
+      // Lock the vendor, shop and product rows: a ban, suspension, archive or block running now
+      // either commits first (and is seen below, so nothing is bought) or waits for this booking
+      // and then cancels it with its hook. A booking that can never show is never left charged.
+      await tx.$executeRawUnsafe('SELECT id FROM vendors WHERE id = $1 FOR SHARE', access.vendorId)
+      await tx.$executeRawUnsafe('SELECT id FROM shops WHERE id = $1 FOR SHARE', shopId)
+      if (productId) await tx.$executeRawUnsafe('SELECT id FROM products WHERE id = $1 AND blocked_at IS NULL FOR SHARE', productId)
+      const live = await tx.shop.count({
+        where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, vendor: { status: 'ACTIVE' } },
+      })
+      if (live !== 1) throw new Refusal('Not found', 404)
+      if (productId && await tx.product.count({ where: { id: productId, shopId, isActive: true, blockedAt: null } }) !== 1) {
+        throw new Refusal('Not found', 404)
+      }
+      const slot = await takeCapacity(tx, { slotKey, startDay: parsed.startDay, endDay: parsed.endDay, categoryId, productId, shopId })
       if (!slot.onSale) throw new Refusal(NOT_ON_SALE)
       const pricePaisa = bookingPrice(slot.pricePaisaPerDay, parsed.days)
+      // Only the total the vendor confirmed is charged; a price changed meanwhile is refused.
+      if (!quoteMatches((raw as { expectedPricePaisa?: unknown } | null)?.expectedPricePaisa, pricePaisa)) {
+        throw new Refusal(`The price changed: ${parsed.days} ${parsed.days === 1 ? 'day costs' : 'days cost'} ${rs(pricePaisa)} now. Check the total and buy again.`)
+      }
       const created = await tx.sponsoredBooking.create({
         data: {
           slotKey, vendorId: access.vendorId, shopId, productId, categoryId, startDay: parsed.startDay, endDay: parsed.endDay,
@@ -254,7 +274,7 @@ export async function houseBooking(adminId: string, raw: unknown, now: Date = ne
   if (!shop) return { ok: false, error: 'Not found', status: 404 }
   try {
     const booking = await prisma.$transaction(async tx => {
-      await takeCapacity(tx, { slotKey, startDay: parsed.startDay, endDay: parsed.endDay, categoryId })
+      await takeCapacity(tx, { slotKey, startDay: parsed.startDay, endDay: parsed.endDay, categoryId, productId, shopId: shopId as string })
       return tx.sponsoredBooking.create({
         data: {
           slotKey, vendorId: shop.vendorId, shopId: shopId as string, productId, categoryId, startDay: parsed.startDay,

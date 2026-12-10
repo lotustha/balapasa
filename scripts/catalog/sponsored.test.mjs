@@ -215,3 +215,32 @@ test('a row of eight stays eight', () => {
   assert.deepEqual(moved.map(r => r.id), ['o1', 'o8', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7'])
   assert.deepEqual(placeInRow(row, [], [1, 5], 8), row)
 })
+
+test('the charge must be the total the vendor confirmed', async () => {
+  const { quoteMatches } = await import('./sponsored.mjs')
+  assert.equal(quoteMatches(60000, 60000), true)
+  assert.equal(quoteMatches(60000, 600000), false)     // the admin raised the price meanwhile
+  assert.equal(quoteMatches('60000', 60000), true)
+  assert.equal(quoteMatches(undefined, 60000), false)  // nothing confirmed: never charged blind
+  assert.equal(quoteMatches(null, 0), true)            // a free slot needs no confirmation
+})
+
+test('a product or shop already booked in that slot on any of those days cannot be booked again', async () => {
+  const { sameTargetBooked } = await import('./sponsored.mjs')
+  const held = [{ status: 'BOOKED', startDay: '2026-12-10', endDay: '2026-12-12', productId: 'p1', shopId: 's1' }]
+  assert.equal(sameTargetBooked(held, { productId: 'p1', shopId: 's1', startDay: '2026-12-12', endDay: '2026-12-14' }), true)
+  assert.equal(sameTargetBooked(held, { productId: 'p1', shopId: 's1', startDay: '2026-12-13', endDay: '2026-12-14' }), false)
+  assert.equal(sameTargetBooked(held, { productId: 'p2', shopId: 's1', startDay: '2026-12-10', endDay: '2026-12-10' }), false)
+  assert.equal(sameTargetBooked(held, { productId: null, shopId: 's1', startDay: '2026-12-11', endDay: '2026-12-11' }), false)
+  assert.equal(sameTargetBooked([{ ...held[0], productId: null }], { productId: null, shopId: 's1', startDay: '2026-12-11', endDay: '2026-12-11' }), true)
+  assert.equal(sameTargetBooked([{ ...held[0], status: 'CANCELLED' }], { productId: 'p1', shopId: 's1', startDay: '2026-12-11', endDay: '2026-12-11' }), false)
+})
+
+test('one product booked twice is placed once in a list and in a row', async () => {
+  const { placeInList, placeInRow } = await import('./sponsored.mjs')
+  const { ids } = placeInList(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], ['x', 'x'], [1, 6])
+  assert.equal(ids.filter(i => i === 'x').length, 1)
+  const row = placeInRow(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => ({ id })), [{ id: 'x' }, { id: 'x' }], [1, 5], 8)
+  assert.equal(row.filter(r => r.id === 'x').length, 1)
+  assert.equal(row.length, 8)
+})

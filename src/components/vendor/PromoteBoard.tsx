@@ -141,7 +141,7 @@ function BuyDialog({ slot, page, onClose, onBought }: { slot: Slot; page: Page; 
   async function buy() {
     setBusy(true); setErr(null)
     try {
-      await api('/api/vendor/promote', { method: 'POST', body: { slot: slot.key, ...(forShop ? { shopId } : { productId: product?.id }), startDay, days: n } })
+      await api('/api/vendor/promote', { method: 'POST', body: { slot: slot.key, ...(forShop ? { shopId } : { productId: product?.id }), startDay, days: n, expectedPricePaisa: total } })
       onBought(`Booked: ${slot.place} from ${day(startDay)}, ${rupees(total)} charged to your credit.`)
     } catch (e) {
       setErr((e as Error).message)
