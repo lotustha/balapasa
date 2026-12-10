@@ -14,7 +14,8 @@ import Countdown from '@/components/market/Countdown'
 import Awning from '@/components/shop/Awning'
 import ShopMark from '@/components/shop/ShopMark'
 import ShopLine from '@/components/shop/ShopLine'
-import type { HomeDeal, HomeHero, HomeRailItem, HomeShop } from './types'
+import Spotlight from './Spotlight'
+import type { HomeDeal, HomeHero, HomeRailItem, HomeShop, SpotlightSlide } from './types'
 
 // The welcome section (the spec's Home, `welcome`). Both forms are in the HTML and CSS shows one,
 // so a cached page serves every width with no shift:
@@ -23,6 +24,9 @@ import type { HomeDeal, HomeHero, HomeRailItem, HomeShop } from './types'
 //   from 1024px: the category list, the welcome card (headline, sub-heading, the two buttons and,
 //   when the Featured shops section is on, the shop tiles), and the deal of the day.
 // Exactly one h1 is displayed at any width. With no deal of the day the block closes up.
+// With spotlight slides, the banner takes the strip's place (under 1024px) and the card's (from
+// 1024px), the headline stays the page's one h1 for screen readers only, and the shop tiles leave
+// the card (MarketHome then draws the Featured shops shelf at every width).
 
 /** A shop as a small tile: the awning, its mark, its name, its rating and how much it sells. */
 export function MiniShopTile({ shop }: { shop: HomeShop }) {
@@ -90,7 +94,7 @@ function DealOfDay({ deal, headingId }: { deal: HomeDeal; headingId: string }) {
   )
 }
 
-export default function Welcome({ hero, rail, deal, shops, marketplace, showShops }: {
+export default function Welcome({ hero, rail, deal, shops, marketplace, showShops, spotlight }: {
   hero: HomeHero
   rail: HomeRailItem[]
   deal: HomeDeal | null
@@ -98,8 +102,11 @@ export default function Welcome({ hero, rail, deal, shops, marketplace, showShop
   shops: HomeShop[]
   marketplace: boolean
   showShops: boolean
+  /** The banner's slides; empty draws the headline strip and the welcome card as before. */
+  spotlight: SpotlightSlide[]
 }) {
-  const tiles = showShops && shops.length > 0
+  const banner = spotlight.length > 0
+  const tiles = !banner && showShops && shops.length > 0
   const quick = [
     { href: '/deals', label: 'Flash deals', icon: Zap },
     ...(marketplace ? [{ href: '/shops', label: 'All shops', icon: Store }] : []),
@@ -109,7 +116,14 @@ export default function Welcome({ hero, rail, deal, shops, marketplace, showShop
   return (
     <section className="mk-wrap mk-wel" aria-label="Welcome">
       {/* Under 1024px: the strip and the quick links. */}
-      <div className="mk-wel-strip"><h1>{hero.headline}</h1></div>
+      {banner ? (
+        <>
+          <h1 className="mk-sr">{hero.headline}</h1>
+          <div className="mk-spot-ph-wrap"><Spotlight slides={spotlight} variant="phone" /></div>
+        </>
+      ) : (
+        <div className="mk-wel-strip"><h1>{hero.headline}</h1></div>
+      )}
       <nav className="mk-wel-quick" aria-label="Quick links">
         <ul className="mk-chips">
           {quick.map(({ href, label, icon: Icon }) => (
@@ -140,8 +154,9 @@ export default function Welcome({ hero, rail, deal, shops, marketplace, showShop
             </li>
           </ul>
         </nav>
+        {banner && <div className="mk-spot-wide-wrap"><Spotlight slides={spotlight} variant="wide" /></div>}
         {/* Without the shop tiles the card's words sit in the middle of its height, not at the top of an empty block. */}
-        <div className={tiles ? 'mk-wel-card' : 'mk-wel-card mk-wel-card-plain'}>
+        {!banner && <div className={tiles ? 'mk-wel-card' : 'mk-wel-card mk-wel-card-plain'}>
           <h1>{hero.headline}</h1>
           {hero.subhead && <p>{hero.subhead}</p>}
           {(hero.primary || hero.secondary) && (
@@ -165,7 +180,7 @@ export default function Welcome({ hero, rail, deal, shops, marketplace, showShop
               </ul>
             </div>
           )}
-        </div>
+        </div>}
         {deal && <DealOfDay deal={deal} headingId="mk-dod-h" />}
       </div>
     </section>

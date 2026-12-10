@@ -108,11 +108,12 @@ export default function MarketHome({ data }: { data: MarketHomeData }) {
     categories: <CategoryRounds rounds={data.rounds} />,
     welcome: (
       <Welcome hero={data.hero} rail={data.rail} deal={data.deal} shops={data.shops}
-        marketplace={data.marketplace} showShops={has('featuredShops')} />
+        marketplace={data.marketplace} showShops={has('featuredShops')} spotlight={data.spotlight} />
     ),
     flashDeals: <FlashRow id="mk-flash-h" title="Flash deals" href="/deals" linkLabel="All deals" products={data.flash} />,
     // With the welcome section hidden, the shelf is the only place for the tiles, at every width.
-    featuredShops: <ShopsShelf shops={data.shops} always={!welcome} />,
+    // From 1024px the tiles sit in the welcome card, unless the banner took the card's place.
+    featuredShops: <ShopsShelf shops={data.shops} always={!welcome || data.spotlight.length > 0} />,
     followedShops: data.marketplace ? <FollowedRow /> : null,
     featured: <FlashRow id="mk-featured-h" title="Featured products" href="/products?featured=true" products={data.featured} />,
     trending: <TrendingRow products={data.trending} />,

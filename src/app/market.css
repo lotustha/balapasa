@@ -1745,6 +1745,124 @@
   [data-shell="marketplace"] .mk-wel-grid:not(.mk-wel-nodeal) .mk-wel-street > :nth-child(n+4) { display: none; }
 }
 
+/* The spotlight banner (Spotlight.tsx): it takes the phone strip's place under 1024px and the
+   welcome card's place from 1024px. Both forms are in the HTML; one is shown per width. */
+[data-shell="marketplace"] .mk-spot-ph-wrap { padding-top: 10px; }
+[data-shell="marketplace"] .mk-spot-wide-wrap { display: none; }
+[data-shell="marketplace"] .mk-spot { position: relative; }
+[data-shell="marketplace"] .mk-spot-slide {
+  border: 1px solid var(--mk-tint-line);
+  border-radius: var(--mk-r-lg);
+  overflow: hidden;
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-spot-slide[hidden] { display: none; }
+[data-shell="marketplace"] .mk-spot-t0 { background: var(--mk-tint); }
+[data-shell="marketplace"] .mk-spot-t1 { background: var(--th-surface); border-color: var(--mk-line); }
+[data-shell="marketplace"] .mk-spot-t2 { background: var(--mk-sunk); border-color: var(--mk-line); }
+[data-shell="marketplace"] .mk-spot-prod {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40%;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-spot-t { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+[data-shell="marketplace"] .mk-spot-eyebrow {
+  font: 700 11.5px / 1.2 var(--th-font-body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mk-muted);
+}
+[data-shell="marketplace"] .mk-spot-name {
+  font: 800 16px / 1.25 var(--th-font-heading);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+[data-shell="marketplace"] .mk-spot-shop { color: var(--mk-muted); font-size: 12.5px; }
+[data-shell="marketplace"] .mk-spot-cta { display: none; }
+[data-shell="marketplace"] .mk-spot-pic {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: var(--mk-r-md);
+  background: #fff;
+  overflow: hidden;
+}
+[data-shell="marketplace"] .mk-spot-pic .mk-pc-img { object-fit: contain; padding: 6px; }
+[data-shell="marketplace"] .mk-spot-custom { display: block; }
+[data-shell="marketplace"] .mk-spot-img { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; }
+/* Phone: a row swiped sideways, one slide in view. */
+[data-shell="marketplace"] .mk-spot-phone .mk-spot-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+[data-shell="marketplace"] .mk-spot-phone .mk-spot-track::-webkit-scrollbar { display: none; }
+[data-shell="marketplace"] .mk-spot-phone .mk-spot-slide { scroll-snap-align: start; }
+[data-shell="marketplace"] .mk-spot-ctl { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 6px; }
+[data-shell="marketplace"] .mk-spot-dots { display: flex; gap: 2px; }
+/* A 24px target around an 8px dot. */
+[data-shell="marketplace"] .mk-spot-dot {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  position: relative;
+}
+[data-shell="marketplace"] .mk-spot-dot::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 999px;
+  background: var(--mk-line-strong);
+}
+[data-shell="marketplace"] .mk-spot-dot[aria-current="true"]::before { background: var(--th-ink); inset: 8px 4px; }
+[data-shell="marketplace"] .mk-spot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--mk-line);
+  border-radius: 999px;
+  background: var(--th-surface);
+  color: var(--th-ink);
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-spot-btn:hover { background: var(--mk-sunk); }
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-spot-ph-wrap { display: none; }
+  [data-shell="marketplace"] .mk-spot-wide-wrap { display: block; min-height: 100%; }
+  [data-shell="marketplace"] .mk-spot-wide { display: flex; flex-direction: column; height: 100%; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-track { flex: 1; display: flex; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-slide { flex: 1; min-height: 300px; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-prod { grid-template-columns: minmax(0, 1fr) minmax(0, 42%); gap: 24px; padding: 24px 28px; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-t { gap: 8px; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-name { font-size: 28px; line-height: 1.15; letter-spacing: -0.01em; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-pc-now { font-size: 22px; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-cta { display: inline-flex; margin-top: 8px; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-pic { max-width: 300px; justify-self: center; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-custom { height: 100%; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-img { height: 100%; aspect-ratio: 2.4 / 1; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-ctl { position: absolute; right: 12px; bottom: 10px; margin: 0; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-name { font-size: 22px; }
+  [data-shell="marketplace"] .mk-spot-wide .mk-spot-prod { padding: 20px; gap: 16px; }
+}
+
 /* Results and deals (/products, /deals). The title and count, the category's intro, the Products
    and Shops tabs, the shop strip, the tools row (Filters and Sort, both in the first screen at
    360px), the active filters, and the filter column (240px) beside the grid from 1024px. */
