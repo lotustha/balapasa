@@ -81,6 +81,12 @@ test('afterFloor: keeps an order placed exactly at the floor and drops one a sec
   assert.deepEqual(kept.map(o => o.externalId), ['2026-11-20T10:00:00Z', '2026-11-21T00:00:00Z'])
 })
 
+test('afterFloor: an order the shop already has keeps getting its changes after the floor is raised', () => {
+  const floor = new Date('2026-11-20T10:00:00Z')
+  const kept = afterFloor([at('2026-11-01T00:00:00Z'), at('2026-11-02T00:00:00Z')], floor, new Set(['2026-11-01T00:00:00Z']))
+  assert.deepEqual(kept.map(o => o.externalId), ['2026-11-01T00:00:00Z'])
+})
+
 test('afterFloor: no floor keeps everything', () => {
   const orders = [at('2020-01-01T00:00:00Z'), at('2026-11-21T00:00:00Z')]
   assert.deepEqual(afterFloor(orders, null), orders)

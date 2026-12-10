@@ -28,11 +28,16 @@ export function reauthReport(shops) {
   }
 }
 
-/** Orders placed before a shop's floor are not copied (a Daraz account that moved here from another shop). */
-export function afterFloor(orders, ordersFrom) {
+/**
+ * Orders placed before a shop's floor are not copied (a Daraz account that moved here from another
+ * shop). An order this shop already has is kept whatever its date: a floor raised on a reconnect
+ * must not stop the shop's own older orders getting their status changes.
+ * @param {Set<string>} [knownIds] external ids of orders this shop already has
+ */
+export function afterFloor(orders, ordersFrom, knownIds = new Set()) {
   if (!ordersFrom) return orders
   const floor = new Date(ordersFrom).getTime()
-  return orders.filter(o => o.placedAt.getTime() >= floor)
+  return orders.filter(o => o.placedAt.getTime() >= floor || knownIds.has(o.externalId))
 }
 
 /** "2026-11-20 01:05:00 +0800" → Date. Returns null for anything unparseable. */

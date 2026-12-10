@@ -29,9 +29,11 @@ export function canBind(input: BindInput): { ok: true } | { ok: false; error: st
 }
 
 /**
- * Orders placed before this are not copied. A seller who was ever connected to another shop
- * starts from now, so the orders that shop already copied are not copied a second time under a
- * new shop; a seller new to us starts with no floor (the orders job's usual look-back).
+ * Orders placed before this are not copied. A Daraz account that was connected to another shop
+ * since this shop last connected it (or ever, for a new shop) starts from now, so the orders that
+ * shop already copied are not copied a second time here; otherwise there is no new floor (a new
+ * account gets the orders job's usual look-back, a reconnect keeps its floor and cursor). A floor
+ * only moves forward (SAVE_TOKENS_SQL).
  */
 export function ordersFloor(sellerSeenBefore: boolean, now: Date): Date | null {
   return sellerSeenBefore ? now : null

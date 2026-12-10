@@ -22,7 +22,7 @@ import { canBind, ordersFloor } from '@/lib/vendor/connect-rules'
 import { identitiesOf } from '@/lib/catalog/blacklist'
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { authorizeUrl, exchangeCode } from '../../../scripts/daraz/oauth.mjs'
-import { saveTokens, DISCONNECT_SQL } from '../../../scripts/daraz/connections.mjs'
+import { saveTokens, DISCONNECT_SQL, LIVE_SHOP_FOR_SELLER_SQL, HELD_ELSEWHERE_SQL } from '../../../scripts/daraz/connections.mjs'
 
 export const CALLBACK_PATH = '/api/daraz/callback'
 
@@ -131,14 +131,13 @@ export async function finishConnect(input: CallbackInput, now = new Date()): Pro
       }
 
       // Another shop first: a live connection anywhere but here is what refuses.
-      const live = await tx.$queryRaw<{ shop_id: string }[]>`
-        SELECT shop_id FROM daraz_connections WHERE seller_id = ${sellerId} AND status <> 'DISCONNECTED' ORDER BY (shop_id = ${shopId ?? ''}) ASC LIMIT 1`
+      const live = await tx.$queryRawUnsafe<{ shop_id: string }[]>(LIVE_SHOP_FOR_SELLER_SQL, sellerId, shopId ?? '')
       const bind = canBind({ shopSellerId, incomingSellerId: sellerId, liveShopIdForSeller: live[0]?.shop_id ?? null, shopId })
       if (!bind.ok) throw new Refused(bind.code)
 
-      // Was this Daraz account ever on another shop? Then that shop copied its orders already.
-      const seen = await tx.$queryRaw<{ ok: number }[]>`
-        SELECT 1 AS ok FROM daraz_connections WHERE seller_id = ${sellerId} AND shop_id <> ${shopId ?? ''} LIMIT 1`
+      // Was this Daraz account on another shop since this shop last had it? Then that shop copied
+      // the orders of its time already, and this shop's orders start from now.
+      const seen = await tx.$queryRawUnsafe<{ ok: number }[]>(HELD_ELSEWHERE_SQL, sellerId, shopId ?? '')
 
       let created = false
       if (!shopId) {
