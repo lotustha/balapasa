@@ -28,6 +28,8 @@ const NAV = [
 
 // Shown only while other sellers' listings are live: before that there is no shop to follow.
 const FOLLOWING_ENTRY = { href: '/account/following', icon: Store, label: 'Shops you follow', desc: 'Shops you chose to keep up with' }
+// Last, in every site mode: sellers can apply before other sellers' shops are on the store.
+const REGISTER_ENTRY = { href: '/sell', icon: Store, label: 'Register your shop', desc: 'Sell your products here' }
 
 const STATUS_CLS: Record<string, string> = {
   PENDING:    'bg-yellow-100 text-yellow-700 border-yellow-200',
@@ -61,6 +63,7 @@ export default async function AccountPage() {
   const marketplace = (await getShopScope().catch(() => null))?.marketplace === true
   const wishlistAt = NAV.findIndex(n => n.href === '/account/wishlist')
   const nav = marketplace ? [...NAV.slice(0, wishlistAt + 1), FOLLOWING_ENTRY, ...NAV.slice(wishlistAt + 1)] : NAV
+  const navShown = [...nav, REGISTER_ENTRY]
 
   // Load profile + counts + recent orders + reward balances in parallel for
   // signed-in users. Loyalty points & store-credit balance power the rewards
@@ -200,11 +203,11 @@ export default async function AccountPage() {
             </div>
 
             <div className="glass-card overflow-hidden animate-fade-in-up" style={{ animationDelay: '0.05s' }}>
-              {nav.map(({ href, icon: Icon, label, desc }, i) => (
+              {navShown.map(({ href, icon: Icon, label, desc }, i) => (
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center gap-3.5 px-5 py-4 hover:bg-slate-50/80 transition-colors group cursor-pointer ${i < nav.length - 1 ? 'border-b border-slate-50' : ''}`}
+                  className={`flex items-center gap-3.5 px-5 py-4 hover:bg-slate-50/80 transition-colors group cursor-pointer ${i < navShown.length - 1 ? 'border-b border-slate-50' : ''}`}
                 >
                   <div className="w-9 h-9 rounded-xl bg-primary-bg flex items-center justify-center shrink-0 group-hover:bg-primary group-hover:text-white transition-all duration-200">
                     <Icon size={16} className="text-primary group-hover:text-white transition-colors" />

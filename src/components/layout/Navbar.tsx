@@ -430,6 +430,10 @@ function ClassicNavbar({
                 className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer">
                 All Products
               </Link>
+              <Link href="/sell" prefetch={false} onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer">
+                <Store size={15} /> Register your shop
+              </Link>
               <div className="flex gap-2 pt-2 border-t border-slate-100/80">
                 <Link href="/account" prefetch={false} onClick={() => setMobileOpen(false)}
                   className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-50 cursor-pointer">

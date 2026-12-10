@@ -37,7 +37,9 @@ const LINKS = {
   ],
   Company: [
     { href: '/about',               label: 'About Us' },
-    { href: '/privacy',             label: 'Privacy Policy' },
+    // In every site mode: sellers apply here whether or not other sellers' shops are on the store yet.
+    { href: '/sell',                label: 'Register your shop' },
+    { href: '/privacy',            label: 'Privacy Policy' },
     { href: '/terms',               label: 'Terms of Service' },
     { href: '/cancellation-policy', label: 'Cancellation Policy' },
   ],
