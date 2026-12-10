@@ -1,6 +1,6 @@
 # Home spotlight banner — design
 
-Date: 2026-12-10 · Branch: `home-spotlight` (from `origin/master` 9390d8a) · Status: draft for owner approval
+Date: 2026-12-10 · Branch: `home-spotlight` (from `origin/master` 9390d8a) · Status: approved by owner 2026-12-10
 
 ## Intent and why
 
@@ -92,8 +92,8 @@ longer drawn in the Marketplace layout when the banner has slides.
 Two flags exist: `isFeatured` (set on a product by its shop's catalog run, or on the platform's own
 products from the admin product form) and `featuredByAdmin` (the admin's pick, on any product).
 The storefront's `FEATURED_WHERE` (`src/lib/catalog/scope.ts`) treats either as featured.
-**OPEN — owner to decide:** whether the banner's "featured" groups use `FEATURED_WHERE` as is, or
-only the admin's picks.
+**Owner decided (2026-12-10): use `FEATURED_WHERE` as is** — either flag counts, the same as the
+Featured shelf. The one-slide-per-shop limit keeps any single seller from taking the banner.
 
 ### Which slides, in what order *(my call, within the owner's "featured first, then sales")*
 
