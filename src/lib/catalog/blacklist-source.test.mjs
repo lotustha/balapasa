@@ -483,7 +483,7 @@ const ALLOWED = {
   'src/lib/catalog/admin.ts': { unfiltered: 4, reason: 'admin catalog deletes of a whole shop' },
   'src/lib/catalog/blacklist-store.ts': { unfiltered: 4, reason: 'admin blacklist writes read products to build and clear blocks' },
   'src/app/api/products/route.ts': { unfiltered: 1, reason: "the staff POST's bundle-part check, platform products only, like the PATCH's; the order gate and the stock UPDATE refuse a blocked part" },
-  'src/app/api/products/[id]/route.ts': { unfiltered: 6, reason: 'the staff-only select and the staff PATCH (its video columns too) and DELETE lookups; the bundle part list is filtered by listShopWhere' },
+  'src/app/api/products/[id]/route.ts': { unfiltered: 7, reason: 'the public GET by id-or-slug selects blockedAt and refuses through callerCanOpen; the staff-only select and the staff PATCH (its video columns too) and DELETE lookups; the bundle part list is filtered by listShopWhere' },
   'src/app/(preview)/preview/products/[slug]/page.tsx': { unfiltered: 1, reason: 'the admin preview, behind mayPreview; it reads only the shop id, and canOpen then refuses a blocked product' },
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
