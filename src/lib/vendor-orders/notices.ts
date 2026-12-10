@@ -11,6 +11,7 @@ import { getSetting } from '@/lib/appSettings'
 import { sendWhatsAppTemplate, sendWhatsAppText } from '@/lib/whatsapp'
 import { sendShippingNotification } from '@/lib/notifications'
 import { returnsLine } from './split'
+import { unclaimedRecipients } from '@/lib/vendor/unclaimed'
 
 // The mails of a placed seller package: one to the customer listing every seller package of the
 // checkout, and one per shop to the members who manage its website orders. Each never throws.
@@ -71,7 +72,9 @@ export async function sendPackagesPlacedMail(i: {
 
 /**
  * Who hears of a shop's new website order: the vendor's owners, and its members with the
- * MANAGER role on that shop or on every shop (the holders of siteorders.manage, Task 11).
+ * MANAGER role on that shop or on every shop (the holders of siteorders.manage, Task 11). A seller
+ * the admin registered has no members until its claim link is used; its notices then go where the
+ * owner notices go (unclaimedRecipients), so an order, a reminder or a timeout is never sent to nobody.
  */
 async function managerEmails(shopId: string): Promise<string[]> {
   const rows = await prisma.$queryRaw<{ email: string | null }[]>`
@@ -84,7 +87,11 @@ async function managerEmails(shopId: string): Promise<string[]> {
              SELECT 1 FROM shop_roles r
               WHERE r.member_id = m.id AND r.role = 'MANAGER' AND (r.shop_id IS NULL OR r.shop_id = s.id)))
   `
-  return rows.map(r => r.email?.trim() ?? '').filter(Boolean)
+  const emails = rows.map(r => r.email?.trim() ?? '').filter(Boolean)
+  if (emails.length) return emails
+  const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { vendorId: true } })
+  if (!shop) return []
+  return (await unclaimedRecipients([shop.vendorId])).get(shop.vendorId) ?? []
 }
 
 /** One notice per package to its shop's managers: the order code and a link, no customer detail. */
