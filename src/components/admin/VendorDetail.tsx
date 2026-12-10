@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, Plus, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
 import ShopModeControls, { type ShopModeView } from '@/components/admin/ShopModeControls'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
+import ShopForm from '@/components/vendor/ShopForm'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
@@ -336,6 +337,7 @@ export default function VendorDetail({ id }: { id: string }) {
   const [lookAsk, setLookAsk] = useState<{ shop: Shop; action: LookReset } | null>(null)
   const [banning, setBanning] = useState<Banning>(null)
   const [lifting, setLifting] = useState<Lifting>(null)
+  const [addingShop, setAddingShop] = useState(false)
   const blacklisted = (message: string) => { setBanning(null); setLifting(null); setFailed(null); setDone(message); reload() }
 
   async function patch(key: string, body: unknown, message: string) {
@@ -486,7 +488,13 @@ export default function VendorDetail({ id }: { id: string }) {
           )}
 
           <section className={card} aria-labelledby="shops-h">
-            <h2 id="shops-h" className="px-5 pt-5 font-heading font-bold text-slate-900">Shops</h2>
+            <div className="px-5 pt-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 id="shops-h" className="font-heading font-bold text-slate-900">Shops</h2>
+              {/* A banned seller gets no new shop: the route answers "Lift the seller ban first." */}
+              {!vendor.ban && (
+                <Button variant="quiet" icon={Plus} onClick={() => { setFailed(null); setAddingShop(true) }}>Add shop</Button>
+              )}
+            </div>
             {vendor.shops.length === 0 ? (
               <p className="px-5 py-6 text-sm text-slate-600">This vendor has not added a shop yet.</p>
             ) : (
@@ -568,7 +576,8 @@ export default function VendorDetail({ id }: { id: string }) {
             <h2 id="team-h" className="px-5 pt-5 font-heading font-bold text-slate-900">Team</h2>
             {vendor.members.length === 0 ? (
               <p className="px-5 py-6 text-sm text-slate-600">
-                {vendor.isPlatform ? 'No invited members. Platform admins have full access.' : 'No members.'}
+                {vendor.isPlatform ? 'No invited members. Platform admins have full access.'
+                  : `No members yet. The owner joins by opening the claim link emailed to ${vendor.email || 'them'}.`}
               </p>
             ) : (
               <ul className="mt-3 divide-y divide-slate-100">
@@ -600,6 +609,11 @@ export default function VendorDetail({ id }: { id: string }) {
           </section>
         </>
       )}
+
+      <Dialog title={vendor ? `Add a shop to ${vendor.name}` : 'Add a shop'} open={addingShop} onClose={() => setAddingShop(false)}>
+        <ShopForm createPath={`/api/admin/vendors/${id}/shops`} onCancel={() => setAddingShop(false)}
+          onSaved={shop => { setAddingShop(false); setFailed(null); setDone(`Added the shop ${shop.name}.`); reload() }} />
+      </Dialog>
 
       <Dialog title={asking ? ASK[asking].title : ''} open={asking !== null} onClose={() => setAsking(null)}>
         {asking && (

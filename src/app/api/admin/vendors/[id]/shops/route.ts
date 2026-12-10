@@ -5,7 +5,7 @@ import { body } from '@/lib/vendor/http'
 export const dynamic = 'force-dynamic'
 type Ctx = { params: Promise<{ id: string }> }
 
-// POST { name, phone?, pickupAddress? } → 201 { shopId }. The admin adds a shop to a seller, made
+// POST { name, phone?, pickupAddress? } → 201 { id, slug, name }. The admin adds a shop to a seller, made
 // as the seller's own "Add shop" makes it. Refused while the seller is banned (409).
 export async function POST(req: Request, ctx: Ctx) {
   const guard = await requireRole('ADMIN')

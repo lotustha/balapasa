@@ -59,7 +59,7 @@ export async function registerVendor(adminId: string, input: unknown): Promise<R
  * seller's own "Add shop" makes it. A banned seller gets none until the ban is lifted; the vendor
  * row is locked first, as createShop does, so a ban committed meanwhile is seen.
  */
-export async function addShopForVendor(vendorId: string, input: { name?: unknown; phone?: unknown; pickupAddress?: unknown }): Promise<Result<{ shopId: string }>> {
+export async function addShopForVendor(vendorId: string, input: { name?: unknown; phone?: unknown; pickupAddress?: unknown }): Promise<Result<{ id: string; slug: string; name: string }>> {
   const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : ''
   const problem = shopNameProblem(name)
   if (problem) return fail(problem)
@@ -75,5 +75,5 @@ export async function addShopForVendor(vendorId: string, input: { name?: unknown
   }))
   if (shop === undefined) return fail(SLUG_RACE, 409)
   if (shop === BANNED) return fail(LIFT_SELLER_BAN_FIRST, 409)
-  return { ok: true, data: { shopId: shop.id } }
+  return { ok: true, data: { id: shop.id, slug: shop.slug, name } }
 }
