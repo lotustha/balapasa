@@ -18,8 +18,8 @@ export async function generateMetadata(): Promise<Metadata> {
 const STEPS: { title: string; body: string; soon?: string }[] = [
   { title: 'Register your shop', body: 'Sign in or create an account, then tell us about your business. It takes two minutes.' },
   { title: 'We approve it', body: 'We review every application ourselves and email you our answer. Your seller panel opens once you are approved.' },
-  { title: 'Add your shops', body: 'One account holds all your shops. Create a shop with its pickup address and phone, or connect one to your Daraz seller account. Add more shops the same way, and give each person on your team their own login, as a manager or a packer.', soon: 'Connecting Daraz opens shortly. We email you when it is ready.' },
-  { title: 'Print labels for every shop at once', body: 'Your Daraz orders from all your shops appear in your panel every 15 minutes. Tick the ones to send and print their labels on one page.', soon: 'Opens with Daraz connect.' },
+  { title: 'Add your shops', body: 'One account holds all your shops. Create a shop with its pickup address and phone, or connect one to your Daraz seller account. Add more shops the same way, and give each person on your team their own login, as a manager or a packer.' },
+  { title: 'Print labels for every shop at once', body: 'Your Daraz orders from all your shops appear in your panel every 15 minutes. Tick the ones to send and print their labels on one page.' },
   { title: 'Sell here too', body: 'Your Daraz catalog appears on our store and stays in sync. You keep managing products in Daraz, and pay a much smaller cut on what sells here.', soon: 'Coming next.' },
 ]
 
