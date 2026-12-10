@@ -43,6 +43,8 @@ const PUBLIC_SITE_KEYS = new Set([
   'FAQ_JSON',
   // Store notices — announcement banner + promo popup (JSON blobs)
   'STORE_BANNER_JSON', 'STORE_POPUP_JSON',
+  // The home page's spotlight banner (JSON blob)
+  'HOME_SPOTLIGHT_JSON',
   // Maintenance switches change what every storefront page renders
   'MAINTENANCE_JSON',
   // Tracking & Analytics — GA4 ID + custom head snippet (public; G-id is client-exposed)

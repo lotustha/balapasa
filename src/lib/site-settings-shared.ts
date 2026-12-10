@@ -75,6 +75,21 @@ export interface StorePopup {
   frequency:   'always' | 'session' | 'once'  // how often to re-show after a dismissal
 }
 
+// The home page's spotlight banner (Marketplace layout). Product slides are built on their own from
+// featured and on-sale products while `auto` is on; up to SPOTLIGHT_MAX_CUSTOM admin picture slides
+// come first. Stored as HOME_SPOTLIGHT_JSON. A custom picture is drawn with a plain <img>.
+export interface SpotlightCustom {
+  enabled: boolean
+  image:   string
+  href:    string
+  alt:     string
+}
+
+export interface HomeSpotlight {
+  auto:   boolean
+  slides: SpotlightCustom[]
+}
+
 // Maintenance switches. `closed` shows a maintenance screen instead of the storefront (staff still see
 // the site); `ordersPaused` keeps the storefront open but refuses new orders. Closed implies paused.
 // Every time and day here is Nepal time (UTC+5:45), whatever the host's zone. What is in effect at
@@ -119,6 +134,7 @@ export interface SiteSettings {
   content:    ContentSettings
   banner:     StoreBanner
   popup:      StorePopup
+  spotlight:  HomeSpotlight
   maintenance: Maintenance
 }
 
@@ -366,6 +382,42 @@ export function parsePopup(json?: string | null): StorePopup {
   } catch { return POPUP_DEFAULTS }
 }
 
+export const SPOTLIGHT_MAX_CUSTOM = 3
+export const SPOTLIGHT_DEFAULTS: HomeSpotlight = { auto: true, slides: [] }
+
+/** A site path ('/…', never '//…') or an http(s) address, trimmed; anything else is ''. */
+export function safeSpotlightUrl(u: unknown): string {
+  if (typeof u !== 'string') return ''
+  const v = u.trim()
+  if (v.startsWith('/') && !v.startsWith('//')) return v
+  if (/^https?:\/\/[^\s]+$/i.test(v)) return v
+  return ''
+}
+
+export function parseSpotlight(json?: string | null): HomeSpotlight {
+  if (!json) return SPOTLIGHT_DEFAULTS
+  try {
+    const o = JSON.parse(json) as Partial<HomeSpotlight> | null
+    if (!o || typeof o !== 'object') return SPOTLIGHT_DEFAULTS
+    const raw = Array.isArray(o.slides) ? o.slides : []
+    const slides = raw.slice(0, SPOTLIGHT_MAX_CUSTOM).map((x): SpotlightCustom => {
+      const r = (x && typeof x === 'object' ? x : {}) as Partial<SpotlightCustom>
+      return {
+        enabled: !!r.enabled,
+        image:   safeSpotlightUrl(r.image),
+        href:    safeSpotlightUrl(r.href),
+        alt:     typeof r.alt === 'string' ? r.alt : '',
+      }
+    })
+    return { auto: o.auto !== false, slides }
+  } catch { return SPOTLIGHT_DEFAULTS }
+}
+
+/** The custom slides the home page shows: on, with a picture, a link and alt text. */
+export function liveCustomSlides(s: HomeSpotlight): SpotlightCustom[] {
+  return s.slides.filter(x => x.enabled && x.image && x.href && x.alt.trim())
+}
+
 const DEFAULT_BRAND_RAW = process.env.NEXT_PUBLIC_STORE_NAME ?? 'Bala|pasa'
 
 export const SITE_DEFAULTS: SiteSettings = {
@@ -396,6 +448,7 @@ export const SITE_DEFAULTS: SiteSettings = {
   },
   banner: BANNER_DEFAULTS,
   popup:  POPUP_DEFAULTS,
+  spotlight: SPOTLIGHT_DEFAULTS,
   maintenance: MAINTENANCE_DEFAULTS,
 }
 
@@ -432,7 +485,7 @@ export const SITE_SETTING_KEYS = [
   'ABOUT_TITLE', 'ABOUT_BODY',
   'CONTACT_INSTAGRAM', 'CONTACT_X', 'CONTACT_YOUTUBE', 'CONTACT_HOURS', 'CONTACT_MAP_EMBED',
   'FAQ_JSON',
-  'STORE_BANNER_JSON', 'STORE_POPUP_JSON', 'MAINTENANCE_JSON',
+  'STORE_BANNER_JSON', 'STORE_POPUP_JSON', 'MAINTENANCE_JSON', 'HOME_SPOTLIGHT_JSON',
 ] as const
 
 /**
