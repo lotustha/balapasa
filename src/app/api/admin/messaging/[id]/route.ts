@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { sendWhatsAppText, sendWhatsAppMedia } from '@/lib/whatsapp'
 import { sendMessengerText, sendMessengerMedia } from '@/lib/messenger'
+import { pushToUser } from '@/lib/push'
+import { CHAT_PLATFORM, replyPushBody } from '@/lib/app-chat'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -43,8 +45,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 
     const kind: 'image' | 'video' = mediaType === 'video' ? 'video' : 'image'
     let extId: string | null = null
+    // An app chat has no outside service: the reply is stored and pushed to the customer's phone.
+    const inApp = conv.platform === CHAT_PLATFORM
 
-    if (conv.platform === 'WHATSAPP' && conv.customerPhone) {
+    if (inApp) {
+      // Delivered by the app reading the thread; the push only tells them it is there.
+    } else if (conv.platform === 'WHATSAPP' && conv.customerPhone) {
       if (mediaUrl) extId = await sendWhatsAppMedia(conv.customerPhone, kind, mediaUrl, trimmed || undefined)
       else          extId = await sendWhatsAppText(conv.customerPhone, trimmed)
     } else if (conv.platform === 'MESSENGER') {
@@ -66,10 +72,18 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         mediaUrl:  mediaUrl || undefined,
         mediaType: mediaUrl ? kind : undefined,
         externalId: extId ?? undefined,
-        status: extId ? 'SENT' : 'FAILED',
+        status: extId || inApp ? 'SENT' : 'FAILED',
       },
     })
     await prisma.conversation.update({ where: { id }, data: { lastMessageAt: new Date() } })
+    if (inApp) {
+      pushToUser(conv.customerId, {
+        title: 'Reply from Bala Pasa',
+        body: replyPushBody(trimmed),
+        // The message id keeps two identical replies ("ok", "ok") from reading as one repeat.
+        data: { conversationId: id, messageId: message.id, screen: 'chat' },
+      }).catch(() => {})
+    }
 
     return Response.json({ message })
   } catch (e) {

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import {
   MessageCircle, Search, Loader2, RefreshCw,
   ChevronRight, Phone, Users, CheckCircle2, AlertCircle, Zap,
+  Smartphone,
 } from 'lucide-react'
 
 interface Conversation {
@@ -24,6 +25,11 @@ function WaIcon() {
 }
 
 function PlatformChip({ platform }: { platform: string }) {
+  if (platform === 'APP') return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-violet-100 text-violet-700 text-[10px] font-bold rounded-full">
+      <Smartphone size={9} /> APP
+    </span>
+  )
   if (platform === 'WHATSAPP') return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-[10px] font-bold rounded-full">
       <WaIcon /> WA
@@ -126,7 +132,7 @@ export default function MessagingPage() {
             className="w-full pl-9 pr-4 py-2.5 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all" />
         </div>
         <div className="flex gap-1 bg-white border border-slate-100 rounded-xl p-1">
-          {[['', 'All'], ['WHATSAPP', 'WhatsApp'], ['MESSENGER', 'Messenger']].map(([v, l]) => (
+          {[['', 'All'], ['WHATSAPP', 'WhatsApp'], ['MESSENGER', 'Messenger'], ['APP', 'App']].map(([v, l]) => (
             <button key={v} onClick={() => setPlatform(v)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${platform === v ? 'bg-primary text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
               {l}
@@ -202,10 +208,12 @@ export default function MessagingPage() {
                     <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center">
                       <span className="text-sm font-extrabold text-primary">{initials}</span>
                     </div>
-                    <div className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center ${c.platform === 'WHATSAPP' ? 'bg-green-500' : 'bg-blue-500'}`}>
+                    <div className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center ${c.platform === 'WHATSAPP' ? 'bg-green-500' : c.platform === 'APP' ? 'bg-violet-500' : 'bg-blue-500'}`}>
                       {c.platform === 'WHATSAPP'
                         ? <WaIcon />
-                        : <MessageCircle size={8} className="text-white" />}
+                        : c.platform === 'APP'
+                          ? <Smartphone size={8} className="text-white" />
+                          : <MessageCircle size={8} className="text-white" />}
                     </div>
                   </div>
 

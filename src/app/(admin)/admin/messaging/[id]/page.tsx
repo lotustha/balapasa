@@ -141,6 +141,8 @@ export default function ConversationPage() {
   }
 
   const isWA = conv.platform === 'WHATSAPP'
+  const isApp = conv.platform === 'APP'
+  const platformName = isWA ? 'WhatsApp' : isApp ? 'the app' : 'Messenger'
 
   return (
     <div className="flex flex-col" style={{ height: 'calc(100vh - 64px)' }}>
@@ -157,13 +159,13 @@ export default function ConversationPage() {
                 {(conv.customerName ?? conv.customerId)[0]?.toUpperCase()}
               </span>
             </div>
-            <div className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${isWA ? 'bg-green-500' : 'bg-blue-500'}`} />
+            <div className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white ${isWA ? 'bg-green-500' : isApp ? 'bg-violet-500' : 'bg-blue-500'}`} />
           </div>
           <div>
             <div className="flex items-center gap-2">
               <p className="font-bold text-slate-800 text-sm">{conv.customerName ?? conv.customerId}</p>
-              <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${isWA ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
-                {isWA ? 'WhatsApp' : 'Messenger'}
+              <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${isWA ? 'bg-green-100 text-green-700' : isApp ? 'bg-violet-100 text-violet-700' : 'bg-blue-100 text-blue-700'}`}>
+                {isWA ? 'WhatsApp' : isApp ? 'App' : 'Messenger'}
               </span>
             </div>
             {conv.customerPhone && (
@@ -221,7 +223,7 @@ export default function ConversationPage() {
               value={reply}
               onChange={e => setReply(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e as unknown as React.FormEvent) } }}
-              placeholder={`Reply via ${isWA ? 'WhatsApp' : 'Messenger'}… (Enter to send, Shift+Enter for new line)`}
+              placeholder={`Reply via ${platformName}… (Enter to send, Shift+Enter for new line)`}
               rows={2}
               className="flex-1 px-4 py-3 text-sm border border-slate-200 rounded-2xl bg-slate-50 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all resize-none leading-relaxed"
             />
@@ -231,7 +233,9 @@ export default function ConversationPage() {
             </button>
           </div>
           <p className="text-[10px] text-slate-400 mt-2 ml-1">
-            {isWA ? 'WhatsApp allows replies within 24 hours of last customer message' : 'Messenger session active'}
+            {isWA ? 'WhatsApp allows replies within 24 hours of last customer message'
+              : isApp ? 'The customer gets your reply as a notification on their phone'
+              : 'Messenger session active'}
           </p>
         </form>
       ) : (
