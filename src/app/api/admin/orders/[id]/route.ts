@@ -18,6 +18,21 @@ import { staffLogDetail } from '@/lib/delivery/status-log-text'
 // A seller's order is neither read nor moved here: every handler refuses an order with a shop
 // (vendor orders are read under Vendors, Orders, which is ADMIN only).
 
+/**
+ * The order's lines, with the store a line was sold from when it came from another store's offer
+ * (the page shows "Store: Bala Pasa"). An offer deleted since (with its product) has no name: the
+ * line is shown as before. Used by GET and PATCH, so the label survives a status change.
+ */
+async function withOfferStores<T extends { offerId: string | null }>(items: T[]): Promise<(T & { offerStore?: string })[]> {
+  const ids = [...new Set(items.map(i => i.offerId).filter((x): x is string => !!x))]
+  if (ids.length === 0) return items
+  const stores = new Map((await prisma.productOffer.findMany({
+    where:  { id: { in: ids } },
+    select: { id: true, shop: { select: { name: true } } },
+  }).catch(() => [])).map(o => [o.id, o.shop.name]))
+  return items.map(i => (i.offerId && stores.has(i.offerId) ? { ...i, offerStore: stores.get(i.offerId)! } : i))
+}
+
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
   try {
@@ -184,7 +199,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       })()
     }
 
-    return Response.json({ ...order, createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString() })
+    return Response.json({ ...order, items: await withOfferStores(order.items), createdAt: order.createdAt.toISOString(), updatedAt: order.updatedAt.toISOString() })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
   }
@@ -209,16 +224,9 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
       orderBy: { createdAt: 'asc' },
       select:  { id: true, source: true, rawStatus: true, mappedStatus: true, comment: true, payload: true, createdAt: true },
     })
-    // A line sold from another store's offer is shown with that store ("Store: Bala Pasa"). An offer
-    // deleted since (with its product) has no name: the line is shown as before.
-    const offerIds = [...new Set(order.items.map(i => i.offerId).filter((x): x is string => !!x))]
-    const offerStores = offerIds.length === 0 ? new Map<string, string>() : new Map((await prisma.productOffer.findMany({
-      where:  { id: { in: offerIds } },
-      select: { id: true, shop: { select: { name: true } } },
-    }).catch(() => [])).map(o => [o.id, o.shop.name]))
     return Response.json({
       ...order,
-      items: order.items.map(i => (i.offerId && offerStores.has(i.offerId) ? { ...i, offerStore: offerStores.get(i.offerId) } : i)),
+      items: await withOfferStores(order.items),
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       // Staff actions keep their detail (before values, reason, who) in the payload, never in the

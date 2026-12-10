@@ -97,8 +97,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const removeItem = useCallback((lineKey: string) => {
-    // A bare product id (no variant part) removes every line of that product.
-    setItems(prev => prev.filter(i => cartLineKey(i) !== lineKey && i.id !== lineKey))
+    // A bare product id (no variant part) removes every line of that product bought from its own
+    // shop; a line from another store's offer goes only by its own key.
+    setItems(prev => prev.filter(i => cartLineKey(i) !== lineKey && !(i.id === lineKey && !i.offerId)))
   }, [])
 
   const updateQty = useCallback((lineKey: string, qty: number) => {

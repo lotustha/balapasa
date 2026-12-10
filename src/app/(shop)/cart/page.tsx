@@ -487,12 +487,12 @@ export default function CartPage() {
                 <p className="text-sm font-bold text-amber-900">Some items need your attention</p>
                 <ul className="mt-2 space-y-1 text-xs text-amber-800">
                   {bannerItems.map(s => (
-                    <li key={s.id} className="flex items-start gap-2">
+                    <li key={s.key} className="flex items-start gap-2">
                       <span className="font-bold">•</span>
                       <span><strong className="font-semibold">{s.name}</strong> — {s.reason}</span>
                       <button
                         type="button"
-                        onClick={() => removeItem(s.id)}
+                        onClick={() => removeItem(s.key)}
                         className="ml-auto text-[11px] font-bold underline hover:text-amber-900 cursor-pointer"
                       >
                         Remove

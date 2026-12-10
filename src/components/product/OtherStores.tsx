@@ -10,10 +10,11 @@ import type { ProductDetail } from '@/components/product/useProductDetail'
 // "Other stores selling this": the same product from the platform's other shops, each with its own
 // price and stock and its own Add to cart. Only offers the checkout would sell reach the page
 // (offersForPage), for the option chosen now. The main buy box above is unchanged; nothing shows
-// in the admin preview, on a page that is not taking orders, or when there is no offer.
+// in the admin preview or when there is no offer. Each offer is gated by its own store, so a
+// closure of the product's own shop does not hide another store that is open.
 export default function OtherStores({ d, market = false }: { d: ProductDetail; market?: boolean }) {
   const offers = d.storeOffers
-  if (offers.length === 0 || d.preview || d.notTaking) return null
+  if (offers.length === 0 || d.preview) return null
   const linkBase = d.linkBase ?? ''
 
   return (
