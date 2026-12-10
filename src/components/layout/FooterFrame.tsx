@@ -8,6 +8,8 @@ import type { MarketFooterProps } from '@/components/market/MarketFooter'
 const QUICK_LINKS = [
   ['/about', 'About'], ['/contact', 'Contact'], ['/faq', 'FAQ'], ['/track-order', 'Track order'],
   ['/shipping-policy', 'Shipping'], ['/refund-policy', 'Returns'], ['/privacy', 'Privacy'], ['/terms', 'Terms'],
+  // The minimal footer hides the link columns, so the way to become a seller is listed here too.
+  ['/sell', 'Register your shop'],
 ] as const
 
 // The Marketplace footer is its own chunk, loaded only where that layout is in force, so Classic
