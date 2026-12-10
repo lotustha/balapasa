@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
-import { ClipboardList, Globe, History, LogOut, MailCheck, Menu, Package, ShieldAlert, Store, Hourglass, UserCog, Users, Wallet, X, XCircle, type LucideIcon } from 'lucide-react'
+import { ClipboardList, Globe, History, LogOut, MailCheck, Menu, Package, ShieldAlert, Store, Hourglass, Megaphone, UserCog, Users, Wallet, X, XCircle, type LucideIcon } from 'lucide-react'
 import { api, Button, card, ErrorNote, Loading, OkNote, useLoad } from '@/components/vendor/ui'
 import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard'
 import CreditBanner, { type CreditBannerView } from '@/components/vendor/CreditBanner'
@@ -41,7 +41,7 @@ export function useVendor(): VendorMe & { can: NonNullable<VendorMe['can']>; ven
 // Which areas show where is decided in panel-nav.ts (tested); the shell adds the icons.
 const ICONS: Record<string, LucideIcon> = {
   '/vendor': Store, '/vendor/site-orders': Globe, '/vendor/orders': ClipboardList, '/vendor/products': Package,
-  '/vendor/credit': Wallet, '/vendor/sync-log': History, '/vendor/team': Users, '/vendor/account': UserCog,
+  '/vendor/credit': Wallet, '/vendor/promote': Megaphone, '/vendor/sync-log': History, '/vendor/team': Users, '/vendor/account': UserCog,
 }
 type NavItem = PanelItem & { icon: LucideIcon }
 const withIcons = (items: PanelItem[]): NavItem[] => items.map(i => ({ ...i, icon: ICONS[i.href] ?? Store }))

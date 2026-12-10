@@ -20,6 +20,7 @@ const ENTRIES: Entry[] = [
   { href: '/vendor/orders', label: 'Daraz orders', short: 'Orders', show: can => can.orders },
   { href: '/vendor/products', label: 'Products', short: 'Items', show: can => can.products },
   { href: '/vendor/credit', label: 'Credit', short: 'Credit', show: can => can.credit === true, seller: true },
+  { href: '/vendor/promote', label: 'Promote', short: 'Promote', show: can => can.promote === true, seller: true },
   { href: '/vendor/sync-log', label: 'Sync log', short: 'Sync', show: can => can.syncLog },
   { href: '/vendor/team', label: 'Team', short: 'Team', show: can => can.team },
   { href: '/vendor/account', label: 'Account', short: 'Account', show: can => can.account },

@@ -29,9 +29,9 @@ test('the platform vendor keeps its menu and its six phone tabs, with no More', 
 
 test("a seller owner's phone bar is Shops, Website, Daraz, Items, More; More holds the rest", () => {
   const nav = panelNav(false, all)
-  assert.deepEqual(hrefs(nav.sidebar), ['/vendor', '/vendor/site-orders', '/vendor/orders', '/vendor/products', '/vendor/credit', '/vendor/sync-log', '/vendor/team', '/vendor/account'])
+  assert.deepEqual(hrefs(nav.sidebar), ['/vendor', '/vendor/site-orders', '/vendor/orders', '/vendor/products', '/vendor/credit', '/vendor/promote', '/vendor/sync-log', '/vendor/team', '/vendor/account'])
   assert.deepEqual(shorts(nav.tabs), ['Shops', 'Website', 'Daraz', 'Items'])
-  assert.deepEqual(hrefs(nav.more), ['/vendor/credit', '/vendor/sync-log', '/vendor/team', '/vendor/account'])
+  assert.deepEqual(hrefs(nav.more), ['/vendor/credit', '/vendor/promote', '/vendor/sync-log', '/vendor/team', '/vendor/account'])
   // Every tab word fits a fifth of 360px.
   for (const t of [...nav.tabs, { short: 'More' }]) assert.ok(t.short.length <= 7, t.short)
 })

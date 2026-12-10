@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Package, ShoppingBag, Users,
   Tag, Settings, Palette, BarChart3, Truck, Ticket, Zap, MessageCircle, DollarSign, Monitor,
   ShieldCheck, Gift, Boxes, Factory, Repeat, FileText, Download, Mail, Library, Sparkles, RotateCcw,
-  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan, ClipboardList, Percent, Clock,
+  MessageCircleQuestion, Star, Wallet, Award, Share2, Bot, Search, RefreshCw, Store, ShieldBan, ClipboardList, Percent, Clock, Megaphone,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { hasRole, pageMinRole, type AdminRole } from '@/lib/admin-access'
@@ -87,6 +87,7 @@ export const NAV_GROUPS: NavGroup[] = [
       item('/admin/vendors/orders',  ClipboardList, 'Vendor orders', 'seller website orders decision stuck courier rejections returns'),
       item('/admin/vendors/top-ups', Wallet,        'Top-ups',       'seller credit top-up withdrawal pay back approve slip'),
       item('/admin/vendors/rates',   Percent,       'Commission rates', 'seller commission category rate'),
+      item('/admin/vendors/sponsored', Megaphone,   'Sponsored', 'seller sponsored advertising promote slots bookings'),
       item('/admin/vendors/reports', BarChart3,     'Selling reports', 'seller commission income credit owed reconciliation ledger'),
       item('/admin/appearance', Palette,   'Appearance', 'theme colours layout design look fonts homepage'),
       item('/admin/settings', Settings,    'Settings', 'store maintenance holiday store status payments delivery notices configuration'),
