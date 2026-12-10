@@ -74,7 +74,10 @@ export async function GET(req: NextRequest) {
     // and only for a plain browsing list: never in staff mode, for a lookup by ids, or with
     // the stock filter, which keep today's query. With the marketplace off `best` is an unknown
     // sort value like any other, so it means newest. `sort=newest` always means newest.
-    const ranked = !admin && !idsParam && !stock && !supplierId
+    // A shopper's `shop=<id or slug>`: one visible shop's products (its store page in the app),
+    // in the order asked for, never the ranked feed.
+    const shopParam = searchParams.get('shop')
+    const ranked = !admin && !idsParam && !stock && !supplierId && !shopParam
       && Number.isFinite(limit) && limit > 0
       && usesRanking({ marketplace: scope.marketplace, sort: searchParams.get('sort') })
 
@@ -108,12 +111,17 @@ export async function GET(req: NextRequest) {
     // The shop filter, added to whatever the request asked for. A lookup by ids is of things
     // already held (the cart, a coupon's products), so a closed shop's stay; everything else
     // is a browsing list.
-    if (!admin) and.push(idsParam ? visibleWhere(scope) : listWhere(scope))
+    if (!admin && shopParam) {
+      // Open or closed, as its store page shows it; an unknown or hidden shop shows nothing.
+      const shop = scope.pageShopIds.length > 0
+        ? await prisma.shop.findFirst({ where: { OR: [{ id: shopParam }, { slug: shopParam }], id: { in: scope.pageShopIds } }, select: { id: true } })
+        : null
+      and.push(shop ? { AND: [visibleWhere(scope), { shopId: shop.id }] } : { id: { in: [] } })
+    } else if (!admin) and.push(idsParam ? visibleWhere(scope) : listWhere(scope))
     // Staff mode: the platform's own products (and those with no shop), which is what every
     // admin screen lists, sells and edits. `shop=<id or slug>` shows one shop instead, a
     // seller's included; an unknown shop shows nothing.
     if (admin) {
-      const shopParam = searchParams.get('shop')
       if (shopParam) {
         const shop = await prisma.shop.findFirst({ where: { OR: [{ id: shopParam }, { slug: shopParam }] }, select: { id: true } })
         and.push(shop ? { shopId: shop.id } : { id: { in: [] } })
