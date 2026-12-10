@@ -9,7 +9,7 @@ import {
   ExternalLink, AlertCircle, RefreshCw, ChevronRight, ChevronLeft, Upload, Palette,
   MessageCircle, LayoutTemplate, ShieldCheck, Star, Zap, Trash2, Plus, Library, Info,
   AlertTriangle, X, Package, ShoppingCart, Receipt, Users, UserCog, Megaphone,
-  Activity, Wrench,
+  Activity, Wrench, Images, ArrowUp, ArrowDown,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { STORE_NAME } from '@/lib/config'
@@ -17,6 +17,7 @@ import { THEMES, applyTheme } from '@/components/layout/ThemeApplicator'
 import {
   HERO_DEFAULTS, FAQ_DEFAULTS, splitBrandName, cleanBrandName,
   BANNER_DEFAULTS, POPUP_DEFAULTS, parseBanner, parsePopup,
+  SPOTLIGHT_DEFAULTS, SPOTLIGHT_MAX_CUSTOM, parseSpotlight, safeSpotlightUrl, type HomeSpotlight, type SpotlightCustom,
   MAINTENANCE_DEFAULTS, parseMaintenance, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE,
   type HeroBadge, type FaqItem, type StoreBanner, type StorePopup, type Maintenance, type SiteHoliday,
 } from '@/lib/site-settings-shared'
@@ -71,7 +72,7 @@ interface ContentForm {
   CONTACT_MAP_EMBED:       string
 }
 
-type TabId = 'store' | 'homepage' | 'content' | 'notices' | 'maintenance' | 'daraz' | 'tracking' | 'payments' | 'delivery' | 'ai' | 'notifications' | 'messaging' | 'danger'
+type TabId = 'store' | 'homepage' | 'content' | 'notices' | 'spotlight' | 'maintenance' | 'daraz' | 'tracking' | 'payments' | 'delivery' | 'ai' | 'notifications' | 'messaging' | 'danger'
 
 // ── Primitives ─────────────────────────────────────────────────────────────
 
@@ -151,6 +152,7 @@ const TABS: { id: TabId; icon: typeof Settings; label: string; desc: string }[] 
   { id: 'homepage',      icon: LayoutTemplate,  label: 'Homepage',      desc: 'Hero, headline & CTAs'    },
   { id: 'content',       icon: Library,         label: 'Content',       desc: 'Legal pages, about & FAQ' },
   { id: 'notices',       icon: Megaphone,       label: 'Notices',       desc: 'Banner & popup'           },
+  { id: 'spotlight',     icon: Images,          label: 'Home banner',   desc: 'Top of the home page'     },
   { id: 'maintenance',   icon: Wrench,          label: 'Store status',  desc: 'Maintenance & holiday' },
   { id: 'daraz',         icon: RefreshCw,       label: 'Daraz',         desc: 'Sync switches & alerts'   },
   { id: 'tracking',      icon: Activity,        label: 'Analytics',     desc: 'Google Analytics & tracking' },
@@ -1613,7 +1615,9 @@ function ToggleSwitch({ checked, onChange, label }: { checked: boolean; onChange
 
 // Popup image picker — reuses the exact same upload endpoint + GalleryPickerModal
 // mechanism as the Store logo/favicon, yielding an internal /uploads/... path.
-function PopupImagePicker({ url, onChange }: { url: string; onChange: (url: string) => void }) {
+function PopupImagePicker({ url, onChange, label = 'Popup Image', hint = 'Shown at the top of the promo popup. Recommended landscape image.', title = 'Pick a popup image' }: {
+  url: string; onChange: (url: string) => void; label?: string; hint?: string; title?: string
+}) {
   const [uploading, setUploading] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -1634,11 +1638,11 @@ function PopupImagePicker({ url, onChange }: { url: string; onChange: (url: stri
 
   return (
     <div>
-      <Label>Popup Image</Label>
+      <Label>{label}</Label>
       <div className="flex items-center gap-4 mt-1">
         <div className="w-20 h-20 rounded-2xl border-2 border-dashed border-slate-200 flex items-center justify-center bg-slate-50 overflow-hidden shrink-0">
           {url
-            ? <img src={url} alt="Popup image preview" className="object-cover w-full h-full" />
+            ? <img src={url} alt={`${label} preview`} className="object-cover w-full h-full" />
             : <Upload size={20} className="text-slate-300" />}
         </div>
         <div className="flex-1">
@@ -1659,7 +1663,7 @@ function PopupImagePicker({ url, onChange }: { url: string; onChange: (url: stri
           )}
         </div>
       </div>
-      <Hint>Shown at the top of the promo popup. Recommended landscape image.</Hint>
+      <Hint>{hint}</Hint>
       <GalleryPickerModal
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
@@ -1667,7 +1671,7 @@ function PopupImagePicker({ url, onChange }: { url: string; onChange: (url: stri
         mode="single"
         kind="image"
         initiallySelected={url ? [url] : []}
-        title="Pick a popup image"
+        title={title}
       />
     </div>
   )
@@ -1803,6 +1807,170 @@ function NoticesSection({ saving, saved, onSave }: {
 
       <div className="flex justify-end">
         <SaveBtn section="notices" saving={saving} saved={saved} />
+      </div>
+    </form>
+  )
+}
+
+// ── Home banner (the spotlight at the top of the Marketplace home page) ─────
+// Product slides fill themselves from featured and on-sale products while automatic slides are
+// on; up to SPOTLIGHT_MAX_CUSTOM picture slides come first. "Showing now" asks the server what the
+// home page would show from the saved settings, and asks again after each save.
+
+type SpotlightPreview =
+  | { kind: 'custom'; href: string; image: string }
+  | { kind: 'product'; label: string; name: string; slug: string; shop: string | null }
+
+const EMPTY_SLIDE: SpotlightCustom = { enabled: true, image: '', href: '', alt: '' }
+
+function HomeBannerSection({ saving, saved, onSave }: {
+  saving: string | null; saved: string | null; onSave: (s: string, d: Record<string, string>) => void
+}) {
+  const [state, setState] = useState<HomeSpotlight>(SPOTLIGHT_DEFAULTS)
+  const [preview, setPreview] = useState<SpotlightPreview[] | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  useEffect(() => {
+    fetch('/api/admin/settings').then(r => r.json()).then(({ settings: s }) => {
+      if (s) setState(parseSpotlight(s.HOME_SPOTLIGHT_JSON))
+    }).catch(() => {})
+  }, [])
+
+  const loadPreview = useCallback(() => {
+    fetch('/api/admin/spotlight-preview', { cache: 'no-store' })
+      .then(async r => {
+        const data = await r.json()
+        if (!r.ok) throw new Error(data.error ?? `HTTP ${r.status}`)
+        setPreview(data.slides as SpotlightPreview[]); setPreviewError(null)
+      })
+      .catch(e => setPreviewError(e instanceof Error ? e.message : 'Could not load the preview'))
+  }, [])
+
+  // On opening the tab, and after each successful save of this tab.
+  useEffect(() => { loadPreview() }, [loadPreview])
+  useEffect(() => { if (saved === 'spotlight') loadPreview() }, [saved, loadPreview])
+
+  const setSlide = (i: number, patch: Partial<SpotlightCustom>) =>
+    setState(s => ({ ...s, slides: s.slides.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
+  const move = (i: number, by: -1 | 1) => setState(s => {
+    const j = i + by
+    if (j < 0 || j >= s.slides.length) return s
+    const slides = [...s.slides];
+    [slides[i], slides[j]] = [slides[j], slides[i]]
+    return { ...s, slides }
+  })
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    for (const [i, x] of state.slides.entries()) {
+      if (x.href.trim() && !safeSpotlightUrl(x.href)) {
+        setFormError(`Slide ${i + 1}: the link must start with / or https://`); return
+      }
+      if (x.image && !x.alt.trim()) {
+        setFormError(`Slide ${i + 1}: describe the picture in the alt text (for screen readers).`); return
+      }
+    }
+    setFormError(null)
+    onSave('spotlight', { HOME_SPOTLIGHT_JSON: JSON.stringify(state) })
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <InfoBanner icon={Images} color="bg-emerald-50 border border-emerald-100 text-emerald-700">
+        The banner at the top of the Marketplace home page. It fills itself from your featured products and products on sale; picture slides are optional. With no slides at all, the home page shows your Homepage hero text instead.
+      </InfoBanner>
+
+      <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-heading font-bold text-slate-800 text-sm uppercase tracking-wide">Automatic product slides</h3>
+            <p className="text-xs text-slate-400 mt-1">Featured products on sale first, then featured, then the biggest savings. One per seller shop. Never the deal of the day or sold-out items.</p>
+          </div>
+          <ToggleSwitch checked={state.auto} onChange={v => setState(s => ({ ...s, auto: v }))} label="Automatic product slides" />
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-heading font-bold text-slate-800 text-sm uppercase tracking-wide">Picture slides <span className="normal-case font-normal text-slate-400">(optional, up to {SPOTLIGHT_MAX_CUSTOM})</span></h3>
+            <p className="text-xs text-slate-400 mt-1">Shown before the product slides, in this order.</p>
+          </div>
+          <button type="button" disabled={state.slides.length >= SPOTLIGHT_MAX_CUSTOM}
+            onClick={() => setState(s => ({ ...s, slides: [...s.slides, { ...EMPTY_SLIDE }] }))}
+            className="flex items-center gap-2 px-4 py-2.5 border border-slate-200 bg-white text-sm font-semibold text-slate-700 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+            <Plus size={14} /> Add picture slide
+          </button>
+        </div>
+        {state.slides.length === 0 && <p className="text-sm text-slate-500">No picture slides. That is fine: the product slides fill the banner.</p>}
+        {state.slides.map((x, i) => (
+          <div key={i} className="rounded-xl border border-slate-100 p-4 space-y-4 bg-slate-50/40">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-700">Slide {i + 1}</p>
+              <div className="flex items-center gap-1.5">
+                <ToggleSwitch checked={x.enabled} onChange={v => setSlide(i, { enabled: v })} label={`Show slide ${i + 1}`} />
+                <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move slide ${i + 1} up`}
+                  className="p-2 rounded-lg hover:bg-white disabled:opacity-30 cursor-pointer"><ArrowUp size={14} /></button>
+                <button type="button" onClick={() => move(i, 1)} disabled={i === state.slides.length - 1} aria-label={`Move slide ${i + 1} down`}
+                  className="p-2 rounded-lg hover:bg-white disabled:opacity-30 cursor-pointer"><ArrowDown size={14} /></button>
+                <button type="button" onClick={() => setState(s => ({ ...s, slides: s.slides.filter((_, j) => j !== i) }))}
+                  aria-label={`Remove slide ${i + 1}`} className="p-2 rounded-lg text-red-500 hover:bg-white cursor-pointer"><Trash2 size={14} /></button>
+              </div>
+            </div>
+            <PopupImagePicker url={x.image} onChange={url => setSlide(i, { image: url })}
+              label="Picture" title="Pick a banner picture"
+              hint="Wide picture, about 2.4:1. Phones crop it to about 2:1, so keep the important part in the middle." />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <Label>Link</Label>
+                <input value={x.href} onChange={e => setSlide(i, { href: e.target.value })}
+                  placeholder="/products?category=beauty" className={inputCls + ' font-mono text-xs'} />
+                <Hint>A page on this site (starting with /) or a full https:// address.</Hint>
+              </div>
+              <div>
+                <Label>Alt text {x.image && <span className="normal-case font-normal text-red-500">(required)</span>}</Label>
+                <input value={x.alt} onChange={e => setSlide(i, { alt: e.target.value })}
+                  placeholder="Dashain sale: up to 40% off" className={inputCls} maxLength={140} />
+                <Hint>What the picture says, read aloud to shoppers who cannot see it.</Hint>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 p-6 space-y-3">
+        <h3 className="font-heading font-bold text-slate-800 text-sm uppercase tracking-wide">Showing now</h3>
+        <p className="text-xs text-slate-400">What the home page shows from your saved settings. Save to update.</p>
+        {previewError && <p className="text-sm text-red-600">{previewError}</p>}
+        {!previewError && preview === null && <p className="text-sm text-slate-500"><Loader2 size={14} className="inline animate-spin mr-1" /> Loading…</p>}
+        {preview && preview.length === 0 && <p className="text-sm text-slate-500">No slides — the home page shows your hero text.</p>}
+        {preview && preview.length > 0 && (
+          <ol className="space-y-2">
+            {preview.map((p, i) => (
+              <li key={i} className="flex items-center gap-3 text-sm text-slate-700">
+                <span className="w-6 text-slate-400">{i + 1}.</span>
+                {p.kind === 'custom' ? (
+                  <>
+                    <img src={p.image} alt="" className="w-16 h-8 object-cover rounded" />
+                    <span className="font-mono text-xs text-slate-500 truncate">{p.href}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600 shrink-0">{p.label}</span>
+                    <Link href={`/products/${p.slug}`} target="_blank" className="truncate hover:underline">{p.name}</Link>
+                    {p.shop && <span className="text-xs text-slate-400 shrink-0">· {p.shop}</span>}
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {formError && <p className="text-sm text-red-600">{formError}</p>}
+      <div className="flex justify-end">
+        <SaveBtn section="spotlight" saving={saving} saved={saved} />
       </div>
     </form>
   )
@@ -3338,6 +3506,10 @@ export default function SettingsPage() {
           {/* ── Notices tab ───────────────────────────────────────── */}
           {tab === 'notices' && (
             <NoticesSection saving={saving} saved={saved} onSave={save} />
+          )}
+
+          {tab === 'spotlight' && (
+            <HomeBannerSection saving={saving} saved={saved} onSave={save} />
           )}
 
           {tab === 'maintenance' && (
