@@ -10,6 +10,7 @@
  * → Generate new private key.
  */
 
+import { DUPLICATE_WINDOW_MS, inboxType, isRepeat } from '@/lib/app-inbox'
 import { prisma } from './prisma'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -130,8 +131,31 @@ export async function sendPush(token: string, payload: PushPayload): Promise<boo
   return true
 }
 
-/** Send to all registered tokens for a user. Fire-and-forget safe. */
+/**
+ * Keeps the notification in the user's app inbox. Returns false for a repeat of one sent in the
+ * last ten minutes (couriers re-send the same event), which then is neither stored nor pushed.
+ * Never throws: an inbox that cannot be written still lets the push go.
+ */
+async function keepInInbox(userId: string, payload: PushPayload): Promise<boolean> {
+  try {
+    const data = payload.data ?? {}
+    const recent = await prisma.appNotification.findMany({
+      where: { userId, title: payload.title, body: payload.body, createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) } },
+      select: { data: true },
+    })
+    if (isRepeat(recent.map(r => r.data), data)) return false
+    await prisma.appNotification.create({
+      data: { userId, title: payload.title, body: payload.body, type: inboxType(data), data },
+    })
+  } catch (e) {
+    console.warn('[push] inbox write failed (non-fatal):', e)
+  }
+  return true
+}
+
+/** Send to all registered tokens for a user, and keep it in their app inbox. Fire-and-forget safe. */
 export async function pushToUser(userId: string, payload: PushPayload): Promise<void> {
+  if (!(await keepInInbox(userId, payload))) return
   const tokens = await prisma.deviceToken.findMany({
     where: { userId },
     select: { token: true },

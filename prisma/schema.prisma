@@ -816,6 +816,21 @@ model DeviceToken {
   @@map("device_tokens")
 }
 
+// The app's notifications inbox: every push a customer is sent, kept so the app can list it.
+model AppNotification {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  title     String
+  body      String    @db.Text
+  type      String    @default("general") // order | message | product | general
+  data      Json?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("app_notifications")
+}
+
 model Coupon {
   id          String     @id @default(cuid())
   code        String     @unique
