@@ -9,6 +9,9 @@ import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
 import { pickCategoryRows } from '@/lib/catalog/home-market-rules'
 import { PER_SHOP_IN_ROW } from '../../../scripts/catalog/rank.mjs'
 import { spreadShops } from '../../../scripts/catalog/listing-rules.mjs'
+import { liveCustomSlides, SPOTLIGHT_MAX_CUSTOM, type HomeSpotlight } from '@/lib/site-settings-shared'
+import type { CardProduct } from '@/lib/catalog/public-product'
+import type { SpotlightSlide } from '@/components/home/market/types'
 
 // The storefront's shared reads of deals, trending products and best-selling categories. Each
 // was the body of a route or a page (GET /api/deals, GET /api/products/trending,
@@ -380,4 +383,22 @@ export async function categoryRows(scope: ShopScope, categories?: TopCategory[])
     return [c.id, inOrderOf(ids, rows)] as const
   }))
   return pickCategoryRows(top, new Map(lists), { rows: ROW_CATEGORIES, min: ROW_MIN, take: ROW_TAKE })
+}
+
+/**
+ * The home banner's slides: the admin's picture slides first, then products picked by
+ * spotlightPicks when the automatic banner is on (never `excludeId`, the deal of the day shown
+ * beside it). The home page and the app's store config both read it, so they show the same slides.
+ */
+export async function homeSpotlight(
+  spotlight: HomeSpotlight,
+  scope: ShopScope | null,
+  opts: { now: Date; excludeId: string | null; card: (row: SpotlightRow) => CardProduct },
+): Promise<SpotlightSlide[]> {
+  const custom: SpotlightSlide[] = liveCustomSlides(spotlight).slice(0, SPOTLIGHT_MAX_CUSTOM)
+    .map(s => ({ kind: 'custom', image: s.image, href: s.href, alt: s.alt.trim() }))
+  const picks = scope && spotlight.auto
+    ? await spotlightPicks(scope, { take: SPOTLIGHT_SLIDES - custom.length, excludeId: opts.excludeId, now: opts.now }).catch(() => [])
+    : []
+  return [...custom, ...picks.map((p): SpotlightSlide => ({ kind: 'product', label: p.label, product: opts.card(p.product) }))]
 }

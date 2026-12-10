@@ -4,6 +4,30 @@ import { settleModeBoundaries } from '@/lib/modes-settle'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import { parseMaintenance, parseBanner, MAINTENANCE_FALLBACK_TITLE } from '@/lib/site-settings-shared'
 import { legacyMaintenance, storeConfigMode } from '@/lib/site-mode'
+import { getSiteSettings } from '@/lib/site-settings'
+import { getShopScope } from '@/lib/catalog/scope'
+import { toCard } from '@/lib/catalog/public-product'
+import { dealOfDay, homeSpotlight } from '@/lib/catalog/home-market'
+import { appSpotlightSlides, type AppSpotlightSlide } from '@/lib/catalog/app-spotlight'
+
+/** The home banner's slides for the app, as the web home shows them; none when they cannot be read. */
+async function readSpotlight(now: Date): Promise<AppSpotlightSlide[]> {
+  try {
+    const [settings, scope] = await Promise.all([getSiteSettings(), getShopScope().catch(() => null)])
+    const deal = scope ? await dealOfDay(scope).catch(() => null) : null
+    const marketplace = scope?.marketplace === true
+    const slides = await homeSpotlight(settings.spotlight, scope, {
+      now,
+      excludeId: deal && deal.salePrice !== null ? deal.id : null,
+      card: row => toCard(row, {
+        marketplace, tracked: true, platformShopIds: scope?.platformShopIds, orderableShopIds: scope?.sellingShopIds, saleWindow: true, now,
+      }),
+    })
+    return appSpotlightSlides(slides)
+  } catch {
+    return []
+  }
+}
 
 // Public store settings — safe to expose to customers
 const PUBLIC_KEYS = [
@@ -31,15 +55,16 @@ export async function GET() {
   // Cached pages catch up at a mode's start or end; after the response, never in its way.
   after(() => settleModeBoundaries(new Date()))
   try {
-    const [settings, enabledPaymentMethods] = await Promise.all([
+    const now = new Date()
+    const [settings, enabledPaymentMethods, spotlight] = await Promise.all([
       prisma.appSetting.findMany({ where: { key: { in: PUBLIC_KEYS } } }),
       getEnabledPaymentMethods(),
+      readSpotlight(now),
     ])
     const config: Record<string, string> = {}
     for (const s of settings) config[s.key] = s.value
     const maintenance = parseMaintenance(config.MAINTENANCE_JSON)
     const banner = parseBanner(config.STORE_BANNER_JSON)
-    const now = new Date()
     return Response.json({
       FREE_DELIVERY_THRESHOLD: parseInt(config.FREE_DELIVERY_THRESHOLD ?? '5000', 10),
       enabledPaymentMethods,
@@ -64,8 +89,10 @@ export async function GET() {
       banner: banner.enabled && banner.message ? { message: banner.message, linkLabel: banner.linkLabel, linkUrl: banner.linkUrl } : null,
       // The same, in full: kind, the strip sentence, the holiday and the next change (ISO times).
       mode: storeConfigMode(maintenance, now),
+      // The home banner's slides (picture slides, then products), for apps that show them; [] when none.
+      spotlight,
     }, { headers: { 'Cache-Control': 'public, max-age=60' } })
   } catch {
-    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null })
+    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null, spotlight: [] })
   }
 }
