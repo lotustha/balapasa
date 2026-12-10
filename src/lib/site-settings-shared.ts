@@ -389,6 +389,9 @@ export const SPOTLIGHT_DEFAULTS: HomeSpotlight = { auto: true, slides: [] }
 export function safeSpotlightUrl(u: unknown): string {
   if (typeof u !== 'string') return ''
   const v = u.trim()
+  // A backslash, a space or a control character inside: browsers rewrite or drop these
+  // ('/\\evil.com' and '/<tab>/evil.com' both open evil.com), so such a value is refused.
+  if (/[\\\s\u0000-\u001f\u007f]/.test(v)) return ''
   if (v.startsWith('/') && !v.startsWith('//')) return v
   if (/^https?:\/\/[^\s]+$/i.test(v)) return v
   return ''

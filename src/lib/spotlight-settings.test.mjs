@@ -36,6 +36,14 @@ test('a link or picture is kept only when it is a site path or an http(s) addres
   assert.equal(safeSpotlightUrl(42), '')
 })
 
+test('a path that a browser would read as another site is refused', () => {
+  assert.equal(safeSpotlightUrl('/\\evil.com'), '')
+  assert.equal(safeSpotlightUrl('/\t/evil.com'), '')
+  assert.equal(safeSpotlightUrl('/ok\nnext'), '')
+  assert.equal(safeSpotlightUrl('/products/a b'), '')
+  assert.equal(safeSpotlightUrl('/products?q=x'), '/products?q=x')
+})
+
 test('a slide with a javascript link is read with no link and is not shown', () => {
   const parsed = parseSpotlight(JSON.stringify({ slides: [slide({ href: 'javascript:alert(1)' })] }))
   assert.equal(parsed.slides[0].href, '')
