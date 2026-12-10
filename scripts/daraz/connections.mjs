@@ -55,7 +55,10 @@ export const SAVE_TOKENS_SQL = `
     reauth_emailed_at = CASE WHEN $8::boolean THEN NULL ELSE daraz_connections.reauth_emailed_at END,
     orders_from = COALESCE(daraz_connections.orders_from, EXCLUDED.orders_from)`
 
-/** The parameters of SAVE_TOKENS_SQL. Pure, so the renewal-versus-connect difference is tested. */
+/**
+ * The parameters of SAVE_TOKENS_SQL. Pure, so the renewal-versus-connect difference is tested.
+ * @param {{ sellerId: string, accountName: string, ordersFrom: Date | null } | null} [connect]
+ */
 export function saveTokensParams(id, shopId, sealed, tokens, connect = null) {
   return [
     id, shopId, sealed, dateOrNull(tokens.expiresAt), dateOrNull(tokens.refreshExpiresAt),
@@ -66,6 +69,10 @@ export function saveTokensParams(id, shopId, sealed, tokens, connect = null) {
 /**
  * Stores (sealed) tokens for a shop, creating its connection row if needed, and marks it connected.
  * `connect` ({ sellerId, accountName, ordersFrom }) only when a seller has just authorized the app.
+ * @param {{ query: (sql: string, params?: unknown[]) => Promise<unknown> }} db
+ * @param {string} shopId
+ * @param {{ accessToken: string, refreshToken: string, expiresAt: number, refreshExpiresAt: number }} tokens
+ * @param {{ sellerId: string, accountName: string, ordersFrom: Date | null } | null} [connect]
  */
 export async function saveTokens(db, shopId, tokens, connect = null) {
   await db.query(SAVE_TOKENS_SQL, saveTokensParams(createId(), shopId, seal(JSON.stringify(tokens)), tokens, connect))
