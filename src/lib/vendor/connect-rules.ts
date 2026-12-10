@@ -44,6 +44,7 @@ export const DARAZ_ERRORS: Record<string, string> = {
   forbidden: 'You cannot connect Daraz for this shop. Ask the owner of this account.',
   denied: 'Daraz did not authorize the connection. Try again and allow access on the Daraz page.',
   exchange: 'Daraz did not accept the connection. Try again in a few minutes.',
+  blocked: 'This Daraz account cannot be connected. Contact us if you think this is a mistake.',
   taken: SELLER_TAKEN,
   other_account: OTHER_ACCOUNT,
   setup: 'Connecting to Daraz is not set up on this website yet. Contact us.',

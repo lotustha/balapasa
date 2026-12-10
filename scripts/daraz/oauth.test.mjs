@@ -46,7 +46,7 @@ test('exchangeCode falls back to country_user_info when /seller/get fails, and n
   const get = async () => { throw new Error('Daraz /seller/get: HTTP 500') }
   const r = await exchangeCode('c', { post, get, now: NOW })
   assert.equal(r.sellerId, '300123')
-  assert.equal(r.accountName, 'Daraz seller 300123')
+  assert.equal(r.accountName, '', 'no name: the callback names a new shop itself and a reconnect keeps the stored name')
 })
 
 test('exchangeCode refuses an answer that names no seller', async () => {
@@ -67,9 +67,9 @@ test('sellerIdFromToken: the Nepal entry, else the only entry, else nothing', ()
   assert.equal(sellerIdFromToken({}), null)
 })
 
-test('shopNameFromSeller strips < and >, trims, and falls back for an empty or email name', () => {
-  assert.equal(shopNameFromSeller('  <b>Ram</b>  Gadgets ', '1'), 'bRam/b Gadgets')
-  assert.equal(shopNameFromSeller('', '42'), 'Daraz seller 42')
-  assert.equal(shopNameFromSeller('ram@example.com', '42'), 'Daraz seller 42')
-  assert.equal(shopNameFromSeller('x'.repeat(200), '1').length, 80)
+test('shopNameFromSeller strips < and >, trims, and gives nothing for an empty or email name', () => {
+  assert.equal(shopNameFromSeller('  <b>Ram</b>  Gadgets '), 'bRam/b Gadgets')
+  assert.equal(shopNameFromSeller(''), '')
+  assert.equal(shopNameFromSeller('ram@example.com'), '')
+  assert.equal(shopNameFromSeller('x'.repeat(200)).length, 80)
 })

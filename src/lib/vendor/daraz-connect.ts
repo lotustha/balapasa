@@ -19,6 +19,8 @@ import { shopNameProblem } from '@/lib/vendor/slug'
 import { derivedSecret } from '@/lib/delivery/quote-secret'
 import { DARAZ_STATE_SECRET_LABEL, createNonceLedger, newNonce, nonceMatches, signState, verifyState } from '@/lib/vendor/daraz-state'
 import { canBind, ordersFloor } from '@/lib/vendor/connect-rules'
+import { identitiesOf } from '@/lib/catalog/blacklist'
+import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
 import { authorizeUrl, exchangeCode } from '../../../scripts/daraz/oauth.mjs'
 import { saveTokens, DISCONNECT_SQL } from '../../../scripts/daraz/connections.mjs'
 
@@ -49,7 +51,7 @@ export function startConnect(access: VendorAccess, shopId: string | null, storeU
 // replay that kept a copy of it.
 const ledger = createNonceLedger()
 
-export type ConnectError = 'state' | 'session' | 'forbidden' | 'denied' | 'exchange' | 'taken' | 'other_account' | 'server'
+export type ConnectError = 'state' | 'session' | 'forbidden' | 'denied' | 'exchange' | 'blocked' | 'taken' | 'other_account' | 'server'
 export type ConnectResult = { ok: true; shopId: string; created: boolean } | { ok: false; error: ConnectError; shopId: string | null }
 
 export interface CallbackInput {
@@ -106,6 +108,9 @@ export async function finishConnect(input: CallbackInput, now = new Date()): Pro
   }
   const { tokens, sellerId, accountName } = exchanged
 
+  // A Daraz account on the seller blacklist cannot come back under a new vendor or shop.
+  if (await isIdentityBlocked(identitiesOf({ sellerIds: [sellerId] }))) return { ok: false, error: 'blocked', shopId: back }
+
   // Read before the attempts, so every attempt writes the same starting price rule.
   const startRule = back ? null : await newShopColumns(access.isPlatform)
   try {
@@ -137,7 +142,8 @@ export async function finishConnect(input: CallbackInput, now = new Date()): Pro
 
       let created = false
       if (!shopId) {
-        const name = shopNameProblem(accountName) ? `Daraz seller ${sellerId}` : accountName
+        // No name from Daraz (or one a shop cannot carry): a plain stand-in the owner can rename.
+        const name = accountName && !shopNameProblem(accountName) ? accountName : `Daraz seller ${sellerId}`
         shopId = (await insertShop(tx, access.vendorId, { name, isPlatform: access.isPlatform, startRule: startRule ?? undefined })).id
         created = true
       }

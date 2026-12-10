@@ -42,5 +42,6 @@ test('error codes read as plain sentences; an unknown code reads as the general 
   assert.equal(LINK_EXPIRED, 'The Daraz connection link expired. Try again.')
   assert.equal(darazErrorText('taken'), SELLER_TAKEN)
   assert.equal(darazErrorText('<script>'), darazErrorText('server'))
+  assert.match(darazErrorText('blocked'), /cannot be connected/)
   assert.equal(darazErrorText(null), null)
 })

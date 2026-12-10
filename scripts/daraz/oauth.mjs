@@ -62,11 +62,14 @@ export function sellerIdFromToken(res) {
   return id == null || id === '' ? null : String(id)
 }
 
-/** A name for a shop made from a Daraz account: the seller's shop name, never their login email. */
-export function shopNameFromSeller(name, sellerId) {
+/**
+ * The seller's shop name as Daraz gave it, cleaned for use as a shop name; '' when there is none
+ * usable (never their login email). Empty, not a stand-in, so a reconnect that could not read the
+ * name keeps the one already stored (saveTokens writes a non-empty name only).
+ */
+export function shopNameFromSeller(name) {
   const clean = String(name ?? '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
-  if (clean.length >= 2 && !clean.includes('@')) return clean
-  return `Daraz seller ${sellerId}`
+  return clean.length >= 2 && !clean.includes('@') ? clean : ''
 }
 
 /**
@@ -87,5 +90,5 @@ export async function exchangeCode(code, { post = darazPost, get = darazGet, now
   }
   const sellerId = profile.seller_id != null && profile.seller_id !== '' ? String(profile.seller_id) : sellerIdFromToken(res)
   if (!sellerId) throw new Error('Daraz did not say which seller account this is')
-  return { tokens, sellerId, accountName: shopNameFromSeller(profile.name, sellerId) }
+  return { tokens, sellerId, accountName: shopNameFromSeller(profile.name) }
 }
