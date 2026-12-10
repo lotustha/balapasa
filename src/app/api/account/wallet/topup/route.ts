@@ -30,11 +30,11 @@ export async function POST(req: NextRequest) {
   const method = body.method === 'khalti' ? 'KHALTI' : body.method === 'esewa' ? 'ESEWA' : null
   if (!method) return Response.json({ error: 'Choose eSewa or Khalti' }, { status: 400 })
 
-  // At most 5 unfinished top-ups an hour per customer.
+  // At most 10 top-ups started an hour per customer, whatever became of them.
   const recent = await prisma.walletTopUp.count({
-    where: { userId: user.sub, status: 'PENDING', createdAt: { gte: new Date(Date.now() - 3_600_000) } },
+    where: { userId: user.sub, createdAt: { gte: new Date(Date.now() - 3_600_000) } },
   })
-  if (recent >= 5) return Response.json({ error: 'Too many top-ups started. Please try again later.' }, { status: 429 })
+  if (recent >= 10) return Response.json({ error: 'Too many top-ups started. Please try again later.' }, { status: 429 })
 
   const topUp = await prisma.walletTopUp.create({ data: { userId: user.sub, amount, method } })
 

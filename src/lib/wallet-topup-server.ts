@@ -51,3 +51,47 @@ export async function creditTopUp(opts: {
     return { ok: true, balance }
   })
 }
+
+/**
+ * Asks the gateways again about top-ups still PENDING (a customer who closed the browser before
+ * the return, or a gateway that said "Pending" at first), and credits the ones now confirmed,
+ * through creditTopUp, so a top-up is never credited by hand and then again by a reloaded page.
+ * Ones still unpaid after 48 hours are marked FAILED. Run by /api/cron/wallet-topups and by the
+ * admin's "Re-check" button.
+ */
+export async function recheckPendingTopUps(now: Date = new Date()): Promise<{ checked: number; credited: number; failed: number }> {
+  const { esewaStatusCheck, khaltiLookup } = await import('@/lib/payment')
+  const pending = await prisma.walletTopUp.findMany({
+    where: { status: 'PENDING', createdAt: { lte: new Date(now.getTime() - 2 * 60_000) } },
+    orderBy: { createdAt: 'asc' }, take: 100,
+  })
+  let credited = 0, failed = 0
+  for (const t of pending) {
+    try {
+      if (t.method === 'ESEWA') {
+        const s = await esewaStatusCheck(t.id, Math.round(t.amount))
+        // The status API is asked for this id and this amount: COMPLETE means exactly it was paid.
+        if (s.status === 'COMPLETE') {
+          const r = await creditTopUp({ topUpId: t.id, method: 'ESEWA', paidAmount: t.amount, transactionId: s.ref_id ?? t.id })
+          if (r.ok) credited++
+          continue
+        }
+      } else if (t.method === 'KHALTI' && t.pidx) {
+        const l = await khaltiLookup(t.pidx)
+        if (l.status === 'Completed') {
+          const r = await creditTopUp({ topUpId: t.id, method: 'KHALTI', pidx: t.pidx, paidAmount: l.total_amount / 100, transactionId: l.transaction_id ?? t.pidx })
+          if (r.ok) credited++
+          continue
+        }
+      }
+    } catch (e) {
+      console.warn(`[wallet] re-check of top-up ${t.id} failed (will retry):`, e)
+      continue
+    }
+    if (now.getTime() - t.createdAt.getTime() > 48 * 3_600_000) {
+      const r = await prisma.walletTopUp.updateMany({ where: { id: t.id, status: 'PENDING' }, data: { status: 'FAILED' } })
+      failed += r.count
+    }
+  }
+  return { checked: pending.length, credited, failed }
+}

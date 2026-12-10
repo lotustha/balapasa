@@ -49,6 +49,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (khalti.error || !khalti.payment_url) {
       return Response.json({ error: 'Could not start Khalti payment. Please try again.' }, { status: 502 })
     }
+    // Saved so the return can be matched to this invoice's own payment and no other.
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { transactionId: khalti.pidx } })
     return Response.json({ method: 'khalti', payment_url: khalti.payment_url })
   }
 

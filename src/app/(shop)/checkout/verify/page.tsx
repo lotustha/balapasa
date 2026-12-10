@@ -1,3 +1,4 @@
+import { khaltiOrderPaid } from '@/lib/payment-match'
 import { creditTopUp } from '@/lib/wallet-topup-server'
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
@@ -130,7 +131,7 @@ export default async function CheckoutVerifyPage({
     }
     if (!isSub && await isSellerOrder(purchaseOrderId)) redirect('/checkout/failed?reason=cod_only')
 
-    let lookup: { status: string; transaction_id?: string }
+    let lookup: { status: string; transaction_id?: string; total_amount?: number }
     try { lookup = await khaltiLookup(pidx) }
     catch { redirect('/checkout/failed?reason=lookup_failed') }
 
@@ -141,17 +142,33 @@ export default async function CheckoutVerifyPage({
     // ── Subscription invoice ──
     if (isSub) {
       if (purchaseOrderId) {
+        // Only this invoice's own payment (its pidx, saved when it started) of exactly its amount.
+        const invoice = await prisma.invoice.findUnique({ where: { id: purchaseOrderId }, select: { transactionId: true, amount: true } })
+        if (!invoice || !khaltiOrderPaid({ transactionId: invoice.transactionId, total: invoice.amount }, pidx, lookup!.total_amount)) {
+          redirect('/checkout/failed?reason=payment_mismatch')
+        }
         try { await markInvoicePaid(purchaseOrderId, { paymentMethod: 'KHALTI', transactionId: txn }) }
         catch { /* non-fatal */ }
       }
       redirect(`/account/subscriptions?payment=success&method=khalti`)
     }
 
-    // ── Order ──
+    // ── Order ── only by its own payment: the pidx saved when it started, exactly its total.
+    if (purchaseOrderId) {
+      const head = await prisma.order.findFirst({
+        where: { id: purchaseOrderId, ...HOUSE_ORDER },
+        select: { transactionId: true, total: true, paymentStatus: true },
+      })
+      if (!head) redirect('/checkout/failed?reason=order_not_found')
+      if (head.paymentStatus !== 'PAID' && !khaltiOrderPaid(head, pidx, lookup!.total_amount)) {
+        console.error(`[Khalti] pidx ${pidx} does not pay order ${purchaseOrderId}`)
+        redirect('/checkout/failed?reason=payment_mismatch')
+      }
+    }
     try {
       if (purchaseOrderId) {
         const order = await prisma.order.update({
-          where: { id: purchaseOrderId, ...HOUSE_ORDER },
+          where: { id: purchaseOrderId, ...HOUSE_ORDER, transactionId: pidx },
           data: { paymentStatus: 'PAID', transactionId: txn },
         })
         pushOrderEvent({

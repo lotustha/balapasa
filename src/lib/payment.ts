@@ -1,3 +1,4 @@
+import { esewaCallbackSignsResult } from '@/lib/payment-match'
 import 'server-only'
 import crypto from 'crypto'
 import { prisma } from '@/lib/prisma'
@@ -137,6 +138,9 @@ export async function esewaVerifyCallback(dataB64: string): Promise<{
 
   const { signed_field_names, signature } = decoded
   if (!signed_field_names || !signature) return { valid: false, decoded }
+  // Our own form signature (over total_amount,transaction_uuid,product_code) is in the customer's
+  // browser; a callback is eSewa's only when its signature also covers status and transaction_code.
+  if (!esewaCallbackSignsResult(signed_field_names)) return { valid: false, decoded }
 
   const cfg     = await getPaymentConfig()
   const message = signed_field_names

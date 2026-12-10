@@ -1,3 +1,4 @@
+import { khaltiOrderPaid } from '@/lib/payment-match'
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payment'
@@ -113,12 +114,25 @@ export async function GET(req: NextRequest) {
       return Response.redirect(new URL(`/checkout/failed?reason=${lookup.status}`, APP_URL))
     }
 
-    // Step 3: Update order in DB
+    // Step 3: only this order's own payment (the pidx saved when it started, exactly its total).
+    if (purchaseOrderId) {
+      const head = await prisma.order.findFirst({
+        where: { id: purchaseOrderId, ...HOUSE_ORDER }, select: { transactionId: true, total: true, paymentStatus: true },
+      })
+      if (!head || (head.paymentStatus !== 'PAID' && !khaltiOrderPaid(head, pidx, lookup.total_amount))) {
+        console.error(`[Khalti] pidx ${pidx} does not pay order ${purchaseOrderId}`)
+        return Response.redirect(new URL('/checkout/failed?reason=payment_mismatch', APP_URL))
+      }
+      if (head.paymentStatus === 'PAID') {
+        return Response.redirect(new URL(`/account/orders?payment=success&method=khalti`, APP_URL))
+      }
+    }
+    // Step 4: Update order in DB
     const khaltiTxn = lookup.transaction_id ?? pidx
     try {
       if (purchaseOrderId) {
         await prisma.order.update({
-          where: { id: purchaseOrderId, ...HOUSE_ORDER },
+          where: { id: purchaseOrderId, ...HOUSE_ORDER, transactionId: pidx },
           data: {
             paymentStatus: 'PAID',
             transactionId: khaltiTxn,

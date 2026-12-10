@@ -663,14 +663,14 @@ export default function ReferencePage() {
         </EndpointCard>
 
         <EndpointCard method="GET" path="/api/promotions?limit=" auth="Public" title="Promotions feed">
-          <p>Live flash sales, public-safe coupons (with spotsLeft + label), and hardcoded cart quantity-discount rules.</p>
+          <p>Live flash sales and public-safe coupons (with spotsLeft + label). <code>autoDiscountRules</code> now holds one unreachable rule, kept for old app builds; the store&apos;s real automatic discounts are at <code>GET /api/discount-rules</code>.</p>
           <CodeBlock
             title="200 OK"
             language="json"
             code={`{
   "flashSales": [ { "id": "clx0…", "name": "Serum", "price": 1800, "salePrice": 1299, "salePriceExpiresAt": "…" } ],
   "coupons": [ { "code": "WELCOME10", "type": "PERCENT", "value": 10, "label": "10% off", "spotsLeft": 42 } ],
-  "autoDiscountRules": [ { "id": "qty3", "label": "Buy 3+, get 5% off", "minQty": 3, "discountPct": 5 } ]
+  "autoDiscountRules": [ { "id": "none", "label": "", "minQty": 1000000, "discountPct": 0 } ]
 }`}
           />
         </EndpointCard>

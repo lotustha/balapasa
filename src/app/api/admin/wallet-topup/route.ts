@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { TOPUP_KEY, parseTopUpConfig } from '@/lib/wallet-topup'
-import { getTopUpConfig } from '@/lib/wallet-topup-server'
+import { getTopUpConfig, recheckPendingTopUps } from '@/lib/wallet-topup-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,4 +26,11 @@ export async function PUT(req: NextRequest) {
   const value = JSON.stringify(config)
   await prisma.appSetting.upsert({ where: { key: TOPUP_KEY }, update: { value }, create: { key: TOPUP_KEY, value } })
   return Response.json({ config })
+}
+
+// POST: re-check pending top-ups with the gateways now (credits the confirmed ones once).
+export async function POST() {
+  const auth = await requireRole('MANAGER')
+  if ('error' in auth) return auth.error
+  return Response.json(await recheckPendingTopUps())
 }

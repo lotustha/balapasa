@@ -29,6 +29,14 @@ export default function WalletTopUpSettings() {
     setCfg(d.config); setMsg('Saved.')
   }
 
+  async function recheck() {
+    setMsg('Checking with eSewa and Khalti…')
+    const res = await fetch('/api/admin/wallet-topup', { method: 'POST' })
+    const d = await res.json().catch(() => ({}))
+    setMsg(res.ok ? `Checked ${d.checked}: ${d.credited} credited, ${d.failed} marked failed.` : 'Could not re-check.')
+    fetch('/api/admin/wallet-topup').then(r => r.json()).then(x => setRows(x.recent ?? [])).catch(() => {})
+  }
+
   if (!cfg) return null
   const input = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:border-primary'
   return (
@@ -50,6 +58,9 @@ export default function WalletTopUpSettings() {
         <div><p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Maximum (Rs.)</p><input type="number" value={cfg.max} onChange={e => setCfg({ ...cfg, max: Number(e.target.value) })} className={input} /></div>
       </div>
       {msg && <p className="text-xs text-slate-500 mt-2">{msg}</p>}
+      <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-3">
+        A customer says they paid but nothing was added? Use <button onClick={recheck} className="underline font-bold cursor-pointer">Re-check pending top-ups</button> instead of adding credit by hand, so it can never be credited twice.
+      </p>
       {rows.length > 0 && (
         <table className="w-full mt-5 text-xs">
           <thead><tr className="text-left text-slate-400"><th className="py-1">When</th><th>Amount</th><th>Method</th><th>Status</th><th>Reference</th></tr></thead>

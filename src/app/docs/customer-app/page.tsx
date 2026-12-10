@@ -1042,6 +1042,27 @@ await http.post(
   "mediaType": null, "createdAt": "2026-12-10T10:00:00.000Z" } }`} />
         </EndpointCard>
       </section>
+
+      <section className="space-y-4">
+        <SectionHeading id="promotions-wallet" icon={MessageCircle}>
+          Videos, automatic discounts and wallet top-up
+        </SectionHeading>
+        <EndpointCard method="GET" path="/api/products?video=1" auth="Public" title="Products with a video (reels)">
+          <p className="mb-3">The usual product list, only products with a <code className="font-[family-name:var(--font-jetbrains)]">videoUrl</code> (and <code className="font-[family-name:var(--font-jetbrains)]">videoPoster</code>).</p>
+        </EndpointCard>
+        <EndpointCard method="GET" path="/api/discount-rules" auth="Public" title="Automatic discounts">
+          <p className="mb-3">The active rules checkout applies, on Bala Pasa&apos;s own items only. <code className="font-[family-name:var(--font-jetbrains)]">ORDER_DISCOUNT</code>: <code className="font-[family-name:var(--font-jetbrains)]">percent</code> of the subtotal from <code className="font-[family-name:var(--font-jetbrains)]">minOrder</code>, capped at <code className="font-[family-name:var(--font-jetbrains)]">maxDiscount</code>; rules stack. <code className="font-[family-name:var(--font-jetbrains)]">BUY_X_GET_Y</code>: units of <code className="font-[family-name:var(--font-jetbrains)]">productIds</code> counted together; every full group of <code className="font-[family-name:var(--font-jetbrains)]">buyQty + getQty</code> makes the cheapest <code className="font-[family-name:var(--font-jetbrains)]">getQty</code> free. <code className="font-[family-name:var(--font-jetbrains)]">DELIVERY_SUBSIDY</code> comes off delivery, not the cart.</p>
+          <CodeBlock language="json" code={`{ "rules": [{ "id": "…", "type": "BUY_X_GET_Y", "isActive": true, "label": "Buy 2 get 1",
+  "minOrder": 0, "buyQty": 2, "getQty": 1, "productIds": ["…"] }] }`} />
+        </EndpointCard>
+        <EndpointCard method="GET" path="/api/account/wallet/topup" auth="Public" title="Wallet top-up: open?">
+          <CodeBlock language="json" code={`{ "enabled": false, "min": 100, "max": 10000 }`} />
+        </EndpointCard>
+        <EndpointCard method="POST" path="/api/account/wallet/topup" auth="Bearer or Cookie" title="Wallet top-up: start">
+          <p className="mb-3">Body <code className="font-[family-name:var(--font-jetbrains)]">{`{ "amount": 500, "method": "esewa" | "khalti" }`}</code> (whole rupees within the limits). Open <code className="font-[family-name:var(--font-jetbrains)]">payUrl</code> in the browser. The store credit is added after the gateway confirms exactly that amount; a pending one is re-checked every few minutes. <code className="font-[family-name:var(--font-jetbrains)]">404</code> while top-up is off, <code className="font-[family-name:var(--font-jetbrains)]">429</code> after 10 in an hour.</p>
+          <CodeBlock language="json" code={`{ "id": "…", "method": "khalti", "payment_url": "https://…", "payUrl": "https://…" }`} />
+        </EndpointCard>
+      </section>
     </div>
   )
 }
