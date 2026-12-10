@@ -74,6 +74,20 @@ export async function sendInviteEmail(invite: { email: string; vendorName: strin
   })
 }
 
+/** The claim link for a seller account the platform admin registered: whoever opens it with this address becomes its owner. */
+export async function sendOwnerInviteEmail(invite: { email: string; vendorName: string; shopName: string; token: string }): Promise<void> {
+  const settings = await getSiteSettings()
+  await send({
+    event: 'vendor-owner-invite', to: invite.email, subject: `Claim your shop on ${settings.siteName}`,
+    lines: [
+      `We set up a seller account for ${invite.vendorName} on ${settings.siteName}, with the shop ${invite.shopName}.`,
+      'Sign in, or create an account, with this email address. Then open the link to become the owner and manage your shop.',
+      'The link works for 7 days and only for this email address.',
+    ],
+    cta: { label: 'Claim your shop', path: `/invite/${invite.token}` },
+  })
+}
+
 /**
  * A product block, shop ban or seller ban, or its lift, to the vendor owner. The parameters
  * carry the vendor note only: the admin's private note cannot reach a vendor email.

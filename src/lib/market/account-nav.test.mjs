@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { accountNav, currentEntry } from './account-nav.ts'
+import { accountNav, currentEntry, REGISTER_SHOP } from './account-nav.ts'
 
 const TODAY = [
   '/account/orders', '/account/subscriptions', '/account/invoices', '/account/addresses',
@@ -41,6 +41,15 @@ test("an order's own page marks Orders as current", () => {
   assert.equal(currentEntry('/account/orders/abc-123/return', nav), '/account/orders')
   assert.equal(currentEntry('/account/following', nav), '/account/following')
   assert.equal(currentEntry('/account/profile/', nav), '/account/profile')
+})
+
+test('Register your shop leads to /sell and is never an account entry', () => {
+  assert.deepEqual(REGISTER_SHOP, { href: '/sell', label: 'Register your shop', icon: 'store' })
+  for (const marketplace of [false, true]) assert.equal(accountNav(marketplace).some(e => e.href === '/sell'), false)
+  const frame = readFileSync(new URL('../../components/market/MarketAccountFrame.tsx', import.meta.url), 'utf8')
+  assert.match(frame, /REGISTER_SHOP\.href/)
+  const classic = readFileSync(new URL('../../app/(shop)/account/page.tsx', import.meta.url), 'utf8')
+  assert.match(classic, /href: '\/sell'/)
 })
 
 test('the overview, an unknown page and a look-alike prefix mark nothing', () => {

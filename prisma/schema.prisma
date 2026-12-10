@@ -1463,6 +1463,8 @@ model VendorInvite {
   vendorId   String    @map("vendor_id")
   email      String
   grants     Json // [{ shopId: string | null, role: 'MANAGER' | 'PACKER' }]
+  // An admin-registered vendor's claim link: accepting it makes the invitee the owner (grants is []).
+  asOwner    Boolean   @default(false) @map("as_owner")
   tokenHash  String    @unique @map("token_hash")
   expiresAt  DateTime  @map("expires_at")
   acceptedAt DateTime? @map("accepted_at")

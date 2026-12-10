@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { prismaDb, txDb } from '@/lib/pg-adapter'
 import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { sendRateChange, sendTopUpDecided, sendWithdrawalDecided } from '@/lib/vendor/emails'
+import { unclaimedRecipients } from '@/lib/vendor/unclaimed'
 import { actOnVendorOrder, cancelOpenOrdersOfVendor } from './actions'
 import { parseBps, pendingDecision } from './commission'
 import { transition, type Action, type Stage } from './lifecycle'
@@ -70,7 +71,12 @@ function ledgerSentence(reason: string): string {
   return 'The credit ledger refused this.'
 }
 
-/** Each vendor's owners' email addresses. */
+/**
+ * Each vendor's owners' email addresses. A seller the admin registered has no owner until its claim
+ * link is used: its notices go to that link's address while the link works, and after it lapses to
+ * the platform's notification address, so the admin sees that nobody claimed it (unclaimedRecipients).
+ * The platform's own vendor never falls back.
+ */
 export async function ownerEmails(vendorIds: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>()
   if (!vendorIds.length) return out
@@ -82,6 +88,9 @@ export async function ownerEmails(vendorIds: string[]): Promise<Map<string, stri
     if (!e) continue
     out.set(o.vendorId, [...(out.get(o.vendorId) ?? []), e])
   }
+  const unowned = vendorIds.filter(id => !out.has(id))
+  if (!unowned.length) return out
+  for (const [id, to] of await unclaimedRecipients(unowned)) out.set(id, to)
   return out
 }
 

@@ -10,6 +10,11 @@ import { Btn } from '@/components/market/ui'
 
 type Invite = Awaited<ReturnType<typeof previewInvite>>
 
+// An owner's claim link (the admin registered the seller) reads as claiming the shop, not joining
+// a team: there is nobody there yet to have invited them, or to ask for a new link.
+const titleOf = (invite: NonNullable<Invite>) => (invite.asOwner ? 'Claim your shop' : `Join ${invite.vendorName}`)
+const askAgain = (invite: NonNullable<Invite>) => (invite.asOwner ? 'Contact us and we will send you a new one.' : `Ask ${invite.vendorName} to send you a new one.`)
+
 function MarketInvite({ token, invite, email, returnTo }: { token: string; invite: Invite; email: string | null; returnTo: string }) {
   if (!invite) {
     return <AuthCard title="This invite link is not valid" lead={<p>Check that you opened the whole link from the email, or ask whoever invited you to send a new one.</p>} />
@@ -22,13 +27,15 @@ function MarketInvite({ token, invite, email, returnTo }: { token: string; invit
     )
   }
   if (invite.expired) {
-    return <AuthCard title="This invite has expired" lead={<p>Ask {invite.vendorName} to send you a new one.</p>} />
+    return <AuthCard title="This invite has expired" lead={<p>{askAgain(invite)}</p>} />
   }
-  const role = <p>You are invited as <b>{invite.roles}</b>.</p>
+  const role = invite.asOwner
+    ? <p>We set up <b>{invite.vendorName}</b> for you. Claim it to become its owner and manage its shops.</p>
+    : <p>You are invited as <b>{invite.roles}</b>.</p>
   if (!email) {
     return (
-      <AuthCard title={`Join ${invite.vendorName}`}
-        lead={<>{role}<p>Sign in as <b className="break-all">{invite.email}</b> to accept. If you do not have an account yet, create one with that address and open this link again.</p></>}>
+      <AuthCard title={titleOf(invite)}
+        lead={<>{role}<p>Sign in as <b className="break-all">{invite.email}</b> to {invite.asOwner ? 'claim it' : 'accept'}. If you do not have an account yet, create one with that address and open this link again.</p></>}>
         <div className="mk-auth-acts">
           <Btn href={`/login?returnTo=${encodeURIComponent(returnTo)}`} variant="primary" size="lg" block>Sign in</Btn>
           <Btn href="/register" variant="secondary" block>Create account</Btn>
@@ -43,8 +50,8 @@ function MarketInvite({ token, invite, email, returnTo }: { token: string; invit
     )
   }
   return (
-    <AuthCard title={`Join ${invite.vendorName}`} lead={role}>
-      <AcceptInvite token={token} vendorName={invite.vendorName} />
+    <AuthCard title={titleOf(invite)} lead={role}>
+      <AcceptInvite token={token} vendorName={invite.vendorName} asOwner={invite.asOwner} />
     </AuthCard>
   )
 }
@@ -67,6 +74,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   let title: string
   let body: React.ReactNode
+  const role = invite?.asOwner
+    ? <p>We set up <span className="font-bold">{invite.vendorName}</span> for you. Claim it to become its owner and manage its shops.</p>
+    : <p>You are invited as <span className="font-bold">{invite?.roles}</span>.</p>
   if (!invite) {
     title = 'This invite link is not valid'
     body = <p>Check that you opened the whole link from the email, or ask whoever invited you to send a new one.</p>
@@ -75,13 +85,13 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     body = <><p>If that was you, your access is ready.</p><Link href="/vendor" className={`${linkButton} bg-primary text-white hover:bg-primary-dark`}>Open the seller panel</Link></>
   } else if (invite.expired) {
     title = 'This invite has expired'
-    body = <p>Ask {invite.vendorName} to send you a new one.</p>
+    body = <p>{askAgain(invite)}</p>
   } else if (!email) {
-    title = `Join ${invite.vendorName}`
+    title = titleOf(invite)
     body = (
       <>
-        <p>You are invited as <span className="font-bold">{invite.roles}</span>.</p>
-        <p>Sign in as <span className="font-bold break-all">{invite.email}</span> to accept. If you do not have an account yet, create one with that address and open this link again.</p>
+        {role}
+        <p>Sign in as <span className="font-bold break-all">{invite.email}</span> to {invite.asOwner ? 'claim it' : 'accept'}. If you do not have an account yet, create one with that address and open this link again.</p>
         <div className="flex flex-wrap gap-2">
           <Link href={`/login?returnTo=${encodeURIComponent(returnTo)}`} className={`${linkButton} bg-primary text-white hover:bg-primary-dark`}>Sign in</Link>
           <Link href="/register" className={`${linkButton} bg-white text-slate-700 border border-slate-200 hover:bg-slate-50`}>Create account</Link>
@@ -97,11 +107,11 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       </p>
     )
   } else {
-    title = `Join ${invite.vendorName}`
+    title = titleOf(invite)
     body = (
       <>
-        <p>You are invited as <span className="font-bold">{invite.roles}</span>.</p>
-        <AcceptInvite token={token} vendorName={invite.vendorName} />
+        {role}
+        <AcceptInvite token={token} vendorName={invite.vendorName} asOwner={invite.asOwner} />
       </>
     )
   }

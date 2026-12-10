@@ -18,6 +18,12 @@ const TODAY: AccountNavEntry[] = [
 
 const FOLLOWING: AccountNavEntry = { href: '/account/following', label: 'Followed shops', icon: 'store' }
 
+/**
+ * The way to become a seller, shown after the account entries in every site mode. Not one of the
+ * account's own pages, so it is never the current entry and accountNav leaves it out.
+ */
+export const REGISTER_SHOP: AccountNavEntry = { href: '/sell', label: 'Register your shop', icon: 'store' }
+
 export function accountNav(marketplace: boolean): AccountNavEntry[] {
   const nav = TODAY.map(e => ({ ...e }))
   if (!marketplace) return nav

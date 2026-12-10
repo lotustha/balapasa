@@ -42,8 +42,9 @@ export interface FooterGroup { title: string; links: FooterLink[] }
 export const FOOTER_CATEGORIES = 3
 
 /**
- * Shop, Help, and the store's own group. Shops and "Sell with us" only while vendor listings are
- * live (the spec's default for question 3). `categories` come most products first.
+ * Shop, Help, and the store's own group. Shops only while vendor listings are live (the spec's
+ * default for question 3); "Register your shop" always, since sellers can apply and be approved
+ * before their shops are public. `categories` come most products first.
  */
 export function footerGroups({ siteName, categories, marketplace }: {
   siteName: string
@@ -69,7 +70,7 @@ export function footerGroups({ siteName, categories, marketplace }: {
   ]
   const store: FooterLink[] = [
     { href: '/about', label: 'About' },
-    ...(marketplace ? [{ href: '/sell', label: 'Sell with us' }] : []),
+    { href: '/sell', label: 'Register your shop' },
     { href: '/privacy', label: 'Privacy' },
     { href: '/terms', label: 'Terms' },
   ]

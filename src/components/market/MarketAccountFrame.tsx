@@ -7,7 +7,7 @@ import {
   FileText, Heart, LogIn, LogOut, MapPin, Package, Repeat, Sparkles, Store, User, Users, Wallet,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { accountNav, currentEntry } from '@/lib/market/account-nav'
+import { accountNav, currentEntry, REGISTER_SHOP } from '@/lib/market/account-nav'
 import { probeProfile, type ProbedProfile } from './profile-probe'
 import { Btn, Notice } from './ui'
 
@@ -80,6 +80,9 @@ export default function MarketAccountFrame({ marketplace, children }: { marketpl
               </Link>
             )
           })}
+          <Link href={REGISTER_SHOP.href} prefetch={false}>
+            <Store size={18} aria-hidden="true" />{REGISTER_SHOP.label}
+          </Link>
           {who !== null && (
             <button type="button" onClick={signOut} className="mk-acct-out-nav" aria-busy={busy || undefined}>
               <LogOut size={18} aria-hidden="true" />{outLabel}

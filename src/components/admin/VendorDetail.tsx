@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, Plus, RotateCcw, Send, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
 import ShopModeControls, { type ShopModeView } from '@/components/admin/ShopModeControls'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
+import ShopForm from '@/components/vendor/ShopForm'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
@@ -134,6 +135,8 @@ interface Vendor {
   /** The "Vendor listings" switch: the platform's own shop has no mode of its own while it is off. */
   listingsLive: boolean
   pendingRate: { bps: number | null; effectiveAt: string } | null
+  /** The newest unused owner claim link of a seller the admin registered; null on the platform vendor. */
+  claimLink: { email: string; expiresAt: string; createdAt: string; expired: boolean } | null
 }
 type Action = 'approve' | 'reject' | 'suspend' | 'reinstate'
 
@@ -336,7 +339,26 @@ export default function VendorDetail({ id }: { id: string }) {
   const [lookAsk, setLookAsk] = useState<{ shop: Shop; action: LookReset } | null>(null)
   const [banning, setBanning] = useState<Banning>(null)
   const [lifting, setLifting] = useState<Lifting>(null)
+  const [addingShop, setAddingShop] = useState(false)
+  // The "Resend claim link" dialog: the address typed, null while it is closed.
+  const [claimTo, setClaimTo] = useState<string | null>(null)
   const blacklisted = (message: string) => { setBanning(null); setLifting(null); setFailed(null); setDone(message); reload() }
+
+  // A new owner claim link. The server deletes the older unused ones, so a link at a mistyped
+  // address stops working, and refuses once someone has claimed the account.
+  async function resendClaim() {
+    setBusy('claim'); setFailed(null); setDone(null)
+    try {
+      const sent = await api<{ email: string }>(`/api/admin/vendors/${id}/claim`, { method: 'POST', body: { email: claimTo ?? '' } })
+      setClaimTo(null)
+      setDone(`Sent a new claim link to ${sent.email}. Older links no longer work.`)
+      reload()
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   async function patch(key: string, body: unknown, message: string) {
     setBusy(key); setFailed(null); setDone(null)
@@ -486,7 +508,13 @@ export default function VendorDetail({ id }: { id: string }) {
           )}
 
           <section className={card} aria-labelledby="shops-h">
-            <h2 id="shops-h" className="px-5 pt-5 font-heading font-bold text-slate-900">Shops</h2>
+            <div className="px-5 pt-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 id="shops-h" className="font-heading font-bold text-slate-900">Shops</h2>
+              {/* A banned seller gets no new shop: the route answers "Lift the seller ban first." */}
+              {!vendor.ban && (
+                <Button variant="quiet" icon={Plus} onClick={() => { setFailed(null); setAddingShop(true) }}>Add shop</Button>
+              )}
+            </div>
             {vendor.shops.length === 0 ? (
               <p className="px-5 py-6 text-sm text-slate-600">This vendor has not added a shop yet.</p>
             ) : (
@@ -567,9 +595,25 @@ export default function VendorDetail({ id }: { id: string }) {
           <section className={card} aria-labelledby="team-h">
             <h2 id="team-h" className="px-5 pt-5 font-heading font-bold text-slate-900">Team</h2>
             {vendor.members.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-slate-600">
-                {vendor.isPlatform ? 'No invited members. Platform admins have full access.' : 'No members.'}
-              </p>
+              vendor.isPlatform ? (
+                <p className="px-5 py-6 text-sm text-slate-600">No invited members. Platform admins have full access.</p>
+              ) : (
+                <div className="px-5 py-6 space-y-3 text-sm text-slate-600">
+                  <p>
+                    {'No members yet. '}
+                    {!vendor.claimLink ? 'No claim link is waiting, so nobody can become the owner until you send one.'
+                      : vendor.claimLink.expired
+                        ? `The claim link sent to ${vendor.claimLink.email} expired on ${when(vendor.claimLink.expiresAt)}. Send a new one so the owner can claim this account.`
+                        : `The owner joins by opening the claim link sent to ${vendor.claimLink.email}. It works until ${when(vendor.claimLink.expiresAt)}.`}
+                  </p>
+                  {/* The server refuses a banned seller: the claim would open a shut account. */}
+                  {!vendor.ban && (
+                    <Button variant="quiet" icon={Send} onClick={() => { setFailed(null); setClaimTo(vendor.claimLink?.email ?? vendor.email) }}>
+                      Resend claim link
+                    </Button>
+                  )}
+                </div>
+              )
             ) : (
               <ul className="mt-3 divide-y divide-slate-100">
                 {vendor.members.map(m => (
@@ -600,6 +644,32 @@ export default function VendorDetail({ id }: { id: string }) {
           </section>
         </>
       )}
+
+      <Dialog title={vendor ? `Add a shop to ${vendor.name}` : 'Add a shop'} open={addingShop} onClose={() => setAddingShop(false)}>
+        <ShopForm createPath={`/api/admin/vendors/${id}/shops`} onCancel={() => setAddingShop(false)}
+          onSaved={shop => { setAddingShop(false); setFailed(null); setDone(`Added the shop ${shop.name}.`); reload() }} />
+      </Dialog>
+
+      <Dialog title="Resend the claim link" open={claimTo !== null} onClose={() => setClaimTo(null)}>
+        {claimTo !== null && (
+          <form className="space-y-4" onSubmit={e => { e.preventDefault(); void resendClaim() }}>
+            <p className="text-sm text-slate-700">
+              Whoever signs in with this address and opens the link becomes the owner. The link works for 7 days.
+              Any link sent before stops working. If you correct the address, it also becomes the seller&apos;s email.
+            </p>
+            <div>
+              <label htmlFor="claim-email" className="block text-sm font-bold text-slate-800 mb-1.5">Owner&apos;s email</label>
+              <input id="claim-email" type="email" autoComplete="off" autoFocus value={claimTo} onChange={e => setClaimTo(e.target.value)}
+                className={inputClass} />
+            </div>
+            {failed && <ErrorNote>{failed}</ErrorNote>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="quiet" onClick={() => setClaimTo(null)}>Cancel</Button>
+              <Button type="submit" busy={busy === 'claim'} disabled={!claimTo.trim()}>Send the link</Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
 
       <Dialog title={asking ? ASK[asking].title : ''} open={asking !== null} onClose={() => setAsking(null)}>
         {asking && (

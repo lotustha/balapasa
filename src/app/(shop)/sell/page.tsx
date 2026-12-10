@@ -13,12 +13,13 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: 'Sell with us', description: `Sell on ${s.siteName} from your Daraz shop, without managing a second catalog.` }
 }
 
-// How joining works, in order. It is a real sequence, so it is numbered; the last two steps say
-// plainly that they are not open yet.
+// How joining works, in order. It is a real sequence, so it is numbered; a step that is not open
+// yet says so plainly.
 const STEPS: { title: string; body: string; soon?: string }[] = [
-  { title: 'Apply', body: 'Tell us about your business. We review every application ourselves.' },
-  { title: 'Add your shops and team', body: 'One account holds all your shops. Give each person their own login, as a manager or a packer, per shop.' },
-  { title: 'Connect each shop to Daraz', body: 'You approve the link on Daraz\'s own page. Your Daraz orders then appear in your panel every 15 minutes.', soon: 'Opening shortly. We email you when it is ready.' },
+  { title: 'Register your shop', body: 'Sign in or create an account, then tell us about your business. It takes two minutes.' },
+  { title: 'We approve it', body: 'We review every application ourselves and email you our answer. Your seller panel opens once you are approved.' },
+  { title: 'Add your shops', body: 'One account holds all your shops. Create a shop with its pickup address and phone, or connect one to your Daraz seller account. Add more shops the same way, and give each person on your team their own login, as a manager or a packer.', soon: 'Connecting Daraz opens shortly. We email you when it is ready.' },
+  { title: 'Print labels for every shop at once', body: 'Your Daraz orders from all your shops appear in your panel every 15 minutes. Tick the ones to send and print their labels on one page.', soon: 'Opens with Daraz connect.' },
   { title: 'Sell here too', body: 'Your Daraz catalog appears on our store and stays in sync. You keep managing products in Daraz, and pay a much smaller cut on what sells here.', soon: 'Coming next.' },
 ]
 
@@ -40,7 +41,7 @@ export default async function SellPage() {
               No second catalog to build and no new stock list to keep. Daraz stays where you manage your products. We add a second place to sell them.
             </p>
             {!access && (
-              <Btn href="#apply" variant="secondary" className="mk-sellp-jump">Apply to sell</Btn>
+              <Btn href="#apply" variant="secondary" className="mk-sellp-jump">Register your shop</Btn>
             )}
             <ol className="mk-sellp-steps">
               {STEPS.map((step, i) => (
@@ -64,7 +65,7 @@ export default async function SellPage() {
               </>
             ) : (
               <>
-                <h2 id="mk-sellp-apply" className="mk-sellp-card-h">Apply to sell</h2>
+                <h2 id="mk-sellp-apply" className="mk-sellp-card-h">Register your shop</h2>
                 <p className="mk-sellp-card-p">Takes two minutes. We reply by email.</p>
                 <ApplyForm user={user ? { name: user.name ?? null, email: user.email } : null} />
               </>
@@ -87,7 +88,7 @@ export default async function SellPage() {
           </p>
           {!access && (
             <a href="#apply" className="mt-6 inline-flex lg:hidden items-center justify-center min-h-11 px-5 rounded-xl bg-primary text-white text-sm font-bold cursor-pointer hover:bg-primary-dark transition-colors duration-200">
-              Apply to sell
+              Register your shop
             </a>
           )}
 
@@ -117,7 +118,7 @@ export default async function SellPage() {
               </>
             ) : (
               <>
-                <h2 className="font-heading font-extrabold text-xl text-slate-900">Apply to sell</h2>
+                <h2 className="font-heading font-extrabold text-xl text-slate-900">Register your shop</h2>
                 <p className="mt-1 mb-5 text-sm text-slate-600">Takes two minutes. We reply by email.</p>
                 <ApplyForm user={user ? { name: user.name ?? null, email: user.email } : null} />
               </>

@@ -10,6 +10,7 @@ import {
 import { CHECKOUT_KEY, LIVE_KEY } from '@/lib/catalog/shop-state'
 import SellingSettings from '@/components/admin/SellingSettings'
 import SellerPriceDefault from '@/components/admin/SellerPriceDefault'
+import RegisterVendor from '@/components/admin/RegisterVendor'
 
 const AREAS = [
   { href: '/admin/vendors/orders', icon: ClipboardList, label: 'Vendor orders' },
@@ -72,7 +73,8 @@ export default function VendorsBoard() {
   return (
     <div className="p-4 md:p-8 max-w-5xl space-y-6">
       <PageHeader title="Vendors"
-        sub="Sellers on the platform, their shops, and whether each shop's Daraz orders are syncing." />
+        sub="Sellers on the platform, their shops, and whether each shop's Daraz orders are syncing."
+        action={<RegisterVendor />} />
 
       {data && data.pendingCount > 0 && status !== 'PENDING' && (
         <button type="button" onClick={() => setStatus('PENDING')}
@@ -133,7 +135,7 @@ export default function VendorsBoard() {
         <div className={`${card} px-5 py-12 text-center`}>
           <Store size={28} className="mx-auto text-slate-300" aria-hidden="true" />
           <p className="mt-3 text-sm text-slate-600">
-            {status ? 'No vendors with this status.' : 'No vendors yet. Sellers apply from the Sell with us page.'}
+            {status ? 'No vendors with this status.' : 'No vendors yet. Sellers apply from the Register your shop page, or you can register one here.'}
           </p>
         </div>
       ) : (

@@ -5,8 +5,12 @@ import { api, Button, ErrorNote, Field, inputClass } from '@/components/vendor/u
 
 export interface ShopDetails { id: string; name: string; phone: string | null; pickupAddress: string | null }
 
-/** Add a shop (no `shop`) or edit one's details. Calls `onSaved` with the server's copy. */
-export default function ShopForm<T extends ShopDetails>({ shop, onSaved, onCancel }: { shop?: T; onSaved: (shop: T) => void; onCancel?: () => void }) {
+/**
+ * Add a shop (no `shop`) or edit one's details. Calls `onSaved` with the server's copy. The admin
+ * adds a shop to a seller through the same form with `createPath` (its route answers the new shop's id, slug and name).
+ */
+export default function ShopForm<T extends ShopDetails>({ shop, onSaved, onCancel, createPath = '/api/vendor/shops' }:
+  { shop?: T; onSaved: (shop: T) => void; onCancel?: () => void; createPath?: string }) {
   const [name, setName] = useState(shop?.name ?? '')
   const [phone, setPhone] = useState(shop?.phone ?? '')
   const [pickupAddress, setPickupAddress] = useState(shop?.pickupAddress ?? '')
@@ -18,7 +22,7 @@ export default function ShopForm<T extends ShopDetails>({ shop, onSaved, onCance
     if (name.trim().length < 2) return setError('Give the shop a name')
     setBusy(true); setError(null)
     try {
-      onSaved(await api<T>(shop ? `/api/vendor/shops/${shop.id}` : '/api/vendor/shops', { method: shop ? 'PATCH' : 'POST', body: { name, phone, pickupAddress } }))
+      onSaved(await api<T>(shop ? `/api/vendor/shops/${shop.id}` : createPath, { method: shop ? 'PATCH' : 'POST', body: { name, phone, pickupAddress } }))
     } catch (err) {
       setError((err as Error).message)
     } finally {

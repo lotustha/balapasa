@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canChangeOwner, canRemoveMember, validGrants, inviteMatches, validApplication, canGrantOwnership } from './team-rules.ts'
+import { canChangeOwner, canRemoveMember, validGrants, inviteMatches, validApplication, canGrantOwnership, canClaimOwnership, ownerRecipients, ALREADY_OWNED } from './team-rules.ts'
 
 const OWNER_ERROR = 'A vendor needs at least one owner'
 const one = [{ id: 'm1', isOwner: true }, { id: 'm2', isOwner: false }]
@@ -106,4 +106,23 @@ test('an application with a bad email or phone is refused', () => {
 test('ownership of the platform\'s own vendor cannot be handed out: its owners are the platform admins', () => {
   assert.deepEqual(canGrantOwnership({ isPlatform: true }), { ok: false, error: 'Owners of this account are the platform admins' })
   assert.deepEqual(canGrantOwnership({ isPlatform: false }), { ok: true })
+})
+
+test('a claim link makes its holder the owner only while the vendor has none, and never on the platform\'s own vendor', () => {
+  assert.deepEqual(canClaimOwnership({ isPlatform: false }, 0), { ok: true })
+  assert.deepEqual(canClaimOwnership({ isPlatform: false }, 1), { ok: false, error: ALREADY_OWNED })
+  assert.deepEqual(canClaimOwnership({ isPlatform: true }, 0), { ok: false, error: 'Owners of this account are the platform admins' })
+})
+
+test('owner notices go to the owners; with none, to the claim link\'s address; with no link, to the platform', () => {
+  const base = { isPlatform: false, owners: [], claimEmail: null, adminEmail: null }
+  assert.deepEqual(ownerRecipients({ ...base, owners: ['a@x.com', 'b@x.com'], claimEmail: 'c@x.com', adminEmail: 'admin@x.com' }), ['a@x.com', 'b@x.com'])
+  assert.deepEqual(ownerRecipients({ ...base, claimEmail: ' c@x.com ', adminEmail: 'admin@x.com' }), ['c@x.com'])
+  assert.deepEqual(ownerRecipients({ ...base, adminEmail: 'admin@x.com' }), ['admin@x.com'])
+  assert.deepEqual(ownerRecipients({ ...base, claimEmail: ' ', adminEmail: ' ' }), [])
+})
+
+test('the platform\'s own vendor never falls back to the admin address', () => {
+  assert.deepEqual(ownerRecipients({ isPlatform: true, owners: [], claimEmail: null, adminEmail: 'admin@x.com' }), [])
+  assert.deepEqual(ownerRecipients({ isPlatform: true, owners: ['a@x.com'], claimEmail: null, adminEmail: 'admin@x.com' }), ['a@x.com'])
 })

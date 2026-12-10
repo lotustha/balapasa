@@ -48,6 +48,8 @@ async function load(id: string) {
         },
       },
       members: { orderBy: { createdAt: 'asc' }, select: { id: true, profileId: true, isOwner: true, roles: { select: { shopId: true, role: true } } } },
+      // The newest unused owner claim link: whom it went to and until when, for the Team card's resend.
+      invites: { where: { asOwner: true, acceptedAt: null }, orderBy: { createdAt: 'desc' }, take: 1, select: { email: true, expiresAt: true, createdAt: true } },
     },
   })
   if (!vendor) return null
@@ -106,6 +108,8 @@ async function load(id: string) {
     },
     defaultBps: settings.commissionBps,
     pendingRate: pendingRate ? { bps: pendingRate.newBps, effectiveAt: pendingRate.effectiveAt } : null,
+    // Whether it lapsed is decided here, with the server's clock, so the page renders the same every time.
+    claimLink: vendor.isPlatform || !vendor.invites[0] ? null : { ...vendor.invites[0], expired: vendor.invites[0].expiresAt.getTime() <= now.getTime() },
     today: nepalToday(now),
     listingsLive: listings?.value === 'true',
     shops: vendor.shops.map(s => ({

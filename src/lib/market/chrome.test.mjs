@@ -55,19 +55,20 @@ const CATS = [
   { slug: 'home', name: 'Home' },
 ]
 
-test('the footer has Shop, Help and the store, with Shops and Sell with us only while the switch is on', () => {
+test('the footer has Shop, Help and the store, with Shops only while the switch is on and Register your shop always', () => {
   const on = footerGroups({ siteName: 'Bala Pasa', categories: CATS, marketplace: true })
   assert.deepEqual(on.map(g => g.title), ['Shop', 'Help', 'Bala Pasa'])
   assert.deepEqual(on[0].links.map(l => l.label), ['All products', 'Deals', 'Shops', 'Phones', 'Audio', 'Beauty'])
   assert.deepEqual(on[0].links.map(l => l.href), ['/products', '/deals', '/shops', '/products?category=phones', '/products?category=audio', '/products?category=beauty'])
   assert.deepEqual(on[1].links.map(l => l.label), ['Track order', 'FAQ', 'Shipping policy', 'Refund policy', 'Cancellation policy', 'Contact us'])
   assert.deepEqual(on[1].links.map(l => l.href), ['/track-order', '/faq', '/shipping-policy', '/refund-policy', '/cancellation-policy', '/contact'])
-  assert.deepEqual(on[2].links.map(l => l.label), ['About', 'Sell with us', 'Privacy', 'Terms'])
+  assert.deepEqual(on[2].links.map(l => l.label), ['About', 'Register your shop', 'Privacy', 'Terms'])
   assert.deepEqual(on[2].links.map(l => l.href), ['/about', '/sell', '/privacy', '/terms'])
 
   const off = footerGroups({ siteName: 'Bala Pasa', categories: CATS, marketplace: false })
   assert.deepEqual(off[0].links.map(l => l.label), ['All products', 'Deals', 'Phones', 'Audio', 'Beauty'])
-  assert.deepEqual(off[2].links.map(l => l.label), ['About', 'Privacy', 'Terms'])
+  assert.deepEqual(off[2].links.map(l => l.label), ['About', 'Register your shop', 'Privacy', 'Terms'])
+  assert.deepEqual(off[2].links.map(l => l.href), ['/about', '/sell', '/privacy', '/terms'])
 })
 
 test('the footer names at most three categories, and a category slug is escaped in its link', () => {

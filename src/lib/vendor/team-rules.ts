@@ -30,6 +30,56 @@ export function canGrantOwnership(vendor: { isPlatform: boolean }): Verdict {
   return vendor.isPlatform ? { ok: false, error: 'Owners of this account are the platform admins' } : { ok: true }
 }
 
+export const ALREADY_OWNED = 'This seller account already has an owner'
+
+/**
+ * Whether an owner claim link may make its holder the owner. Never on the platform's own vendor,
+ * and only while the vendor has no owner: the link is the first owner's way in, not a second one.
+ * `ownerCount` must be read under a lock on the vendor row, so two links cannot both find none.
+ */
+export function canClaimOwnership(vendor: { isPlatform: boolean }, ownerCount: number): Verdict {
+  const platform = canGrantOwnership(vendor)
+  if (!platform.ok) return platform
+  return ownerCount > 0 ? { ok: false, error: ALREADY_OWNED } : { ok: true }
+}
+
+/**
+ * The address a new owner claim link goes to (the admin's "Resend claim link"): a corrected one when
+ * the admin types it, else the vendor's own email. Lowercased, as registration stores it, because
+ * the link is matched against the address its holder signs in with.
+ */
+export function claimLinkEmail(input: unknown, vendorEmail: string): { ok: true; email: string; changed: boolean } | { ok: false; error: string } {
+  const typed = typeof input === 'string' ? input.trim().slice(0, 120).toLowerCase() : ''
+  const current = vendorEmail.trim().toLowerCase()
+  const email = typed || current
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'Enter a valid email address' }
+  return { ok: true, email, changed: email !== current }
+}
+
+/**
+ * Whether the admin may send a seller a new owner claim link: the same rule as claiming one (never the
+ * platform's vendor, never once an owner exists), and not while the seller is banned, since the
+ * claim would open the panel of an account that is shut. `ownerCount` is read under the vendor lock.
+ */
+export function canResendClaim(vendor: { isPlatform: boolean; banned: boolean }, ownerCount: number): Verdict {
+  const claim = canClaimOwnership(vendor, ownerCount)
+  if (!claim.ok) return claim
+  return vendor.banned ? { ok: false, error: 'Lift the seller ban first.' } : { ok: true }
+}
+
+/**
+ * Who gets a notice meant for a vendor's owners: its owners; with none (an admin-registered vendor
+ * nobody has claimed yet), the address its claim link went to; with no such link either, the
+ * platform's own notification address. Empty for the platform's own vendor, whose owners are the
+ * admins and who has never been mailed as a seller.
+ */
+export function ownerRecipients(m: { isPlatform: boolean; owners: string[]; claimEmail: string | null; adminEmail: string | null }): string[] {
+  if (m.isPlatform) return [...m.owners]
+  if (m.owners.length) return [...m.owners]
+  const fallback = (m.claimEmail ?? '').trim() || (m.adminEmail ?? '').trim()
+  return fallback ? [fallback] : []
+}
+
 export interface Grant { shopId: string | null; role: 'MANAGER' | 'PACKER' }
 
 /**
@@ -82,4 +132,34 @@ export function validApplication(input: unknown): { ok: true; data: Application 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) return { ok: false, error: 'Enter a valid email address' }
   if (data.phone.replace(/\D/g, '').length < 7) return { ok: false, error: 'Enter a valid phone number' }
   return { ok: true, data }
+}
+
+export interface FirstShop { name: string; phone: string; pickupAddress: string }
+export interface Registration { vendor: Application; shop: FirstShop }
+
+/**
+ * The admin's "Register vendor" form: the same business details an application asks for, plus the
+ * first shop. The shop's name is the business name unless one is given; its phone is the business
+ * phone unless one is given. `nameProblem` is shopNameProblem (slug.ts), passed in so this stays
+ * import-free. The email is lowercased: the claim link is matched against it.
+ */
+export function checkRegistration(input: unknown, nameProblem: (name: string) => string | null):
+  { ok: true; data: Registration } | { ok: false; error: string } {
+  const app = validApplication(input)
+  if (!app.ok) return app
+  const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const text = (key: string, max: number) => (typeof src[key] === 'string' ? (src[key] as string).trim().slice(0, max) : '')
+  const shop: FirstShop = {
+    name: text('shopName', 80) || app.data.name.slice(0, 80),
+    phone: text('shopPhone', 30) || app.data.phone,
+    pickupAddress: text('pickupAddress', 500),
+  }
+  const problem = nameProblem(shop.name)
+  if (problem) return { ok: false, error: problem }
+  return { ok: true, data: { vendor: { ...app.data, email: app.data.email.toLowerCase() }, shop } }
+}
+
+/** The details a registration is checked against the blacklist with: the business's, and those of an account already using its email. */
+export function registrationIdentities(r: Registration, existingProfile: { phone: string | null } | null) {
+  return { phones: [r.vendor.phone, r.shop.phone, existingProfile?.phone ?? null], emails: [r.vendor.email], pans: [r.vendor.pan] }
 }
