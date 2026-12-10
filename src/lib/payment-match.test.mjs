@@ -20,3 +20,12 @@ test("an eSewa callback counts only when eSewa's signature covers the result", (
   assert.equal(esewaCallbackSignsResult('status,total_amount,transaction_uuid,product_code'), false)
   assert.equal(esewaCallbackSignsResult(undefined), false)
 })
+
+test('a gateway amount with a thousands comma reads as the number', async () => {
+  const { gatewayAmount } = await import('./payment-match.ts')
+  assert.equal(gatewayAmount('1,000.0'), 1000)
+  assert.equal(gatewayAmount('12,345.50'), 12345.5)
+  assert.equal(gatewayAmount(499), 499)
+  assert.ok(Number.isNaN(gatewayAmount('')))
+  assert.ok(Number.isNaN(gatewayAmount(null)))
+})

@@ -32,3 +32,16 @@ test('a payment credits only when it paid exactly the top-up amount', () => {
   assert.equal(topUpPaidMatches(500, ''), false)
   assert.equal(topUpPaidMatches(500, undefined), false)
 })
+
+test('a paid amount written with a thousands comma still matches', async () => {
+  const { topUpPaidMatches } = await import('./wallet-topup.ts')
+  assert.equal(topUpPaidMatches(1000, '1,000.0'), true)
+  assert.equal(topUpPaidMatches(1000, '1,001.0'), false)
+})
+
+test('a top-up the gateway confirms is creditable while pending or after being marked failed, never twice', async () => {
+  const { topUpCreditable } = await import('./wallet-topup.ts')
+  assert.equal(topUpCreditable('PENDING'), true)
+  assert.equal(topUpCreditable('FAILED'), true)
+  assert.equal(topUpCreditable('PAID'), false)
+})

@@ -22,3 +22,10 @@ export function esewaCallbackSignsResult(signedFieldNames: unknown): boolean {
   const names = new Set(signedFieldNames.split(',').map(s => s.trim()))
   return names.has('status') && names.has('transaction_code') && names.has('total_amount') && names.has('transaction_uuid')
 }
+
+/** An amount as a gateway sends it: a number, or text that may carry a thousands comma ("1,000.0"). NaN when empty. */
+export function gatewayAmount(v: unknown): number {
+  if (typeof v === 'number') return v
+  if (typeof v !== 'string' || v.trim() === '') return NaN
+  return Number(v.replace(/,/g, ''))
+}

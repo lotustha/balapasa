@@ -1,4 +1,4 @@
-import { khaltiOrderPaid } from '@/lib/payment-match'
+import { khaltiOrderPaid, gatewayAmount } from '@/lib/payment-match'
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payment'
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
     // Step 3: Double-verify with eSewa's status API (don't trust callback alone)
     let statusCheck: { status: string; ref_id?: string } = { status: 'UNKNOWN' }
     try {
-      statusCheck = await esewaStatusCheck(transaction_uuid, Number(total_amount))
+      statusCheck = await esewaStatusCheck(transaction_uuid, gatewayAmount(total_amount))
     } catch (e) {
       console.warn('[eSewa] Status check failed, relying on callback signature only', e)
     }

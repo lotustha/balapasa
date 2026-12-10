@@ -1,4 +1,4 @@
-import { khaltiOrderPaid } from '@/lib/payment-match'
+import { khaltiOrderPaid, gatewayAmount } from '@/lib/payment-match'
 import { creditTopUp } from '@/lib/wallet-topup-server'
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
@@ -57,7 +57,7 @@ export default async function CheckoutVerifyPage({
     // failure here, not a pass), and the amount must be exactly the top-up's.
     if (isWallet) {
       let check: { status: string; ref_id?: string } = { status: 'UNKNOWN' }
-      try { check = await esewaStatusCheck(transaction_uuid, Number(total_amount)) } catch { /* stays UNKNOWN */ }
+      try { check = await esewaStatusCheck(transaction_uuid, gatewayAmount(total_amount)) } catch { /* stays UNKNOWN */ }
       if (check.status !== 'COMPLETE') redirect(`/account/store-credit?topup=failed&reason=${encodeURIComponent(check.status)}`)
       const done = await creditTopUp({
         topUpId: transaction_uuid, method: 'ESEWA', paidAmount: total_amount,
@@ -69,7 +69,7 @@ export default async function CheckoutVerifyPage({
 
     // Double-check with eSewa status API
     let statusCheck: { status: string; ref_id?: string } = { status: 'UNKNOWN' }
-    try { statusCheck = await esewaStatusCheck(transaction_uuid, Number(total_amount)) }
+    try { statusCheck = await esewaStatusCheck(transaction_uuid, gatewayAmount(total_amount)) }
     catch { /* rely on HMAC alone */ }
 
     if (statusCheck.status !== 'COMPLETE' && statusCheck.status !== 'UNKNOWN') {
@@ -143,7 +143,9 @@ export default async function CheckoutVerifyPage({
     if (isSub) {
       if (purchaseOrderId) {
         // Only this invoice's own payment (its pidx, saved when it started) of exactly its amount.
-        const invoice = await prisma.invoice.findUnique({ where: { id: purchaseOrderId }, select: { transactionId: true, amount: true } })
+        const invoice = await prisma.invoice.findUnique({ where: { id: purchaseOrderId }, select: { transactionId: true, amount: true, status: true } })
+        // Already paid (a second load of this return): its pidx was replaced by Khalti's id, so it is shown paid.
+        if (invoice?.status === 'PAID') redirect(`/account/subscriptions?payment=success&method=khalti`)
         if (!invoice || !khaltiOrderPaid({ transactionId: invoice.transactionId, total: invoice.amount }, pidx, lookup!.total_amount)) {
           redirect('/checkout/failed?reason=payment_mismatch')
         }

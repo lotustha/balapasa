@@ -34,8 +34,18 @@ export function topUpAmountError(cfg: TopUpConfig, amount: unknown): string | nu
 }
 
 /** The gateway's confirmed amount (rupees, number or string) is exactly the top-up's. */
+/**
+ * Whether a top-up the gateway has just confirmed (paid, exactly its amount) may be credited:
+ * while pending, or after the re-check gave up on it (FAILED) and the money arrived anyway.
+ * Never once PAID, so it is credited once.
+ */
+export function topUpCreditable(status: string): boolean {
+  return status === 'PENDING' || status === 'FAILED'
+}
+
 export function topUpPaidMatches(expected: number, paid: unknown): boolean {
   if (paid === '' || paid == null) return false
-  const n = Number(paid)
+  // eSewa may write amounts with a thousands comma ("1,000.0").
+  const n = typeof paid === 'string' ? Number(paid.replace(/,/g, '')) : Number(paid)
   return Number.isFinite(n) && Math.round(n * 100) === Math.round(expected * 100)
 }
