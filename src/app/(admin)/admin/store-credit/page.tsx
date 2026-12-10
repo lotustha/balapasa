@@ -1,5 +1,6 @@
 'use client'
 
+import WalletTopUpSettings from '@/components/admin/WalletTopUpSettings'
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { Wallet, Loader2, Search, Plus, Minus, CheckCircle2, X } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
@@ -219,6 +220,7 @@ export default function StoreCreditAdminPage() {
           </div>
         </div>
       )}
+      <WalletTopUpSettings />
     </div>
   )
 }

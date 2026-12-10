@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Wallet, LogIn, Plus, Minus, RotateCcw, Gift } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
+import WalletTopUp from '@/components/account/WalletTopUp'
 
 type TxnType = 'GRANT' | 'REDEMPTION' | 'REFUND' | 'ADJUSTMENT'
 interface Txn {
@@ -109,6 +110,8 @@ export default function StoreCreditPage() {
               <p className="text-white/80 text-xs mt-2 relative z-10">Applied automatically at checkout when you choose to use it.</p>
               <Wallet size={120} className="absolute -right-6 -bottom-6 text-white/10" />
             </div>
+
+            <WalletTopUp />
 
             {/* History */}
             <div className="mt-5">

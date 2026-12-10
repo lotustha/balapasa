@@ -1,3 +1,4 @@
+import { creditTopUp } from '@/lib/wallet-topup-server'
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
 import { esewaVerifyCallback, esewaStatusCheck, khaltiLookup } from '@/lib/payment'
@@ -36,6 +37,8 @@ export default async function CheckoutVerifyPage({
   // type=subscription routes the verified payment to the Invoice/Subscription
   // pipeline instead of the Order table. Set by payment.ts when kind==='subscription'.
   const isSub  = sp(params.type) === 'subscription'
+  // type=wallet: a store-credit top-up (WalletTopUp), credited once by creditTopUp.
+  const isWallet = sp(params.type) === 'wallet'
 
   // ── eSewa ──────────────────────────────────────────────────────────────────
   if (method === 'esewa') {
@@ -48,6 +51,19 @@ export default async function CheckoutVerifyPage({
     const { transaction_uuid, total_amount, status, transaction_code } = decoded
 
     if (status !== 'COMPLETE') redirect(`/checkout/failed?reason=${status}`)
+
+    // ── Wallet top-up: eSewa's status API must itself say COMPLETE (an unreachable API is a
+    // failure here, not a pass), and the amount must be exactly the top-up's.
+    if (isWallet) {
+      let check: { status: string; ref_id?: string } = { status: 'UNKNOWN' }
+      try { check = await esewaStatusCheck(transaction_uuid, Number(total_amount)) } catch { /* stays UNKNOWN */ }
+      if (check.status !== 'COMPLETE') redirect(`/account/store-credit?topup=failed&reason=${encodeURIComponent(check.status)}`)
+      const done = await creditTopUp({
+        topUpId: transaction_uuid, method: 'ESEWA', paidAmount: total_amount,
+        transactionId: transaction_code ?? check.ref_id ?? transaction_uuid,
+      })
+      redirect(done.ok ? '/account/store-credit?topup=success' : `/account/store-credit?topup=failed&reason=${done.reason}`)
+    }
     if (!isSub && await isSellerOrder(transaction_uuid)) redirect('/checkout/failed?reason=cod_only')
 
     // Double-check with eSewa status API
@@ -94,7 +110,24 @@ export default async function CheckoutVerifyPage({
     const purchaseOrderId = sp(params.purchase_order_id)
 
     if (!pidx) redirect('/checkout/failed?reason=missing_pidx')
-    if (callbackStatus === 'User canceled') redirect('/checkout/failed?reason=user_canceled')
+    if (callbackStatus === 'User canceled') redirect(isWallet ? '/account/store-credit?topup=cancelled' : '/checkout/failed?reason=user_canceled')
+
+    // ── Wallet top-up: found by Khalti's own pidx, credited only for a Completed lookup of
+    // exactly the top-up's amount (Khalti reports paisa).
+    if (isWallet) {
+      let look: { status: string; transaction_id?: string; total_amount?: number } = { status: 'UNKNOWN' }
+      try { look = await khaltiLookup(pidx) } catch { /* stays UNKNOWN */ }
+      if (look.status !== 'Completed') redirect(`/account/store-credit?topup=failed&reason=${encodeURIComponent(look.status)}`)
+      const topUp = await prisma.walletTopUp.findUnique({ where: { pidx }, select: { id: true } })
+      const done = topUp
+        ? await creditTopUp({
+            topUpId: topUp.id, method: 'KHALTI', pidx,
+            paidAmount: typeof look.total_amount === 'number' ? look.total_amount / 100 : null,
+            transactionId: look.transaction_id ?? pidx,
+          })
+        : { ok: false, reason: 'not_found' }
+      redirect(done.ok ? '/account/store-credit?topup=success' : `/account/store-credit?topup=failed&reason=${done.reason}`)
+    }
     if (!isSub && await isSellerOrder(purchaseOrderId)) redirect('/checkout/failed?reason=cod_only')
 
     let lookup: { status: string; transaction_id?: string }

@@ -1058,6 +1058,24 @@ model StoreCreditTransaction {
   @@map("store_credit_transactions")
 }
 
+// A customer paying into their store credit through eSewa or Khalti. Credited once, when the
+// gateway confirms exactly this amount (creditedAt set in the same transaction as the credit).
+model WalletTopUp {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  amount        Float
+  method        String // ESEWA | KHALTI
+  status        String    @default("PENDING") // PENDING | PAID | FAILED
+  pidx          String?   @unique // Khalti's payment id
+  transactionId String?   @map("transaction_id")
+  creditedAt    DateTime? @map("credited_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@map("wallet_topups")
+}
+
 enum StoreCreditTxnType {
   GRANT // issued by staff
   REDEMPTION // spent at checkout

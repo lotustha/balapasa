@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { HAPPY_HOUR_KEY, happyHourWindow, parseHappyHour } from '@/lib/happy-hour'
-import { settleHappyHour } from '@/lib/happy-hour-settle'
+import { endHappyHourSales, settleHappyHour } from '@/lib/happy-hour-settle'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,8 +19,9 @@ export async function GET() {
   return Response.json({ config, liveUntil: window?.end ?? null })
 }
 
-// PUT: saves the happy hour (cleaned by parseHappyHour, so nothing out of range is stored) and,
-// when the window is open now, starts it at once.
+// PUT: saves the happy hour (cleaned by parseHappyHour, so nothing out of range is stored). Any
+// happy-hour sale already running ends first, so switching it off or changing it takes effect at
+// once; then, when the new window is open now, it starts again with the new settings.
 export async function PUT(req: NextRequest) {
   const auth = await requireRole('MANAGER')
   if ('error' in auth) return auth.error
@@ -28,7 +29,8 @@ export async function PUT(req: NextRequest) {
   const config = parseHappyHour(JSON.stringify(body ?? {}))
   const value = JSON.stringify(config)
   await prisma.appSetting.upsert({ where: { key: HAPPY_HOUR_KEY }, update: { value }, create: { key: HAPPY_HOUR_KEY, value } })
+  const { ended } = await endHappyHourSales(new Date())
   const { applied } = await settleHappyHour(new Date(), { force: true })
   const window = happyHourWindow(config, new Date())
-  return Response.json({ config, applied, liveUntil: window?.end ?? null })
+  return Response.json({ config, ended, applied, liveUntil: window?.end ?? null })
 }

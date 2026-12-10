@@ -97,7 +97,7 @@ export async function getEsewaPaymentUrl(): Promise<string> {
  *  so appending a query param to success_url is safe. */
 export async function esewaFormData(
   orderId: string, amount: number, deliveryCharge: number,
-  kind: 'order' | 'subscription' = 'order',
+  kind: 'order' | 'subscription' | 'wallet' = 'order',
 ) {
   const cfg          = await getPaymentConfig()
   const totalAmount  = Math.round(amount + deliveryCharge)
@@ -111,7 +111,7 @@ export async function esewaFormData(
     product_code:            productCode,
     product_service_charge:  '0',
     product_delivery_charge: String(Math.round(deliveryCharge)),
-    success_url:             `${APP_URL}/checkout/verify?method=esewa${kind === 'subscription' ? '&type=subscription' : ''}`,
+    success_url:             `${APP_URL}/checkout/verify?method=esewa${kind === 'order' ? '' : `&type=${kind}`}`,
     failure_url:             `${APP_URL}/checkout/failed`,
     signed_field_names:      'total_amount,transaction_uuid,product_code',
     signature:               esewaHmac(cfg.esewa.secretKey, message),
@@ -182,7 +182,7 @@ export async function khaltiInitiate(params: {
   customerName:  string
   customerEmail: string
   customerPhone: string
-  kind?:         'order' | 'subscription'   // routes the verify callback; defaults to order
+  kind?:         'order' | 'subscription' | 'wallet'   // routes the verify callback; defaults to order
 }): Promise<{ payment_url: string; pidx: string; error?: string }> {
   const cfg = await getPaymentConfig()
   const res = await fetch(`${cfg.khalti.baseUrl}/api/v2/epayment/initiate/`, {
@@ -192,7 +192,7 @@ export async function khaltiInitiate(params: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      return_url:           `${APP_URL}/checkout/verify?method=khalti${params.kind === 'subscription' ? '&type=subscription' : ''}`,
+      return_url:           `${APP_URL}/checkout/verify?method=khalti${params.kind && params.kind !== 'order' ? `&type=${params.kind}` : ''}`,
       website_url:           APP_URL,
       amount:                Math.round(params.amount * 100),
       purchase_order_id:     params.orderId,
