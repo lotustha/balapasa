@@ -57,7 +57,7 @@ export default function SponsoredAdmin() {
                         {b.house && <Pill tone="info">House</Pill>}
                         <span className="font-bold text-slate-900 break-words">{b.target}</span>
                       </div>
-                      <p className="text-sm text-slate-600 break-words">{b.slotKey} · {b.vendorName} / {b.shopName} · {b.startDay} to {b.endDay} ({b.days} d) · {rupees(b.pricePaisa)} · {b.hours}</p>
+                      <p className="text-sm text-slate-600 break-words">{data.slots.find(s => s.key === b.slotKey)?.place ?? b.slotKey} · {b.vendorName} / {b.shopName} · {b.startDay} to {b.endDay} ({b.days} d) · {rupees(b.pricePaisa)} · {b.hours}</p>
                       {b.daysRefundedAt && !b.house && <p className="text-xs text-slate-500">Days settled {new Date(b.daysRefundedAt).toLocaleString('en-GB')}</p>}
                     </div>
                     {live && <Button variant="danger" onClick={() => setCancelling(b)}>Cancel</Button>}
