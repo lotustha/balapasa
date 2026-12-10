@@ -39,15 +39,48 @@ export async function loadConnection(db, { shopId, slug }) {
 
 const dateOrNull = ms => (ms ? new Date(ms) : null)
 
-/** Stores (sealed) tokens for a shop, creating its connection row if needed, and marks it connected. */
-export async function saveTokens(db, shopId, tokens) {
-  await db.query(
-    `INSERT INTO daraz_connections (id, shop_id, tokens_enc, expires_at, refresh_expires_at, status, updated_at)
-     VALUES ($1, $2, $3, $4, $5, 'CONNECTED', now())
-     ON CONFLICT (shop_id) DO UPDATE SET tokens_enc = EXCLUDED.tokens_enc, expires_at = EXCLUDED.expires_at,
-       refresh_expires_at = EXCLUDED.refresh_expires_at, status = 'CONNECTED', updated_at = now()`,
-    [createId(), shopId, seal(JSON.stringify(tokens)), dateOrNull(tokens.expiresAt), dateOrNull(tokens.refreshExpiresAt)])
+// A renewal passes no `connect` and leaves who the account is alone. A seller's connect passes it:
+// the seller id is written only where none is stored (it never changes once set; canBind refused a
+// different one already), the account name is refreshed, connected_at is now, the re-authorize
+// email may be sent again for a later dead token, and an orders floor is written only when there is
+// one and the row has none, so a reconnect never moves a floor it already had.
+export const SAVE_TOKENS_SQL = `
+  INSERT INTO daraz_connections (id, shop_id, tokens_enc, expires_at, refresh_expires_at, status, seller_id, account_name, connected_at, orders_from, updated_at)
+  VALUES ($1, $2, $3, $4, $5, 'CONNECTED', $6, COALESCE($7, ''), CASE WHEN $8::boolean THEN now() ELSE NULL END, $9, now())
+  ON CONFLICT (shop_id) DO UPDATE SET tokens_enc = EXCLUDED.tokens_enc, expires_at = EXCLUDED.expires_at,
+    refresh_expires_at = EXCLUDED.refresh_expires_at, status = 'CONNECTED', updated_at = now(),
+    seller_id = COALESCE(daraz_connections.seller_id, EXCLUDED.seller_id),
+    account_name = CASE WHEN $8::boolean AND EXCLUDED.account_name <> '' THEN EXCLUDED.account_name ELSE daraz_connections.account_name END,
+    connected_at = CASE WHEN $8::boolean THEN now() ELSE daraz_connections.connected_at END,
+    reauth_emailed_at = CASE WHEN $8::boolean THEN NULL ELSE daraz_connections.reauth_emailed_at END,
+    orders_from = COALESCE(daraz_connections.orders_from, EXCLUDED.orders_from)`
+
+/** The parameters of SAVE_TOKENS_SQL. Pure, so the renewal-versus-connect difference is tested. */
+export function saveTokensParams(id, shopId, sealed, tokens, connect = null) {
+  return [
+    id, shopId, sealed, dateOrNull(tokens.expiresAt), dateOrNull(tokens.refreshExpiresAt),
+    connect?.sellerId ?? null, connect ? (connect.accountName ?? '') : null, Boolean(connect), connect?.ordersFrom ?? null,
+  ]
 }
+
+/**
+ * Stores (sealed) tokens for a shop, creating its connection row if needed, and marks it connected.
+ * `connect` ({ sellerId, accountName, ordersFrom }) only when a seller has just authorized the app.
+ */
+export async function saveTokens(db, shopId, tokens, connect = null) {
+  await db.query(SAVE_TOKENS_SQL, saveTokensParams(createId(), shopId, seal(JSON.stringify(tokens)), tokens, connect))
+}
+
+/**
+ * The seller disconnected the shop: tokens gone, nothing synced. The seller id and connected_at
+ * stay, so the shop can only be reconnected to the same Daraz account, and the account is free
+ * for another shop (the unique index covers live connections only). Not on a banned shop.
+ * $1 is the shop id; the caller has already checked the shop is theirs.
+ */
+export const DISCONNECT_SQL = `
+  UPDATE daraz_connections SET status = 'DISCONNECTED', tokens_enc = NULL, expires_at = NULL, refresh_expires_at = NULL, updated_at = now()
+   WHERE shop_id = $1 AND status <> 'DISCONNECTED'
+     AND EXISTS (SELECT 1 FROM shops WHERE id = $1 AND banned_at IS NULL)`
 
 /** The refresh token is dead: only the seller authorizing again can fix it. */
 export async function markReauthNeeded(db, shopId) {

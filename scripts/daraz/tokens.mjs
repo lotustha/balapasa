@@ -9,6 +9,13 @@
 // A developer machine without that flag only ever reads, and cannot rotate production's token away.
 import { darazPost } from './api.mjs'
 import { loadConnection, saveTokens, markReauthNeeded } from './connections.mjs'
+import { sendReauthEmailOnce } from './reauth-email.mjs'
+
+/** The refresh token is dead: mark the connection, and tell the seller once (never a platform shop). */
+export async function reauthNeeded(db, shopId, { send = sendReauthEmailOnce } = {}) {
+  await markReauthNeeded(db, shopId)
+  await send(db, shopId)
+}
 
 const RENEW_WITHIN_MS = 7 * 24 * 60 * 60 * 1000
 const keyFor = shop => `daraz.tokens.${shop}`
@@ -134,7 +141,7 @@ export async function getAccessToken(db, shop = 'trendwave', now = Date.now()) {
     return usable(connection.tokens, now, {
       label: shop,
       save: renewed => saveRenewed(db, connection, renewed),
-      onReauthorize: () => markReauthNeeded(db, connection.shopId),
+      onReauthorize: () => reauthNeeded(db, connection.shopId),
     })
   }
   const tokens = source === 'legacy' ? JSON.parse(legacyRow.value) : env
@@ -149,6 +156,6 @@ export async function getAccessTokenForShop(db, shopId, now = Date.now()) {
   return usable(connection.tokens, now, {
     label: connection.slug,
     save: renewed => saveRenewed(db, connection, renewed),
-    onReauthorize: () => markReauthNeeded(db, shopId),
+    onReauthorize: () => reauthNeeded(db, shopId),
   })
 }
