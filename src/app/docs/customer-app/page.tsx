@@ -1037,7 +1037,7 @@ await http.post(
   "text": "Yes, in stock", "mediaUrl": null, "mediaType": null, "createdAt": "2026-12-10T10:01:00.000Z" }] }`} />
         </EndpointCard>
         <EndpointCard method="POST" path="/api/account/chat" auth="Bearer or Cookie" title="Send">
-          <p className="mb-3">Send <code className="font-[family-name:var(--font-jetbrains)]">text</code>, <code className="font-[family-name:var(--font-jetbrains)]">mediaUrl</code> or both. Upload a photo first with <code className="font-[family-name:var(--font-jetbrains)]">POST /api/upload/image</code> (the raw bytes, with an image content type). Text up to 2,000 characters; 20 messages a minute, then <code className="font-[family-name:var(--font-jetbrains)]">429</code>.</p>
+          <p className="mb-3">Send <code className="font-[family-name:var(--font-jetbrains)]">text</code>, <code className="font-[family-name:var(--font-jetbrains)]">mediaUrl</code> or both. Upload a photo first with <code className="font-[family-name:var(--font-jetbrains)]">POST /api/upload/image</code> (signed in; the raw bytes of a JPG, PNG, WebP or GIF up to 10 MB, with its image content type). Text up to 2,000 characters; 20 messages a minute, then <code className="font-[family-name:var(--font-jetbrains)]">429</code>.</p>
           <CodeBlock language="json" code={`{ "message": { "id": "…", "fromMe": true, "text": "Is the belt in stock?", "mediaUrl": null,
   "mediaType": null, "createdAt": "2026-12-10T10:00:00.000Z" } }`} />
         </EndpointCard>
