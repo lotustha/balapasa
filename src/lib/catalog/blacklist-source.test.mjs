@@ -464,7 +464,7 @@ const ALLOWED = {
   'src/lib/coupons.ts': { unfiltered: 1, reason: 'reads only the category of each cart line for a coupon; priceOrderLines refuses a blocked line' },
   'src/lib/order-code.ts': { unfiltered: 1, reason: 'reads a product of an order already placed' },
   'src/lib/order-package.ts': { unfiltered: 1, reason: 'parcel sizes of an order already placed' },
-  'src/lib/restore-stock.ts': { unfiltered: 1, reason: 'gives stock back for an order already placed, blocked or not' },
+  'src/lib/restore-stock.ts': { unfiltered: 2, reason: "gives stock back for an order already placed, blocked or not (and reads a product's own stock for a store offer's return row)" },
   'src/lib/print/order-documents.ts': { unfiltered: 1, reason: 'prints an order already placed' },
   'src/lib/catalog/shop-day.ts': { unfiltered: 1, reason: 'counts the shops of an order already placed' },
   'src/lib/order-pricing.ts': { unfiltered: 1, reason: 'the order gate itself: it selects blockedAt and refuses the line' },

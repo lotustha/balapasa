@@ -97,7 +97,8 @@ export async function POST(req: NextRequest) {
     if (offerIds.length === 0) return Response.json({ flags, taxable, validity })
     const offers: Record<string, { active: boolean; stock: number; trackInventory: true; name: string; reason?: 'closed'; shopName?: string }> = {}
     const offerRows = await prisma.productOffer.findMany({
-      where:  { id: { in: offerIds } },
+      // An offer of a blacklisted product is not read: it is answered like one that does not exist.
+      where:  { id: { in: offerIds }, product: { blockedAt: null } },
       select: {
         id: true, productId: true, variantId: true, shopId: true, price: true, salePrice: true, stock: true, isActive: true,
         product: { select: { name: true, isActive: true, blockedAt: true } },

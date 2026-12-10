@@ -16,7 +16,8 @@ import { formatPrice } from '@/lib/utils'
 import { HelloServiceTab, HelloServiceBooked, type HsnInfo } from '@/components/admin/HelloServiceOrder'
 import OrderDeliveryPanel from '@/components/admin/OrderDeliveryPanel'
 
-interface OrderItem { id: string; name: string; quantity: number; price: number; image?: string | null; productId?: string | null }
+// offerStore: the store a line was sold from, when it came from another store's offer.
+interface OrderItem { id: string; name: string; quantity: number; price: number; image?: string | null; productId?: string | null; offerStore?: string }
 interface Order {
   id: string; name: string; phone: string; email: string | null
   address: string; house: string | null; road: string | null; city: string
@@ -847,7 +848,10 @@ export default function OrderDetailPage() {
                             {item.name}
                             {item.productId && <ExternalLink size={11} className="text-slate-300 group-hover:text-primary shrink-0" />}
                           </p>
-                          <p className="text-xs text-slate-400">{formatPrice(item.price)} each</p>
+                          <p className="text-xs text-slate-400">
+                            {formatPrice(item.price)} each
+                            {item.offerStore && <span className="ml-1.5 font-semibold text-slate-600">· Store: {item.offerStore}</span>}
+                          </p>
                         </div>
                       </>
                     )

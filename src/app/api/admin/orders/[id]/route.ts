@@ -209,8 +209,16 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
       orderBy: { createdAt: 'asc' },
       select:  { id: true, source: true, rawStatus: true, mappedStatus: true, comment: true, payload: true, createdAt: true },
     })
+    // A line sold from another store's offer is shown with that store ("Store: Bala Pasa"). An offer
+    // deleted since (with its product) has no name: the line is shown as before.
+    const offerIds = [...new Set(order.items.map(i => i.offerId).filter((x): x is string => !!x))]
+    const offerStores = offerIds.length === 0 ? new Map<string, string>() : new Map((await prisma.productOffer.findMany({
+      where:  { id: { in: offerIds } },
+      select: { id: true, shop: { select: { name: true } } },
+    }).catch(() => [])).map(o => [o.id, o.shop.name]))
     return Response.json({
       ...order,
+      items: order.items.map(i => (i.offerId && offerStores.has(i.offerId) ? { ...i, offerStore: offerStores.get(i.offerId) } : i)),
       createdAt: order.createdAt.toISOString(),
       updatedAt: order.updatedAt.toISOString(),
       // Staff actions keep their detail (before values, reason, who) in the payload, never in the
