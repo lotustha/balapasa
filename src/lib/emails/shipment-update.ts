@@ -16,7 +16,7 @@ export interface ShipmentEmailData {
   tagline?:      string
   logoUrl?:      string
   // A seller's order: a "Sold by" line. Absent on a house order, which renders as before.
-  seller?:       { name: string }
+  seller?:       { name: string; logoUrl?: string | null }
   // A seller's order: its code (BPS...), shown instead of a cut of the internal id. The house never passes it.
   orderCode?:    string | null
 }

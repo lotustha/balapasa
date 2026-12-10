@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
       const token = await createResetToken(profile.email, profile.password)
       const url = `${settings.storeUrl}/reset-password?token=${encodeURIComponent(token)}`
       const { subject, html } = resetEmail({
-        url, name: profile.name, siteName: settings.siteName, siteUrl: settings.storeUrl, tagline: settings.seo.description,
+        url, name: profile.name, siteName: settings.siteName, siteUrl: settings.storeUrl, tagline: settings.seo.description, logoUrl: settings.emailLogoUrl,
       })
       await sendEmailLogged('password-reset', { to: profile.email, subject, html, context: { email: profile.email } })
     } catch (e) {

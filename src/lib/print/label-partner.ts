@@ -72,6 +72,17 @@ export function labelPartner(o: LabelOrder): LabelPartner | null {
   return { key: 'OTHER', name: text.slice(0, NAME_MAX), logo: null, detail: null }
 }
 
+/**
+ * The delivery partner's bare name for a customer message ("shipped via Pick & Drop"), or null
+ * when the order names none of the three partners. Same reading as the label, without the
+ * branch. A hand-typed courier is not named: without a tracking number the label cannot tell it
+ * from words like "Express", and a message should rather say nothing than something wrong.
+ */
+export function partnerName(shippingProvider?: string | null, shippingOption?: string | null): string | null {
+  const p = labelPartner({ shippingProvider, shippingOption })
+  return p && p.key !== 'OTHER' ? p.name : null
+}
+
 // ── Logos the admin uploaded (Settings → Delivery) ───────────────────────────
 
 /** app_settings key: `{"PATHAO":"<url>","PICKNDROP":"<url>","HELLOSERVICE":"<url>"}`, a partner left out keeps the built-in logo. */

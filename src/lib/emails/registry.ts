@@ -1,6 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { getSiteSettings } from '@/lib/site-settings'
+import { withLiveBrand } from './url'
 import type { OrderConfirmationData } from './order-confirmation'
 import type { ShipmentEmailData }      from './shipment-update'
 import type {
@@ -155,7 +156,9 @@ export type EventId = keyof EventDataMap
 
 // ──────────────────────────────────────────────────────────────────────────
 // Sample data — drives admin gallery previews. Keep realistic so admins can
-// judge typography, item-row density, and CTA placement at a glance.
+// judge typography, item-row density, and CTA placement at a glance. The
+// preview and test routes read it through liveSample(), which puts in the live
+// store address, name and mail logo.
 // ──────────────────────────────────────────────────────────────────────────
 
 const SAMPLE_BRAND = {
@@ -336,8 +339,8 @@ const SAMPLE_ABANDONED_CART: AbandonedCartData = {
   itemCount:     2,
   subtotal:      4500,
   items: [
-    { name: 'Wireless Earbuds Pro', quantity: 1, price: 3500, image: 'https://balapasa.com/placeholder.png' },
-    { name: 'USB-C Fast Charger 30W', quantity: 1, price: 1000, image: 'https://balapasa.com/placeholder.png' },
+    { name: 'Wireless Earbuds Pro', quantity: 1, price: 3500 },
+    { name: 'USB-C Fast Charger 30W', quantity: 1, price: 1000 },
   ],
 }
 
@@ -654,6 +657,14 @@ export function isEventId(id: string): id is EventId {
   return id in REGISTRY
 }
 
+/** An event's sample with the live store's address, name and mail logo, for a preview or a test send. */
+export async function liveSample(id: EventId): Promise<Record<string, unknown>> {
+  const s = await getSiteSettings()
+  return withLiveBrand(REGISTRY[id].sampleData as Record<string, unknown>, SAMPLE_BRAND.siteUrl, {
+    siteUrl: s.storeUrl, siteName: s.siteName, logoUrl: s.emailLogoUrl,
+  })
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Active-variant resolution. The admin pick is stored in app_settings under
 // EMAIL_TEMPLATE_<EVENT_ID>. Cached for 30s, busted on save.
@@ -719,11 +730,12 @@ export async function render<E extends EventId>(
   const event    = REGISTRY[eventId]
   const activeId = await getActiveVariantId(eventId)
   const variant  = event.variants.find(v => v.id === activeId) ?? event.variants[0]
-  // Inject the configured store logo so every template header renders it,
-  // unless the caller already supplied one. The layout resolves it absolute.
+  // Inject the store logo so every template header renders it, unless the caller already
+  // supplied one: its mail form (a PNG copy of a WebP logo, which Outlook cannot show). The
+  // layout resolves it absolute.
   const withLogo = (data as { logoUrl?: string }).logoUrl
     ? data
-    : { ...data, logoUrl: (await getSiteSettings()).logoUrl }
+    : { ...data, logoUrl: (await getSiteSettings()).emailLogoUrl }
   return variant.render(withLogo as unknown)
 }
 

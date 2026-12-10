@@ -17,6 +17,8 @@ import { parseMaintenance } from '@/lib/site-settings-shared'
 import { validateMaintenance } from '@/lib/site-mode'
 import { forgetModeBoundaries } from '@/lib/modes-settle'
 import { CONTROL_KEY, keepStoredMargin } from '../../../../../scripts/daraz/controls.mjs'
+import { writeLogoPng } from '../../../../../scripts/emails/logo-png.mjs'
+import { EMAIL_LOGO_KEY } from '@/lib/emails/url'
 
 const SECRET_KEYS = new Set([
   'ANTHROPIC_API_KEY', 'GEMINI_API_KEY',
@@ -55,6 +57,21 @@ const PUBLIC_SITE_KEYS = new Set([
 
 const MAINTENANCE_KEY = 'MAINTENANCE_JSON'
 const ADMIN_ONLY_KEYS = [MAINTENANCE_KEY, 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKOUT_KEY]
+
+/** Writes the PNG copy of an uploaded WebP logo and records it for mails. Never throws. */
+async function saveEmailLogo(logo: string): Promise<void> {
+  try {
+    const png = await writeLogoPng(process.cwd(), logo)
+    if (!png) return // not an uploaded WebP: mails use the logo itself (pickEmailLogo)
+    await prisma.$executeRaw`
+      INSERT INTO app_settings (key, value, updated_at)
+      VALUES (${EMAIL_LOGO_KEY}, ${png}, NOW())
+      ON CONFLICT (key) DO UPDATE SET value = ${png}, updated_at = NOW()
+    `
+  } catch (e) {
+    console.warn('[settings POST] mail copy of the logo failed (non-fatal):', e)
+  }
+}
 
 function mask(key: string, value: string) {
   if (!SECRET_KEYS.has(key)) return value
@@ -136,6 +153,9 @@ export async function POST(req: NextRequest) {
       body[MAINTENANCE_KEY] = JSON.stringify(checked.value)
     }
 
+    // The mail copy of the logo is the server's to write, from the logo itself (below).
+    delete body[EMAIL_LOGO_KEY]
+
     const entries = Object.entries(body).filter(
       ([, v]) => v !== undefined && v !== '' && !v.startsWith('••'),
     )
@@ -159,6 +179,12 @@ export async function POST(req: NextRequest) {
         ON CONFLICT (key) DO UPDATE SET value = ${value}, updated_at = NOW()
       `
     }
+
+    // A new store logo: mails get a PNG copy of it when it is an uploaded WebP (Outlook shows no
+    // WebP). The logo is saved by now, so a copy that fails only leaves mails on the WebP
+    // itself (no logo in Outlook on the desktop, fine everywhere else).
+    const logo = entries.find(([k]) => k === 'STORE_LOGO_URL')
+    if (logo) await saveEmailLogo(logo[1])
 
     // The switch going on makes every listed seller's shop public at this moment: that is
     // the day its new-shop lift starts, not the day the admin listed it. The switch is saved

@@ -16,7 +16,7 @@ async function sendInvoicePaidEmail(invoice: InvoiceWithSub, paymentMethod: stri
     })
     if (!user?.email) return
 
-    const { siteName, storeUrl, logoUrl } = await getSiteSettings()
+    const { siteName, storeUrl, emailLogoUrl: logoUrl } = await getSiteSettings()
     const description = invoice.notes?.trim()
       || (invoice.subscription ? `${invoice.subscription.plan.name} — subscription` : 'Service / Product')
 

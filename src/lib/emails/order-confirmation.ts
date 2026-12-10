@@ -1,5 +1,5 @@
 import 'server-only'
-import { emailLayout, escapeHtml, escapeAttr, formatNpr } from './layout'
+import { emailLayout, escapeHtml, escapeAttr, formatNpr, absoluteUrl } from './layout'
 import { dispatchParagraph } from './dispatch-note'
 
 export interface OrderEmailItem {
@@ -48,7 +48,7 @@ export function renderOrderConfirmation(data: OrderConfirmationData): { subject:
           <tr>
             <td width="56" style="vertical-align:middle;padding-right:12px;">
               ${it.image
-                ? `<img src="${escapeAttr(it.image)}" width="48" height="48" alt="" style="display:block;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;" />`
+                ? `<img src="${escapeAttr(absoluteUrl(it.image, data.siteUrl))}" width="48" height="48" alt="" style="display:block;border-radius:10px;object-fit:cover;border:1px solid #E2E8F0;" />`
                 : `<div style="width:48px;height:48px;background:#F1F5F9;border-radius:10px;"></div>`}
             </td>
             <td style="vertical-align:middle;">

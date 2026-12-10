@@ -2,6 +2,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { sendEmailLogged } from '@/lib/email'
 import { render as renderEmail } from '@/lib/emails/registry'
+import { absoluteUrl } from '@/lib/emails/url'
 import { getSiteSettings } from '@/lib/site-settings'
 import { magicLinkUrl } from '@/lib/magic-link'
 import {
@@ -117,6 +118,8 @@ export interface ChangedOrder {
   phone: string
   shopId: string
   shopName: string
+  /** The shop's logo as stored (a path on the store or an address), shown on the "Sold by" line. */
+  shopLogo?: string | null
   cancelReason?: string | null
   /** For a hand-over: the courier's name as the customer may see it, and the tracking number. */
   courier?: { name: string; trackingId: string | null } | null
@@ -129,7 +132,8 @@ async function customerMail(change: VendorChange, o: ChangedOrder): Promise<void
   const settings = await getSiteSettings()
   const brand = { siteUrl: settings.storeUrl, siteName: settings.siteName, tagline: settings.seo.description }
   const orderUrl = `${settings.storeUrl.replace(/\/+$/, '')}/track-order/${encodeURIComponent(codeFor(o))}`
-  const seller = { name: o.shopName }
+  // The shop's logo made absolute: a stored /uploads path would be a broken picture in a mail.
+  const seller = { name: o.shopName, logoUrl: absoluteUrl(o.shopLogo, settings.storeUrl) || null }
   const base = { orderId: o.id, orderCode: o.orderCode, recipientName: o.name, orderUrl, seller, ...brand }
   let event: 'shipment-update' | 'delivery-dispatched' | 'delivery-exception' | 'customer-order-cancelled'
   let rendered: { subject: string; html: string }
