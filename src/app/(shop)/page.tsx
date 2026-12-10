@@ -26,9 +26,10 @@ import { toCard, type CardRow } from '@/lib/catalog/public-product'
 import { getShopCategories } from '@/lib/catalog/chrome-categories'
 import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import { readHeroPicks } from '@/lib/catalog/hero-picks'
-import { categoryRows, dealOfDay, flashDeals, topCategories, trendingRows } from '@/lib/catalog/home-market'
+import { categoryRows, dealOfDay, flashDeals, spotlightPicks, SPOTLIGHT_SLIDES, topCategories, trendingRows } from '@/lib/catalog/home-market'
+import { liveCustomSlides, SPOTLIGHT_MAX_CUSTOM } from '@/lib/site-settings-shared'
 import { categoryPicture, claimedShare, factsFor, trendingRow } from '@/lib/catalog/home-market-rules'
-import type { HomeLink, MarketHomeData } from '@/components/home/market/types'
+import type { HomeLink, MarketHomeData, SpotlightSlide } from '@/components/home/market/types'
 
 // The Marketplace home page's rows: how many of each.
 const FLASH_ROW = 12
@@ -67,6 +68,17 @@ async function marketHomeData(settings: SiteSettings): Promise<MarketHomeData> {
     prisma.appSetting.findUnique({ where: { key: 'FREE_DELIVERY_THRESHOLD' } }).catch(none(null)),
   ])
   const rows = scope ? await categoryRows(scope, top).catch(none([])) : []
+  // The banner: the admin's picture slides first, then products (not the deal of the day shown beside it).
+  const shownDeal = deal && deal.salePrice !== null ? deal : null
+  const custom: SpotlightSlide[] = liveCustomSlides(settings.spotlight).slice(0, SPOTLIGHT_MAX_CUSTOM)
+    .map(s => ({ kind: 'custom', image: s.image, href: s.href, alt: s.alt.trim() }))
+  const picks = scope && settings.spotlight.auto
+    ? await spotlightPicks(scope, { take: SPOTLIGHT_SLIDES - custom.length, excludeId: shownDeal?.id ?? null, now }).catch(none([]))
+    : []
+  const spotlight: SpotlightSlide[] = [
+    ...custom,
+    ...picks.map((p): SpotlightSlide => ({ kind: 'product', label: p.label, product: card(p.product) })),
+  ]
   const hero = settings.hero
   const headline = `${hero.headline1} ${hero.headline2} ${hero.accentWord}`.replace(/\s+/g, ' ').trim() || settings.siteName
 
@@ -101,6 +113,7 @@ async function marketHomeData(settings: SiteSettings): Promise<MarketHomeData> {
     newArrivals: fresh.map(card),
     categoryRows: rows.map(r => ({ name: r.category.name, slug: r.category.slug, products: r.products.map(card) })),
     facts: factsFor({ methods, freeOver: freeRow?.value ?? null }),
+    spotlight,
   }
 }
 

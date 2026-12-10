@@ -2,7 +2,8 @@ import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, toPublicProduct } from '@/lib/catalog/public-product'
-import { listSql, listWhere } from '@/lib/catalog/scope'
+import { FEATURED_WHERE, listSql, listWhere } from '@/lib/catalog/scope'
+import { orderSpotlight, type SpotlightPick } from '@/lib/catalog/hero-picks-rules'
 import { blockFor, type ShopScope } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
 import { pickCategoryRows } from '@/lib/catalog/home-market-rules'
@@ -101,6 +102,53 @@ export async function flashDeals(scope: ShopScope, take: number) {
     ],
     select: PUBLIC_CARD_SELECT,
     take,
+  })
+}
+
+// ── Spotlight (the home banner) ──────────────────────────────────────────────
+
+/** Slides the banner shows at most, custom ones included. */
+export const SPOTLIGHT_SLIDES = 4
+// How many candidates of each kind the rule picks from.
+const SPOTLIGHT_FEATURED_POOL = 60
+const SPOTLIGHT_SALES_POOL = 200
+
+export type SpotlightRow = Prisma.ProductGetPayload<{ select: typeof PUBLIC_CARD_SELECT }>
+
+/**
+ * The banner's product slides, at most `take`: featured products (ranked) and live sales of open
+ * shops, ordered and filtered by orderSpotlight (hero-picks-rules.ts).
+ */
+export async function spotlightPicks(
+  scope: ShopScope,
+  opts: { take: number; excludeId: string | null; now: Date },
+): Promise<SpotlightPick<SpotlightRow>[]> {
+  if (opts.take <= 0) return []
+  const { now } = opts
+  const [featured, sales] = await Promise.all([
+    prisma.product.findMany({
+      where:   { isActive: true, AND: [FEATURED_WHERE, listWhere(scope)] },
+      orderBy: [{ rankScore: 'desc' }, { id: 'asc' }],
+      select:  PUBLIC_CARD_SELECT,
+      take:    SPOTLIGHT_FEATURED_POOL,
+    }),
+    prisma.product.findMany({
+      where: {
+        isActive:  true,
+        salePrice: { not: null },
+        AND: [
+          { OR: [{ salePriceExpiresAt: null }, { salePriceExpiresAt: { gt:  now } }] },
+          { OR: [{ salePriceStartsAt:  null }, { salePriceStartsAt:  { lte: now } }] },
+          listWhere(scope),
+        ],
+      },
+      orderBy: [{ rankScore: 'desc' }, { id: 'asc' }],
+      select:  PUBLIC_CARD_SELECT,
+      take:    SPOTLIGHT_SALES_POOL,
+    }),
+  ])
+  return orderSpotlight({ featured, sales }, {
+    now, take: opts.take, excludeId: opts.excludeId, marketplace: scope.marketplace, houseShopId: scope.houseShopId,
   })
 }
 

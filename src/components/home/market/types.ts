@@ -6,6 +6,11 @@ import type { HomeFact } from '@/lib/catalog/home-market-rules'
 
 export interface HomeLink { label: string; href: string }
 
+/** A slide of the home page's spotlight banner: an admin picture, or a product. */
+export type SpotlightSlide =
+  | { kind: 'custom'; image: string; href: string; alt: string }
+  | { kind: 'product'; label: 'On sale' | 'Featured'; product: CardProduct }
+
 export interface HomeHero {
   /** The admin's hero headline (Settings), as Classic composes it. */
   headline: string
@@ -67,4 +72,6 @@ export interface MarketHomeData {
   newArrivals: CardProduct[]
   categoryRows: HomeCategoryRow[]
   facts: HomeFact[]
+  /** The spotlight banner's slides (custom first), at most four; empty draws the welcome card. */
+  spotlight: SpotlightSlide[]
 }
