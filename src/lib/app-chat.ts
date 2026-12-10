@@ -9,10 +9,14 @@ export function chatText(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().slice(0, CHAT_MAX_CHARS) : ''
 }
 
-/** Only a file this site stored (/uploads/...), never an outside link or a path that climbs out. */
+/**
+ * Only a photo this site stored (/uploads/....webp|jpg|jpeg|png|gif), never an outside link, a
+ * path that climbs out, or another file type: the upload route keeps what it is sent, and an SVG
+ * opened from our own domain can run script in front of staff.
+ */
 export function chatMediaUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
-  return /^\/uploads\/[A-Za-z0-9._\/-]+$/.test(raw) && !raw.includes('..') && !raw.startsWith('//') ? raw : null
+  return /^\/uploads\/[A-Za-z0-9._\/-]+\.(webp|jpe?g|png|gif)$/i.test(raw) && !raw.includes('..') && !raw.startsWith('//') ? raw : null
 }
 
 export function chatAfter(raw: string | null): Date | null {

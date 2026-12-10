@@ -38,3 +38,12 @@ test('the reply push says what was sent', () => {
   assert.equal(replyPushBody(''), 'Sent you a photo')
   assert.equal(replyPushBody('y'.repeat(300)).length, 140)
 })
+
+test('only ordinary photo files, never an SVG or other type', () => {
+  for (const ok of ['/uploads/a.webp', '/uploads/images/b.JPG', '/uploads/c.jpeg', '/uploads/d.png', '/uploads/e.gif']) {
+    assert.equal(chatMediaUrl(ok), ok, ok)
+  }
+  for (const bad of ['/uploads/x.svg', '/uploads/x.html', '/uploads/x.bin', '/uploads/x', '/uploads/x.svg.png/../y.svg']) {
+    assert.equal(chatMediaUrl(bad), null, bad)
+  }
+})
