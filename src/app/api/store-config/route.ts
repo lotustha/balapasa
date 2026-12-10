@@ -93,6 +93,9 @@ export async function GET() {
       mode: storeConfigMode(maintenance, now),
       // The home banner's slides (picture slides, then products), for apps that show them; [] when none.
       spotlight,
+      // Bala Pasa's own shops: a cart line whose product's shop is one of these (or has none) is
+      // Bala Pasa's, the lines automatic discounts and checkout's house package are measured on.
+      platformShopIds: scope?.platformShopIds ?? [],
     }, { headers: { 'Cache-Control': 'public, max-age=60' } })
   } catch {
     return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null, spotlight: [] })
