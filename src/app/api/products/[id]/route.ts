@@ -88,7 +88,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
     const staff = hasRole(me?.role, 'STAFF')
     const staffOnly = staff
       // videoPending, videoStatus: a video still being converted, which the edit form shows and keeps.
-      ? await prisma.product.findUnique({ where: { id }, select: { ...STAFF_ONLY_SELECT, supplier: true, videoPending: true, videoStatus: true } })
+      ? await prisma.product.findUnique({ where: { id: shown.id }, select: { ...STAFF_ONLY_SELECT, supplier: true, videoPending: true, videoStatus: true } })
       : null
     const row: DetailRow = { ...shown, ...staffOnly }
     const takingOrders = blockFor(scope, shown.shopId) === null
