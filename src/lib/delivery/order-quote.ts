@@ -20,7 +20,7 @@ export type OrderQuote = { ok: false } | { ok: true; payload: QuotePayload; expr
 export interface OrderQuoteDeps {
   /** verifyQuote with the quote secret and the current time. */
   verify: (token: string) => VerifyResult
-  hashItems: (items: { productId: string; variantId?: string | null; quantity: number }[]) => string
+  hashItems: (items: { productId: string; variantId?: string | null; quantity: number; offerId?: string | null }[]) => string
   /** Express same-day can still happen for this destination now (expressEligibility). */
   expressOpen: (dest: Destination) => boolean
 }
@@ -33,8 +33,10 @@ export function hasQuoteToken(body: { quoteToken?: unknown }): boolean {
 /**
  * The order body's lines as /api/shipping/quote hashed its request lines: orders send `id`, the
  * quote `productId`; a variantId that is not a non-empty string is null; quantity as a number.
+ * `offerId` (a store offer) is there only when the line names one, so a line without stays the
+ * three keys it always was.
  */
-export function orderLinesForHash(items: unknown): { productId: string; variantId: string | null; quantity: number }[] {
+export function orderLinesForHash(items: unknown): { productId: string; variantId: string | null; quantity: number; offerId?: string }[] {
   if (!Array.isArray(items)) return []
   return items.map(it => {
     const o = (it ?? {}) as Record<string, unknown>
@@ -42,6 +44,7 @@ export function orderLinesForHash(items: unknown): { productId: string; variantI
       productId: typeof o.id === 'string' ? o.id : '',
       variantId: typeof o.variantId === 'string' && o.variantId ? o.variantId : null,
       quantity:  Number(o.quantity),
+      ...(typeof o.offerId === 'string' && o.offerId ? { offerId: o.offerId } : {}),
     }
   })
 }

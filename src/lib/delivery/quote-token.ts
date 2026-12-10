@@ -70,8 +70,14 @@ export function verifyQuote(token: string, secret: string, now: number = Date.no
   return { ok: true, payload }
 }
 
-/** A short fingerprint of the cart's lines, the same whatever their order. */
-export function hashItems(items: { productId: string; variantId?: string | null; quantity: number }[]): string {
-  const lines = items.map(i => JSON.stringify([i.productId, i.variantId ?? null, i.quantity])).sort()
+/**
+ * A short fingerprint of the cart's lines, the same whatever their order. A line bought from a store
+ * offer adds the offer id as a fourth entry; a line without one is hashed exactly as before offers,
+ * so tokens already issued and the Flutter apps (which send no offer) still match.
+ */
+export function hashItems(items: { productId: string; variantId?: string | null; quantity: number; offerId?: string | null }[]): string {
+  const lines = items.map(i => JSON.stringify(
+    i.offerId ? [i.productId, i.variantId ?? null, i.quantity, i.offerId] : [i.productId, i.variantId ?? null, i.quantity],
+  )).sort()
   return createHash('sha256').update(lines.join('\n'), 'utf8').digest('base64url')
 }

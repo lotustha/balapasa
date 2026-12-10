@@ -8,7 +8,8 @@ export const MIN_ADDRESS_CHARS = 6
 /** Quotes are asked for this long after the last change. */
 export const QUOTE_DEBOUNCE_MS = 600
 
-export interface QuoteLine { productId: string; variantId: string | null; quantity: number }
+/** `offerId` only on a line bought from a store offer: the quote hashes it into the token. */
+export interface QuoteLine { productId: string; variantId: string | null; quantity: number; offerId?: string }
 
 /** Phone valid (by `normalisePhone`, normally normaliseNepalMobile) and address long enough. */
 export function canQuote(phone: string, address: string, normalisePhone: (s: string) => string | null): boolean {
@@ -16,15 +17,18 @@ export function canQuote(phone: string, address: string, normalisePhone: (s: str
 }
 
 /** Every cart line, seller lines included: the quote token's item hash covers the whole cart. */
-export function quoteItems(items: { id: string; variantId?: string | null; quantity: number }[]): QuoteLine[] {
-  return items.map(i => ({ productId: i.id, variantId: i.variantId ? i.variantId : null, quantity: i.quantity }))
+export function quoteItems(items: { id: string; variantId?: string | null; quantity: number; offerId?: string | null }[]): QuoteLine[] {
+  return items.map(i => ({
+    productId: i.id, variantId: i.variantId ? i.variantId : null, quantity: i.quantity,
+    ...(i.offerId ? { offerId: i.offerId } : {}),
+  }))
 }
 
 /** What a quote depends on; an unchanged key needs no new quote. */
 export function quoteKey(v: { phone: string; address: string; lat?: number; lng?: number; pick?: string; items: QuoteLine[] }): string {
   return JSON.stringify([
     v.phone.replace(/\D/g, '').slice(-10), v.address.trim(), v.lat ?? null, v.lng ?? null, v.pick ?? null,
-    v.items.map(i => [i.productId, i.variantId, i.quantity]),
+    v.items.map(i => (i.offerId ? [i.productId, i.variantId, i.quantity, i.offerId] : [i.productId, i.variantId, i.quantity])),
   ])
 }
 
