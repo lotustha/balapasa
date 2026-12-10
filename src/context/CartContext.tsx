@@ -14,10 +14,19 @@ export interface CartItem {
   // Set when the product has variants: two variants of one product are two cart lines.
   variantId?: string | null
   variantTitle?: string | null
+  // Set when bought from another store's offer ("Other stores selling this"): the same product from
+  // its own shop and from that store are two cart lines, each priced by its own seller.
+  offerId?: string | null
+  // That store's name, for the cart line only. The server never reads it.
+  offerStore?: string | null
 }
 
-// Identifies one cart line. Use this, not `id`, as the React key and when editing a line.
-export const cartLineKey = (i: { id: string; variantId?: string | null }) => (i.variantId ? `${i.id}:${i.variantId}` : i.id)
+// Identifies one cart line. Use this, not `id`, as the React key and when editing a line. A line
+// without an offer keeps the key it always had, so carts saved before offers still match.
+export const cartLineKey = (i: { id: string; variantId?: string | null; offerId?: string | null }) => {
+  const base = i.variantId ? `${i.id}:${i.variantId}` : i.id
+  return i.offerId ? `${base}@${i.offerId}` : base
+}
 
 interface CartContextValue {
   // ── Regular cart ─────────────────────────────────────────────────────────────
@@ -28,7 +37,7 @@ interface CartContextValue {
   removeItem: (lineKey: string) => void
   updateQty: (lineKey: string, qty: number) => void
   // Applies prices the server says are current (after an order was refused for stale prices).
-  syncPrices: (lines: { id: string; variantId?: string | null; price: number }[]) => void
+  syncPrices: (lines: { id: string; variantId?: string | null; offerId?: string | null; price: number }[]) => void
   clearCart: () => void
   isOpen: boolean
   openCart: () => void
@@ -88,8 +97,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const removeItem = useCallback((lineKey: string) => {
-    // A bare product id (no variant part) removes every line of that product.
-    setItems(prev => prev.filter(i => cartLineKey(i) !== lineKey && i.id !== lineKey))
+    // A bare product id (no variant part) removes every line of that product bought from its own
+    // shop; a line from another store's offer goes only by its own key.
+    setItems(prev => prev.filter(i => cartLineKey(i) !== lineKey && !(i.id === lineKey && !i.offerId)))
   }, [])
 
   const updateQty = useCallback((lineKey: string, qty: number) => {
@@ -97,11 +107,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems(prev => prev.map(i => cartLineKey(i) === lineKey ? { ...i, quantity: qty } : i))
   }, [removeItem])
 
-  const syncPrices = useCallback((lines: { id: string; variantId?: string | null; price: number }[]) => {
+  const syncPrices = useCallback((lines: { id: string; variantId?: string | null; offerId?: string | null; price: number }[]) => {
     const current = new Map(lines.map(l => [cartLineKey(l), l]))
     const apply = (i: CartItem): CartItem => {
-      // A line added before variants were tracked has no variantId; match it by product.
-      const fresh = current.get(cartLineKey(i)) ?? lines.find(l => l.id === i.id)
+      // A line added before variants were tracked has no variantId; match it by product, and by
+      // seller: a store offer's price never lands on the product's own line, nor the other way.
+      const fresh = current.get(cartLineKey(i)) ?? lines.find(l => l.id === i.id && (l.offerId ?? null) === (i.offerId ?? null))
       if (!fresh) return i
       return { ...i, variantId: i.variantId ?? fresh.variantId ?? null, price: Math.max(i.price, fresh.price), salePrice: fresh.price }
     }

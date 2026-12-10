@@ -7,6 +7,7 @@ import { discountPercent } from '@/lib/utils'
 import { estimateDelivery, estimateDeliveryByCoords, isInValleyCoords, type DeliveryEstimate as Estimate } from '@/lib/delivery-zone'
 import { notTakingReason, type ShopLive } from '@/lib/catalog/shop-face'
 import { holidayEstimate } from '@/lib/site-mode'
+import { offersForVariant, offerUnitPrice, type PageOffer } from '@/lib/offer-line'
 import type { FollowState } from '@/components/shop/FollowButton'
 import type { ClientProduct, ClientSlimProduct, ProductOrdering } from '@/app/(shop)/products/[slug]/types'
 
@@ -449,6 +450,23 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     extra.forEach(b => addItem({ id:b.id, name:b.name, price:b.price, salePrice:b.salePrice, image:b.images[0], slug:b.slug }, 1, { silent: true }))
     addItem({ id: p.id, name: cartName, price: originalPrice, salePrice: effectivePrice, image: activeVariant?.image ?? images[0], slug: p.slug, codAvailable: true, variantId: activeVariant?.id ?? null, variantTitle: activeVariant?.title ?? null }, qty, { silent: true })
   }
+  // "Other stores selling this": the offers for the option chosen now, and adding one. The line is
+  // its own cart line (offerId), priced by that store; the server prices and checks it again.
+  const storeOffers = useMemo(
+    () => offersForVariant(p?.offers ?? [], activeVariant?.id ?? null),
+    [p?.offers, activeVariant?.id],
+  )
+  const [addedOffer, setAddedOffer] = useState<string | null>(null)
+  function addOffer(offer: PageOffer) {
+    if (!p || preview) return
+    addItem({
+      id: p.id, name: cartName, price: Math.max(offer.price, offerUnitPrice(offer)), salePrice: offerUnitPrice(offer),
+      image: activeVariant?.image ?? images[0], slug: p.slug, codAvailable: true,
+      variantId: activeVariant?.id ?? null, variantTitle: activeVariant?.title ?? null,
+      offerId: offer.id, offerStore: offer.shop.name,
+    }, 1)
+    setAddedOffer(offer.id); setTimeout(() => setAddedOffer(a => (a === offer.id ? null : a)), 2000)
+  }
   function handleBuyNow() {
     if (!p) return
     setBuyNow({ id:p.id, name:cartName, price:originalPrice, salePrice:effectivePrice, image:activeVariant?.image ?? images[0], slug:p.slug, codAvailable:true, variantId:activeVariant?.id ?? null, variantTitle:activeVariant?.title ?? null }, qty); router.push('/checkout')
@@ -656,6 +674,8 @@ export function useProductDetail({ initialProduct, boughtTogether, ordering = 'o
     saleActive, effectivePrice, originalPrice, discount, cartName, variantStock, qtyMax,
     // cart and buying
     qty, setQty, added, handleAdd, handleBuyNow, addItem, addToCartRef, showSticky, addSilently, untracked,
+    // other stores' offers
+    storeOffers, addOffer, addedOffer,
     // subscription
     subscribing, subscribed, subscribeError, pendingSubId, handleSubscribe, payVia,
     // wishlist, copy and share

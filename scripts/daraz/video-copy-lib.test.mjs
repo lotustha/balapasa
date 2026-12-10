@@ -236,7 +236,8 @@ test('the catalog run queues a video once per file, never over one set or remove
   assert.ok(statement.includes('p.video_pending IS NULL'), 'an upload being converted is left alone')
   assert.ok(statement.includes('video_attempts = 0, video_attempt_at = NULL'), 'a new video starts with no tries')
   // After the transaction of prices and stock is committed, and a failure is only logged.
-  const call = text.indexOf('await queueVideos(db, scope, raw).catch(err => { console.error(`video queue failed: ${err.message}`); return { queued: 0, unread: 0 } })')
+  // ownRaw: Daraz's answer less a platform shop's copies of house listings (store offers), which have no video here.
+  const call = text.indexOf('await queueVideos(db, scope, ownRaw).catch(err => { console.error(`video queue failed: ${err.message}`); return { queued: 0, unread: 0 } })')
   assert.ok(call > 0, 'a failure of the video queue is not caught')
   assert.ok(call > text.lastIndexOf("await db.query('COMMIT')"), 'the queue runs inside the transaction of the copy')
   // Both jobs copy last, after the run is recorded, never on a run read from a file, and a failure is only logged.

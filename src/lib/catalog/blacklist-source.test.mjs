@@ -464,7 +464,7 @@ const ALLOWED = {
   'src/lib/coupons.ts': { unfiltered: 1, reason: 'reads only the category of each cart line for a coupon; priceOrderLines refuses a blocked line' },
   'src/lib/order-code.ts': { unfiltered: 1, reason: 'reads a product of an order already placed' },
   'src/lib/order-package.ts': { unfiltered: 1, reason: 'parcel sizes of an order already placed' },
-  'src/lib/restore-stock.ts': { unfiltered: 1, reason: 'gives stock back for an order already placed, blocked or not' },
+  'src/lib/restore-stock.ts': { unfiltered: 2, reason: "gives stock back for an order already placed, blocked or not (and reads a product's own stock for a store offer's return row)" },
   'src/lib/print/order-documents.ts': { unfiltered: 1, reason: 'prints an order already placed' },
   'src/lib/catalog/shop-day.ts': { unfiltered: 1, reason: 'counts the shops of an order already placed' },
   'src/lib/order-pricing.ts': { unfiltered: 1, reason: 'the order gate itself: it selects blockedAt and refuses the line' },
@@ -488,7 +488,7 @@ const ALLOWED = {
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
   'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
-  'scripts/daraz/catalog-lib.mjs': { unfiltered: 6, reason: "the sync's own reads (existing rows, SKU owners, and each shop's product price rules and stored Daraz prices): a blocked row still follows Daraz and stays hidden" },
+  'scripts/daraz/catalog-lib.mjs': { unfiltered: 8, reason: "the sync's own reads (existing rows, SKU owners, each shop's product price rules and stored Daraz prices, and the house rows a store offer attaches to): a blocked row still follows Daraz and stays hidden, and an offer on it is not shown with it" },
   'scripts/daraz/stock-plan.mjs': { unfiltered: 2, reason: "a vendor shop's two stock statements over the sync's own rows: a blocked row still follows Daraz and stays hidden" },
   // One-off import, seed or check tools run by staff, never serving customers.
   'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },

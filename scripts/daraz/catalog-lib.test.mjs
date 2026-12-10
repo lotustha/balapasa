@@ -9,7 +9,7 @@ import path from 'node:path'
 import { CONTROL_DEFAULTS } from './controls.mjs'
 import { contentHash, mapShop } from './catalog-rules.mjs'
 import { NO_HOUSE_SHOP } from './connections.mjs'
-import { syncShopCatalog, withShopLock, claimUnowned, fixtureReads, notCopyable } from './catalog-lib.mjs'
+import { syncShopCatalog, syncShopStock, withShopLock, claimUnowned, fixtureReads, notCopyable } from './catalog-lib.mjs'
 
 let fetchCalls = 0
 globalThis.fetch = () => { fetchCalls++; throw new Error('a catalog test tried to reach the network') }
@@ -717,4 +717,110 @@ test('a run that finds a price save holding the lock asks again, a wait apart, a
   const held = fakeDb([[/pg_try_advisory_lock/, () => [{ locked: false }]]])
   assert.deepEqual(await withShopLock(held, 'shop-v', async () => { ran = true }, { tries: 4, waitMs: 10_000, sleep }), { locked: false })
   assert.deepEqual([ran, held.calls.length, waits.length], [false, 4, 3])
+})
+
+// ── Store offers (a platform shop that is not the house shop) ────────────────
+
+const BALAPASA = { shopId: 'shop-bp', vendorId: 'ven-p', sellerId: 'SELLER-BP', slug: 'balapasa', name: 'Bala Pasa', isPlatform: true, isHouse: false, pricePercent: 0, priceRule: null, catalogSync: true, houseShopId: 'shop-house' }
+// Three of the vendor fixture's items made copies of house listings: one of a one-SKU house product, one of a house
+// product's two variants, and one whose house SKU is not on the site.
+const copiedRaw = () => {
+  const raw = clone(vendorRaw)
+  raw[0].skus[0].SellerSku = 'TW-9900010009' // Bamboo Cutting Board
+  raw[5].skus[0].SellerSku = 'TW-9900010001' // Cotton Apron, two SKUs
+  raw[5].skus[1].SellerSku = 'TW-9900010002'
+  raw[7].skus[0].SellerSku = 'TW-9900099999' // Phone Stand: no house row
+  return raw
+}
+const COPIES = ['DZ-9910000001', 'DZ-9910000006', 'DZ-9910000008', 'DZ-9910010001', 'DZ-9910010006', 'DZ-9910010007', 'DZ-9910010009']
+const offerTable = [/to_regclass\('public\.product_offers'\)/, () => [{ ok: true }]]
+const houseRows = [
+  [/FROM product_variants v JOIN products p[\s\S]*v\.daraz_sku_id = ANY/, () => [
+    { id: 'v-red', productId: 'p-mug', sku: 'DZ-9900010001', darazSkuId: '9900010001' },
+    { id: 'v-blue', productId: 'p-mug', sku: 'DZ-9900010002', darazSkuId: null },
+  ]],
+  [/SELECT p\.id, p\.daraz_sku_id/, () => [{ id: 'p-board', darazSkuId: '9900010009' }]],
+]
+const offerInsert = db => db.calls.find(c => /INSERT INTO product_offers/.test(c.sql))
+
+test('a platform shop\'s copies of house listings become offers on the house products, never products', async () => {
+  const db = fakeDb([offerTable, ...houseRows])
+  const out = await run(db, BALAPASA, { fetchRaw: async () => copiedRaw() })
+  const made = inserts(db).map(c => c.params[P.sku])
+  assert.equal(made.length, 9)
+  for (const sku of COPIES) assert.ok(!made.includes(sku), `${sku} was inserted as a product`)
+
+  const ins = offerInsert(db)
+  assert.ok(ins, 'no offer was written')
+  const [, products, variants, sellerSkus, items, skuIds, darazPrices, darazSales, prices, sales, stock, shop] = ins.params
+  assert.deepEqual(products, ['p-board', 'p-mug', 'p-mug'])
+  assert.deepEqual(variants, [null, 'v-red', 'v-blue'])
+  assert.deepEqual(sellerSkus, ['TW-9900010009', 'TW-9900010001', 'TW-9900010002'])
+  assert.deepEqual(items, ['9910000001', '9910000006', '9910000006'])
+  assert.deepEqual(skuIds, ['9910010001', '9910010006', '9910010007'])
+  assert.deepEqual([darazPrices, darazSales, prices, sales, stock], [[950, 600, 450], [null, null, null], [950, 600, 450], [null, null, null], [12, 5, 7]])
+  assert.equal(shop, 'shop-bp')
+  // It comes after the plan's COMMIT, and the offers Daraz no longer lists drop to stock 0.
+  assert.ok(db.calls.indexOf(ins) > db.calls.findIndex(c => c.sql.trim() === 'COMMIT'))
+  const gone = db.calls.find(c => /UPDATE product_offers SET stock = 0/.test(c.sql))
+  assert.deepEqual(gone.params, ['shop-bp', skuIds])
+  assert.ok(!/is_active = /.test(ins.sql.split('ON CONFLICT')[1]), 'an upsert never switches an offer back on')
+
+  // No writer of products or variants (stock, Daraz figures, ids, videos, flags) is handed a copy.
+  for (const c of db.calls.filter(c => /^\s*UPDATE/.test(c.sql) && IS.onProducts(c.sql))) {
+    const params = JSON.stringify(c.params)
+    for (const sku of COPIES) assert.ok(!params.includes(sku), `${sku} reached: ${c.sql}`)
+  }
+  // The house rows are looked up as the house run scopes its own.
+  const lookups = db.calls.filter(c => /^\s*SELECT[\s\S]*daraz_sku_id = ANY/.test(c.sql))
+  assert.equal(lookups.length, 2)
+  for (const c of lookups) assert.ok(c.sql.includes("LIKE 'DZ-%'") && c.sql.includes('shop_id IS NULL') && c.params.includes('shop-house'), c.sql)
+
+  assert.ok(out.lines.includes('store offers: 3 SKUs of 2 copies of house listings | not copied: 1'), out.lines.join('\n'))
+  assert.ok(out.lines.includes('  NOT COPIED  Phone Stand: no house product for TW-9900099999'))
+  assert.match(out.lines[2], /new: 9 /)
+})
+
+test('an offer is priced by the shop\'s rule, and Daraz\'s own figures are kept beside it', async () => {
+  for (const [rule, prices] of [[{ priceRule: 'PERCENT', pricePercent: 10 }, [1045, 660, 495]], [{ priceRule: 'AMOUNT', priceAmount: -50 }, [900, 550, 400]], [{ priceRule: null, pricePercent: 10 }, [1045, 660, 495]]]) {
+    const db = fakeDb([offerTable, ...houseRows])
+    await run(db, { ...BALAPASA, ...rule }, { fetchRaw: async () => copiedRaw() })
+    const p = offerInsert(db).params
+    assert.deepEqual([p[6], p[8]], [[950, 600, 450], prices], JSON.stringify(rule))
+  }
+})
+
+test('an outside seller\'s TW- SKUs are its own products: its run looks for no offers', async () => {
+  const db = fakeDb([offerTable, ...houseRows])
+  await run(db, VENDOR, { fetchRaw: async () => copiedRaw() })
+  assert.equal(inserts(db).length, 12)
+  assert.equal(db.calls.filter(c => /product_offers|daraz_sku_id = ANY/.test(c.sql)).length, 0)
+})
+
+test('before the offers table is pushed a platform run writes no offer and still copies no copy as a product', async () => {
+  const db = fakeDb(houseRows)
+  const out = await run(db, BALAPASA, { fetchRaw: async () => copiedRaw() })
+  assert.equal(inserts(db).length, 9)
+  assert.equal(db.calls.filter(c => /INSERT INTO product_offers|UPDATE product_offers|daraz_sku_id = ANY/.test(c.sql)).length, 0)
+  assert.ok(out.lines.includes('store offers: the product_offers table is not there yet, so 3 copies of house listings were not copied'), out.lines.join('\n'))
+})
+
+test('a platform dry run names the offers and writes nothing', async () => {
+  const db = fakeDb([offerTable, ...houseRows])
+  const out = await run(db, BALAPASA, { dryRun: true, fetchRaw: async () => copiedRaw() })
+  assert.deepEqual(pick(db, IS.write).map(c => c.sql), [])
+  assert.ok(out.lines.includes('store offers: 3 SKUs of 2 copies of house listings | not copied: 1'))
+})
+
+test('a platform shop\'s stock-only run keeps its offers\' stock in step', async () => {
+  const db = fakeDb([offerTable])
+  await syncShopStock(db, BALAPASA, { controls: CONTROL_DEFAULTS, fetchRaw: async () => copiedRaw(), now: NOW })
+  const c = db.calls.find(c => /UPDATE product_offers o SET stock/.test(c.sql))
+  assert.ok(c)
+  assert.equal(c.params[2], 'shop-bp')
+  assert.equal(c.params[1][c.params[0].indexOf('9910010006')], 5)
+  // A seller's stock-only run asks nothing about offers.
+  const other = fakeDb([offerTable])
+  await syncShopStock(other, VENDOR, { controls: CONTROL_DEFAULTS, fetchRaw: async () => copiedRaw(), now: NOW })
+  assert.equal(other.calls.filter(c => /product_offers/.test(c.sql)).length, 0)
 })

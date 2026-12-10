@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ProductForm, { type ProductData } from '@/components/admin/ProductForm'
 import SupplierReorderCard from '@/components/admin/SupplierReorderCard'
+import ProductOffersCard from '@/components/admin/ProductOffersCard'
 import { Loader2, ShieldBan, ShieldOff } from 'lucide-react'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { PRODUCT_REASONS, type ProductReason } from '@/lib/catalog/blacklist'
@@ -134,6 +135,8 @@ export default function EditProduct({ id, role, block }: { id: string; role: str
         <div className="grid lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
             <SupplierReorderCard productId={id} />
+            {/* Other stores' offers of this product, with the admin's switch. Nothing when there is none. */}
+            <ProductOffersCard productId={id} role={role} />
           </div>
         </div>
       </div>

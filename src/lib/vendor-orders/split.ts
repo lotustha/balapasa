@@ -135,13 +135,17 @@ export function vendorOrderId(checkoutKey: string, shopId: string, sha256Hex: (s
   return 'vo_' + sha256Hex(`${checkoutKey}:${shopId}`).slice(0, 24)
 }
 
-/** What was ordered and by which phone, whatever the order of the lines. Needs no pricing. */
+/**
+ * What was ordered and by which phone, whatever the order of the lines. Needs no pricing. A line
+ * from a store offer adds `|<offerId>`; a line without one is the text it always was, so hashes
+ * stored before offers still match a replay.
+ */
 export function cartHash(
-  lines: { id: string; variantId?: string | null; quantity: number }[],
+  lines: { id: string; variantId?: string | null; quantity: number; offerId?: string | null }[],
   phoneDigits: string,
   sha256Hex: (s: string) => string,
 ): string {
-  const parts = lines.map(l => `${String(l.id)}|${l.variantId ? String(l.variantId) : ''}|${Number(l.quantity)}`).sort()
+  const parts = lines.map(l => `${String(l.id)}|${l.variantId ? String(l.variantId) : ''}|${Number(l.quantity)}${l.offerId ? `|${String(l.offerId)}` : ''}`).sort()
   return sha256Hex(`${phoneDigits}\n${parts.join('\n')}`)
 }
 

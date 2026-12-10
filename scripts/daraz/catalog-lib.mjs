@@ -16,13 +16,14 @@ import { createId } from '@paralleldrive/cuid2'
 import { chooseFlags } from './flags.mjs'
 import {
   blockedSkus, catalogGuard, contentHash, darazFigures, darazIds, darazRegularPrices, housePricing, mapDaraz, mapShop, planContent, planShop, sellerSkusOfRaw, shopControls,
-  splitConflicts, vendorPricing, withoutBlocked,
+  splitConflicts, vendorPricing, withoutBlocked, NOT_COPIED_BLOCKED,
 } from './catalog-rules.mjs'
 import { addMirrorItemIds, fillSellerSkus, loadActiveBlocks, reconcileBlocked } from './blocks.mjs'
 import { cleanHtml } from './clean-html.mjs'
 import { ensureSupplier, insertOptions, insertProduct, insertVariant, slugify } from './store.mjs'
 import { SELLING_SCHEMA_SQL, vendorStockSql } from './stock-plan.mjs'
 import { darazVideoOf, videoKey } from '../../src/lib/video/rules.mjs'
+import { houseIndex, matchOffers, offerStock, sourceSkuIds } from './offer-match.mjs'
 
 // ── The lock ─────────────────────────────────────────────────────────────────
 
@@ -254,13 +255,17 @@ async function syncStock(db, scope, mapped, follow, { reserve = false } = {}) {
 
 // Daraz's own ids, written wherever they are still empty. The leaf category cannot be worked out from a SKU,
 // and a merged family's variants each belong to a different Daraz item.
+// A product's own SKU id (one-SKU products only, map.mjs) follows Daraz rather than filling once: a product that
+// gains options must stop carrying the id, which is then its variant's. Written only where it differs, so a run
+// that changes nothing writes nothing.
 async function fillDarazIds(db, scope, raw, mapped) {
   const ids = darazIds(raw, mapped)
+  const skuIdOf = new Map(mapped.map(m => [m.sku, m.darazSkuId ?? null]))
   const products = await db.query(
-    `UPDATE products p SET daraz_item_id = COALESCE(p.daraz_item_id, d.item), daraz_category_id = COALESCE(p.daraz_category_id, d.cat)
-       FROM unnest($1::text[], $2::text[], $3::text[]) AS d(sku, item, cat)
-      WHERE p.sku = d.sku AND ${scope.sql('p.', 4)} AND (p.daraz_item_id IS NULL OR p.daraz_category_id IS NULL)`,
-    [ids.products.map(p => p.sku), ids.products.map(p => p.itemId), ids.products.map(p => p.categoryId), ...scope.params])
+    `UPDATE products p SET daraz_item_id = COALESCE(p.daraz_item_id, d.item), daraz_category_id = COALESCE(p.daraz_category_id, d.cat), daraz_sku_id = d.sku_id
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS d(sku, item, cat, sku_id)
+      WHERE p.sku = d.sku AND ${scope.sql('p.', 5)} AND (p.daraz_item_id IS NULL OR p.daraz_category_id IS NULL OR p.daraz_sku_id IS DISTINCT FROM d.sku_id)`,
+    [ids.products.map(p => p.sku), ids.products.map(p => p.itemId), ids.products.map(p => p.categoryId), ids.products.map(p => skuIdOf.get(p.sku) ?? null), ...scope.params])
   const variants = await db.query(
     `UPDATE product_variants v SET daraz_sku_id = COALESCE(v.daraz_sku_id, d.sku_id), daraz_item_id = COALESCE(v.daraz_item_id, d.item)
        FROM unnest($1::text[], $2::text[], $3::text[]) AS d(sku, item, sku_id), products p
@@ -290,6 +295,83 @@ async function queueVideos(db, scope, raw) {
         AND (p.video_url IS NULL OR p.video_source IS NOT NULL) AND p.video_pending IS NULL`,
     [wanted.map(v => v.sku), wanted.map(v => v.video.url), wanted.map(v => videoKey(v.video.url)), ...scope.params])
   return { queued: res.rowCount, unread: named.length - wanted.length }
+}
+
+// ── Store offers ─────────────────────────────────────────────────────────────
+// A platform shop other than the house shop (Bala Pasa) lists copies of house listings on Daraz. Those are offers
+// on the house products (offer-match.mjs), never products of the shop. An outside seller's TW- SKUs are its own
+// business: its run is not touched.
+
+const offersShop = shop => Boolean(shop.isPlatform) && !shop.isHouse
+
+// The table comes with a deploy's schema push. Until it is there a run writes no offer, and still copies none of
+// the TW- items as products.
+const OFFERS_TABLE_SQL = `SELECT to_regclass('public.product_offers') IS NOT NULL AS ok`
+
+// The house rows the TW- SkuIds name: variants by their Daraz SKU id or their SKU, products by their own SKU id.
+// Scoped as the house run scopes its own rows.
+async function loadHouseRows(db, houseShopId, ids) {
+  if (ids.length === 0) return houseIndex([], [])
+  const house = scopeOf({ isHouse: true, shopId: houseShopId })
+  const variants = (await db.query(
+    `SELECT v.id, v.product_id AS "productId", v.sku, v.daraz_sku_id AS "darazSkuId"
+       FROM product_variants v JOIN products p ON p.id = v.product_id
+      WHERE (v.daraz_sku_id = ANY($1::text[]) OR v.sku = ANY($2::text[])) AND ${house.sql('p.', 3)}`,
+    [ids, ids.map(id => `DZ-${id}`), ...house.params])).rows
+  const products = (await db.query(
+    `SELECT p.id, p.daraz_sku_id AS "darazSkuId" FROM products p WHERE p.daraz_sku_id = ANY($1::text[]) AND ${house.sql('p.', 2)}`,
+    [ids, ...house.params])).rows
+  return houseIndex(variants, products)
+}
+
+// The offers of this run, priced by the shop's rule (margin: vendorPricing's). A SKU has no product row here, so
+// no product rule can apply: reprice falls to the shop's.
+async function planOffers(db, shop, raw, margin, now) {
+  const ready = Boolean((await db.query(OFFERS_TABLE_SQL)).rows[0]?.ok)
+  const house = ready ? await loadHouseRows(db, shop.houseShopId ?? null, sourceSkuIds(raw)) : houseIndex([], [])
+  const priceOf = d => {
+    const r = margin.reprice({ sku: '', price: d.price, salePrice: d.salePrice, salePriceStartsAt: null, salePriceExpiresAt: null, variants: [] })
+    return { price: r.price, salePrice: r.salePrice }
+  }
+  const found = matchOffers(raw, house, { now, priceOf })
+  return ready ? { ready, ...found } : { ready, offers: [], unmatched: [], skus: found.skus }
+}
+
+// One upsert, after the plan commits. is_active is the admin's switch and is set only on a new row. An offer of
+// this shop that Daraz no longer lists drops to stock 0, so it cannot be bought and comes back when Daraz does.
+async function writeOffers(db, shopId, offers) {
+  const col = k => offers.map(o => o[k])
+  const written = offers.length === 0 ? 0 : (await db.query(
+    `INSERT INTO product_offers (id, product_id, variant_id, shop_id, seller_sku, daraz_item_id, daraz_sku_id, daraz_price, daraz_sale_price,
+                                 price, sale_price, stock, is_active, created_at, updated_at)
+     SELECT d.id, d.product_id, d.variant_id, $12, d.seller_sku, d.item, d.sku_id, d.daraz_price, d.daraz_sale, d.price, d.sale, d.stock, true, now(), now()
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::float8[], $8::float8[], $9::float8[], $10::float8[], $11::int[])
+         AS d(id, product_id, variant_id, seller_sku, item, sku_id, daraz_price, daraz_sale, price, sale, stock)
+     ON CONFLICT (shop_id, daraz_sku_id) DO UPDATE SET product_id = EXCLUDED.product_id, variant_id = EXCLUDED.variant_id,
+       seller_sku = EXCLUDED.seller_sku, daraz_item_id = EXCLUDED.daraz_item_id, daraz_price = EXCLUDED.daraz_price,
+       daraz_sale_price = EXCLUDED.daraz_sale_price, price = EXCLUDED.price, sale_price = EXCLUDED.sale_price, stock = EXCLUDED.stock, updated_at = now()
+     WHERE (product_offers.product_id, product_offers.variant_id, product_offers.seller_sku, product_offers.daraz_item_id, product_offers.daraz_price,
+            product_offers.daraz_sale_price, product_offers.price, product_offers.sale_price, product_offers.stock)
+           IS DISTINCT FROM (EXCLUDED.product_id, EXCLUDED.variant_id, EXCLUDED.seller_sku, EXCLUDED.daraz_item_id, EXCLUDED.daraz_price,
+            EXCLUDED.daraz_sale_price, EXCLUDED.price, EXCLUDED.sale_price, EXCLUDED.stock)`,
+    [offers.map(() => createId()), col('productId'), col('variantId'), col('sellerSku'), col('darazItemId'), col('darazSkuId'),
+      col('darazPrice'), col('darazSalePrice'), col('price'), col('salePrice'), col('stock'), shopId])).rowCount
+  const gone = (await db.query(
+    `UPDATE product_offers SET stock = 0, updated_at = now() WHERE shop_id = $1 AND stock <> 0 AND NOT (daraz_sku_id = ANY($2::text[]))`,
+    [shopId, col('darazSkuId')])).rowCount
+  return written + gone
+}
+
+// The run summary's lines about offers.
+function offerLines(run, blockedItems) {
+  if (!run.ready) return run.skus.size ? [`store offers: the product_offers table is not there yet, so ${run.skus.size} copies of house listings were not copied`] : []
+  if (!run.skus.size) return []
+  const items = new Set(run.offers.map(o => o.itemSku)).size
+  const lines = [`store offers: ${run.offers.length} SKUs of ${items} copies of house listings | not copied: ${run.unmatched.length + blockedItems.length}`]
+  for (const u of run.unmatched.slice(0, 20)) lines.push(`  NOT COPIED  ${u.name.slice(0, 70)}: ${u.reason}`)
+  if (run.unmatched.length > 20) lines.push(`  and ${run.unmatched.length - 20} more copies with no house product`)
+  for (const name of blockedItems) lines.push(`  NOT COPIED  ${name.slice(0, 70)}: ${NOT_COPIED_BLOCKED}`)
+  return lines
 }
 
 /** True for a mapped product the customer apps could not show: a price that is not a number above 0, a stock
@@ -331,11 +413,22 @@ export async function syncShopStock(db, shop, { controls, dryRun = false, fetchR
     lines.push('website stock is switched off for this shop: nothing done')
     return { status: 'OK', changed: 0, lines }
   }
-  const mapped = mapShop(await fetchRaw(shop), shop, now)
+  const raw = await fetchRaw(shop)
+  const mapped = mapShop(raw, shop, now)
   lines.push(`Daraz: ${mapped.length} sellable products`)
   if (dryRun) return { status: 'OK', changed: 0, lines }
-  const changed = await syncStock(db, scope, mapped, true, { reserve: !shop.isHouse })
+  let changed = await syncStock(db, scope, mapped, true, { reserve: !shop.isHouse })
   lines.push(`stock updated on ${changed} products and variants`)
+  // A store offer's stock follows Daraz between catalog runs as a product's does.
+  if (offersShop(shop) && (await db.query(OFFERS_TABLE_SQL)).rows[0]?.ok) {
+    const { skuIds, stock } = offerStock(raw)
+    const offers = (await db.query(
+      `UPDATE product_offers o SET stock = d.stock, updated_at = now()
+         FROM unnest($1::text[], $2::int[]) AS d(sku_id, stock)
+        WHERE o.shop_id = $3 AND o.daraz_sku_id = d.sku_id AND o.stock <> d.stock`, [skuIds, stock, shop.shopId])).rowCount
+    if (offers) lines.push(`stock updated on ${offers} store offers`)
+    changed += offers
+  }
   return { status: 'OK', changed, lines }
 }
 
@@ -408,6 +501,16 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   const margin = isHouse
     ? housePricing(all, pricing, { mode: controls.marginMode ?? 'NONE', value: controls.marginValue ?? 0 })
     : vendorPricing(all, pricing, ruled)
+  // Store offers. Every copy of a house listing is set aside before the plan, matched or not, so nothing below
+  // creates, hides, restocks, reprices, ids or queues a video for it: mapped and ownRaw leave it out. The offers
+  // are written after the plan commits. A blocked copy becomes no offer.
+  const offerRun = offersShop(shop) ? await planOffers(db, shop, raw, margin, now) : null
+  for (const sku of offerRun?.skus ?? []) skip.add(sku)
+  const blockedCopy = sku => match.blocked.has(sku) || match.lookalike.has(sku)
+  const offers = offerRun ? offerRun.offers.filter(o => !blockedCopy(o.itemSku)) : []
+  const blockedOffers = offerRun ? [...new Set(offerRun.offers.filter(o => blockedCopy(o.itemSku)).map(o => o.itemSku))].map(sku => all.find(m => m.sku === sku)?.name ?? sku) : []
+  const ownRaw = offerRun?.skus.size ? raw.filter(p => !offerRun.skus.has(`DZ-${p.item_id}`)) : raw
+
   const { mapped, plan, off, full } = planShop(raw, existing, shop, controls, { applyHeld, now, skip, reprice: margin.reprice, noHold: margin.noHold })
 
   // A blacklisted product with no row on the site is never created again, for every shop, the house shop too.
@@ -442,6 +545,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     ...split.conflicts.map(c => `  NOT COPIED  ${c.name.slice(0, 70)}: already listed by another shop`),
     ...bad.map(m => `  NOT COPIED  ${m.name.slice(0, 70)}: bad price, stock or picture`),
     ...unblocked.lines,
+    ...(offerRun ? offerLines(offerRun, blockedOffers) : []),
   ]
 
   if (off.length) lines.push(`switched off in settings, not done: ${off.join(', ')}`)
@@ -449,6 +553,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   if (content.length) lines.push(`content refreshed on ${content.length} product${content.length === 1 ? '' : 's'}`)
   if (!isHouse && acceptShrink) lines.push('--accept-shrink was used: a much smaller catalog was accepted for this run')
 
+  let offersChanged = 0
   if (!dryRun) {
     const newCategoryIds = new Map()
     const cache = {}
@@ -505,6 +610,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     }
     // For every shop: a rule saved later is applied at once from these figures, without asking Daraz.
     await storeDarazFigures(db, scope, darazFigures(all, mapped, full, pricing, { pricesApplied: switches.websitePrices, regular: darazRegularPrices(raw) }))
+    if (offerRun?.ready) offersChanged = await writeOffers(db, shopId, offers)
   }
 
   if (!dryRun) {
@@ -516,9 +622,9 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     if (stockChanges) lines.push(switches.websiteStock ? `stock updated on ${stockChanges} products and variants` : `stock tracking switched off on ${stockChanges} products`)
     const flags = switches.homepageFlags ? await refreshFlags(db, scope, mapped) : { changed: 0, redated: 0 }
     if (flags.changed || flags.redated) lines.push(`homepage flags updated on ${flags.changed} products, listing dates aligned on ${flags.redated}`)
-    await fillDarazIds(db, scope, raw, mapped)
+    await fillDarazIds(db, scope, ownRaw, mapped)
     // The video queue is an extra: a failure in it is logged and the copy of prices and stock stands.
-    const videos = await queueVideos(db, scope, raw).catch(err => { console.error(`video queue failed: ${err.message}`); return { queued: 0, unread: 0 } })
+    const videos = await queueVideos(db, scope, ownRaw).catch(err => { console.error(`video queue failed: ${err.message}`); return { queued: 0, unread: 0 } })
     if (videos.queued) lines.push(`videos to copy from Daraz: ${videos.queued}`)
     if (videos.unread) lines.push(`Daraz names a video on ${videos.unread} products, but not as an address on a Daraz host: not copied`)
     // Title, description, brand and pictures follow Daraz for a vendor shop. The slug never changes.
@@ -530,6 +636,6 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     await recordShopResult(db, shopId, { status: 'OK', note: lines.join('\n') })
   }
 
-  const changed = plan.priceChanges.length + heldVariants.length + create.length + plan.deactivate.length + plan.reactivate.length + variantEdits + content.length + moved
+  const changed = plan.priceChanges.length + heldVariants.length + create.length + plan.deactivate.length + plan.reactivate.length + variantEdits + content.length + moved + offersChanged
   return { status: 'OK', changed, lines, conflicts: split.conflicts, moved }
 }

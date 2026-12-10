@@ -1,4 +1,5 @@
 import type { SoldByShop } from '@/lib/catalog/shop-face'
+import type { PageOffer } from '@/lib/offer-line'
 
 export interface ClientProduct {
   id: string; name: string; slug: string; description: string
@@ -45,6 +46,11 @@ export interface ClientProduct {
   marketplace?: boolean
   /** The shop of the "Sold by" box: no tier, nothing of the vendor. Only with `marketplace`. */
   shop?: SoldByShop
+  /**
+   * "Other stores selling this": other platform shops' offers of this product that are open and in
+   * stock (offersForPage). Present only when there is at least one, so other pages are unchanged.
+   */
+  offers?: PageOffer[]
 }
 
 /**

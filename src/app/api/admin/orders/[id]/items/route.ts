@@ -62,8 +62,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       if (owner?.blockedAt) {
         return Response.json({ error: TILL_BLOCKED }, { status: 409 })
       }
-      // If item for this product already exists, increment qty
-      const existing = await prisma.orderItem.findFirst({ where: { orderId: id, productId, order: HOUSE_ORDER } })
+      // If item for this product already exists, increment qty. Staff add the product from its own
+      // shop, so a line sold from another store's offer is never the one added to.
+      const existing = await prisma.orderItem.findFirst({ where: { orderId: id, productId, offerId: null, order: HOUSE_ORDER } })
       if (existing) {
         await prisma.orderItem.update({ where: { id: existing.id, order: HOUSE_ORDER }, data: { quantity: existing.quantity + quantity } })
       } else {

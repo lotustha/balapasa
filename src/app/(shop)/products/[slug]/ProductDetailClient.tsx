@@ -7,6 +7,7 @@ import { ChevronRight } from 'lucide-react'
 import AdminProductEditButton from '@/components/admin/AdminProductEditButton'
 import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } from './types'
 import SoldBy from '@/components/shop/SoldBy'
+import OtherStores from '@/components/product/OtherStores'
 import { useProductDetail } from '@/components/product/useProductDetail'
 import Gallery from '@/components/product/Gallery'
 import PriceBlock, { TitlePanel } from '@/components/product/PriceBlock'
@@ -162,6 +163,9 @@ function ClassicProductDetail({ initialProduct, similar, shopsChoice, boughtToge
                 onFollowChange={setFollow}
               />
             )}
+
+            {/* Other stores selling this: only when there is an offer the checkout would sell */}
+            <OtherStores d={d} />
 
             {/* Guarantees + share */}
             <GuaranteesShare p={p} d={d} />

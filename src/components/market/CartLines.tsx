@@ -41,6 +41,7 @@ export default function CartLines({ items, onQty, onRemove, onWish, busy, readOn
             <div className="mk-cl-b">
               <Link href={`/products/${item.slug}`} prefetch={false} className="mk-cl-name">{item.name}</Link>
               {item.variantTitle && <p className="mk-cl-var">{item.variantTitle}</p>}
+              {item.offerStore && <p className="mk-cl-var">From {item.offerStore}</p>}
               <p className="mk-cl-price">
                 <span className="mk-pc-now">{formatPrice(now)}</span>
                 {onSale && <s className="mk-pc-was"><span className="mk-sr">was </span>{formatPrice(item.price)}</s>}

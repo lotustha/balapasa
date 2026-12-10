@@ -119,12 +119,14 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
 
 /** The cart's lines as the client sent them, for the cart hash. Needs no pricing. */
-function rawLines(items: unknown): { id: string; variantId: string | null; quantity: number }[] {
+function rawLines(items: unknown): { id: string; variantId: string | null; quantity: number; offerId?: string }[] {
   if (!Array.isArray(items)) return []
-  return items.map((l: { id?: unknown; variantId?: unknown; quantity?: unknown }) => ({
+  return items.map((l: { id?: unknown; variantId?: unknown; quantity?: unknown; offerId?: unknown }) => ({
     id: String(l?.id ?? ''),
     variantId: typeof l?.variantId === 'string' && l.variantId ? l.variantId : null,
     quantity: Number(l?.quantity),
+    // A store offer's line only: every other line hashes as it did before offers.
+    ...(typeof l?.offerId === 'string' && l.offerId ? { offerId: l.offerId } : {}),
   }))
 }
 

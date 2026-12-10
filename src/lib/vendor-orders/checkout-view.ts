@@ -10,6 +10,58 @@ export interface CartLine {
   price: number
   salePrice?: number | null
   quantity: number
+  /** Set only on a line bought from another store's offer. */
+  offerId?: string | null
+}
+
+/**
+ * Which seller a line is bought from, as the quote names it: the product id, with '@' and the
+ * offer id for a line from another store's offer. The same product can be in the cart twice, once
+ * from its own shop and once from an offer, and the two are in different packages and can be
+ * blocked apart; the variant is left out because every option of one product from one seller is
+ * in the same package (and an older line without a variant is matched by the server to one).
+ */
+export function sellerLineKey(i: { id: string; offerId?: string | null }): string {
+  return i.offerId ? `${i.id}@${i.offerId}` : i.id
+}
+
+/** A quote package's membership: its `lineKeys`, or for an answer without them its product ids. */
+type PackageRef = { itemIds: string[]; lineKeys?: string[] }
+function inPackage(p: PackageRef): (i: { id: string; offerId?: string | null }) => boolean {
+  if (p.lineKeys) { const keys = new Set(p.lineKeys); return i => keys.has(sellerLineKey(i)) }
+  const ids = new Set(p.itemIds)
+  return i => ids.has(i.id)
+}
+
+/** The cart lines of one quote package. */
+export function packageItems<T extends { id: string; offerId?: string | null }>(items: T[], pkg: PackageRef | undefined | null): T[] {
+  if (!pkg) return []
+  const has = inPackage(pkg)
+  return items.filter(has)
+}
+
+/** One row of the summary's "cannot be ordered" list, with the cart lines its Remove button takes out. */
+export interface BlockedRow { id: string; name: string; message: string; lines: string[] }
+
+/**
+ * The quote's blocked entries as rows. An entry with an offer id names only that offer's lines; one
+ * without names only the lines bought from the product's own shop, so removing it never takes out
+ * the same product bought from another store that is open. `lineKey` is the cart's own key
+ * (cartLineKey), so the page can remove exactly those lines.
+ */
+export function blockedRows<T extends { id: string; name: string; offerId?: string | null }>(
+  blocked: { id: string; shopName: string | null; message: string; offerId?: string }[],
+  items: T[],
+  lineKey: (i: T) => string,
+): BlockedRow[] {
+  const rows = new Map<string, BlockedRow>()
+  for (const b of blocked) {
+    const id = sellerLineKey(b)
+    if (rows.has(id)) continue
+    const lines = items.filter(i => sellerLineKey(i) === id)
+    rows.set(id, { id, name: lines[0]?.name ?? (b.shopName ?? 'An item'), message: b.message, lines: lines.map(lineKey) })
+  }
+  return [...rows.values()]
 }
 
 /** A cart-flags `validity` entry, as the server answers a caller that sends `split: 1`. */
@@ -90,15 +142,13 @@ export function hasSellerItems(groups: { slug: string | null; items: unknown[]; 
  * With no quote, or a quote with neither a seller package nor a blocked line, it is the very
  * array passed in. `hasSeller` is whether a seller's package will be placed.
  */
-export function houseSelection<T extends { id: string; variantId?: string | null }>(
+export function houseSelection<T extends { id: string; variantId?: string | null; offerId?: string | null }>(
   items: T[],
-  quote: { packages: { key: string; itemIds: string[] }[]; blocked?: { id: string }[] } | null,
+  quote: { packages: ({ key: string } & PackageRef)[]; blocked?: { id: string }[] } | null,
 ): { houseItems: T[]; hasSeller: boolean } {
   const hasSeller = !!quote && quote.packages.some(p => p.key !== 'house')
   if (!quote || (!hasSeller && !(quote.blocked && quote.blocked.length))) return { houseItems: items, hasSeller: false }
-  const house = quote.packages.find(p => p.key === 'house')
-  const ids = new Set(house ? house.itemIds : [])
-  return { houseItems: items.filter(i => ids.has(i.id)), hasSeller }
+  return { houseItems: packageItems(items, quote.packages.find(p => p.key === 'house')), hasSeller }
 }
 
 /** One package of POST /api/checkout/quote. */
@@ -108,6 +158,8 @@ export interface QuotePackage {
   packageCount: number
   shop: { id: string; name: string; slug: string } | null
   itemIds: string[]
+  /** The package's lines by sellerLineKey: a product bought from another store's offer is told apart. */
+  lineKeys?: string[]
   subtotal: number
   deliveryCharge: number | null
   freeDeliveryOver: number | null
@@ -141,15 +193,14 @@ export interface SummaryPackage {
  * The checkout's package summary. Bala Pasa's package takes the figures the page computed for it
  * (its delivery option, coupon and credits); a seller's package takes the quote's, verbatim.
  */
-export function summaryPackages<T extends { id: string; quantity: number }>(
+export function summaryPackages<T extends { id: string; quantity: number; offerId?: string | null }>(
   packages: QuotePackage[],
   items: T[],
   siteName: string,
   house: { deliveryCharge: number | null; total: number | null },
 ): SummaryPackage[] {
   return packages.map(p => {
-    const ids = new Set(p.itemIds)
-    const units = items.reduce((s, i) => (ids.has(i.id) ? s + i.quantity : s), 0)
+    const units = packageItems(items, p).reduce((s, i) => s + i.quantity, 0)
     const head = `Package ${p.packageNo} of ${p.packageCount}`
     if (!p.shop) {
       return {

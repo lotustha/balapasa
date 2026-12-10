@@ -6,6 +6,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { hasRole } from '@/lib/admin-access'
 import { blockFor, canOpen, cartFlagBlock, isPlatformProduct } from '@/lib/catalog/shop-state'
 import { getShopScope, shopNameFor } from '@/lib/catalog/scope'
+import { offerIdOf, offerRefusal } from '@/lib/offer-line'
 
 // Lightweight lookup used by checkout to know which cart items qualify for
 // free delivery without dragging full product detail into the cart context.
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
   // Cached pages catch up at a mode's start or end; after the response, never in its way.
   after(() => settleModeBoundaries(new Date()))
   try {
-    const body = await req.json() as { ids?: unknown; split?: unknown }
+    const body = await req.json() as { ids?: unknown; split?: unknown; offerIds?: unknown }
     const marked = body.split === 1
     const ids  = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : []
     if (ids.length === 0) return Response.json({ flags: {} })
@@ -87,7 +88,32 @@ export async function POST(req: NextRequest) {
     for (const id of ids) {
       if (!validity[id]) validity[id] = marked ? { active: false, stock: 0, trackInventory: true, name: '', shop: null } : { active: false, stock: 0, trackInventory: true, name: '' }
     }
-    return Response.json({ flags, taxable, validity })
+    // Lines bought from a store offer, when the caller names them (`offerIds`, the website only):
+    // each offer's own count and whether the till would sell it, in its own map so `validity`
+    // keeps the shape every app knows. A product's own entry says nothing about its offers.
+    const offerIds = Array.isArray(body.offerIds)
+      ? [...new Set(body.offerIds.map(offerIdOf).filter((x): x is string => !!x))].slice(0, 100)
+      : []
+    if (offerIds.length === 0) return Response.json({ flags, taxable, validity })
+    const offers: Record<string, { active: boolean; stock: number; trackInventory: true; name: string; reason?: 'closed'; shopName?: string }> = {}
+    const offerRows = await prisma.productOffer.findMany({
+      // An offer of a blacklisted product is not read: it is answered like one that does not exist.
+      where:  { id: { in: offerIds }, product: { blockedAt: null } },
+      select: {
+        id: true, productId: true, variantId: true, shopId: true, price: true, salePrice: true, stock: true, isActive: true,
+        product: { select: { name: true, isActive: true, blockedAt: true } },
+        shop:    { select: { name: true } },
+      },
+    }).catch(() => [])
+    for (const o of offerRows) {
+      const refusal = offerRefusal(o, { productId: o.productId, variantId: o.variantId }, scope)
+      const productOk = o.product.isActive && !o.product.blockedAt
+      offers[o.id] = { active: refusal === null && productOk, stock: o.stock, trackInventory: true, name: o.product.name }
+      // A closed store is named, so the cart says which store, as it does for a closed shop's product.
+      if (refusal === 'closed' && productOk) Object.assign(offers[o.id], { reason: 'closed' as const, shopName: o.shop.name })
+    }
+    for (const id of offerIds) if (!offers[id]) offers[id] = { active: false, stock: 0, trackInventory: true, name: '' }
+    return Response.json({ flags, taxable, validity, offers })
   } catch {
     return Response.json({ flags: {}, taxable: {}, validity: {} })
   }
