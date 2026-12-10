@@ -54,3 +54,44 @@ export function orderHeroPicks<T extends HeroPickInput>(
   for (const p of input.popular ?? []) add(p)
   return out
 }
+
+// ── The spotlight banner (Marketplace home page) ─────────────────────────────
+//
+// Featured products on a live sale, then other featured products (both in the order given: ranked),
+// then other products on a live sale by the biggest saving in rupees. Never `excludeId` (the deal of
+// the day shown beside the banner), a sold-out product, one with no picture, or a product twice.
+// With the marketplace on, one product per seller shop; the house shop and products with no shop
+// are not limited.
+
+export interface SpotlightPickInput extends HeroPickInput {
+  shopId: string | null
+  images: string[]
+}
+
+export type SpotlightPick<T> = { product: T; label: 'On sale' | 'Featured' }
+
+export function orderSpotlight<T extends SpotlightPickInput>(
+  input: { featured: readonly T[]; sales: readonly T[] },
+  opts: { now: Date; take: number; excludeId?: string | null; marketplace: boolean; houseShopId: string | null },
+): SpotlightPick<T>[] {
+  const take = Math.max(0, Math.floor(opts.take))
+  const out: SpotlightPick<T>[] = []
+  const seen = new Set<string>()
+  const shops = new Set<string>()
+  const live = (p: T) => heroSaleLive(p, opts.now)
+  const add = (p: T) => {
+    if (out.length >= take || seen.has(p.id) || p.id === opts.excludeId || soldOut(p) || p.images.length === 0) return
+    const capped = opts.marketplace && p.shopId !== null && p.shopId !== opts.houseShopId
+    if (capped && shops.has(p.shopId as string)) return
+    seen.add(p.id)
+    if (capped) shops.add(p.shopId as string)
+    out.push({ product: p, label: live(p) ? 'On sale' : 'Featured' })
+  }
+  for (const p of input.featured) if (live(p)) add(p)
+  for (const p of input.featured) if (!live(p)) add(p)
+  const saving = (p: T) => p.price - (p.salePrice ?? p.price)
+  const sales = input.sales.filter(live).map((p, i) => ({ p, i }))
+  sales.sort((a, b) => saving(b.p) - saving(a.p) || a.i - b.i)
+  for (const { p } of sales) add(p)
+  return out
+}
