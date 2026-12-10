@@ -281,6 +281,27 @@ export async function sellingChecks(x) {
     check(`a top-up with ${what} is refused`, r.status === 400, `${r.status} ${r.text.slice(0, 100)}`)
   }
 
+  // ── S3b. Sponsored bookings ───────────────────────────────────────────────
+  // One booking of B's, written here at no charge (no ledger entry), so A's people have something to reach for.
+  const bBooking = `isocheck-sp-${createId()}`
+  await db.query(
+    `INSERT INTO sponsored_bookings (id, slot_key, vendor_id, shop_id, product_id, category_id, start_day, end_day, days, price_paisa, status, house, created_by, created_at)
+     VALUES ($1, 'SEARCH_PRODUCT', $2, $3, $4, NULL, to_char(${UTC} + interval '5 days', 'YYYY-MM-DD'), to_char(${UTC} + interval '6 days', 'YYYY-MM-DD'), 2, 0, 'BOOKED', false, $5, ${UTC})`,
+    [bBooking, B.id, B1.id, b11.id, bOwner.id])
+  const aPromote = await call(aOwner, 'GET', '/api/vendor/promote')
+  check('A\'s owner sees none of B\'s bookings', aPromote.status === 200 && !aPromote.text.includes(bBooking) && !aPromote.text.includes(b11.id), `${aPromote.status}`)
+  check('A\'s owner cannot cancel B\'s booking', (await call(aOwner, 'DELETE', `/api/vendor/promote/${bBooking}`)).status === 404
+    && (await one('SELECT status FROM sponsored_bookings WHERE id = $1', [bBooking])).status === 'BOOKED')
+  const aBuysB = await call(aOwner, 'POST', '/api/vendor/promote', { slot: 'SEARCH_PRODUCT', productId: b11.id, startDay: new Date(Date.now() + 86_400_000 * 2).toISOString().slice(0, 10), days: 1 })
+  check('A\'s owner cannot book B\'s product', aBuysB.status === 404, `${aBuysB.status} ${aBuysB.text.slice(0, 100)}`)
+  for (const who of [aManager, aPacker]) {
+    for (const [method, path, body] of [['GET', '/api/vendor/promote'], ['POST', '/api/vendor/promote', { slot: 'SEARCH_PRODUCT', productId: b11.id, startDay: '2099-01-01', days: 1 }], ['DELETE', `/api/vendor/promote/${bBooking}`]]) {
+      const r = await call(who, method, path, body)
+      check(`A's ${who === aManager ? 'manager' : 'packer'} is refused ${method} ${path.replace(bBooking, '<id>')}`, r.status === 403, `${r.status}`)
+    }
+  }
+  check('no sponsored entry was written for B', Number((await one(`SELECT count(*)::int AS n FROM vendor_credit_entries WHERE vendor_id = $1 AND kind LIKE 'SPONSORED%'`, [B.id])).n) === 0)
+
   // ── S4. Rates (the scan over every answer is in S16) ──────────────────────
   const aSelling = await call(aOwner, 'GET', `/api/vendor/shops/${A1.id}/selling`)
   const defaultBps = Number((await setting('VENDOR_COMMISSION_BPS')) ?? 500)
@@ -323,6 +344,8 @@ export async function sellingChecks(x) {
     ['GET', '/api/admin/vendors/withdrawals'], ['POST', '/api/admin/vendors/withdrawals/isocheck-none', { action: 'pay', paymentReference: 'x' }],
     ['GET', '/api/admin/vendors/category-rates'], ['POST', '/api/admin/vendors/category-rates', { categoryId: category.id, rate: 1 }],
     ['GET', '/api/admin/vendors/reports'], ['GET', `/api/admin/vendors/${B.id}/credit`], ['POST', `/api/admin/vendors/${B.id}/credit`, { rupees: 1, note: 'x', key: 'isocheck-adj' }],
+    ['GET', '/api/admin/vendors/sponsored'], ['PATCH', '/api/admin/vendors/sponsored', { key: 'SEARCH_PRODUCT', onSale: true }],
+    ['POST', '/api/admin/vendors/sponsored', { slot: 'SEARCH_PRODUCT', productId: 'x', startDay: '2099-01-01', days: 1 }], ['DELETE', '/api/admin/vendors/sponsored/isocheck-none'],
   ]
   for (const who of [aOwner, pManager]) {
     for (const [method, path, body] of ADMIN_DOORS) {

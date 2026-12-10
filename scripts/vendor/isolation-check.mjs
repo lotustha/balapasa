@@ -195,6 +195,7 @@ async function cleanup() {
   for (const name of slips) await unlink(join(process.cwd(), 'private-uploads', 'vendor-topups', name)).catch(() => {})
   await db.query('DELETE FROM vendor_top_ups WHERE vendor_id = ANY($1::text[])', [vendors])
   await db.query('DELETE FROM vendor_withdrawals WHERE vendor_id = ANY($1::text[])', [vendors])
+  await db.query('DELETE FROM sponsored_bookings WHERE vendor_id = ANY($1::text[])', [vendors]) // day rows go with them
   await db.query(`DELETE FROM commission_changes WHERE scope = 'VENDOR' AND scope_id = ANY($1::text[])`, [vendors])
   await db.query('DELETE FROM vendor_credit_accounts WHERE vendor_id = ANY($1::text[])', [vendors])
   await db.query('DELETE FROM addresses WHERE user_id = ANY($1::text[])', [people])
