@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
   groupCart, hasSellerItems, houseSelection, summaryPackages, payLine, placeLabel, newCheckoutKey, money, packageLineText,
+  sellerLineKey, packageItems, blockedRows,
 } from './checkout-view.ts'
 import { validCheckoutKey, returnsLine } from './split.ts'
 import { cartNotice, ORDERING_NOT_OPEN } from '../catalog/shop-state.ts'
@@ -115,6 +116,59 @@ test("a seller line the quote blocked is never measured as Bala Pasa's", () => {
   assert.deepEqual(r.houseItems.map(i => i.id), ['h1'])
   // Nothing blocked: still the very array.
   assert.equal(houseSelection(items, { packages: [{ key: 'house', itemIds: ['h1', 's1', 's2'] }], blocked: [] }).houseItems, items)
+})
+
+// The cart's own key (CartContext's cartLineKey), as the page passes it in.
+const cartKey = i => `${i.variantId ? `${i.id}:${i.variantId}` : i.id}${i.offerId ? `@${i.offerId}` : ''}`
+
+test('a seller line key tells a product from its own shop and from an offer apart, and ignores the variant', () => {
+  assert.equal(sellerLineKey({ id: 'x' }), 'x')
+  assert.equal(sellerLineKey({ id: 'x', offerId: null }), 'x')
+  assert.equal(sellerLineKey({ id: 'x', offerId: 'o1' }), 'x@o1')
+  assert.equal(sellerLineKey({ id: 'x', variantId: 'v1', offerId: 'o1' }), 'x@o1')
+})
+
+test("the offer's shop closed: the blocked offer line is not Bala Pasa's, and Remove takes only it", () => {
+  // X from TrendWave (a seller, open) and X from Bala Pasa's offer O (closed).
+  const own = line('x', 500), offer = { ...line('x', 450), offerId: 'o' }
+  const items = [own, offer, line('h1')]
+  const quote = {
+    packages: [
+      { key: 'house', itemIds: ['h1'], lineKeys: ['h1'] },
+      { key: 'tw', itemIds: ['x'], lineKeys: ['x'] },
+    ],
+    blocked: [{ id: 'x', shopName: 'Bala Pasa', message: 'Bala Pasa is not taking orders today.', offerId: 'o' }],
+  }
+  assert.deepEqual(houseSelection(items, quote).houseItems, [items[2]])
+  assert.deepEqual(packageItems(items, quote.packages[1]), [own])
+  const rows = blockedRows(quote.blocked, items, cartKey)
+  assert.deepEqual(rows.map(r => [r.id, r.lines]), [['x@o', ['x@o']]])
+})
+
+test("the product's own shop closed: Remove takes its lines, never the open offer's", () => {
+  const items = [line('x', 500), { ...line('x', 500), variantId: 'v2' }, { ...line('x', 450), offerId: 'o' }]
+  const quote = {
+    packages: [{ key: 'house', itemIds: ['x'], lineKeys: ['x@o'] }],
+    blocked: [{ id: 'x', shopName: 'TrendWave', message: 'TrendWave is not taking orders today.' }],
+  }
+  // The house package is the offer line only, though the blocked product shares its id.
+  assert.deepEqual(houseSelection(items, quote).houseItems, [items[2]])
+  const rows = blockedRows(quote.blocked, items, cartKey)
+  assert.deepEqual(rows.map(r => [r.id, r.lines]), [['x', ['x', 'x:v2']]])
+  // One row per seller line, however many options of it were blocked.
+  assert.equal(blockedRows([...quote.blocked, ...quote.blocked], items, cartKey).length, 1)
+})
+
+test('the summary counts units by seller line when the quote sends line keys', () => {
+  const pk = (key, shop, itemIds, lineKeys) => ({
+    key, packageNo: 1, packageCount: 2, shop, itemIds, lineKeys, subtotal: 0,
+    deliveryCharge: null, freeDeliveryOver: null, total: null, cashOnDelivery: true, returnsLine: null,
+  })
+  const items = [line('x', 500, 2), { ...line('x', 450, 3), offerId: 'o' }]
+  const rows = summaryPackages([pk('house', null, ['x'], ['x@o']), pk('tw', shop('tw', 'TrendWave'), ['x'], ['x'])], items, 'Bala Pasa', { deliveryCharge: null, total: null })
+  assert.deepEqual(rows.map(r => r.units), [3, 2])
+  // An answer without line keys is matched by product id, as before.
+  assert.deepEqual(packageItems([line('a'), line('b')], { itemIds: ['a'] }).map(i => i.id), ['a'])
 })
 
 test('every seller package of the summary carries the returns sentence, and the house package does not', () => {

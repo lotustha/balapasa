@@ -31,7 +31,7 @@ import OrdersPausedNotice from '@/components/checkout/OrdersPausedNotice'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { cartArrangement, MARKET_PACKAGES_BUILT, lineKey } from '@/lib/market/cart'
 import {
-  groupCart, hasSellerItems, houseSelection, summaryPackages, payLine, placeLabel, newCheckoutKey,
+  groupCart, hasSellerItems, houseSelection, summaryPackages, packageItems, blockedRows, payLine, placeLabel, newCheckoutKey,
   HOUSE_NAME, AMOUNTS_UPDATED, CONFIRM_AGAIN, type QuotePackage, type LineValidity,
 } from '@/lib/vendor-orders/checkout-view'
 import PackageSummary, { CodOnlyLine } from '@/components/shop/PackageSummary'
@@ -654,11 +654,13 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
     setAmountsNotice('')
   }
   function removePackage(key: string) {
-    const ids = new Set(activeQuote?.packages.find(q => q.key === key)?.itemIds ?? [])
-    removeKeys(items.filter(i => ids.has(i.id)).map(cartLineKey))
+    removeKeys(packageItems(items, activeQuote?.packages.find(q => q.key === key)).map(cartLineKey))
   }
-  function removeProduct(id: string) {
-    removeKeys(items.filter(i => i.id === id).map(cartLineKey))
+  // A blocked row names its own lines: a product from a closed shop never takes with it the same
+  // product bought from another store that is open, nor the other way round.
+  const blockedList = blockedRows(blockedLines, items, cartLineKey)
+  function removeBlocked(id: string) {
+    removeKeys(blockedList.find(b => b.id === id)?.lines ?? [])
   }
   void removeItem
 
@@ -1071,8 +1073,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
                     <PackageSummary
                       packages={summaryRows}
                       itemsOf={pkg => {
-                        const ids = new Set(activeQuote!.packages.find(q => q.key === pkg.key)?.itemIds ?? [])
-                        return items.filter(i => ids.has(i.id)).map(i => ({
+                        return packageItems(items, activeQuote!.packages.find(q => q.key === pkg.key)).map(i => ({
                           key: cartLineKey(i), name: i.variantTitle ? `${i.name} (${i.variantTitle})` : i.name,
                           quantity: i.quantity, lineTotal: (i.salePrice ?? i.price) * i.quantity,
                         }))
@@ -1086,12 +1087,8 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
                       ]}
                       errors={packageErrors}
                       onRemovePackage={pkg => removePackage(pkg.key)}
-                      blocked={blockedLines.map(b => {
-                        // A store offer's line is named by its own line key, so only that line is taken out.
-                        const line = b.offerId ? items.find(i => i.id === b.id && i.offerId === b.offerId) : undefined
-                        return { id: line ? cartLineKey(line) : b.id, name: (line ?? items.find(i => i.id === b.id))?.name ?? (b.shopName ?? 'An item'), message: b.message }
-                      })}
-                      onRemoveItem={id => (items.some(i => i.offerId && cartLineKey(i) === id) ? removeKeys([id]) : removeProduct(id))}
+                      blocked={blockedList}
+                      onRemoveItem={removeBlocked}
                       payLine={payLine(sellerPackages, hasHouse ? (houseTotalKnown ? total : null) : null)}
                       notice={amountsNotice}
                       needsAddress={!placeDistrict}
