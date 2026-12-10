@@ -62,7 +62,7 @@ const ADMIN_ONLY_KEYS = [MAINTENANCE_KEY, 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKO
 async function saveEmailLogo(logo: string): Promise<void> {
   try {
     const png = await writeLogoPng(process.cwd(), logo)
-    if (!png) return // not an uploaded WebP: mails use the logo itself, or /logo.png (pickEmailLogo)
+    if (!png) return // not an uploaded WebP: mails use the logo itself (pickEmailLogo)
     await prisma.$executeRaw`
       INSERT INTO app_settings (key, value, updated_at)
       VALUES (${EMAIL_LOGO_KEY}, ${png}, NOW())
@@ -181,7 +181,8 @@ export async function POST(req: NextRequest) {
     }
 
     // A new store logo: mails get a PNG copy of it when it is an uploaded WebP (Outlook shows no
-    // WebP). The logo is saved by now, so a copy that fails only leaves mails on /logo.png.
+    // WebP). The logo is saved by now, so a copy that fails only leaves mails on the WebP
+    // itself (no logo in Outlook on the desktop, fine everywhere else).
     const logo = entries.find(([k]) => k === 'STORE_LOGO_URL')
     if (logo) await saveEmailLogo(logo[1])
 

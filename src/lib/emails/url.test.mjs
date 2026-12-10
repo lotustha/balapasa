@@ -52,12 +52,20 @@ test('the route and the script derive the same copy path as the site reads', () 
 test('pickEmailLogo: the PNG copy only while it is the copy of the logo set now', () => {
   const webp = '/uploads/images/store-logo-mq1.webp'
   assert.equal(pickEmailLogo(webp, '/uploads/images/store-logo-mq1.png'), '/uploads/images/store-logo-mq1.png')
-  // The logo changed to another WebP and no copy was made: never the old logo.
-  assert.equal(pickEmailLogo('/uploads/images/new.webp', '/uploads/images/store-logo-mq1.png'), DEFAULT_EMAIL_LOGO)
-  // A WebP with no copy at all, or one somewhere else.
-  assert.equal(pickEmailLogo(webp, null), DEFAULT_EMAIL_LOGO)
-  assert.equal(pickEmailLogo('https://cdn.test/logo.webp', null), DEFAULT_EMAIL_LOGO)
-  assert.equal(pickEmailLogo('https://cdn.test/logo.webp?v=2', null), DEFAULT_EMAIL_LOGO)
+  // The logo changed to another WebP and no copy was made: the new logo, never the old copy.
+  assert.equal(pickEmailLogo('/uploads/images/new.webp', '/uploads/images/store-logo-mq1.png'), '/uploads/images/new.webp')
+})
+
+test('pickEmailLogo: a WebP with no copy is mailed as it is, not swapped for /logo.png', () => {
+  // The day this deploys: the logo is a WebP and no copy has been made yet. Mails keep showing it.
+  const webp = '/uploads/images/store-logo-mq1.webp'
+  assert.equal(pickEmailLogo(webp, null), webp)
+  assert.equal(pickEmailLogo(webp, ''), webp)
+  // A full address, even on this site, is never copied: mailed as it is.
+  assert.equal(pickEmailLogo('https://balapasa.com.np/uploads/images/x.webp', null), 'https://balapasa.com.np/uploads/images/x.webp')
+  assert.equal(pickEmailLogo('https://cdn.test/logo.webp?v=2', '/uploads/images/x.png'), 'https://cdn.test/logo.webp?v=2')
+  // /logo.png only when no logo is set.
+  assert.equal(pickEmailLogo('  ', null), DEFAULT_EMAIL_LOGO)
 })
 
 test('pickEmailLogo: a logo that is not a WebP is used as it is, whatever copy was stored', () => {

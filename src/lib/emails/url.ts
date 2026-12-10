@@ -56,13 +56,16 @@ export function pngCopyPath(logo: string | null | undefined): string | null {
 
 /**
  * The logo a mail shows. The PNG copy only while it is the copy of the logo set now (a logo
- * changed some other way never leaves a mail on the old one), then the logo itself when it is
- * not a WebP, then /logo.png.
+ * changed some other way never leaves a mail on the old one), else the logo itself, WebP or not,
+ * else /logo.png. A WebP with no copy still shows in Gmail, Apple Mail and Outlook on the web and
+ * phones; only Outlook on the desktop misses it, which beats every client showing /logo.png (an
+ * old, 1.7 MB mark) until a copy exists. No copy is made for a WebP given as a full address, even
+ * one on this site: only an uploaded /uploads/images/*.webp is read from disk, so such a logo is
+ * mailed as it is.
  */
 export function pickEmailLogo(logo: string | null | undefined, pngCopy: string | null | undefined): string {
   const l = (logo ?? '').trim()
   const copy = pngCopyPath(l)
   if (copy && (pngCopy ?? '').trim() === copy) return copy
-  if (l && !/\.webp(\?.*)?$/i.test(l)) return l
-  return DEFAULT_EMAIL_LOGO
+  return l || DEFAULT_EMAIL_LOGO
 }

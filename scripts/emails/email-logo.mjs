@@ -9,7 +9,9 @@
  * and stores its path under STORE_LOGO_EMAIL_URL. Run it from the app folder (the one whose
  * uploads/ the site serves). Like the other scripts usable on the live database, anywhere that is
  * not a developer machine on a local database it asks for --production and refuses without it.
- * A logo that is not an uploaded WebP needs nothing: mails use it as it is.
+ * A logo that is not an uploaded WebP needs nothing: mails use it as it is. Until this runs (or
+ * the logo is saved again) mails show the WebP itself, which only Outlook on the desktop misses.
+ * The steps are in docs/email-images-deploy.md.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
