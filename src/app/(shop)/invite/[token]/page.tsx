@@ -12,7 +12,7 @@ type Invite = Awaited<ReturnType<typeof previewInvite>>
 
 // An owner's claim link (the admin registered the seller) reads as claiming the shop, not joining
 // a team: there is nobody there yet to have invited them, or to ask for a new link.
-const titleOf = (invite: NonNullable<Invite>) => (invite.asOwner ? `Claim ${invite.vendorName}` : `Join ${invite.vendorName}`)
+const titleOf = (invite: NonNullable<Invite>) => (invite.asOwner ? 'Claim your shop' : `Join ${invite.vendorName}`)
 const askAgain = (invite: NonNullable<Invite>) => (invite.asOwner ? 'Contact us and we will send you a new one.' : `Ask ${invite.vendorName} to send you a new one.`)
 
 function MarketInvite({ token, invite, email, returnTo }: { token: string; invite: Invite; email: string | null; returnTo: string }) {
