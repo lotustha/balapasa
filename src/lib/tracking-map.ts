@@ -50,6 +50,7 @@ export interface PndPolledMapped {
 export const PND_POLLED_STATUS: Record<string, Omit<PndPolledMapped, 'label'>> = {
   'open':                              { stage: null,        flag: false },  // created, not yet with them (waiting_for_drop_off)
   'received':                          { stage: 'SHIPPED',   flag: false },  // parcel received from us (package_pickup_success)
+  'picked':                            { stage: 'SHIPPED',   flag: false },  // picked up from us: the live dashboard's word (seen 2026-12-10)
   'processing in branch':              { stage: 'SHIPPED',   flag: false },  // at a hub (package_received_at_hub)
   'sent for delivery':                 { stage: 'SHIPPED',   flag: false },  // with the rider (out_for_delivery)
   'delivered':                         { stage: 'DELIVERED', flag: false },  // to the customer (delivered)

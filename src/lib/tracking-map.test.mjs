@@ -36,7 +36,7 @@ test('polled: Failed Attempt & Return to Branch is flagged, order unchanged', ()
 test('polled: Cancelled is cancelled', () => assert.deepEqual(polled('Cancelled'), ['CANCELLED', false]))
 test('polled: Return to Vendor is cancelled', () => assert.deepEqual(polled('Return to Vendor'), ['CANCELLED', false]))
 test('polled: Delivered to Vendor is cancelled, never delivered', () => assert.deepEqual(polled('Delivered to Vendor'), ['CANCELLED', false]))
-test('polled: the table has exactly the ten dashboard words', () => assert.equal(Object.keys(PND_POLLED_STATUS).length, 10))
+test('polled: the table has exactly the eleven dashboard words (the ten documented, and Picked)', () => assert.equal(Object.keys(PND_POLLED_STATUS).length, 11))
 
 test('polled: casing, spacing, underscores and & spacing are tolerated; the label is the raw word', () => {
   assert.deepEqual(polled('  sent   for delivery '), ['SHIPPED', false])
@@ -63,4 +63,9 @@ test('polled: the current status is data.status, else the latest status_logs ent
   assert.equal(pndPolledCurrentStatus({ status_logs: [{ status: 'Open' }, { status: 'Received' }] }), 'Received')
   assert.equal(pndPolledCurrentStatus({ status: null, status_logs: [] }), null)
   assert.equal(pndPolledCurrentStatus(null), null)
+})
+
+test('polled: "Picked", the word the live dashboard shows after pickup, moves the order to SHIPPED', () => {
+  assert.deepEqual(polled('Picked'), ['SHIPPED', false])
+  assert.deepEqual(polled(' picked '), ['SHIPPED', false])
 })

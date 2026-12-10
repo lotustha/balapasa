@@ -5,6 +5,7 @@ import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { parsePndTimestamp } from '@/lib/pnd-time'
 import { applyCarrierStatus } from '@/lib/delivery/apply-status'
 import type { DeliveryExceptionKind } from '@/lib/emails/types'
+import type { PndEventRead } from '@/lib/pnd-webhook-payload'
 
 // ── PnD event shape ─────────────────────────────────────────────────────────
 
@@ -102,7 +103,7 @@ export interface ProcessResult {
   notifications: string[]   // names of notifications fired, for return / logging
 }
 
-export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<ProcessResult> {
+export async function processPndWebhookEvent(event: PndEventRead): Promise<ProcessResult> {
   const result: ProcessResult = { matched: false, orderId: null, logged: false, advanced: null, notifications: [] }
 
   // Find the order by tracking number. PnD may echo back the orderID we stored
@@ -113,10 +114,16 @@ export async function processPndWebhookEvent(event: PndWebhookEvent): Promise<Pr
   // The bare id is known to the customer (it is in their success and track links), so it only
   // finds an order that holds a Pick & Drop booking: a post can never move an order no parcel
   // was booked for (a new COD order to DELIVERED and PAID).
-  const tn = event.tracking_number.trim()
+  // Matched on every id the post carries (Pick & Drop's order ID, which is what a booking stores,
+  // and the parcel's tracking code): see pnd-webhook-payload.ts.
   const bookedWithPnd = [{ pndOrderId: { not: null } }, { shippingProvider: 'PICKNDROP', pathaoOrderId: { not: null } }]
   const order = await prisma.order.findFirst({
-    where: { ...HOUSE_ORDER, OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn, OR: bookedWithPnd }] },
+    where: {
+      ...HOUSE_ORDER,
+      OR: event.ids.flatMap(tn => [
+        { pndOrderId: tn }, { pathaoOrderId: tn }, { shippingProvider: 'PICKNDROP', carrierTrackingId: tn }, { id: tn, OR: bookedWithPnd },
+      ]),
+    },
     select: { id: true },
   })
   if (!order) return result   // matched stays false; caller returns 200 OK so PnD doesn't retry forever

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { processPndWebhookEvent, type PndWebhookEvent } from '@/lib/pickndrop-webhook'
+import { processPndWebhookEvent } from '@/lib/pickndrop-webhook'
+import { pndPayloadShape, readPndEvent, type PndEventRead } from '@/lib/pnd-webhook-payload'
 import { webhookAccountShop } from '@/lib/delivery/pick-account'
 import { checkPndWebhook, webhookHeaderNames } from '@/lib/pnd-webhook-auth'
 
@@ -59,14 +60,19 @@ export async function POST(req: NextRequest) {
   }
   if (refusal) return refusal
 
-  let event: PndWebhookEvent
+  let body: unknown
   try {
-    event = JSON.parse(raw) as PndWebhookEvent
+    body = JSON.parse(raw)
   } catch {
+    console.warn(`[webhooks/pickndrop] body is not JSON (content-type=${req.headers.get('content-type') ?? 'none'}, ${raw.length} bytes)`)
     return Response.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
-  if (!event?.tracking_number || !event?.status) {
+  // The documented flat body, or the same wrapped or renamed (pnd-webhook-payload.ts). A body
+  // that still cannot be read is logged by its key names only, so its shape can be seen.
+  const event: PndEventRead | null = readPndEvent(body)
+  if (!event) {
+    console.warn(`[webhooks/pickndrop] no order id or status in body; keys: ${pndPayloadShape(body)}`)
     return Response.json({ error: 'Missing tracking_number or status' }, { status: 400 })
   }
 
@@ -74,7 +80,7 @@ export async function POST(req: NextRequest) {
     const result = await processPndWebhookEvent(event)
     if (!result.matched) {
       // 200 + matched:false so PnD logs it as delivered (no retries).
-      console.warn(`[webhooks/pickndrop] no order for tracking_number=${event.tracking_number}`)
+      console.warn(`[webhooks/pickndrop] no order for ids=${event.ids.join(',')}`)
     } else {
       console.log(`[webhooks/pickndrop] processed orderId=${result.orderId} status=${event.status} advanced=${result.advanced ?? 'none'} notif=${result.notifications.join(',') || 'none'}`)
     }
@@ -92,18 +98,17 @@ export async function POST(req: NextRequest) {
 // processPndWebhookEvent matches it, or null (the house account) for a house order, no match, or
 // a body that does not parse (the JSON check below then answers as before).
 async function accountShopFor(raw: string): Promise<string | null> {
-  let tn = ''
+  let ids: string[] = []
   try {
-    const v = (JSON.parse(raw) as { tracking_number?: unknown })?.tracking_number
-    if (typeof v === 'string') tn = v.trim()
+    ids = readPndEvent(JSON.parse(raw))?.ids ?? []
   } catch {
     return null
   }
-  if (!tn) return null
+  if (ids.length === 0) return null
   try {
     // any-order: reads only the shop, to pick whose secret checks the signature
     const orders = await prisma.order.findMany({
-      where: { OR: [{ pndOrderId: tn }, { pathaoOrderId: tn }, { id: tn }] },
+      where: { OR: ids.flatMap(tn => [{ pndOrderId: tn }, { pathaoOrderId: tn }, { carrierTrackingId: tn }, { id: tn }]) },
       select: { shopId: true },
       take: 5,
     })
