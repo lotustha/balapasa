@@ -3,9 +3,10 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ChevronRight, Plus, Store } from 'lucide-react'
+import { ChevronRight, Link2, PencilLine, Plus, Store } from 'lucide-react'
 import ShopForm from '@/components/vendor/ShopForm'
 import { ago, BannedPill, Button, card, connectionState, Dialog, ErrorNote, Loading, PageHeader, Pill, useLoad, type ConnectionView } from '@/components/vendor/ui'
+import { useDarazReturn } from '@/components/vendor/useDarazReturn'
 
 interface Shop {
   id: string; name: string; phone: string | null; pickupAddress: string | null; status: string
@@ -20,13 +21,19 @@ export default function ShopsPage() {
   const router = useRouter()
   const { data, error, reload } = useLoad<{ shops: Shop[]; canAdd: boolean }>('/api/vendor/shops')
   const [adding, setAdding] = useState(false)
+  // 'choose' first: connect a Daraz account (the shop is made from it) or type the shop's details.
+  const [how, setHow] = useState<'choose' | 'form'>('choose')
+  const openAdd = () => { setHow('choose'); setAdding(true) }
+  // A connect that started here and was refused comes back here with ?daraz_error=.
+  const back = useDarazReturn()
 
   return (
     <div className="p-4 md:p-8 max-w-4xl space-y-6">
       <PageHeader title="Shops"
         sub="Each shop connects to one Daraz seller account. Its Daraz orders are copied here every 15 minutes."
-        action={data?.canAdd && data.shops.length > 0 ? <Button icon={Plus} onClick={() => setAdding(true)}>Add shop</Button> : undefined} />
+        action={data?.canAdd && data.shops.length > 0 ? <Button icon={Plus} onClick={openAdd}>Add shop</Button> : undefined} />
 
+      {back.error && <ErrorNote>{back.error}</ErrorNote>}
       {error && <ErrorNote onRetry={reload}>{error}</ErrorNote>}
       {!data && !error && <Loading rows={2} />}
 
@@ -36,8 +43,8 @@ export default function ShopsPage() {
           {data.canAdd ? (
             <>
               <h2 className="mt-3 font-heading font-bold text-slate-900">Add your first shop</h2>
-              <p className="mt-1 text-sm text-slate-600 max-w-sm mx-auto">Name it, then connect it to your Daraz seller account. You keep managing products in Daraz.</p>
-              <Button icon={Plus} className="mt-5" onClick={() => setAdding(true)}>Add shop</Button>
+              <p className="mt-1 text-sm text-slate-600 max-w-sm mx-auto">Connect your Daraz seller account, or name a shop yourself and connect it later. You keep managing products in Daraz.</p>
+              <Button icon={Plus} className="mt-5" onClick={openAdd}>Add shop</Button>
             </>
           ) : (
             <p className="mt-3 text-sm text-slate-600 max-w-sm mx-auto">You have not been given access to a shop yet. Ask the owner of this account to add you to one.</p>
@@ -83,7 +90,29 @@ export default function ShopsPage() {
       )}
 
       <Dialog title="Add a shop" open={adding} onClose={() => setAdding(false)}>
-        <ShopForm<Shop> onCancel={() => setAdding(false)} onSaved={shop => { setAdding(false); router.push(`/vendor/shops/${shop.id}`) }} />
+        {how === 'choose' ? (
+          <div className="space-y-3">
+            {/* Leaves the site for Daraz's sign-in page, so a link, not a fetch. */}
+            <a href="/api/daraz/connect"
+              className="flex items-start gap-3 rounded-xl border border-slate-200 p-4 cursor-pointer hover:border-primary/50 hover:bg-slate-50 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary">
+              <Link2 size={20} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block font-heading font-bold text-slate-900">Connect Daraz</span>
+                <span className="mt-1 block text-sm text-slate-600">Sign in to your Daraz seller account. The shop is created with your Daraz shop name and its orders start copying here.</span>
+              </span>
+            </a>
+            <button type="button" onClick={() => setHow('form')}
+              className="flex w-full items-start gap-3 rounded-xl border border-slate-200 p-4 text-left cursor-pointer hover:border-slate-300 hover:bg-slate-50 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary">
+              <PencilLine size={20} className="mt-0.5 shrink-0 text-slate-500" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block font-heading font-bold text-slate-900">Create a shop</span>
+                <span className="mt-1 block text-sm text-slate-600">Type its name, pickup address and phone. You can connect it to Daraz afterwards.</span>
+              </span>
+            </button>
+          </div>
+        ) : (
+          <ShopForm<Shop> onCancel={() => setAdding(false)} onSaved={shop => { setAdding(false); router.push(`/vendor/shops/${shop.id}`) }} />
+        )}
       </Dialog>
     </div>
   )
