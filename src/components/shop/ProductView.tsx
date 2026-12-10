@@ -9,6 +9,7 @@ import { blockFor, canOpen, orderingFor, type ShopScope } from '@/lib/catalog/sh
 import { getPublicShop } from '@/lib/catalog/shops'
 import { shopSeller, soldByShop } from '@/lib/catalog/shop-face'
 import { jsonLdText } from '@/lib/json-ld'
+import { offersForPage, offerUnitPrice } from '@/lib/offer-line'
 import { getActiveTheme } from '@/lib/theme/server'
 import { cleanHtml } from '../../../scripts/daraz/clean-html.mjs'
 import { HOUSE_SHOP_SLUG } from '../../../scripts/daraz/catalog-rules.mjs'
@@ -100,7 +101,7 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
   // The three related rows are browsing lists: active products of shops that are open.
   const listScope = Promise.resolve(listWhere(scope))
 
-  const [similarRows, shopsChoice, boughtTogether, rawReviews, moreRows] = await Promise.all([
+  const [similarRows, shopsChoice, boughtTogether, rawReviews, moreRows, offerRows] = await Promise.all([
     product ? listScope.then(list => prisma.product.findMany({
       where: { categoryId: product.categoryId, id: { not: product.id }, isActive: true, AND: list },
       select: PUBLIC_CARD_SELECT,
@@ -136,7 +137,24 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
           orderBy: [{ rankScore: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }], take: 6,
         })).catch((): CardRow[] => [])
       : Promise.resolve(null),
+
+    // "Other stores selling this": other platform shops' offers of this product (product_offers).
+    // Nothing for a bundle or in the admin preview; an error (the table not pushed yet) is no offers.
+    product && product.kind !== 'BUNDLE' && !preview
+      ? prisma.productOffer.findMany({
+          where:  { productId: product.id, isActive: true, stock: { gt: 0 } },
+          select: {
+            id: true, productId: true, variantId: true, shopId: true, price: true, salePrice: true, stock: true, isActive: true,
+            shop: { select: { name: true, slug: true, logo: true } },
+          },
+          take: 20,
+        }).catch(() => [])
+      : Promise.resolve([]),
   ])
+  // Only offers the checkout would sell now: switched on, in stock, of an open platform shop that is
+  // not the product's own (a product with no shop is the house shop's). The page is cached for 300
+  // seconds, so the till checks again.
+  const offers = product ? offersForPage(offerRows, product.shopId ?? scope.houseShopId, scope) : []
   const similar = slim(similarRows)
   // The Marketplace extras travel only in that layout, so Classic's page is what it was.
   const marketProps = market ? {
@@ -191,7 +209,34 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
       : null,
     // Nothing of the marketplace travels to the browser while it is off.
     ...(scope.marketplace ? { marketplace: true, ...(soldBy ? { shop: soldBy } : {}) } : {}),
+    ...(offers.length ? { offers } : {}),
   } : null
+
+  // The product's own offer as it always was; with other stores' offers, an AggregateOffer over all
+  // of them (lowest and highest price, how many), so search results can say "from Rs …".
+  const ownOffer = product ? {
+    '@type': 'Offer', priceCurrency: 'NPR',
+    price: product.salePrice ?? product.price,
+    highPrice: product.price, lowPrice: product.salePrice ?? product.price,
+    availability: (!product.trackInventory || product.stock > 0) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    url: `${appUrl}/products/${slug}`,
+    // The shop, once the marketplace shows it; the store itself until then.
+    seller: shopSeller(soldBy, appUrl, STORE_NAME),
+  } : null
+  const offerPrices = product ? [product.salePrice ?? product.price, ...offers.map(o => offerUnitPrice(o))] : []
+  const offersLd = !ownOffer ? undefined : offers.length === 0 ? ownOffer : {
+    '@type': 'AggregateOffer', priceCurrency: 'NPR',
+    lowPrice: Math.min(...offerPrices), highPrice: Math.max(...offerPrices),
+    offerCount: offers.length + 1,
+    offers: [
+      ownOffer,
+      ...offers.map(o => ({
+        '@type': 'Offer', priceCurrency: 'NPR', price: offerUnitPrice(o),
+        availability: 'https://schema.org/InStock', url: `${appUrl}/products/${slug}`,
+        seller: { '@type': 'Organization', name: o.shop.name, url: `${appUrl}/shop/${o.shop.slug}` },
+      })),
+    ],
+  }
 
   const reviews: ClientReview[] = rawReviews.map(r => ({
     id: r.id, rating: r.rating, comment: r.comment,
@@ -206,15 +251,7 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
     image: product.images, sku: product.sku ?? undefined,
     brand: product.brand ? { '@type': 'Brand', name: product.brand } : undefined,
     category: product.category.name, url: `${appUrl}/products/${slug}`,
-    offers: {
-      '@type': 'Offer', priceCurrency: 'NPR',
-      price: product.salePrice ?? product.price,
-      highPrice: product.price, lowPrice: product.salePrice ?? product.price,
-      availability: (!product.trackInventory || product.stock > 0) ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      url: `${appUrl}/products/${slug}`,
-      // The shop, once the marketplace shows it; the store itself until then.
-      seller: shopSeller(soldBy, appUrl, STORE_NAME),
-    },
+    offers: offersLd,
     ...(product.reviewCount > 0 && { aggregateRating: { '@type': 'AggregateRating', ratingValue: product.rating, reviewCount: product.reviewCount, bestRating: 5, worstRating: 1 } }),
     // Written reviews, so search results can show them under the product.
     ...(reviews.some(r => r.comment) && { review: reviews.filter(r => r.comment).slice(0, 5).map(r => ({

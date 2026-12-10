@@ -19,6 +19,7 @@ import { useToast } from '@/components/market/Toast'
 import RecentlyViewedRow from '@/components/home/market/RecentlyViewedRow'
 import ShopLine from '@/components/shop/ShopLine'
 import SoldBy from '@/components/shop/SoldBy'
+import OtherStores from '@/components/product/OtherStores'
 import NotTakingOrders from '@/components/shop/NotTakingOrders'
 import { useProductDetail, colorHex, type ProductDetail } from '@/components/product/useProductDetail'
 import ProductVideo from '@/components/product/ProductVideo'
@@ -483,6 +484,9 @@ export default function MarketProductDetail({
             {!notTaking && <Delivery d={d} />}
           </aside>
         </div>
+
+        {/* Other stores selling this: only when there is an offer the checkout would sell */}
+        <OtherStores d={d} market />
 
         <section className="mk-pd-card mk-pd-block" aria-labelledby="mk-pd-desc-h">
           <h2 id="mk-pd-desc-h" className="mk-pd-h">Description</h2>
