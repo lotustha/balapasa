@@ -12,9 +12,11 @@ import { dealOfDay, homeSpotlight } from '@/lib/catalog/home-market'
 import { appSpotlightSlides, type AppSpotlightSlide } from '@/lib/catalog/app-spotlight'
 
 /** The home banner's slides for the app, as the web home shows them; none when they cannot be read. */
-async function readSpotlight(now: Date): Promise<AppSpotlightSlide[]> {
+type Scope = Awaited<ReturnType<typeof getShopScope>> | null
+
+async function readSpotlight(now: Date, scope: Scope): Promise<AppSpotlightSlide[]> {
   try {
-    const [settings, scope] = await Promise.all([getSiteSettings(), getShopScope().catch(() => null)])
+    const settings = await getSiteSettings()
     const deal = scope ? await dealOfDay(scope).catch(() => null) : null
     const marketplace = scope?.marketplace === true
     const slides = await homeSpotlight(settings.spotlight, scope, {
@@ -58,10 +60,13 @@ export async function GET() {
   after(() => settleHappyHour(new Date()))
   try {
     const now = new Date()
+    // Read once: the banner and the app's house-shop list both need it. A failure here must not take
+    // the whole config down to its fallback, so it degrades to no scope.
+    const scope: Scope = await getShopScope().catch(() => null)
     const [settings, enabledPaymentMethods, spotlight] = await Promise.all([
       prisma.appSetting.findMany({ where: { key: { in: PUBLIC_KEYS } } }),
       getEnabledPaymentMethods(),
-      readSpotlight(now),
+      readSpotlight(now, scope),
     ])
     const config: Record<string, string> = {}
     for (const s of settings) config[s.key] = s.value
