@@ -23,10 +23,11 @@ type VariantBody = {
 export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[id]'>) {
   const { id } = await ctx.params
   try {
-    const product = await prisma.product.findUnique({
-      where: { id },
-      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true },
-    })
+    const select = { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true } as const
+    // The app opens products from links (banner slides, notifications) that carry the slug the
+    // website uses, so a value that is no product's id is tried as a slug. Same gate either way.
+    const product = await prisma.product.findUnique({ where: { id }, select })
+      ?? await prisma.product.findUnique({ where: { slug: id }, select })
     if (!product) return Response.json({ error: 'Not found' }, { status: 404 })
     // One load for the whole answer: a route handler has no per-request cache.
     const scope = await getShopScope()
