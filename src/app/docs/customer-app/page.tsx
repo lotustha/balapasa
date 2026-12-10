@@ -13,6 +13,9 @@ import {
   Wallet,
   Sparkles,
   Users,
+  Store,
+  Inbox,
+  MessageCircle,
 } from 'lucide-react'
 import EndpointCard from '../components/EndpointCard'
 import CodeBlock from '../components/CodeBlock'
@@ -966,6 +969,78 @@ await http.post(
             so an order placed as a guest (no linked user) won&apos;t send one.
           </p>
         </Callout>
+      </section>
+
+      <section className="space-y-4">
+        <SectionHeading id="shops" icon={Store}>
+          Seller shops
+        </SectionHeading>
+        <p className="max-w-2xl text-sm leading-relaxed text-slate-400">
+          Every shop route answers <code className="font-[family-name:var(--font-jetbrains)]">404</code> while the marketplace is switched off: hide shop screens then.
+          A product carries <code className="font-[family-name:var(--font-jetbrains)]">shop: {'{'} id, name, slug, logo {'}'}</code> (or null).
+        </p>
+        <EndpointCard method="GET" path="/api/shops?list=1" auth="Public" title="All shops (featured first)">
+          <CodeBlock language="json" code={`{ "shops": [{ "id": "…", "name": "TrendWave", "slug": "trendwave", "logo": null, "banner": null,
+  "accentHex": "#BE185D", "featured": false, "productCount": 329, "ratingAvg": 0, "ratingCount": 0,
+  "publicSince": "2026-04-22T17:27:57.472Z", "closedReason": null, "until": null }] }`} />
+        </EndpointCard>
+        <EndpointCard method="GET" path="/api/shops/{slug}" auth="Public" title="One shop">
+          <p>The same fields as the list, inside <code className="font-[family-name:var(--font-jetbrains)]">shop</code>. <code className="font-[family-name:var(--font-jetbrains)]">closedReason</code> is <code className="font-[family-name:var(--font-jetbrains)]">holiday</code>, <code className="font-[family-name:var(--font-jetbrains)]">maintenance</code> or another reason when the shop is not taking orders; <code className="font-[family-name:var(--font-jetbrains)]">until</code> is a holiday&apos;s first day back.</p>
+        </EndpointCard>
+        <EndpointCard method="GET" path="/api/products?shop={slug}" auth="Public" title="A shop's products">
+          <p>Only that shop&apos;s products, open or closed, with the usual <code className="font-[family-name:var(--font-jetbrains)]">sort</code>, <code className="font-[family-name:var(--font-jetbrains)]">page</code> and <code className="font-[family-name:var(--font-jetbrains)]">limit</code>. An unknown shop gives none.</p>
+        </EndpointCard>
+        <EndpointCard method="GET" path="/api/shops/{slug}/state" auth="Bearer, Cookie or none" title="Followers, and whether I follow">
+          <CodeBlock language="json" code={`{ "takingOrders": true, "followers": 12, "following": false }`} />
+        </EndpointCard>
+        <EndpointCard method="POST" path="/api/shops/{slug}/follow" auth="Bearer or Cookie" title="Follow (DELETE to unfollow)">
+          <CodeBlock language="json" code={`{ "following": true, "followers": 13 }`} />
+        </EndpointCard>
+        <EndpointCard method="GET" path="/api/follows" auth="Bearer or Cookie" title="Shops I follow">
+          <p>Inside <code className="font-[family-name:var(--font-jetbrains)]">shops</code>, each with <code className="font-[family-name:var(--font-jetbrains)]">followers</code>, <code className="font-[family-name:var(--font-jetbrains)]">takingOrders</code> and, when closed for a holiday or maintenance, <code className="font-[family-name:var(--font-jetbrains)]">reason</code> and <code className="font-[family-name:var(--font-jetbrains)]">until</code>.</p>
+        </EndpointCard>
+      </section>
+
+      <section className="space-y-4">
+        <SectionHeading id="inbox" icon={Inbox}>
+          Notifications inbox
+        </SectionHeading>
+        <p className="max-w-2xl text-sm leading-relaxed text-slate-400">
+          Every push sent to a customer is also kept here, so the app can list past order updates and chat replies.
+          A repeat of the same notification inside ten minutes is dropped (couriers re-send events). Only pushes
+          sent after this went live are in it.
+        </p>
+        <EndpointCard method="GET" path="/api/account/notifications?page=1&limit=20" auth="Bearer or Cookie" title="List, newest first">
+          <p className="mb-3"><code className="font-[family-name:var(--font-jetbrains)]">limit</code> is at most 50. <code className="font-[family-name:var(--font-jetbrains)]">type</code> is <code className="font-[family-name:var(--font-jetbrains)]">order</code>, <code className="font-[family-name:var(--font-jetbrains)]">message</code>, <code className="font-[family-name:var(--font-jetbrains)]">product</code> or <code className="font-[family-name:var(--font-jetbrains)]">general</code>; <code className="font-[family-name:var(--font-jetbrains)]">data</code> is the push&apos;s own data, such as <code className="font-[family-name:var(--font-jetbrains)]">orderId</code>.</p>
+          <CodeBlock language="json" code={`{ "notifications": [{ "id": "…", "title": "Your order has been picked up", "body": "Received",
+  "type": "order", "data": { "orderId": "…", "screen": "orders" }, "read": false,
+  "createdAt": "2026-12-10T10:00:00.000Z" }], "unread": 3, "page": 1, "totalPages": 2 }`} />
+        </EndpointCard>
+        <EndpointCard method="POST" path="/api/account/notifications/read" auth="Bearer or Cookie" title="Mark read">
+          <p className="mb-3">Send <code className="font-[family-name:var(--font-jetbrains)]">id</code> to mark one, or an empty body to mark all. Answers the unread count left.</p>
+          <CodeBlock language="json" code={`{ "unread": 0 }`} />
+        </EndpointCard>
+      </section>
+
+      <section className="space-y-4">
+        <SectionHeading id="chat" icon={MessageCircle}>
+          Chat with Bala Pasa
+        </SectionHeading>
+        <p className="max-w-2xl text-sm leading-relaxed text-slate-400">
+          A signed-in customer&apos;s one conversation with the shop. It appears in Admin → Messaging, labelled App.
+          A staff reply is pushed to the customer (data <code className="font-[family-name:var(--font-jetbrains)]">screen</code> = <code className="font-[family-name:var(--font-jetbrains)]">chat</code>) and kept in the inbox.
+          Poll every few seconds while the chat is open.
+        </p>
+        <EndpointCard method="GET" path="/api/account/chat?after={ISO time}" auth="Bearer or Cookie" title="Messages">
+          <p className="mb-3">Without <code className="font-[family-name:var(--font-jetbrains)]">after</code>: the latest 100. With it: only newer ones. <code className="font-[family-name:var(--font-jetbrains)]">fromMe</code> is true for the customer&apos;s own messages.</p>
+          <CodeBlock language="json" code={`{ "conversation": { "id": "…", "status": "OPEN" }, "messages": [{ "id": "…", "fromMe": false,
+  "text": "Yes, in stock", "mediaUrl": null, "mediaType": null, "createdAt": "2026-12-10T10:01:00.000Z" }] }`} />
+        </EndpointCard>
+        <EndpointCard method="POST" path="/api/account/chat" auth="Bearer or Cookie" title="Send">
+          <p className="mb-3">Send <code className="font-[family-name:var(--font-jetbrains)]">text</code>, <code className="font-[family-name:var(--font-jetbrains)]">mediaUrl</code> or both. Upload a photo first with <code className="font-[family-name:var(--font-jetbrains)]">POST /api/upload/image</code> (the raw bytes, with an image content type). Text up to 2,000 characters; 20 messages a minute, then <code className="font-[family-name:var(--font-jetbrains)]">429</code>.</p>
+          <CodeBlock language="json" code={`{ "message": { "id": "…", "fromMe": true, "text": "Is the belt in stock?", "mediaUrl": null,
+  "mediaType": null, "createdAt": "2026-12-10T10:00:00.000Z" } }`} />
+        </EndpointCard>
       </section>
     </div>
   )
