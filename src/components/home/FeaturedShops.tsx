@@ -4,6 +4,8 @@ import ShopTile from '@/components/shop/ShopTile'
 import { getShopScope } from '@/lib/catalog/scope'
 import { listPublicShops } from '@/lib/catalog/shops'
 import { FEATURED_SHOPS_ROW, featuredShopsRow } from '@/lib/catalog/store-page'
+import { sponsoredTurn } from '@/lib/vendor-orders/sponsored'
+import { SLOTS, placeInRow } from '../../../scripts/catalog/sponsored.mjs'
 
 // The home page's "Featured shops" row: the shops the admin featured first, then by standing
 // and followers (the order of the public shop read; the standing is not printed), up to eight,
@@ -15,7 +17,15 @@ export async function readShops() {
   try {
     const scope = await getShopScope()
     if (!scope.marketplace) return null
-    const shops = featuredShopsRow(scope.marketplace, await listPublicShops(scope, { take: FEATURED_SHOPS_ROW }))
+    let row: (Awaited<ReturnType<typeof listPublicShops>>[number] & { sponsored?: true })[] = await listPublicShops(scope, { take: FEATURED_SHOPS_ROW })
+    // The HOME_SHOP booking whose turn it is takes tile 2; with none running the row is as before.
+    const turn = await sponsoredTurn('HOME_SHOP', { now: new Date(), scope })
+    if (turn.length) {
+      const all = await listPublicShops(scope)
+      const paid = turn.flatMap(t => all.filter(s => s.id === t.shopId)).map(s => ({ ...s, sponsored: true as const }))
+      if (paid.length) row = placeInRow(row, paid, SLOTS.HOME_SHOP.positions, FEATURED_SHOPS_ROW) as typeof row
+    }
+    const shops = featuredShopsRow(scope.marketplace, row)
     return shops.length ? shops : null
   } catch { return null }
 }
@@ -44,6 +54,7 @@ export default async function FeaturedShops() {
               <ShopTile shop={{
                 name: shop.name, slug: shop.slug, logo: shop.logo, accent: shop.accent,
                 productCount: shop.productCount, ratingAvg: shop.ratingAvg, ratingCount: shop.ratingCount,
+                ...(shop.sponsored ? { sponsored: true as const } : {}),
               }} />
             </li>
           ))}

@@ -132,6 +132,25 @@ export async function rankedRow(candidateIds: string[], opts: { scope: ShopScope
   return rankRow(rows.map(toRanked), { take: opts.take, houseShopId: opts.scope.houseShopId })
 }
 
+/**
+ * Of `productIds` (the products of running sponsored bookings), those that pass the very
+ * conditions of the list they would be shown in (`conditions`, the shop filter `listSql`,
+ * blocked products out) and are in stock (isInStock: stock not tracked, or above 0). With
+ * `matchIds` (a search) only those of the search's own match set. Each with its category.
+ */
+export async function sponsoredMatches(
+  productIds: string[],
+  filters: ListingFilters,
+  opts: { scope: ShopScope; now: Date; matchIds?: string[] },
+): Promise<{ id: string; category_id: string | null }[]> {
+  const ids = opts.matchIds ? productIds.filter(id => opts.matchIds!.includes(id)) : productIds
+  if (ids.length === 0) return []
+  const where = conditions({ ...filters, search: undefined }, listSql(opts.scope, 'p'), opts.now)
+  return prisma.$queryRaw<{ id: string; category_id: string | null }[]>`
+    SELECT p.id, p.category_id FROM products p
+     WHERE p.id IN (${Prisma.join(ids)}) AND ${where} AND (NOT p.track_inventory OR p.stock > 0)`
+}
+
 /** Rows read by id, put in the order of `ids`; an id with no row is skipped. */
 export function inOrderOf<T extends { id: string }>(ids: string[], rows: T[]): T[] {
   const byId = new Map(rows.map(r => [r.id, r]))

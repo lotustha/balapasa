@@ -14,6 +14,8 @@ import { allowedVideoAddress, BAD_VIDEO_ADDRESS } from '@/lib/video/rules.mjs'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../../scripts/catalog/listing-rules.mjs'
+import { listSlot, sponsoredTurn } from '@/lib/vendor-orders/sponsored'
+import { SLOTS, placeInList } from '../../../../scripts/catalog/sponsored.mjs'
 import {
   PUBLIC_PRODUCT_SELECT, PUBLIC_SHOP_SELECT, STAFF_PRODUCT_SELECT, toPublicProduct, publicShop, type ProductRow,
 } from '@/lib/catalog/public-product'
@@ -175,6 +177,11 @@ export async function GET(req: NextRequest) {
       : PUBLIC_PRODUCT_SELECT
 
     let rawProducts: ProductRow[], total: number
+    // `sponsored=1` (a caller that can label them): page 1 of a ranked category or search list also
+    // answers `sponsored`, the paid cards whose turn it is, each with `position` (0-based, its place
+    // in the list once inserted: 1 is the second card). `products`, `total`, `page` and `totalPages`
+    // are exactly what they are without it. Read only when the caller asks.
+    let sponsoredRows: { row: ProductRow; position: number }[] | null = null
     if (ranked) {
       // The marketplace's order: in stock first, then the stored score (in a search the match
       // decides before the score). Paging and the total come from the same filter.
@@ -193,6 +200,19 @@ export async function GET(req: NextRequest) {
         : []
       rawProducts = inOrderOf(list.ids, rows)
       total = list.total
+      const slot = searchParams.get('sponsored') === '1'
+        ? listSlot({ category: category || undefined, search: search || undefined, featured: featured === 'true', flash: flash === 'true', page })
+        : null
+      if (slot) {
+        sponsoredRows = []
+        const turn = await sponsoredTurn(slot, { filters: { category: category || undefined }, search: search || undefined, now: new Date(), scope })
+        if (turn.length) {
+          const placed = placeInList(list.ids, turn.map(t => t.productId as string), SLOTS[slot].positions)
+          const ids = [...placed.sponsoredIds]
+          const found: ProductRow[] = await prisma.product.findMany({ where: { id: { in: ids }, isActive: true, AND: listWhere(scope) }, select })
+          sponsoredRows = inOrderOf(ids, found).map(row => ({ row, position: placed.ids.indexOf(row.id) }))
+        }
+      }
     } else if (matchIds && !searchParams.get('sort')) {
       // No explicit sort: keep the search's own order (best match first).
       const all: ProductRow[] = await prisma.product.findMany({ where, select })
@@ -219,7 +239,16 @@ export async function GET(req: NextRequest) {
           now, slim, maskEndedSale: true, marketplace: scope.marketplace,
           takingOrders: blockFor(scope, (row as { shopId?: string | null }).shopId ?? null) === null,
         }))
-    return Response.json({ products: out, total, page, totalPages: Math.ceil(total / limit) })
+    const answer = { products: out, total, page, totalPages: Math.ceil(total / limit) }
+    if (sponsoredRows === null) return Response.json(answer)
+    const sponsoredCards = sponsoredRows.map(({ row, position }) => ({
+      ...toPublicProduct(row, {
+        now, slim, maskEndedSale: true, marketplace: scope.marketplace,
+        takingOrders: blockFor(scope, (row as { shopId?: string | null }).shopId ?? null) === null,
+      }),
+      sponsored: true as const, position,
+    }))
+    return Response.json({ ...answer, sponsored: sponsoredCards })
   } catch {
     return Response.json({ error: 'Failed to fetch products' }, { status: 500 })
   }

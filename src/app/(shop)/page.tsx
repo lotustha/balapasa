@@ -97,6 +97,7 @@ async function marketHomeData(settings: SiteSettings): Promise<MarketHomeData> {
     shops: marketplace && shops ? shops.map(s => ({
       name: s.name, slug: s.slug, logo: s.logo, accent: s.accent ?? null,
       productCount: s.productCount, ratingAvg: s.ratingAvg, ratingCount: s.ratingCount,
+      ...(s.sponsored ? { sponsored: true as const } : {}),
     })) : [],
     flash: flash.map(card),
     featured: featured.map(card),

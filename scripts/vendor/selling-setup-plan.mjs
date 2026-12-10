@@ -141,6 +141,10 @@ export const REQUIRED_SCHEMA = [
   { table: 'shops', column: 'maintenance_note' },
   { table: 'shop_holidays' },
   { table: 'shop_maintenances' },
+  // Sponsored positions (vendor-selling plan, Task 30): every listing and the home rows read the bookings.
+  { table: 'sponsored_slots' },
+  { table: 'sponsored_bookings' },
+  { table: 'sponsored_booking_days' },
 ]
 
 /**

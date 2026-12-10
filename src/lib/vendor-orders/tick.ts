@@ -9,6 +9,7 @@ import { getSellingSettings } from './settings'
 import { warnDecision, reconcileDue, tickFresh, TICK_KEY, TICK_FRESH_MINUTES, RECONCILE_KEY } from './tick-rules'
 import { reconcileAll as reconcileAllJs } from '../../../scripts/vendor/credit-sql.mjs'
 import { settleModeBoundaries } from '@/lib/modes-settle'
+import { recordSponsoredTick, type SponsoredTickResult } from './sponsored'
 
 // The tick (POST /api/cron/vendor-selling, every few minutes from the server's cron). It applies
 // every deadline through applyDue (each change through actOnVendorOrder with actor 'system', so
@@ -32,6 +33,8 @@ const REVIEW_TEXT: Record<string, string> = {
 export interface TickResult {
   acceptTimeouts: number; reminded: number; late: number; handoverTimeouts: number; manualClosed: number; silent: number
   changesApplied: number; warned: number; reconciled: boolean; problems: number; waiting: number
+  /** Sponsored bookings: today's records written, ended bookings settled, the days given back. */
+  sponsored?: SponsoredTickResult
 }
 
 const rebuild = () => { try { revalidatePath('/', 'layout') } catch { /* outside a request */ } }
@@ -165,6 +168,12 @@ export async function runTick(now: Date = new Date()): Promise<TickResult> {
   try { out.changesApplied = await applyDueChanges(now) } catch (e) { console.error('[vendor-tick] changes failed:', e) }
   try { out.warned = await creditNotices(now) } catch (e) { console.error('[vendor-tick] credit notices failed:', e) }
   try { await daily(now, out) } catch (e) { console.error('[vendor-tick] daily part failed:', e) }
+  // What each running booking could show, the days of ended bookings given back, and a rebuild on
+  // the first run of a Nepal day (bookings start and end there) or a new hour while turns are taken.
+  try {
+    out.sponsored = await recordSponsoredTick(now, previous)
+    if (out.sponsored.rebuild) rebuild()
+  } catch (e) { console.error('[vendor-tick] sponsored part failed:', e) }
 
   await writeSetting(TICK_KEY, now.toISOString())
   // Pages cached while checkout was not live have no buy buttons.

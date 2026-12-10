@@ -13,6 +13,8 @@ import type { ShopScope } from '@/lib/catalog/shop-state'
 import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followedShopIds } from '@/lib/catalog/follows'
 import { usesRanking } from '../../../scripts/catalog/listing-rules.mjs'
+import { listSlot, sponsoredTurn } from '@/lib/vendor-orders/sponsored'
+import { SLOTS, placeInList } from '../../../scripts/catalog/sponsored.mjs'
 import { PackageOpen, ChevronLeft, ChevronRight, X, SearchX } from 'lucide-react'
 import { getActiveTheme } from '@/lib/theme/server'
 import { searchPublicShops } from '@/lib/catalog/shops'
@@ -97,7 +99,7 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
       const followed = params.search && viewerId
         ? await followedShopIds(viewerId).catch(() => [] as string[])
         : undefined
-      const { ids, total } = await rankedIds({
+      const filters = {
         category: params.category || undefined,
         featured: params.featured === 'true',
         isNew:    params.isNew    === 'true',
@@ -107,12 +109,26 @@ async function getProducts(params: ListingParams, scope: ShopScope, viewerId: st
         minPrice: minP,
         maxPrice: maxP,
         search:   params.search || undefined,
-      }, { scope, page, pageSize: PAGE_SIZE, followedShopIds: followed })
+      }
+      const ranked = await rankedIds(filters, { scope, page, pageSize: PAGE_SIZE, followedShopIds: followed })
+      const { total } = ranked
+      // Page 1 of a category or a search: the sponsored products whose turn it is, chosen with
+      // this list's own conditions, as extra cards at their positions. With no running booking
+      // `turn` is empty and the page is exactly the ranked page. The total and paging do not move.
+      const slot = listSlot({ category: filters.category, search: filters.search, featured: filters.featured, flash: filters.flash, page })
+      const turn = slot ? await sponsoredTurn(slot, { filters: { ...filters, search: undefined }, search: filters.search, now: new Date(), scope }) : []
+      const placed = slot && turn.length
+        ? placeInList(ranked.ids, turn.map(t => t.productId as string), SLOTS[slot].positions)
+        : { ids: ranked.ids, sponsoredIds: new Set<string>() }
+      const ids = placed.ids
       const rows = ids.length
         ? await prisma.product.findMany({ where: { id: { in: ids }, isActive: true, AND: listWhere(scope) }, select })
         : []
       if (params.search && page === 1) logSearch(params.search, total)
-      return { products: inOrderOf(ids, rows).map(card), total }
+      return {
+        products: inOrderOf(ids, rows).map(row => (placed.sponsoredIds.has(row.id) ? { ...card(row), sponsored: true as const } : card(row))),
+        total,
+      }
     }
 
     // A browsing list: active products of shops that are open.

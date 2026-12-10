@@ -19,13 +19,17 @@
  *     with phones 98000000xx, each with its hold, and its charge or release once it ended.
  *   - The admin's courier list: SEEDEX (tracking page https://track.example.invalid/{tracking}) and
  *     SEEDPOST (no tracking page).
+ *   - The four sponsored slots, on sale at their default prices and capacities (only those that do
+ *     not exist yet). This script is the only place slots are ever created without the admin: the
+ *     deploy runs no seed, so in production nothing is on sale until the admin says so.
  * It ends by calling the selling tick once (CRON_SECRET), so checkout can be switched on. It never
  * turns either switch on or off.
  *
  * --remove deletes the seed shops' orders (with their items, logs, shipments, vendor rows and day
  * rows), the seed vendors' ledger entries, top-ups (and their slips), withdrawals, rate history
  * and account rows (a restricting key would otherwise hold them against seed-catalog.mjs --remove),
- * puts the category rate and the courier list back as they were, and clears the selling columns.
+ * the seed vendors' sponsored bookings (with their day rows), puts the category rate, the courier
+ * list and the sponsored slots back as they were, and clears the selling columns.
  * Run selling-setup.mjs afterwards to give the vendors their accounts back.
  */
 import { createHash, randomBytes } from 'node:crypto'
@@ -37,6 +41,7 @@ import pg from 'pg'
 import { useUtc } from '../daraz/utc.mjs'
 import { assertLocalOnly, databaseUrl } from './local-only.mjs'
 import { ensureAccount, moveCredit, reconcileAll } from './credit-sql.mjs'
+import { SLOT_DEFAULTS } from '../catalog/sponsored.mjs'
 import { pngPixel } from './isolation-rules.mjs'
 import { orderCommission } from '../../src/lib/vendor-orders/commission.ts'
 import { vendorOrderCode, vendorOrderPrefix } from '../../src/lib/vendor-orders/split.ts'
@@ -102,6 +107,7 @@ async function remove() {
   // The entries are append-only: this transaction alone may delete them (assertLocalOnly ran above).
   await db.query("SET LOCAL balapasa.ledger_cleanup = 'on'")
   const entries = await db.query('DELETE FROM vendor_credit_entries WHERE vendor_id = ANY($1::text[])', [vendors])
+  const bookings = await db.query('DELETE FROM sponsored_bookings WHERE vendor_id = ANY($1::text[]) OR shop_id = ANY($2::text[])', [vendors, shops])
   const slips = (await q('SELECT proof_file FROM vendor_top_ups WHERE vendor_id = ANY($1::text[]) AND proof_file IS NOT NULL', [vendors])).map(r => r.proof_file)
   const topUps = await db.query('DELETE FROM vendor_top_ups WHERE vendor_id = ANY($1::text[])', [vendors])
   await db.query('DELETE FROM vendor_withdrawals WHERE vendor_id = ANY($1::text[])', [vendors])
@@ -114,16 +120,18 @@ async function remove() {
   // What the seeds replaced, put back: the category's rate and the courier list.
   const mark = await setting(MARK)
   if (mark) {
-    const { categoryId, categoryBps, courierList } = JSON.parse(mark)
+    const { categoryId, categoryBps, courierList, slots } = JSON.parse(mark)
     if (categoryId) {
       if (categoryBps === null) await db.query('DELETE FROM category_commissions WHERE category_id = $1', [categoryId])
       else await db.query('UPDATE category_commissions SET bps = $2 WHERE category_id = $1', [categoryId, categoryBps])
     }
     if (courierList === null) await dropSetting('VENDOR_COURIER_LIST')
     else await putSetting('VENDOR_COURIER_LIST', courierList)
+    // The slots the seeds added go again; slots the admin had before stay as they are.
+    if (Array.isArray(slots)) await db.query('DELETE FROM sponsored_slots WHERE NOT (key = ANY($1::text[]))', [slots])
     await dropSetting(MARK)
   }
-  return { slips, say: `removed ${orders.length} seed orders, ${entries.rowCount} ledger entries, ${topUps.rowCount} top-ups, the accounts of ${vendors.length} seed vendors; selling columns cleared${mark ? ', rate and courier list put back' : ''}` }
+  return { slips, say: `removed ${orders.length} seed orders, ${entries.rowCount} ledger entries, ${topUps.rowCount} top-ups, ${bookings.rowCount} sponsored bookings, the accounts of ${vendors.length} seed vendors; selling columns cleared${mark ? ', rate and courier list put back' : ''}` }
 }
 
 // ── Create what is missing ──────────────────────────────────────────────────────────────────────
@@ -144,7 +152,8 @@ async function seed() {
     `SELECT p.category_id AS id FROM products p WHERE p.shop_id = $1 AND p.category_id IS NOT NULL ORDER BY p.slug LIMIT 1`, [gadget.id])
   if (!(await setting(MARK))) {
     const had = category ? await one('SELECT bps FROM category_commissions WHERE category_id = $1', [category.id]) : null
-    await putSetting(MARK, JSON.stringify({ categoryId: category?.id ?? null, categoryBps: had?.bps ?? null, courierList: await setting('VENDOR_COURIER_LIST') }))
+    const slots = (await q('SELECT key FROM sponsored_slots')).map(r => r.key)
+    await putSetting(MARK, JSON.stringify({ categoryId: category?.id ?? null, categoryBps: had?.bps ?? null, courierList: await setting('VENDOR_COURIER_LIST'), slots }))
   }
 
   // Accounts: both seed vendors, Vendor Two stays at zero.
@@ -190,6 +199,16 @@ async function seed() {
 
   // The courier list.
   await putSetting('VENDOR_COURIER_LIST', JSON.stringify(COURIERS))
+
+  // The four sponsored slots, on sale at the defaults; a slot that exists is left as it is.
+  let slotsAdded = 0
+  for (const [key, d] of Object.entries(SLOT_DEFAULTS)) {
+    const r = await db.query(
+      `INSERT INTO sponsored_slots (key, price_paisa_per_day, capacity, on_sale, updated_at) VALUES ($1, $2, $3, true, ${UTC}) ON CONFLICT (key) DO NOTHING`,
+      [key, d.pricePaisaPerDay, d.capacity])
+    slotsAdded += r.rowCount
+  }
+  if (slotsAdded) said.push(`${slotsAdded} sponsored slots on sale`)
 
   // One order in each stage for seed-gadget-house.
   const product = await one(

@@ -27,6 +27,7 @@ import { parseShopRule, ruleWords, shopRuleColumns, shopRuleOfRow } from '../../
 import { SHOP_BUSY, SHOP_RULE_TIMEOUT_MS, ShopBusy, applyShopRule, lockShop, newShopColumns, type Repriced, type ShopRule } from '@/lib/vendor/product-price'
 import { HOUSE_SHOP_RULE, PLATFORM_SHOP_RULE, SAVE_TOO_SLOW, isTimeout, shopRuleGate } from '@/lib/vendor/price-save.mjs'
 import { newOptionIds } from '@/lib/vendor/manual-price.mjs'
+import { cancelBookingsFor } from '@/lib/vendor-orders/sponsored'
 import {
   DONE_WORDS, ageText, copyLine, markColumn, pageWithin, printKind, printState, sayStale, unprintedWhere,
   type PrintOrder, type PrintShop, type PrintState,
@@ -399,6 +400,7 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
   if (orders === 0 && products === 0 && websiteOrders === 0) {
     const { count } = await prisma.shop.deleteMany({ where: { id: shopId, vendorId: access.vendorId, bannedAt: null } })
     if (count === 0 && await bannedNow(access, shopId)) return SHOP_BANNED
+    if (count > 0) await cancelBookingsFor({ shopId }, access.profileId)
     return { removed: 'deleted' }
   }
   // One interactive transaction: the archive carries the ban in its WHERE and is checked before
@@ -412,6 +414,8 @@ export async function removeShop(access: VendorAccess, shopId: string): Promise<
     return archived
   })
   if (archived === 0) return (await bannedNow(access, shopId)) ? SHOP_BANNED : null
+  // A removed shop never shows again: its bookings are cancelled with their unused days refunded.
+  await cancelBookingsFor({ shopId }, access.profileId)
   return { removed: 'archived' }
 }
 

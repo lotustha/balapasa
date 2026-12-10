@@ -25,6 +25,8 @@ export interface TileShop {
   productCount: number
   ratingAvg: number
   ratingCount: number
+  /** A paid sponsored position: the tile shows a "Sponsored" label and links with rel="sponsored". */
+  sponsored?: true
 }
 
 /**
@@ -95,7 +97,7 @@ function ClassicShopTile({ shop, linkBase }: { shop: TileShop; linkBase?: string
     : surface.variant === 'minimal' ? ''
     : 'transition-shadow duration-200 group-hover:shadow-xl'
   return (
-    <Link href={storeHref(linkBase, shop.slug)} prefetch={false} data-shop-tile={surface.variant}
+    <Link href={storeHref(linkBase, shop.slug)} prefetch={false} data-shop-tile={surface.variant} {...(shop.sponsored ? { rel: 'sponsored' } : {})}
       className="group block h-full cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2">
       <span className={`flex h-full flex-col gap-3 ${boxed ? 'p-4' : 'py-2'} ${surface.className} ${hover}`} style={surface.style}>
         <ShopMark name={shop.name} logo={shop.logo} slug={shop.slug} accent={shop.accent} />
@@ -105,6 +107,12 @@ function ClassicShopTile({ shop, linkBase }: { shop: TileShop; linkBase?: string
           </span>
           <ShopRating avg={shop.ratingAvg} count={shop.ratingCount} className="mt-1.5 text-xs" />
           <span className="mt-0.5 text-xs text-slate-600">{countText(shop.productCount, 'product')}</span>
+          {shop.sponsored && (
+            <span className="mt-1.5 self-start rounded px-1.5 py-px text-[11px] font-semibold leading-tight text-slate-600 border"
+              style={{ borderColor: 'rgba(var(--th-ink-rgb),0.25)' }} data-sponsored="">
+              Sponsored
+            </span>
+          )}
         </span>
       </span>
     </Link>

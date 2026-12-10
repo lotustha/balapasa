@@ -6,6 +6,8 @@ import { PUBLIC_CARD_SELECT, toCard } from '@/lib/catalog/public-product'
 import { FEATURED_WHERE, getShopScope, listWhere } from '@/lib/catalog/scope'
 import { inOrderOf, rankedRow } from '@/lib/catalog/listing'
 import type { ShopScope } from '@/lib/catalog/shop-state'
+import { sponsoredTurn } from '@/lib/vendor-orders/sponsored'
+import { SLOTS, placeInRow } from '../../../scripts/catalog/sponsored.mjs'
 
 const ROW = 8
 // With the marketplace on: at most this many featured products are read to pick the row from.
@@ -19,8 +21,25 @@ async function getProducts() {
   } catch { return null }
 }
 
-/** The featured row (also the Marketplace home page's Featured products shelf). */
+/**
+ * The featured row (also the Marketplace home page's Featured products shelf). With the
+ * marketplace on, the HOME_PRODUCT bookings whose turn it is take cards 2 and 6 (marked
+ * `sponsored`, which toCard carries to the card); with none running the row is as before.
+ */
 export async function readProducts(scope: ShopScope) {
+  const organic = await readOrganic(scope)
+  if (!scope.marketplace) return organic
+  const turn = await sponsoredTurn('HOME_PRODUCT', { now: new Date(), scope })
+  if (turn.length === 0) return organic
+  const ids = turn.map(t => t.productId as string)
+  const paid = inOrderOf(ids, await prisma.product.findMany({
+    where:  { id: { in: ids }, isActive: true, AND: listWhere(scope) },
+    select: PUBLIC_CARD_SELECT,
+  })).map(row => ({ ...row, sponsored: true as const }))
+  return placeInRow(organic, paid, SLOTS.HOME_PRODUCT.positions, ROW) as typeof organic
+}
+
+async function readOrganic(scope: ShopScope) {
     if (scope.marketplace) {
       // Featured by a shop's own catalog run or picked by the admin, of every open shop; then
       // the best eight in ranked order, at most three of one shop. Under four, the fallback below.

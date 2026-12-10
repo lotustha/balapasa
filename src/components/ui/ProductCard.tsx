@@ -35,20 +35,20 @@ export default function ProductCard({ rank, noShop, sponsored, viewOnly, sizes, 
   rank?: number
   /** Marketplace only: no shop line (a shop's own page). */
   noShop?: boolean
-  /** Marketplace only: a card piece 4 marks as paid for. */
+  /** A card paid for (piece 4). `product.sponsored` marks it too; every variant shows the label. */
   sponsored?: boolean
   /** Marketplace only: the seller's preview, where the card draws no add or wishlist action. */
   viewOnly?: boolean
 }) {
   const shell = useTheme().shell
   if (shell === 'marketplace') return <MarketCard {...props} rank={rank} noShop={noShop} sponsored={sponsored} viewOnly={viewOnly} />
-  return <ClassicCard {...props} sizes={sizes} />
+  return <ClassicCard {...props} sizes={sizes} sponsored={sponsored === true || props.product.sponsored === true} />
 }
 
 // Without `shop` on the product and without `linkBase` the card's markup is what it always
 // was. With the marketplace on the product carries its shop, and the card names it under the
 // price; `linkBase` keeps the link inside the admin preview.
-function ClassicCard({ product: p, priority = false, linkBase, sizes }: { product: Product; priority?: boolean; linkBase?: string; sizes?: string }) {
+function ClassicCard({ product: p, priority = false, linkBase, sizes, sponsored = false }: { product: Product; priority?: boolean; linkBase?: string; sizes?: string; sponsored?: boolean }) {
   const router = useRouter()
   const href = productHref(linkBase, p.slug)
   // A seller's product cannot be ordered yet: the card opens its page and offers no add-to-cart.
@@ -124,7 +124,7 @@ function ClassicCard({ product: p, priority = false, linkBase, sizes }: { produc
 
   return (
     <Link href={href} prefetch={false} onMouseEnter={warm} onTouchStart={warm} onFocus={warm}
-      className="group block cursor-pointer h-full" data-product-card={variant}>
+      className="group block cursor-pointer h-full" data-product-card={variant} {...(sponsored ? { rel: 'sponsored' } : {})}>
       <div className={shell} style={shellStyle}>
         {/* Image */}
         <div className={`relative overflow-hidden ${minimal ? 'aspect-[4/5] rounded-2xl' : 'aspect-square'}`}
@@ -189,6 +189,13 @@ function ClassicCard({ product: p, priority = false, linkBase, sizes }: { produc
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 min-h-[12px]">
               {p.brand ?? ' '}
             </p>
+          )}
+          {/* A paid position: a plain text label in theme tokens, in every variant. */}
+          {sponsored && (
+            <span className={`self-start mb-1 px-1.5 py-px text-[11px] font-semibold leading-tight text-slate-600 border ${badgeShape}`}
+              style={{ borderColor: 'rgba(var(--th-ink-rgb),0.25)' }} data-sponsored="">
+              Sponsored
+            </span>
           )}
           {/* Name — always 2-line tall via min-height so single-line and
               two-line names don't push the price block to different heights. */}

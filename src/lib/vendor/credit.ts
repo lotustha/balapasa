@@ -20,6 +20,7 @@ import { savePrivate, removePrivate } from '@/lib/vendor/private-files'
 import { sendTopUpWaiting, sendWithdrawalWaiting } from '@/lib/vendor/emails'
 import { readAccount } from '../../../scripts/vendor/credit-sql.mjs'
 import { level, formatRs } from '../../../scripts/vendor/credit-rules.mjs'
+import { unsettledBookings } from '@/lib/vendor-orders/sponsored'
 
 const PAGE_SIZE = 25
 const OPEN_STAGES = ['NEW', 'ACCEPTED', 'PACKED', 'HANDED_OVER']
@@ -256,7 +257,7 @@ class WithdrawalRefused extends Error {}
 
 /**
  * An owner asks for unused credit back (a suspended or banned vendor's owner too: credit.view is
- * what they keep). Refused while an order is open (or, from Task 30, an advertisement runs), and
+ * what they keep). Refused while an order is open or an advertisement is booked and not settled, and
  * while another request is pending; the amount is checked against the credit available now. Nothing
  * is held: the admin's payment moves the credit, guarded then.
  */
@@ -267,8 +268,9 @@ export async function requestWithdrawal(access: VendorAccess, input: unknown): P
     const row = await prisma.$transaction(async tx => {
       await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `vendor-withdrawal:${access.vendorId}`)
       const openOrders = await tx.vendorOrder.count({ where: { vendorId: access.vendorId, stage: { in: OPEN_STAGES } } })
-      // Sponsored bookings arrive with Task 30; until then nothing runs.
-      const refusal = withdrawalRefusal({ openOrders, runningBookings: 0 })
+      // A booking not ended yet, or ended with its days not settled, may still give money back.
+      const runningBookings = await unsettledBookings(access.vendorId)
+      const refusal = withdrawalRefusal({ openOrders, runningBookings })
       if (refusal) throw new WithdrawalRefused(refusal)
       const pending = await tx.vendorWithdrawal.count({ where: { vendorId: access.vendorId, status: 'PENDING' } })
       if (pending > 0) throw new WithdrawalRefused('You already have a request waiting. Cancel it to ask for a different amount.')
@@ -296,8 +298,9 @@ export async function requestWithdrawal(access: VendorAccess, input: unknown): P
 export async function withdrawalBlock(access: VendorAccess): Promise<string | null> {
   if (noCredit(access) || !access.can('credit.view')) return null
   const openOrders = await prisma.vendorOrder.count({ where: { vendorId: access.vendorId, stage: { in: OPEN_STAGES } } })
-  // Sponsored bookings arrive with Task 30; until then nothing runs.
-  return withdrawalRefusal({ openOrders, runningBookings: 0 })
+  // The same count requestWithdrawal checks: bookings not ended, or not settled yet.
+  const runningBookings = await unsettledBookings(access.vendorId)
+  return withdrawalRefusal({ openOrders, runningBookings })
 }
 
 /** One conditional statement, like cancelTopUp: never a read before it. */

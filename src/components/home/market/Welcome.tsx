@@ -33,7 +33,7 @@ export function MiniShopTile({ shop }: { shop: HomeShop }) {
   return (
     <article className="mk-st">
       <Awning accent={shop.accent} slug={shop.slug} />
-      <Link href={storeHref(undefined, shop.slug)} prefetch={false} className="mk-st-main">
+      <Link href={storeHref(undefined, shop.slug)} prefetch={false} className="mk-st-main" {...(shop.sponsored ? { rel: 'sponsored' } : {})}>
         <ShopMark shop={shop} size={56} ring decorative />
         <span className="mk-st-name">{shop.name}</span>
         <span className="mk-st-meta">
@@ -41,6 +41,7 @@ export function MiniShopTile({ shop }: { shop: HomeShop }) {
           {ratingText(shop.ratingAvg, shop.ratingCount)}
         </span>
         <span className="mk-st-meta">{countText(shop.productCount, 'product')}</span>
+        {shop.sponsored && <span className="mk-pc-sp">Sponsored</span>}
       </Link>
     </article>
   )

@@ -188,6 +188,8 @@ export interface CardProduct {
   canOrder?: false
   /** The end of a live sale (ISO), only on a card asked for with `saleWindow`: the card then has a timer line. */
   saleEndsAt?: string
+  /** A paid sponsored position: every card variant then shows a "Sponsored" label and links with rel="sponsored". */
+  sponsored?: true
 }
 
 const publicTags = (tags: string[]) => tags.filter(t => !t.startsWith('_'))
@@ -328,6 +330,8 @@ export function toCard(
       && !(opts.orderableShopIds ?? []).includes(row.shopId)) card.canOrder = false
   }
   if (opts.closedForMode) card.canOrder = false
+  // A row a home shelf placed in a paid position (FeaturedProducts' readProducts marks it).
+  if ((row as { sponsored?: unknown }).sponsored === true) card.sponsored = true
   if (opts.saleWindow) {
     // The caller passes the time the page is built: the clock is read where the page is, not here.
     const now = opts.now

@@ -51,6 +51,8 @@ export interface HomeShop {
   productCount: number
   ratingAvg: number
   ratingCount: number
+  /** A paid sponsored position: the tile shows a "Sponsored" label. */
+  sponsored?: true
 }
 
 export interface HomeCategoryRow { name: string; slug: string; products: CardProduct[] }

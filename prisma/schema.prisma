@@ -1804,3 +1804,56 @@ model CommissionChange {
   @@index([appliedAt, effectiveAt])
   @@map("commission_changes")
 }
+
+// ── Sponsored positions (vendor-selling plan, Task 30). No row = nothing on sale, nothing shown. ──
+// A slot: one of the four keys of scripts/catalog/sponsored.mjs, with its price and how many may run at once.
+model SponsoredSlot {
+  key              String   @id
+  pricePaisaPerDay Int      @map("price_paisa_per_day")
+  capacity         Int
+  onSale           Boolean  @default(false) @map("on_sale")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("sponsored_slots")
+}
+
+// A booking: the price is frozen on it. No relation to products, shops or vendors (like ShopDayOrder):
+// a removed shop's catalog can still be deleted, and a paid booking's history is never cascaded away.
+model SponsoredBooking {
+  id             String    @id @default(cuid())
+  slotKey        String    @map("slot_key")
+  vendorId       String    @map("vendor_id")
+  shopId         String    @map("shop_id")
+  productId      String?   @map("product_id")
+  categoryId     String?   @map("category_id") // CATEGORY_PRODUCT only: the product's category when bought
+  startDay       String    @map("start_day") @db.VarChar(10) // Nepal days, both included
+  endDay         String    @map("end_day") @db.VarChar(10)
+  days           Int
+  pricePaisa     Int       @map("price_paisa")
+  status         String    @default("BOOKED") // BOOKED | CANCELLED
+  house          Boolean   @default(false) // booked by the admin for a platform shop: no ledger entry
+  createdBy      String    @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  cancelledAt    DateTime? @map("cancelled_at")
+  daysRefundedAt DateTime? @map("days_refunded_at")
+
+  dayRows SponsoredBookingDay[]
+
+  @@index([slotKey, startDay, endDay])
+  @@index([vendorId, createdAt])
+  @@map("sponsored_bookings")
+}
+
+// What the tick saw of a running booking, one row per Nepal day.
+model SponsoredBookingDay {
+  bookingId           String @map("booking_id")
+  day                 String @db.VarChar(10)
+  ticks               Int    @default(0)
+  shownTicks          Int    @default(0) @map("shown_ticks")
+  platformHiddenTicks Int    @default(0) @map("platform_hidden_ticks")
+
+  booking SponsoredBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@id([bookingId, day])
+  @@map("sponsored_booking_days")
+}

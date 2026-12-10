@@ -6,6 +6,7 @@ import { prismaDb, txDb } from '@/lib/pg-adapter'
 import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { sendRateChange, sendTopUpDecided, sendWithdrawalDecided } from '@/lib/vendor/emails'
 import { actOnVendorOrder, cancelOpenOrdersOfVendor } from './actions'
+import { cancelBookingsFor } from './sponsored'
 import { parseBps, pendingDecision } from './commission'
 import { transition, type Action, type Stage } from './lifecycle'
 import { getSellingSettings, invalidateSellingSettings } from './settings'
@@ -760,11 +761,13 @@ export async function categoryRatesView() {
 
 /**
  * For a suspension (and a seller ban): an admin cancel of every NEW, ACCEPTED and PACKED order
- * of the vendor, holds released and stock back. HANDED_OVER orders finish. Sponsored bookings
- * join here with Task 30.
+ * of the vendor, holds released and stock back. HANDED_OVER orders finish. Its running and future
+ * sponsored bookings are cancelled too, each with its unused whole days refunded.
  */
-export async function suspendVendorOrders(vendorId: string, adminId: string): Promise<{ cancelled: number; left: number }> {
-  return cancelOpenOrdersOfVendor(vendorId, adminId, 'Cancelled because the vendor was suspended or banned.')
+export async function suspendVendorOrders(vendorId: string, adminId: string): Promise<{ cancelled: number; left: number; bookings: { cancelled: number; left: number } }> {
+  const orders = await cancelOpenOrdersOfVendor(vendorId, adminId, 'Cancelled because the vendor was suspended or banned.')
+  const bookings = await cancelBookingsFor({ vendorId }, adminId)
+  return { ...orders, bookings }
 }
 
 /** For a shop ban: the same, for one shop's orders. */

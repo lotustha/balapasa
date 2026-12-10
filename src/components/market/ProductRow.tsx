@@ -11,7 +11,8 @@ import { AddButton, CardPicture, CardPrice, CardRating, WishButton, useCardActio
 // (useCardActions). The share off or "New" sits on the picture; "Sold out" is a word in the foot,
 // where the add button would be.
 
-export default function ProductRow({ product: p, priority = false, linkBase, noShop = false, sponsored = false, viewOnly = false }: Omit<MarketCardProps, 'rank'>) {
+export default function ProductRow({ product: p, priority = false, linkBase, noShop = false, sponsored: marked = false, viewOnly = false }: Omit<MarketCardProps, 'rank'>) {
+  const sponsored = marked || p.sponsored === true
   const card = useCardActions(p, linkBase, viewOnly)
   const soldOut = card.badge?.kind === 'out'
   const showShop = !noShop && p.shop
@@ -26,7 +27,7 @@ export default function ProductRow({ product: p, priority = false, linkBase, noS
       </div>
       <div className="mk-pl-b">
         {sponsored && <span className="mk-pc-sp">Sponsored</span>}
-        <Link href={card.href} prefetch={false} className="mk-pc-name"><span>{p.name}</span></Link>
+        <Link href={card.href} prefetch={false} className="mk-pc-name" {...(sponsored ? { rel: 'sponsored' } : {})}><span>{p.name}</span></Link>
         <CardPrice price={card.price} />
         {hasTimer(p.saleEndsAt) && <div className="mk-pc-timer"><Countdown endsAt={p.saleEndsAt as string} onEnd={card.onEnd} /></div>}
         <div className="mk-pl-f">

@@ -113,7 +113,8 @@ test('the required schema names the product video columns, and nothing else was 
   // 42 before, 5 for the seller price rule, 6 for the video, and 8 for the shop modes: the six shops
   // columns (holiday_start, holiday_end, maintenance_since, maintenance_until, maintenance_by,
   // maintenance_note) and the tables shop_holidays and shop_maintenances.
-  assert.equal(REQUIRED_SCHEMA.length, 61)
+  // Then 3 for sponsored positions (sponsored_slots, sponsored_bookings, sponsored_booking_days).
+  assert.equal(REQUIRED_SCHEMA.length, 64)
 })
 
 test('the required schema names the shop mode columns and tables, every column nullable with no default', () => {

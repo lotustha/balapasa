@@ -130,7 +130,7 @@ export function useCardActions(p: CardProduct, linkBase: string | undefined, vie
 export function CardPicture({ p, href, sizes, priority }: { p: CardProduct; href: string; sizes: string; priority?: boolean }) {
   const src = p.images[0]
   return (
-    <Link href={href} prefetch={false} tabIndex={-1} className="mk-pc-media" {...(src ? {} : { 'aria-label': p.name })}>
+    <Link href={href} prefetch={false} tabIndex={-1} className="mk-pc-media" {...(src ? {} : { 'aria-label': p.name })} {...(p.sponsored ? { rel: 'sponsored' } : {})}>
       {src ? (
         <Image src={src} alt={p.name} fill sizes={sizes} priority={priority} className="mk-pc-img" />
       ) : (
@@ -185,7 +185,9 @@ export function AddButton({ name, onPress, className }: { name: string; onPress:
   )
 }
 
-export default function MarketCard({ product: p, priority = false, linkBase, rank, noShop = false, sponsored = false, viewOnly = false }: MarketCardProps) {
+export default function MarketCard({ product: p, priority = false, linkBase, rank, noShop = false, sponsored: marked = false, viewOnly = false }: MarketCardProps) {
+  // A card the server marked as a paid position, or one the caller marks.
+  const sponsored = marked || p.sponsored === true
   const card = useCardActions(p, linkBase, viewOnly)
   const badge = rank !== undefined ? cardBadge(p, rank) ?? card.badge : card.badge
   const soldOut = card.badge?.kind === 'out'
@@ -206,7 +208,7 @@ export default function MarketCard({ product: p, priority = false, linkBase, ran
       </div>
       <div className="mk-pc-body">
         {sponsored && <span className="mk-pc-sp">Sponsored</span>}
-        <Link href={card.href} prefetch={false} className="mk-pc-name"><span>{p.name}</span></Link>
+        <Link href={card.href} prefetch={false} className="mk-pc-name" {...(sponsored ? { rel: 'sponsored' } : {})}><span>{p.name}</span></Link>
         <CardPrice price={card.price} />
         {hasTimer(p.saleEndsAt) && <div className="mk-pc-timer"><Countdown endsAt={p.saleEndsAt as string} onEnd={card.onEnd} /></div>}
         <CardRating p={p} />
