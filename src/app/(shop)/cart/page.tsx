@@ -93,6 +93,8 @@ export default function CartPage() {
   // items (deleted, deactivated, or out of stock) get a warning banner.
   const [taxableFlags, setTaxableFlags] = useState<Record<string, boolean>>({})
   const [validity, setValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string } & Pick<LineValidity, 'shop'>>>({})
+  // Lines bought from a store offer, keyed by offer id: their own count and store.
+  const [offerValidity, setOfferValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string }>>({})
   // Admin-configured automatic promotions (the same rules checkout applies) so
   // the cart total reflects them instead of showing a raw subtotal.
   const [autoRules, setAutoRules] = useState<DiscountRule[]>([])
@@ -108,15 +110,17 @@ export default function CartPage() {
 
   useEffect(() => {
     const ids = items.map(i => i.id)
-    if (ids.length === 0) { setTaxableFlags({}); setValidity({}); return }
+    if (ids.length === 0) { setTaxableFlags({}); setValidity({}); setOfferValidity({}); return }
+    const offerIds = items.map(i => i.offerId).filter((x): x is string => !!x)
     fetch('/api/products/cart-flags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // The website's marker: each product's seller comes back, so the cart can group by seller.
-      body: JSON.stringify({ ids, split: 1 }),
+      // Lines from a store offer are checked against the offer itself (`offers` in the answer).
+      body: JSON.stringify({ ids, split: 1, ...(offerIds.length ? { offerIds } : {}) }),
     })
       .then(r => r.json())
-      .then(d => { setTaxableFlags(d.taxable ?? {}); setValidity(d.validity ?? {}) })
+      .then(d => { setTaxableFlags(d.taxable ?? {}); setValidity(d.validity ?? {}); setOfferValidity(d.offers ?? {}) })
       .catch(() => {})
   }, [items])
 
@@ -140,7 +144,7 @@ export default function CartPage() {
   // Stale items — flagged so the customer fixes the cart before checkout
   // throws a 409 at the order POST.
   const staleItems = items.flatMap(it => {
-    const v = validity[it.id]
+    const v = it.offerId ? offerValidity[it.offerId] : validity[it.id]
     if (!v) return []
     // A shop closed for the day, or one not open for ordering yet: say which, not "taken off sale".
     const notice = cartNotice(v)
@@ -213,6 +217,7 @@ export default function CartPage() {
               className="font-heading font-bold text-slate-900 text-sm leading-snug hover:text-primary transition-colors cursor-pointer line-clamp-2 flex-1"
             >
               {item.name}
+              {item.offerStore && <span className="block text-[11px] font-semibold text-slate-500 mt-0.5">From {item.offerStore}</span>}
             </Link>
             {/* Save + Remove */}
             <div className="flex gap-1.5 shrink-0">

@@ -15,9 +15,16 @@ test('a variant line has its own key', () => {
   assert.notEqual(lineKey({ id: 'p1', variantId: 'v2' }), lineKey({ id: 'p1', variantId: 'v3' }))
 })
 
+test('a line from a store offer has its own key; a line without keeps the key it always had', () => {
+  assert.equal(lineKey({ id: 'p1', offerId: null }), 'p1')
+  assert.equal(lineKey({ id: 'p1', offerId: 'o1' }), 'p1@o1')
+  assert.equal(lineKey({ id: 'p1', variantId: 'v2', offerId: 'o1' }), 'p1:v2@o1')
+  assert.notEqual(lineKey({ id: 'p1', offerId: 'o1' }), lineKey({ id: 'p1' }))
+})
+
 test('the key is the one CartContext uses', () => {
   const src = readFileSync(new URL('../../context/CartContext.tsx', import.meta.url), 'utf8')
-  assert.match(src, /cartLineKey = \(i: \{ id: string; variantId\?: string \| null \}\) => \(i\.variantId \? `\$\{i\.id\}:\$\{i\.variantId\}` : i\.id\)/)
+  assert.match(src, /const base = i\.variantId \? `\$\{i\.id\}:\$\{i\.variantId\}` : i\.id\r?\n  return i\.offerId \? `\$\{base\}@\$\{i\.offerId\}` : base/)
 })
 
 test('units count quantities and lines count rows', () => {

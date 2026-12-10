@@ -57,10 +57,13 @@ export async function POST(req: NextRequest) {
     for (const s of shops) names[s.id] = s.name
 
     // A line whose shop may not be ordered from. A hidden shop is not named.
-    const blocked: { id: string; shopName: string | null; message: string }[] = (priced.blocked ?? []).map(b => ({
+    // A line bought from a store offer whose shop is closed carries its offerId, so the page takes
+    // out that line and not the product bought from its own shop.
+    const blocked: { id: string; shopName: string | null; message: string; offerId?: string }[] = (priced.blocked ?? []).map(b => ({
       id: b.id,
       shopName: b.block !== 'hidden' && b.shopId ? names[b.shopId] ?? null : null,
       message: b.message,
+      ...(b.offerId ? { offerId: b.offerId } : {}),
     }))
 
     const split = planSplit(priced.lines, scope.platformShopIds, names)

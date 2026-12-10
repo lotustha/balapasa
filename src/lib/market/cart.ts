@@ -27,9 +27,13 @@ export function cartArrangement(v: {
   return v.packagesBuilt ? 'market-packages' : 'classic'
 }
 
-/** A cart line's key: `id`, or `id:variantId` for a variant (the key CartContext uses). */
-export function lineKey(item: { id: string; variantId?: string | null }): string {
-  return item.variantId ? `${item.id}:${item.variantId}` : item.id
+/**
+ * A cart line's key: `id`, or `id:variantId` for a variant, then `@offerId` for a line bought from
+ * a store offer (the key CartContext uses, so the Marketplace rows edit the right line).
+ */
+export function lineKey(item: { id: string; variantId?: string | null; offerId?: string | null }): string {
+  const base = item.variantId ? `${item.id}:${item.variantId}` : item.id
+  return item.offerId ? `${base}@${item.offerId}` : base
 }
 
 /** Rows and the units in them. */

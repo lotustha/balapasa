@@ -39,7 +39,7 @@ import PackageSummary, { CodOnlyLine } from '@/components/shop/PackageSummary'
 // POST /api/checkout/quote: the packages of a checkout with a seller's item.
 interface Quote {
   packages: QuotePackage[]
-  blocked: { id: string; shopName: string | null; message: string }[]
+  blocked: { id: string; shopName: string | null; message: string; offerId?: string }[]
   cashOnly: boolean
 }
 const randomText = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -284,6 +284,10 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
   // ran out of stock between when the customer added them and now. Surfaced
   // as a banner so they fix the cart before the order POST returns 409.
   const [cartValidity, setCartValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string } & Pick<LineValidity, 'shop'>>>({})
+  // The same for lines bought from a store offer, keyed by offer id: such a line is checked against
+  // the offer's own count and store, never the product's.
+  const [offerValidity, setOfferValidity] = useState<Record<string, { active: boolean; stock: number; trackInventory: boolean; name: string; reason?: string; shopName?: string }>>({})
+  const lineValidity = (it: { id: string; offerId?: string | null }) => (it.offerId ? offerValidity[it.offerId] : cartValidity[it.id])
   // Initialise with COD only so we never momentarily show eSewa/Khalti tiles
   // that then disappear when /api/store-config resolves with them disabled.
   // The fetch below adds wallets if the admin has them enabled.
@@ -311,14 +315,16 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
   useEffect(() => {
     const ids = items.map(i => i.id)
     if (ids.length === 0) return
+    const offerIds = items.map(i => i.offerId).filter((x): x is string => !!x)
     fetch('/api/products/cart-flags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // The website's marker: each product's seller comes back, and a selling shop's item is orderable.
-      body: JSON.stringify({ ids, split: 1 }),
+      body: JSON.stringify({ ids, split: 1, ...(offerIds.length ? { offerIds } : {}) }),
     }).then(r => r.json()).then(d => {
       setTaxableFlags(d.taxable ?? {})
       setCartValidity(d.validity ?? {})
+      setOfferValidity(d.offers ?? {})
     }).catch(() => {})
   }, [items])
 
@@ -342,7 +348,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         split: 1,
-        items: items.map(i => ({ id: i.id, variantId: i.variantId ?? null, quantity: i.quantity, price: i.salePrice ?? i.price })),
+        items: items.map(i => ({ id: i.id, variantId: i.variantId ?? null, quantity: i.quantity, price: i.salePrice ?? i.price, ...(i.offerId ? { offerId: i.offerId } : {}) })),
         district: placeDistrict || undefined,
         city: placeCity || undefined,
       }),
@@ -683,7 +689,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
     // The same figures and rules as the Classic body below, handed to the Marketplace drawing.
     const taxableTotal = items.reduce((s, i) => (taxableFlags[i.id] ? s + (i.salePrice ?? i.price) * i.quantity : s), 0)
     const stale = items.flatMap(it => {
-      const v = cartValidity[it.id]
+      const v = lineValidity(it)
       if (!v) return []
       const notice = cartNotice(v)
       const key = lineKey(it)
@@ -927,18 +933,18 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
         {(() => {
           const stale: Array<{ id: string; name: string; reason: string }> = []
           for (const it of items) {
-            const v = cartValidity[it.id]
+            const v = lineValidity(it)
             if (!v) continue
             // A shop closed for the day, or one not open for ordering yet: say which.
             const notice = cartNotice(v)
             if (notice) {
-              stale.push({ id: it.id, name: v.name || it.name, reason: notice })
+              stale.push({ id: cartLineKey(it), name: v.name || it.name, reason: notice })
             } else if (!v.active && !v.name) {
-              stale.push({ id: it.id, name: it.name, reason: 'No longer available' })
+              stale.push({ id: cartLineKey(it), name: it.name, reason: 'No longer available' })
             } else if (!v.active) {
-              stale.push({ id: it.id, name: v.name || it.name, reason: 'Was taken off sale' })
+              stale.push({ id: cartLineKey(it), name: v.name || it.name, reason: 'Was taken off sale' })
             } else if (v.trackInventory && v.stock < it.quantity) {
-              stale.push({ id: it.id, name: v.name || it.name, reason: v.stock <= 0 ? 'Out of stock' : `Only ${v.stock} left` })
+              stale.push({ id: cartLineKey(it), name: v.name || it.name, reason: v.stock <= 0 ? 'Out of stock' : `Only ${v.stock} left` })
             }
           }
           if (stale.length === 0) return null
@@ -1080,8 +1086,12 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
                       ]}
                       errors={packageErrors}
                       onRemovePackage={pkg => removePackage(pkg.key)}
-                      blocked={blockedLines.map(b => ({ id: b.id, name: items.find(i => i.id === b.id)?.name ?? (b.shopName ?? 'An item'), message: b.message }))}
-                      onRemoveItem={removeProduct}
+                      blocked={blockedLines.map(b => {
+                        // A store offer's line is named by its own line key, so only that line is taken out.
+                        const line = b.offerId ? items.find(i => i.id === b.id && i.offerId === b.offerId) : undefined
+                        return { id: line ? cartLineKey(line) : b.id, name: (line ?? items.find(i => i.id === b.id))?.name ?? (b.shopName ?? 'An item'), message: b.message }
+                      })}
+                      onRemoveItem={id => (items.some(i => i.offerId && cartLineKey(i) === id) ? removeKeys([id]) : removeProduct(id))}
                       payLine={payLine(sellerPackages, hasHouse ? (houseTotalKnown ? total : null) : null)}
                       notice={amountsNotice}
                       needsAddress={!placeDistrict}
@@ -1101,7 +1111,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold text-slate-700 truncate">{item.name}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">× {item.quantity}</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">× {item.quantity}{item.offerStore ? ` · from ${item.offerStore}` : ''}</p>
                       </div>
                       <p className="text-xs font-bold text-slate-900 shrink-0">
                         {formatPrice((item.salePrice ?? item.price) * item.quantity)}

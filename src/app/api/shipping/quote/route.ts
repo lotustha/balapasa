@@ -75,13 +75,15 @@ export async function POST(req: Request) {
       productId: typeof o.productId === 'string' ? o.productId : '',
       variantId: typeof o.variantId === 'string' && o.variantId ? o.variantId : null,
       quantity:  Number(o.quantity),
+      // A line from a store offer only, so every other cart hashes exactly as before offers.
+      ...(typeof o.offerId === 'string' && o.offerId ? { offerId: o.offerId } : {}),
     }
   })
 
   // Prices from the database. An unknown, inactive or blocked product, a gone variant or a bad
-  // quantity is refused here as it would be by /api/orders.
+  // quantity is refused here as it would be by /api/orders; so is an offer the till would refuse.
   const scope = await getShopScope()
-  const priced = await priceOrderLines(lines.map(l => ({ id: l.productId, variantId: l.variantId, quantity: l.quantity })), new Date(), scope)
+  const priced = await priceOrderLines(lines.map(l => ({ id: l.productId, variantId: l.variantId, quantity: l.quantity, offerId: l.offerId })), new Date(), scope)
   if (!priced.ok) return bad(priced.error)
   const house = planSplit(priced.lines, scope.platformShopIds, {}).house
 

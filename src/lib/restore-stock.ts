@@ -30,6 +30,36 @@ async function restoreOne(productId: string, qty: number, referenceId: string, n
   return true
 }
 
+// A line sold from another store's offer gives its units back to that offer's own count (the order
+// took them from there, never from the product's). The RETURN log row is still written, with
+// quantity 0 and the product's own stock, because the order's restore is made idempotent by that
+// row: without it an order of offer lines only would be restored twice by a webhook and an admin
+// cancel. The note says where the units went. An offer deleted since: nothing to restore.
+async function restoreOffer(offerId: string, productId: string, qty: number, referenceId: string, note: string): Promise<boolean> {
+  const rows = await prisma.$queryRaw<Array<{ stock: number; shop_name: string | null }>>`
+    UPDATE product_offers o
+    SET stock = o.stock + ${qty}, updated_at = NOW()
+    FROM shops s
+    WHERE o.id = ${offerId} AND o.product_id = ${productId} AND s.id = o.shop_id
+    RETURNING o.stock, s.name AS shop_name
+  `
+  const updated = rows[0]
+  if (!updated) return false
+  const product = await prisma.product.findUnique({ where: { id: productId }, select: { stock: true } })
+  if (!product) return true
+  await prisma.inventoryLog.create({
+    data: {
+      productId,
+      type:        'RETURN',
+      quantity:    0,
+      stockAfter:  product.stock,
+      referenceId,
+      note:        `${note}: ${qty} back to ${updated.shop_name ?? 'the other store'}'s own count (now ${updated.stock})`,
+    },
+  })
+  return true
+}
+
 // Given a set of order-line productIds, return which are BUNDLE products plus a
 // map of their component rows — so a bundle line restores its COMPONENTS' stock
 // (the bundle's own stock is unused), mirroring the deduction branch in
@@ -66,7 +96,7 @@ export async function restoreStockForOrder(orderId: string, source: 'PICKNDROP' 
 
   const items = await prisma.orderItem.findMany({
     where:  { orderId },
-    select: { productId: true, quantity: true, name: true },
+    select: { productId: true, quantity: true, name: true, offerId: true },
   })
 
   const { bundleIds, componentMap } = await resolveBundles(items.map(i => i.productId))
@@ -75,7 +105,10 @@ export async function restoreStockForOrder(orderId: string, source: 'PICKNDROP' 
   let restored = 0
   for (const it of items) {
     if (!it.productId) continue
-    if (bundleIds.has(it.productId)) {
+    if (it.offerId) {
+      // Sold from a store offer: its units go back to the offer, as /api/orders took them.
+      if (await restoreOffer(it.offerId, it.productId, it.quantity, orderId, note)) restored++
+    } else if (bundleIds.has(it.productId)) {
       // Bundle line → give each component its units back.
       for (const comp of componentMap.get(it.productId) ?? []) {
         if (await restoreOne(comp.componentProductId, comp.quantity * it.quantity, orderId, note)) restored++
@@ -112,7 +145,7 @@ export async function restoreStockForReturn(returnRequestId: string): Promise<{ 
   const orderItems = rri.length
     ? await prisma.orderItem.findMany({
         where:  { id: { in: rri.map(r => r.orderItemId) } },
-        select: { id: true, productId: true, name: true },
+        select: { id: true, productId: true, name: true, offerId: true },
       })
     : []
   const byOrderItemId = new Map(orderItems.map(o => [o.id, o]))
@@ -124,7 +157,9 @@ export async function restoreStockForReturn(returnRequestId: string): Promise<{ 
   for (const r of rri) {
     const oi = byOrderItemId.get(r.orderItemId)
     if (!oi?.productId) continue
-    if (bundleIds.has(oi.productId)) {
+    if (oi.offerId) {
+      if (await restoreOffer(oi.offerId, oi.productId, r.quantity, returnRequestId, note)) restored++
+    } else if (bundleIds.has(oi.productId)) {
       for (const comp of componentMap.get(oi.productId) ?? []) {
         if (await restoreOne(comp.componentProductId, comp.quantity * r.quantity, returnRequestId, note)) restored++
       }

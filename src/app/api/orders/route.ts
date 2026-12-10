@@ -156,7 +156,8 @@ export async function POST(req: NextRequest) {
       return Response.json({
         error: 'Some prices in your cart have changed. We have updated them, please review your order and place it again.',
         code:  'PRICE_CHANGED',
-        items: items.map(i => ({ id: i.id, variantId: i.variantId, price: i.price })),
+        // offerId only on a store offer's line, so the cart updates that line and not the product's own.
+        items: items.map(i => ({ id: i.id, variantId: i.variantId, price: i.price, ...(i.offerId ? { offerId: i.offerId } : {}) })),
         subtotal,
       }, { status: 409 })
     }
@@ -355,7 +356,7 @@ export async function POST(req: NextRequest) {
     // last unit of a tracked product. Zero rows updated → throw a typed
     // race error → handler maps it to 409.
     let placed: PlacedPackage[] = []
-    const { order, stockUpdates } = await prisma.$transaction(async tx => {
+    const { order, stockUpdates, offerSales } = await prisma.$transaction(async tx => {
       if (vendorPlan) await lockCheckout(tx, vendorPlan)
       if (couponCode) {
         const updated = await tx.$executeRaw`
@@ -458,8 +459,41 @@ export async function POST(req: NextRequest) {
         stockUpdates.push({ id: rows[0].id, stock: rows[0].stock, trackInventory: rows[0].track_inventory, name: rows[0].name, deducted: qty })
       }
 
+      // A line bought from another store's offer takes the units from that offer's own count, never
+      // from the product's: the two shops are listed apart on Daraz, and the next Daraz sync puts
+      // both counts right. priceOrderLines already checked the offer belongs to the line, is on
+      // and its platform shop is open; the WHERE keeps the last unit race-safe. Not a product row,
+      // so it is not in stockUpdates (whose ids become inventory log product ids and low-stock mail).
+      const offerSales: Array<{ productId: string; name: string; deducted: number; stockAfter: number }> = []
+      const deductOffer = async (offerId: string, productId: string, qty: number, label: string) => {
+        const rows = await tx.$queryRaw<Array<{ stock: number }>>`
+          UPDATE product_offers
+          SET stock = stock - ${qty}, updated_at = NOW()
+          WHERE id = ${offerId}
+            AND product_id = ${productId}
+            AND is_active = true
+            AND stock >= ${qty}
+          RETURNING stock
+        `
+        if (rows.length === 0) {
+          const present = await tx.productOffer.findUnique({ where: { id: offerId }, select: { stock: true, isActive: true } })
+          if (!present || !present.isActive || present.stock <= 0) {
+            throw new StockRaceError(`Sorry — "${label}" is no longer available from this store. Please remove it from your cart.`)
+          }
+          throw new StockRaceError(`Sorry — only ${present.stock} of "${label}" left in stock at this store. Please update the quantity and try again.`)
+        }
+        offerSales.push({ productId, name: label, deducted: qty, stockAfter: rows[0].stock })
+      }
+
       for (const item of itemList) {
-        if (bundleIdSet.has(item.id)) {
+        if (item.offerId) {
+          // An offer of a bundle cannot exist (offers are matched one Daraz SKU to one product);
+          // refused rather than selling a kit without moving its parts.
+          if (bundleIdSet.has(item.id)) {
+            throw new StockRaceError(`Sorry — "${item.name}" is not available right now. Please remove it from your cart.`)
+          }
+          await deductOffer(item.offerId, item.id, item.quantity, item.name)
+        } else if (bundleIdSet.has(item.id)) {
           // BUNDLE line → deduct each component. An empty bundle is misconfigured
           // and must never sell with zero stock movement.
           const components = bundleComponentMap.get(item.id) ?? []
@@ -515,6 +549,8 @@ export async function POST(req: NextRequest) {
               price: item.price,
               quantity: item.quantity,
               image: item.image,
+              // The store offer it was sold from: the admin sees the store, a cancel restores its count.
+              ...(item.offerId ? { offerId: item.offerId } : {}),
             })),
           },
         },
@@ -559,7 +595,7 @@ export async function POST(req: NextRequest) {
 
       if (vendorPlan) placed = await writeVendorPackages(tx, vendorPlan)
 
-      return { order: created, stockUpdates }
+      return { order: created, stockUpdates, offerSales }
     }, vendorPlan ? VENDOR_TX_OPTIONS : undefined)
 
     const total = serverTotal
@@ -736,7 +772,7 @@ export async function POST(req: NextRequest) {
           paymentMethod,
           shipping:      shippingOption ?? null,
           address:       [address, city].filter(Boolean).join(', '),
-          items:         stockUpdates.map(u => ({ name: u.name, quantity: u.deducted })),
+          items:         [...stockUpdates.map(u => ({ name: u.name, quantity: u.deducted })), ...offerSales.map(s => ({ name: s.name, quantity: s.deducted }))],
           adminUrl:      `${settings.storeUrl}/admin/orders/${order.id}`,
         })
 
