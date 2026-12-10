@@ -16,7 +16,8 @@ import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { txDb } from '@/lib/pg-adapter'
 import type { VendorAccess } from '@/lib/vendor/access'
-import type { Result } from '@/lib/vendor/http'
+import { forbidden, notFound, type Result } from '@/lib/vendor/http'
+import { requireVendor } from '@/lib/vendor/context'
 import { getSellingSettings } from '@/lib/vendor-orders/settings'
 import { getShopScope, loadShopScope } from '@/lib/catalog/scope'
 import { shopState, type ShopScope } from '@/lib/catalog/shop-state'
@@ -564,6 +565,19 @@ export async function recordSponsoredTick(now: Date, previousTickAt: string | nu
     }
   }
   return out
+}
+
+/**
+ * The Promote routes' gate: an active vendor's member; the platform vendor has no Promote page at
+ * all (404 for every member alike, before the ability, as the credit routes do); then promo.manage
+ * (owners only: 403 for a manager or a packer).
+ */
+export async function requirePromote(): Promise<{ access: VendorAccess } | { error: Response }> {
+  const gate = await requireVendor()
+  if ('error' in gate) return gate
+  if (gate.access.isPlatform) return { error: notFound() }
+  if (!gate.access.can('promo.manage')) return { error: forbidden() }
+  return { access: gate.access }
 }
 
 // ── The vendor's Promote page ────────────────────────────────────────────────

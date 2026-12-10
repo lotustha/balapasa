@@ -1,6 +1,5 @@
-import { requireVendor } from '@/lib/vendor/context'
 import { body, notFound, respond } from '@/lib/vendor/http'
-import { buyBooking, promotePage, promoteProducts } from '@/lib/vendor-orders/sponsored'
+import { buyBooking, promotePage, promoteProducts, requirePromote } from '@/lib/vendor-orders/sponsored'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,7 +7,7 @@ export const dynamic = 'force-dynamic'
 // available and the warn level). GET ?q=<words>: the owner's own active products for the Buy
 // dialog, at most 20. Owners only (promo.manage); 404 for the platform vendor.
 export async function GET(req: Request) {
-  const gate = await requireVendor('promo.manage')
+  const gate = await requirePromote()
   if ('error' in gate) return gate.error
   const q = new URL(req.url).searchParams.get('q')
   if (q !== null) {
@@ -23,7 +22,7 @@ export async function GET(req: Request) {
 // once (it must leave available credit at or above the warn level); 409 when the position is full
 // on one of the days, not on sale, or the credit is short.
 export async function POST(req: Request) {
-  const gate = await requireVendor('promo.manage')
+  const gate = await requirePromote()
   if ('error' in gate) return gate.error
   return respond(await buyBooking(gate.access, await body(req)), 201)
 }
