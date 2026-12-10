@@ -43,6 +43,7 @@
  * It never reaches Daraz. ISO Alpha's shops have no Daraz connection and ISO Beta's holds a marker
  * that cannot be opened, so every label or invoice request here ends before a Daraz call; no
  * check sends "ask", and no label or invoice is ever requested for a shop the check did not seed.
+ * The Daraz connect callbacks (isolation-daraz.mjs) are each refused before the code exchange.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile, readdir, unlink } from 'node:fs/promises'
@@ -61,6 +62,7 @@ import {
 } from './isolation-rules.mjs'
 import { park, quietRefusal, restore } from './quiet.mjs'
 import { BUYER, sellingChecks } from './isolation-selling.mjs'
+import { darazConnectChecks } from './isolation-daraz.mjs'
 
 config({ path: '.env.local', quiet: true })
 
@@ -568,6 +570,9 @@ try {
   await clearMarks(A1.id)
   // Also proves that no printed mark reached B's orders or items.
   check('nothing of B changed', (await snapshotB()) === beforeB)
+
+  // ── 2b. Daraz connect: replayed, expired, tampered or someone else's state stores nothing ──
+  await darazConnectChecks({ db, q, call, check, notes, A, B, A1, A2, B1, aOwner, aPacker, bOwner, bManager })
 
   // ── 3. A packer held to "orders of my shop" ───────────────────────────────
   const pShops = await call(aPacker, 'GET', '/api/vendor/shops')
