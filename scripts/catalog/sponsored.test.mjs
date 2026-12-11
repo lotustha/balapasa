@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   SLOTS, SLOT_DEFAULTS, LOW_LIMIT_WARNING, shareLine, whatIsBought, dayOutcome, hiddenDaysRefund, hoursShown,
-  parseBooking, bookingPrice, overlapping, running, refundPaisa, takeTurns, placeInList, placeInRow,
+  parseBooking, bookingPrice, overlapping, running, refundPaisa, takeTurns, placeInList, placeInRow, tickOutcome,
 } from './sponsored.mjs'
 
 const booking = (id, over = {}) => ({
@@ -243,4 +243,24 @@ test('one product booked twice is placed once in a list and in a row', async () 
   const row = placeInRow(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => ({ id })), [{ id: 'x' }, { id: 'x' }], [1, 5], 8)
   assert.equal(row.filter(r => r.id === 'x').length, 1)
   assert.equal(row.length, 8)
+})
+
+test('tickOutcome: listings switched off count as the platform hiding the booking', () => {
+  // Marketplace off: the owner's switch hides every booking, so the seller is owed the day.
+  assert.deepEqual(tickOutcome({ marketplace: false, blocked: false }), { shown: false, platform: true })
+  // A product the admin blocked is never the platform's brake, switch or not.
+  assert.deepEqual(tickOutcome({ marketplace: false, blocked: true }), { shown: false, platform: false })
+  // Marketplace on: the existing rules decide.
+  assert.deepEqual(tickOutcome({ marketplace: true, blocked: false, ready: true, open: true, brakesOnly: false }), { shown: true, platform: false })
+  assert.deepEqual(tickOutcome({ marketplace: true, blocked: false, ready: true, open: false, brakesOnly: true }), { shown: false, platform: true })
+  assert.deepEqual(tickOutcome({ marketplace: true, blocked: false, ready: true, open: false, brakesOnly: false }), { shown: false, platform: false })
+  assert.deepEqual(tickOutcome({ marketplace: true, blocked: false, ready: false, open: true, brakesOnly: true }), { shown: false, platform: false })
+  assert.deepEqual(tickOutcome({ marketplace: true, blocked: true, ready: false, open: false, brakesOnly: false }), { shown: false, platform: false })
+})
+
+test('a whole day with listings switched off is refunded at settlement', () => {
+  const b = { house: false, startDay: '2026-12-10', endDay: '2026-12-14', days: 5, pricePaisa: 100000 }
+  const off = tickOutcome({ marketplace: false, blocked: false })
+  const row = day => ({ day, ticks: 288, shownTicks: off.shown ? 288 : 0, platformHiddenTicks: off.platform ? 288 : 0 })
+  assert.equal(hiddenDaysRefund(b, [row('2026-12-12'), row('2026-12-13')]), 40000)
 })

@@ -5,7 +5,8 @@
 // Money moves only through moveCredit, inside the transaction that writes or flips the booking:
 // a SPONSORED_CHARGE (refType SPONSORED) when a booking is bought, one SPONSORED_REFUND (refType
 // SPONSORED) when it is cancelled with unused days, and one SPONSORED_REFUND (refType
-// SPONSORED_DAYS) for the whole days the platform's own brakes hid it. The ledger's unique key
+// SPONSORED_DAYS) for the whole days the platform hid it (its own brakes, or sellers' listings
+// switched off). The ledger's unique key
 // (refType, refId, kind) makes each of the three happen at most once per booking. A house booking
 // has no entry at all.
 //
@@ -26,7 +27,7 @@ import { searchMatches } from '@/lib/product-search'
 import { moveCredit as moveCreditJs } from '../../../scripts/vendor/credit-sql.mjs'
 import { formatRs } from '../../../scripts/vendor/credit-rules.mjs'
 import {
-  SLOTS, SLOT_DEFAULTS, TICKS_PER_HOUR, parseBooking as parseBookingJs, bookingPrice, quoteMatches, sameTargetBooked, overlapping, refundPaisa, hiddenDaysRefund,
+  SLOTS, SLOT_DEFAULTS, TICKS_PER_HOUR, parseBooking as parseBookingJs, bookingPrice, quoteMatches, sameTargetBooked, overlapping, refundPaisa, hiddenDaysRefund, tickOutcome,
   hoursShown, dayOutcome, takeTurns, nepalDayOf, isDay,
 } from '../../../scripts/catalog/sponsored.mjs'
 
@@ -541,20 +542,26 @@ export async function recordSponsoredTick(now: Date, previousTickAt: string | nu
     const byId = new Map(products.map(p => [p.id, p]))
     const shownPerSlot = new Map<string, number>()
     for (const b of running) {
-      let shown = false
-      let platform = false
-      if (scope.marketplace) {
-        if (b.productId) {
-          const p = byId.get(b.productId)
-          const ready = Boolean(p && p.isActive && (!p.trackInventory || p.stock > 0))
-          const open = p ? (p.shopId ? scope.listShopIds.includes(p.shopId) : scope.noShop.listable) : false
-          shown = ready && open
-          platform = !shown && ready && openButForBrakes(scope, p?.shopId ?? null, now)
-        } else {
-          shown = scope.listShopIds.includes(b.shopId)
-          platform = !shown && openButForBrakes(scope, b.shopId, now)
-        }
+      let verdict: { shown: boolean; platform: boolean }
+      if (b.productId) {
+        const p = byId.get(b.productId)
+        verdict = tickOutcome({
+          marketplace: scope.marketplace,
+          blocked: !p,
+          ready: Boolean(p && p.isActive && (!p.trackInventory || p.stock > 0)),
+          open: p ? (p.shopId ? scope.listShopIds.includes(p.shopId) : scope.noShop.listable) : false,
+          brakesOnly: scope.marketplace && openButForBrakes(scope, p?.shopId ?? null, now),
+        })
+      } else {
+        verdict = tickOutcome({
+          marketplace: scope.marketplace,
+          blocked: false,
+          ready: true,
+          open: scope.listShopIds.includes(b.shopId),
+          brakesOnly: scope.marketplace && openButForBrakes(scope, b.shopId, now),
+        })
       }
+      const { shown, platform } = verdict
       if (shown) shownPerSlot.set(b.slotKey, (shownPerSlot.get(b.slotKey) ?? 0) + 1)
       try {
         await prisma.$executeRaw`
@@ -620,7 +627,7 @@ export interface PromotePage {
 
 /** Why a running booking cannot show right now, in the vendor's words, or null. */
 function whyNot(scope: ShopScope, now: Date, shopId: string, p: { isActive: boolean; stock: number; trackInventory: boolean } | null | undefined, product: boolean): string | null {
-  if (!scope.marketplace) return "Sellers' shops are not shown on the website right now"
+  if (!scope.marketplace) return "Sellers' shops are not shown on the website right now: a whole day like this is given back"
   if (product && (!p || !p.isActive)) return 'The product is not on the website'
   if (product && p && p.trackInventory && p.stock <= 0) return 'Sold out'
   if (scope.listShopIds.includes(shopId)) return null

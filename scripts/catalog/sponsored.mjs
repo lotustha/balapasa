@@ -109,6 +109,19 @@ export function dayOutcome(row) {
 }
 
 /**
+ * One tick's verdict on a running booking. With the marketplace switched off the owner's switch is
+ * what hides it, so the time is the platform's (the seller is owed the whole days). A product the
+ * admin blocked is never the platform's brake. With the marketplace on: shown when ready and open;
+ * the platform's when ready and only the platform's brakes keep it out.
+ */
+export function tickOutcome({ marketplace, blocked, ready = false, open = false, brakesOnly = false }) {
+  if (blocked) return { shown: false, platform: false }
+  if (!marketplace) return { shown: false, platform: true }
+  const shown = Boolean(ready && open)
+  return { shown, platform: !shown && Boolean(ready && brakesOnly) }
+}
+
+/**
  * The days given back: pricePaisa × (platform-hidden days) / days, whole paisa, rounded down. Only
  * days inside the booking count, each once. A house booking paid nothing and gets nothing.
  */
