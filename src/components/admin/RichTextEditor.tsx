@@ -83,7 +83,7 @@ export default function RichTextEditor({ value, onChange, placeholder }: Props) 
     if (!editor || editor.isFocused) return
     const current = editor.getHTML()
     if (value !== current && value !== (current === '<p></p>' ? '' : current)) {
-      editor.commands.setContent(value || '', false)
+      editor.commands.setContent(value || '', { emitUpdate: false })
     }
   }, [value, editor])
 

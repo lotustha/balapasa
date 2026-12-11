@@ -3201,7 +3201,7 @@ export default function SettingsPage() {
                         title={t.name}
                         className={`group flex flex-col items-center gap-1.5 cursor-pointer`}>
                         <div className={`w-10 h-10 rounded-2xl transition-all ${store.STORE_THEME === key ? 'ring-2 ring-offset-2 scale-110' : 'hover:scale-105'}`}
-                          style={{ background: t.primary, ringColor: t.primary }}>
+                          style={{ background: t.primary, ['--tw-ring-color' as string]: t.primary } as React.CSSProperties}>
                           {store.STORE_THEME === key && (
                             <div className="w-full h-full flex items-center justify-center">
                               <CheckCircle2 size={16} className="text-white" />

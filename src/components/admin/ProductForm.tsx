@@ -790,7 +790,7 @@ function AIToolbar({
   const [aiMode,     setAiMode]     = useState<'generate' | 'improve' | 'shorter' | 'detailed'>('generate')
   const [showModes,  setShowModes]  = useState(false)
   const [provider,   setProvider]   = useState<ProviderKey>('claude')
-  const [modelId,    setModelId]    = useState(AI_PROVIDERS.claude.models[0].id)
+  const [modelId,    setModelId]    = useState<string>(AI_PROVIDERS.claude.models[0].id)
   const [showModels, setShowModels] = useState(false)
   const [error,      setError]      = useState('')
   const [configured, setConfigured] = useState<Record<ProviderKey, boolean>>({ claude: false, gemini: false })

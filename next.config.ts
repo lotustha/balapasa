@@ -6,7 +6,6 @@ const nextConfig: NextConfig = {
   // the normal .next everywhere else (dev, local build, runtime `next start`).
   distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: process.cwd(),
-  typescript: { ignoreBuildErrors: true },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
