@@ -23,7 +23,7 @@ interface VendorRow {
   id: string; name: string; contactName: string; phone: string; email: string; status: string; isPlatform: boolean
   submittedAt: string | null; createdAt: string; shops: ShopRow[]; _count: { members: number }
 }
-interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean; checkoutLive: boolean
+interface Listing { vendors: VendorRow[]; pendingCount: number; counts: Record<string, number>; listingsLive: boolean; checkoutLive: boolean; sellerConnect?: boolean
   tick: { at: string | null; age: string; fresh: boolean }
 }
 
@@ -69,6 +69,20 @@ export default function VendorsBoard() {
     }
   }
 
+  // Sellers connect Daraz themselves. Staff can always connect on a seller's behalf from the vendor's page.
+  async function setSellerConnect(next: boolean) {
+    setSaving(true); setFailed(null); setDone(null)
+    try {
+      await api('/api/admin/settings', { method: 'POST', body: { DARAZ_SELLER_CONNECT: next ? 'true' : 'false' } })
+      setData(d => (d ? { ...d, sellerConnect: next } : d))
+      setDone(next ? 'Sellers can now connect Daraz and add shops from Daraz in their panel.' : 'Sellers can no longer connect Daraz themselves. You can still connect for them from a vendor\'s page.')
+    } catch (e) {
+      setFailed((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div className="p-4 md:p-8 max-w-5xl space-y-6">
       <PageHeader title="Vendors"
@@ -98,6 +112,12 @@ export default function VendorsBoard() {
               {data.tick.age === 'never' ? 'The deadline job has never run.' : `Deadline job last ran ${data.tick.age}.`}
               {!data.tick.fresh && <> Seller orders are paused until it runs again.</>}
             </p>
+          </div>
+          <div className="mt-2 pt-2 border-t border-slate-100">
+            <Switch label="Sellers connect Daraz themselves"
+              hint="Turn on after you have connected one seller's Daraz account from their vendor page and it worked."
+              checked={Boolean(data.sellerConnect)} busy={saving && !asking && !askingCheckout}
+              onChange={next => void setSellerConnect(next)} />
           </div>
           {failed && !asking && !askingCheckout && <div className="mt-3"><ErrorNote>{failed}</ErrorNote></div>}
           {done && <div className="mt-3"><OkNote>{done}</OkNote></div>}

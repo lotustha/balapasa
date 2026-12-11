@@ -3,7 +3,8 @@ import { config } from 'dotenv'
 
 config({ path: '.env.local', quiet: true })
 
-const BASE_URL = 'https://api.daraz.com.np/rest'
+// DARAZ_API_BASE points a developer machine at a stand-in Daraz for tests; production always uses Daraz.
+const BASE_URL = (process.env.NODE_ENV !== 'production' && process.env.DARAZ_API_BASE) || 'https://api.daraz.com.np/rest'
 
 export function sign(apiPath, params, secret) {
   const base = apiPath + Object.keys(params).sort().map(k => k + params[k]).join('')

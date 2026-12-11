@@ -1,3 +1,4 @@
+import { sellerConnectOpen } from '@/lib/vendor/daraz-connect'
 import { requireVendor } from '@/lib/vendor/context'
 import { createShop, listShops } from '@/lib/vendor/queries'
 import { body } from '@/lib/vendor/http'
@@ -7,7 +8,10 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   const gate = await requireVendor()
   if ('error' in gate) return gate.error
-  return Response.json({ shops: await listShops(gate.access), canAdd: gate.access.can('shops.manage') })
+  const canAdd = gate.access.can('shops.manage')
+  // "Add a shop from Daraz" shows once Bala Pasa has opened connecting to sellers, to owners only.
+  const canConnectNew = canAdd && gate.access.isOwner && await sellerConnectOpen()
+  return Response.json({ shops: await listShops(gate.access), canAdd, canConnectNew })
 }
 
 // POST { name, phone?, pickupAddress? } creates a shop. A `logo` sent here is ignored, so a new

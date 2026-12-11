@@ -53,10 +53,12 @@ const PUBLIC_SITE_KEYS = new Set([
   LIVE_KEY,
   // Selling shops' buy buttons on or off: the product page bakes in whether it has them
   CHECKOUT_KEY,
+  // Sellers may connect Daraz from their panel (staff always can)
+  'DARAZ_SELLER_CONNECT',
 ])
 
 const MAINTENANCE_KEY = 'MAINTENANCE_JSON'
-const ADMIN_ONLY_KEYS = [MAINTENANCE_KEY, 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKOUT_KEY]
+const ADMIN_ONLY_KEYS = [MAINTENANCE_KEY, 'DARAZ_CONTROL_JSON', LIVE_KEY, CHECKOUT_KEY, 'DARAZ_SELLER_CONNECT']
 
 function mask(key: string, value: string) {
   if (!SECRET_KEYS.has(key)) return value

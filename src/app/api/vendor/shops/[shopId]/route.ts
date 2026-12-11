@@ -1,3 +1,4 @@
+import { sellerConnectOpen } from '@/lib/vendor/daraz-connect'
 import { requireVendor } from '@/lib/vendor/context'
 import { getShop, removeShop, setShopStatus, updateShop } from '@/lib/vendor/queries'
 import { body, notFound } from '@/lib/vendor/http'
@@ -10,7 +11,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   const gate = await requireVendor()
   if ('error' in gate) return gate.error
   const shop = await getShop(gate.access, shopId)
-  return shop ? Response.json(shop) : notFound()
+  return shop ? Response.json({ ...shop, connectOpen: await sellerConnectOpen() }) : notFound()
 }
 
 // PATCH { name?, phone?, pickupAddress? } edits details; { status: 'ACTIVE' | 'PAUSED' } pauses or resumes.

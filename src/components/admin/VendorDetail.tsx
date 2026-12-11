@@ -6,6 +6,8 @@ import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateC
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
 import SyncNow from '@/components/vendor/SyncNow'
+import DarazConnectButton from '@/components/vendor/DarazConnectButton'
+import DarazResultNote from '@/components/vendor/DarazResultNote'
 import ShopModeControls, { type ShopModeView } from '@/components/admin/ShopModeControls'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
@@ -295,6 +297,14 @@ function StoreControls({ shop, vendorId, isPlatform, busy, save, onDelete }:
         <LimitField shop={shop} busy={working('limit')} save={save} />
       </div>
 
+      {/* Connect or reconnect Daraz on the seller's behalf: the seller logs in on Daraz's page. Not the house shop (connected by the server's tools). */}
+      {!isHouse && shop.connection?.status !== 'CONNECTED' && (
+        <div className="mt-3">
+          <DarazConnectButton variant="quiet" path={`/api/admin/vendors/${encodeURIComponent(vendorId)}/daraz/connect`} shopId={shop.id}
+            label={shop.connection?.status === 'REAUTH_NEEDED' ? 'Reconnect Daraz' : 'Connect Daraz'} />
+        </div>
+      )}
+
       {/* Sync now: an outside seller's connected shop with its catalog copied (the house shop's is in Settings, Daraz). */}
       {!isHouse && shop.catalogSync && shop.connection?.status === 'CONNECTED' && (
         <SyncNow path={`/api/admin/vendors/${encodeURIComponent(vendorId)}/shops/${encodeURIComponent(shop.id)}/sync`} canPress
@@ -493,7 +503,13 @@ export default function VendorDetail({ id }: { id: string }) {
           )}
 
           <section className={card} aria-labelledby="shops-h">
-            <h2 id="shops-h" className="px-5 pt-5 font-heading font-bold text-slate-900">Shops</h2>
+            <div className="px-5 pt-5 flex flex-wrap items-start justify-between gap-3">
+              <h2 id="shops-h" className="font-heading font-bold text-slate-900">Shops</h2>
+              {!vendor.isPlatform && vendor.status === 'ACTIVE' && (
+                <DarazConnectButton variant="quiet" path={`/api/admin/vendors/${encodeURIComponent(vendor.id)}/daraz/connect`} label="Add a shop from Daraz" />
+              )}
+            </div>
+            <div className="px-5 pt-3 empty:hidden"><DarazResultNote /></div>
             {vendor.shops.length === 0 ? (
               <p className="px-5 py-6 text-sm text-slate-600">This vendor has not added a shop yet.</p>
             ) : (

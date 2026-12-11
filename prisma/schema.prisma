@@ -1859,3 +1859,20 @@ model SponsoredBookingDay {
   @@id([bookingId, day])
   @@map("sponsored_booking_days")
 }
+
+/// One press of "Connect Daraz": single use, ten minutes. The id is the random state sent to
+/// Daraz's login and checked when it comes back to /api/daraz/callback.
+model DarazOauthState {
+  id        String    @id // 32 random bytes, base64url
+  vendorId  String    @map("vendor_id")
+  shopId    String?   @map("shop_id") // RECONNECT: the shop; NEW: null, the shop is made on return
+  actorId   String    @map("actor_id") // who pressed it (the owner, or staff on their behalf)
+  byStaff   Boolean   @default(false) @map("by_staff")
+  mode      String // 'NEW' | 'RECONNECT'
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([expiresAt])
+  @@map("daraz_oauth_states")
+}

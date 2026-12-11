@@ -2,6 +2,7 @@
 
 import { ago, card, when, type ConnectionView } from '@/components/vendor/ui'
 import SyncNow from '@/components/vendor/SyncNow'
+import DarazConnectButton from '@/components/vendor/DarazConnectButton'
 
 interface Props {
   shop: {
@@ -9,6 +10,8 @@ interface Props {
     connection: (ConnectionView & { sellerId: string | null; connectedAt: string | null }) | null
     abilities: { connect: boolean }
     catalogSync?: boolean; catalogStatus?: string | null; catalogNote?: string | null; catalogSyncedAt?: string | null
+    /** Bala Pasa has opened connecting Daraz to sellers (DARAZ_SELLER_CONNECT). */
+    connectOpen?: boolean
   }
   onChanged: () => void
 }
@@ -38,13 +41,20 @@ export default function DarazConnection({ shop }: Props) {
       ) : connected ? null : c?.status === 'REAUTH_NEEDED' ? (
         <p className="mt-3 text-sm text-slate-700">
           Daraz stopped accepting this shop&apos;s authorization, so its orders are not being copied.
-          {shop.abilities.connect ? ' Reconnecting from here is being set up. Contact us and we will reconnect it for you.' : ' Ask the owner of this account to reconnect it.'}
+          {!shop.abilities.connect ? ' Ask the owner of this account to reconnect it.' : shop.connectOpen ? '' : ' Contact us and we will reconnect it for you.'}
         </p>
       ) : (
         <p className="mt-3 text-sm text-slate-700">
           This shop is not connected to a Daraz seller account yet.
-          {shop.abilities.connect ? ' Connecting from here is being set up with Daraz. We will email you when it is ready.' : ''}
+          {shop.abilities.connect && !shop.connectOpen ? ' Contact us and we will connect it for you.' : ''}
         </p>
+      )}
+      {shop.abilities.connect && shop.connectOpen && !connected && shop.status !== 'ARCHIVED' && (
+        <div className="mt-4">
+          <DarazConnectButton path="/api/vendor/daraz/connect" shopId={shop.id}
+            label={c?.status === 'REAUTH_NEEDED' ? 'Reconnect Daraz' : 'Connect Daraz'} />
+          <p className="mt-2 text-xs text-slate-600">You will log in on Daraz&apos;s own page. Bala Pasa never sees your Daraz password.</p>
+        </div>
       )}
     </section>
   )

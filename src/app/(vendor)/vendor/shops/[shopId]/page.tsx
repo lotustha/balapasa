@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, ChevronRight, ClipboardList, Palette, Pause, Play, Trash2 } from 'lucide-react'
 import ShopForm from '@/components/vendor/ShopForm'
 import DarazConnection from '@/components/vendor/DarazConnection'
+import DarazResultNote from '@/components/vendor/DarazResultNote'
 import { api, Button, card, ConnectionPill, Dialog, ErrorNote, Loading, OkNote, useLoad, type ConnectionView } from '@/components/vendor/ui'
 import { useVendor } from '@/components/vendor/VendorShell'
 import BlacklistCard, { type CardEntry } from '@/components/vendor/BlacklistCard'
@@ -22,6 +23,7 @@ export interface ShopFull {
   abilities: { edit: boolean; connect: boolean; manage: boolean; syncLog: boolean; products?: boolean; priceRule?: boolean }
   /** The shop's price rule against Daraz, and whether its Daraz catalog is copied to the website. */
   rule: ShopRule; catalogSync: boolean; isHouse: boolean; catalogSyncedAt?: string | null
+  catalogStatus?: string | null; catalogNote?: string | null; connectOpen?: boolean
   /** The shop's active ban, as the seller may read it. */
   ban: (CardEntry & { banId: string; since: string }) | null
 }
@@ -82,6 +84,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
           {failed && <ErrorNote>{failed}</ErrorNote>}
           {done && <OkNote>{done}</OkNote>}
 
+          <DarazResultNote />
           <DarazConnection shop={shop} onChanged={reload} />
 
           {/* The shop's prices against Daraz: an owner sets the rule, everyone who sees products reads it. Never a
