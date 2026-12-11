@@ -238,12 +238,12 @@ test('the preview reads back what the form sent', async () => {
   const { previewHref, previewLook } = await import('./shop-look.ts')
   const form = { pageTemplate: 'collections', accent: 'teal', logo: null, banner: BANNER }
   const query = Object.fromEntries(new URL(previewHref(ID, form), 'http://x.invalid').searchParams)
-  assert.deepEqual(previewLook(ID, query, SAVED), { template: 'collections', accent: 'teal', logo: null, banner: BANNER })
+  assert.deepEqual(previewLook(ID, query, SAVED), { template: 'collections', accent: 'teal', logo: null, banner: BANNER, themePreset: null })
 })
 
 test('a value missing from the preview address is the saved one', async () => {
   const { previewLook } = await import('./shop-look.ts')
-  assert.deepEqual(previewLook(ID, {}, SAVED), { template: 'front', accent: null, logo: LOGO, banner: null })
+  assert.deepEqual(previewLook(ID, {}, SAVED), { template: 'front', accent: null, logo: LOGO, banner: null, themePreset: null })
 })
 
 test('a bad value in the preview address falls back to the saved one, the others still apply', async () => {
@@ -251,7 +251,7 @@ test('a bad value in the preview address falls back to the saved one, the others
   const look = previewLook(ID, {
     template: 'hero', accent: '#ff0000', logo: 'https://host.example.invalid/x.png', banner: `/uploads/images/shop-${OTHER}-banner-abc.webp`,
   }, { ...SAVED, accent: 'clay' })
-  assert.deepEqual(look, { template: 'front', accent: 'clay', logo: LOGO, banner: null })
+  assert.deepEqual(look, { template: 'front', accent: 'clay', logo: LOGO, banner: null, themePreset: null })
   assert.equal(previewLook(ID, { template: 'catalogue', accent: 'red' }, SAVED).template, 'catalogue')
 })
 
@@ -274,4 +274,44 @@ test('only what changed is sent on save', async () => {
   const { lookPatch } = await import('./shop-look.ts')
   assert.deepEqual(lookPatch(SAVED, { ...SAVED }), {})
   assert.deepEqual(lookPatch(SAVED, { ...SAVED, logo: null, accent: 'berry' }), { logo: null, accent: 'berry' })
+})
+
+// ── A shop's own theme (one of the site's six presets) ───────────────────────
+
+test('the shop themes are exactly the site presets', async () => {
+  const { SHOP_THEMES } = await import('./shop-look.ts')
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../theme/presets.ts', import.meta.url), 'utf8')
+  const presets = [...src.matchAll(/^\s+preset: '([a-z]+)', name: '([^']+)'/gm)].map(m => m[1])
+  assert.deepEqual(SHOP_THEMES.map(t => t.value), presets)
+  assert.equal(SHOP_THEMES.length, 6)
+})
+
+test('a shop may choose one of the six themes, or null to follow the site', () => {
+  const ok = cleanAppearance(ID, { themePreset: 'midnight' })
+  assert.deepEqual(ok, { ok: true, data: { themePreset: 'midnight' } })
+  assert.deepEqual(cleanAppearance(ID, { themePreset: null }), { ok: true, data: { themePreset: null } })
+  for (const bad of ['neon', '', 'Midnight', 3, {}, '__proto__', 'toString']) {
+    const r = cleanAppearance(ID, { themePreset: bad, accent: 'teal' })
+    assert.equal(r.ok, false, String(bad))
+    assert.match(r.error, /six themes/)
+  }
+})
+
+test('the preview carries the theme and reads it back; a bad one falls back to the saved', async () => {
+  const { previewHref, previewLook } = await import('./shop-look.ts')
+  const form = { ...SAVED, themePreset: 'bolt' }
+  const url = new URL(previewHref(ID, form), 'http://x.invalid')
+  assert.equal(url.searchParams.get('theme'), 'bolt')
+  assert.equal(previewLook(ID, Object.fromEntries(url.searchParams), SAVED).themePreset, 'bolt')
+  assert.equal(previewLook(ID, { theme: '' }, { ...SAVED, themePreset: 'bloom' }).themePreset, null)
+  assert.equal(previewLook(ID, { theme: 'neon' }, { ...SAVED, themePreset: 'bloom' }).themePreset, 'bloom')
+})
+
+test('a theme change is sent on save, null included', async () => {
+  const { lookPatch, lookChanged } = await import('./shop-look.ts')
+  const saved = { ...SAVED, themePreset: 'atelier' }
+  assert.deepEqual(lookPatch(saved, { ...saved, themePreset: 'bazaar' }), { themePreset: 'bazaar' })
+  assert.deepEqual(lookPatch(saved, { ...saved, themePreset: null }), { themePreset: null })
+  assert.equal(lookChanged(saved, { ...saved }), false)
 })

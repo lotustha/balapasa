@@ -65,8 +65,29 @@ export function ownUpload(shopId: string, kind: ShopImageKind, url: unknown): st
 export const PICTURE_REFUSAL = 'That picture cannot be used here. Upload it again.'
 export const TEMPLATE_REFUSAL = 'Choose one of the four store page templates.'
 export const ACCENT_REFUSAL = 'Choose one of the nine colours.'
+export const THEME_REFUSAL = "Choose one of the six themes, or the site's look."
 
-export interface AppearanceData { logo?: string | null; banner?: string | null; pageTemplate?: ShopTemplate; accent?: string }
+/**
+ * A shop's own theme: one of the site's six presets (src/lib/theme/presets.ts, kept in step by a
+ * test). It re-skins the shop's store page only (colours, font, corners), never the site's header
+ * and footer. Null is "follow the site's theme".
+ */
+export const SHOP_THEMES = [
+  { value: 'aurora', label: 'Aurora' },
+  { value: 'bazaar', label: 'Bazaar' },
+  { value: 'atelier', label: 'Atelier' },
+  { value: 'midnight', label: 'Midnight' },
+  { value: 'bloom', label: 'Bloom' },
+  { value: 'bolt', label: 'Bolt' },
+] as const
+export type ShopTheme = typeof SHOP_THEMES[number]['value']
+
+/** The theme of that name, or null for anything else (an empty or unknown name, a non-string). */
+export function shopThemeNamed(v: unknown): ShopTheme | null {
+  return typeof v === 'string' ? (SHOP_THEMES.find(t => t.value === v)?.value ?? null) : null
+}
+
+export interface AppearanceData { logo?: string | null; banner?: string | null; pageTemplate?: ShopTemplate; accent?: string; themePreset?: ShopTheme | null }
 
 /**
  * What a seller's save may change. Unknown keys are ignored; `null` for logo or banner removes
@@ -93,17 +114,25 @@ export function cleanAppearance(shopId: string, input: unknown): { ok: true; dat
     if (!a) return { ok: false, error: ACCENT_REFUSAL }
     data.accent = a.name
   }
+  if (raw.themePreset !== undefined) {
+    if (raw.themePreset === null) data.themePreset = null
+    else {
+      const t = shopThemeNamed(raw.themePreset)
+      if (!t) return { ok: false, error: THEME_REFUSAL }
+      data.themePreset = t
+    }
+  }
   return { ok: true, data }
 }
 
 // ── The seller's form and preview (vendor panel, Shop appearance) ────────────
 
 /** The four values of the Shop appearance form. `accent` null is "the colour the slug gives". */
-export interface LookForm { pageTemplate: ShopTemplate; accent: string | null; logo: string | null; banner: string | null }
+export interface LookForm { pageTemplate: ShopTemplate; accent: string | null; logo: string | null; banner: string | null; themePreset?: ShopTheme | null }
 
 /** The seller's preview of their store page with the form's unsaved values. Empty means none. */
 export function previewHref(shopId: string, f: LookForm): string {
-  const q = new URLSearchParams({ template: f.pageTemplate, accent: f.accent ?? '', logo: f.logo ?? '', banner: f.banner ?? '' })
+  const q = new URLSearchParams({ template: f.pageTemplate, accent: f.accent ?? '', logo: f.logo ?? '', banner: f.banner ?? '', theme: f.themePreset ?? '' })
   return `/vendor/shops/${encodeURIComponent(shopId)}/appearance/preview?${q.toString()}`
 }
 
@@ -113,7 +142,7 @@ export function previewHref(shopId: string, f: LookForm): string {
  * shop's file or an outside picture (a saved outside logo is shown because it is the saved one).
  */
 export function previewLook(shopId: string, query: Record<string, string | undefined>, saved: LookForm):
-  { template: ShopTemplate; accent: string | null; logo: string | null; banner: string | null } {
+  { template: ShopTemplate; accent: string | null; logo: string | null; banner: string | null; themePreset: ShopTheme | null } {
   const one = (key: string, value: unknown) => {
     const r = cleanAppearance(shopId, { [key]: value })
     return r.ok ? r.data : null
@@ -130,7 +159,11 @@ export function previewLook(shopId: string, query: Record<string, string | undef
   const accent = accentRaw === undefined ? saved.accent
     : accentRaw === '' ? null
       : (one('accent', accentRaw)?.accent ?? saved.accent)
-  return { template: t ?? saved.pageTemplate, accent, logo: pic('logo'), banner: pic('banner') }
+  const savedTheme = saved.themePreset ?? null
+  const themePreset = query.theme === undefined ? savedTheme
+    : query.theme === '' ? null
+      : (shopThemeNamed(query.theme) ?? savedTheme)
+  return { template: t ?? saved.pageTemplate, accent, logo: pic('logo'), banner: pic('banner'), themePreset }
 }
 
 /** Whether the form differs from what is saved. */
@@ -145,6 +178,7 @@ export function lookPatch(saved: LookForm, form: LookForm): Partial<LookForm> {
   if (form.banner !== saved.banner) out.banner = form.banner
   if (form.pageTemplate !== saved.pageTemplate) out.pageTemplate = form.pageTemplate
   if (form.accent !== saved.accent && typeof form.accent === 'string') out.accent = form.accent
+  if ((form.themePreset ?? null) !== (saved.themePreset ?? null)) out.themePreset = form.themePreset ?? null
   return out
 }
 

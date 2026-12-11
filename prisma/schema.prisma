@@ -1332,6 +1332,7 @@ model Shop {
   banner              String?   // a file of this site, written by the upload route only
   pageTemplate        String?   @map("page_template") // front | catalogue | collections | deals; null = front
   accent              String?   // one of the nine preset names; null = from the slug
+  themePreset         String?   @map("theme_preset") // one of the six site presets for this store page; null follows the site
   bannedAt            DateTime? @map("banned_at") // set while an active shop ban names this shop
   // ── Selling on the website. Written by the vendor's selling setup and admin routes only. ──
   pickupDistrict      String?   @map("pickup_district")

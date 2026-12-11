@@ -53,7 +53,7 @@ export async function resetShopAppearance(vendorId: string, shopId: string, acti
   if (!APPEARANCE_RESETS.includes(action as AppearanceReset)) return { error: 'appearance must be remove-logo, remove-banner or reset-look' }
   const data = action === 'remove-logo' ? { logo: null }
     : action === 'remove-banner' ? { banner: null }
-    : { pageTemplate: null, accent: null }
+    : { pageTemplate: null, accent: null, themePreset: null }
   const changed = await prisma.shop.updateMany({ where: { id: shopId, vendorId }, data })
   return changed.count ? { ok: true } : null
 }

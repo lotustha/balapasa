@@ -8,10 +8,11 @@ import ShopMark from '@/components/shop/ShopMark'
 import ImageField from '@/components/vendor/ImageField'
 import TemplatePicker from '@/components/vendor/TemplatePicker'
 import AccentPicker from '@/components/vendor/AccentPicker'
+import ThemePicker from '@/components/vendor/ThemePicker'
 import PreviewDialog, { WidthToggle, type PreviewWidth } from '@/components/vendor/PreviewDialog'
 import { api, Button, card, ErrorNote, Loading, OkNote, useLoad } from '@/components/vendor/ui'
 import {
-  defaultAccent, lookChanged, lookPatch, previewHref, shopAccentHex, type LookForm, type ShopTemplate,
+  defaultAccent, lookChanged, lookPatch, previewHref, shopAccentHex, type LookForm, type ShopTemplate, type ShopTheme,
 } from '@/lib/catalog/shop-look'
 
 // The vendor panel's Shop appearance screen: logo, cover photo, store page template and colour,
@@ -21,6 +22,7 @@ import {
 interface Appearance {
   name: string; slug: string; logo: string | null; banner: string | null
   pageTemplate: ShopTemplate; accent: string | null; accentHex: string; canEdit: boolean; shellLive: boolean
+  themePreset: ShopTheme | null
 }
 
 const SAVED_SENTENCE = 'Saved. Your store page shows this now. Product pages and the home page follow within about five minutes.'
@@ -42,7 +44,7 @@ const MARK_FRAME = {
   '--th-surface': 'white', '--mk-line': 'rgb(226 232 240)',
 } as CSSProperties
 
-const formOf = (a: Appearance): LookForm => ({ pageTemplate: a.pageTemplate, accent: a.accent, logo: a.logo, banner: a.banner })
+const formOf = (a: Appearance): LookForm => ({ pageTemplate: a.pageTemplate, accent: a.accent, logo: a.logo, banner: a.banner, themePreset: a.themePreset ?? null })
 
 const NOT_YOURS = 'This shop does not exist, or you do not have access to it.'
 
@@ -118,7 +120,7 @@ function Form({ shopId, saved, onSaved, reload, note, onEdit }: {
       {!saved.shellLive && (
         <p className="flex gap-2.5 px-4 py-3 rounded-xl bg-blue-50 text-sm font-medium text-blue-800">
           <Info size={18} className="shrink-0 mt-px" aria-hidden="true" />
-          <span>Shoppers will see your template and colour when the store moves to its new layout. Your logo shows already.</span>
+          <span>Shoppers will see your template and colour when the store moves to its new layout. Your logo and theme show already.</span>
         </p>
       )}
 
@@ -180,6 +182,14 @@ function Form({ shopId, saved, onSaved, reload, note, onEdit }: {
             <p className="mt-1 text-sm text-slate-600">Used for your awning, letter mark and cover tint. Every choice keeps white text readable.</p>
             <div className="mt-4">
               <AccentPicker value={accentName} onChange={accent => set({ accent })} />
+            </div>
+          </section>
+
+          <section className={`${card} p-5`} aria-labelledby="theme-h">
+            <h2 id="theme-h" className="font-heading font-bold text-slate-900">Store page theme</h2>
+            <p className="mt-1 text-sm text-slate-600">Sets your store page&apos;s background, fonts and corners. The site&apos;s header and footer stay the same.</p>
+            <div className="mt-4">
+              <ThemePicker value={form.themePreset ?? null} onChange={themePreset => set({ themePreset })} />
             </div>
           </section>
         </div>

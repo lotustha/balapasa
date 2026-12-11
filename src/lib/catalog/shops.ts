@@ -16,7 +16,7 @@ import { shopQuery } from '@/lib/catalog/store-page'
 export const PUBLIC_SHOP_PAGE_SELECT = {
   id: true, name: true, slug: true, logo: true, publicSince: true, featured: true,
   productCount: true, ratingAvg: true, ratingCount: true,
-  banner: true, pageTemplate: true, accent: true,
+  banner: true, pageTemplate: true, accent: true, themePreset: true,
 } as const
 
 /** A shop as the public sees it on its own page. */

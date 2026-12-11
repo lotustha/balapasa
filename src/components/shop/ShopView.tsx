@@ -19,7 +19,8 @@ import { NOT_TAKING_TITLE, notTakingLine, countText } from '@/lib/catalog/shop-f
 import {
   STORE_PAGE_SIZE, storeCollections, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
   type StoreParams, type StoreSort, closedForMode } from '@/lib/catalog/store-page'
-import { shopTemplate, storeBlocks } from '@/lib/catalog/shop-look'
+import { shopTemplate, shopThemeNamed, storeBlocks } from '@/lib/catalog/shop-look'
+import { shopThemeCss } from '@/lib/theme/css'
 import { shopCollections, shopNewest, shopOnSale } from '@/lib/catalog/store-sections'
 import { getActiveTheme } from '@/lib/theme/server'
 import type { Shell } from '@/lib/theme/presets'
@@ -104,7 +105,7 @@ async function getCategories(scope: ShopScope, shopId: string): Promise<ChipCate
 }
 
 /** A seller's unsaved choice, drawn in place of the saved appearance (the seller's preview only). */
-export interface StoreLook { template: string | null; accent: string | null; logo: string | null; banner: string | null }
+export interface StoreLook { template: string | null; accent: string | null; logo: string | null; banner: string | null; themePreset?: string | null }
 
 export async function ShopView({ scope, slug, searchParams, linkBase = '', preview = false, look, shell, viewOnly }: {
   scope: ShopScope
@@ -123,8 +124,15 @@ export async function ShopView({ scope, slug, searchParams, linkBase = '', previ
   if (!shop) notFound()
 
   const layout = shell ?? (await getActiveTheme()).theme.shell
+  // The shop's own theme (one of the six presets) re-skins its page only; the site header and
+  // footer keep the site look. The seller's preview passes its unsaved choice in `look`.
+  const preset = shopThemeNamed(look ? look.themePreset : shop.themePreset)
+  const themeCss = preset ? shopThemeCss(preset, shop.id, layout) : ''
+  const themed = (node: React.ReactNode) => themeCss
+    ? <div data-shop-scope={shop.id}><style dangerouslySetInnerHTML={{ __html: themeCss }} />{node}</div>
+    : node
   if (layout === 'marketplace') {
-    return <MarketStore scope={scope} shop={shop} searchParams={searchParams} linkBase={linkBase} preview={preview} look={look} viewOnly={viewOnly} />
+    return themed(<MarketStore scope={scope} shop={shop} searchParams={searchParams} linkBase={linkBase} preview={preview} look={look} viewOnly={viewOnly} />)
   }
 
   const params: StoreParams = {
@@ -156,7 +164,7 @@ export async function ShopView({ scope, slug, searchParams, linkBase = '', previ
   const href = (overrides: Partial<Record<keyof StoreParams, string>> = {}) => storePageHref(linkBase, shop.slug, params, overrides)
   const empty = storeEmptyText({ shopHasProducts, filtered })
 
-  return (
+  return themed(
     <div
       className="min-h-screen pb-16"
       style={{ background: 'linear-gradient(135deg, var(--th-wash-1) 0%, var(--th-wash-2) 40%, var(--th-wash-3) 70%, var(--th-wash-4) 100%)', overflowX: 'clip' }}

@@ -4,7 +4,7 @@ import { getVendorAccess } from '@/lib/vendor/context'
 import { shopForAppearance } from '@/lib/vendor/queries'
 import { loadShopScope } from '@/lib/catalog/scope'
 import { PREVIEW_BASE } from '@/lib/catalog/preview'
-import { previewLook, shopTemplate } from '@/lib/catalog/shop-look'
+import { previewLook, shopTemplate, shopThemeNamed } from '@/lib/catalog/shop-look'
 import { ShopView } from '@/components/shop/ShopView'
 
 // A seller's own store page with the Shop appearance form's unsaved values (template, colour,
@@ -48,6 +48,7 @@ export default async function SellerStorePreview({ params, searchParams }: Props
   for (const [key, value] of Object.entries(query)) one[key] = Array.isArray(value) ? value[0] : value
   const look = previewLook(shop.id, one, {
     pageTemplate: shopTemplate(shop.pageTemplate), accent: shop.accent, logo: shop.logo, banner: shop.banner,
+    themePreset: shopThemeNamed(shop.themePreset),
   })
 
   return (

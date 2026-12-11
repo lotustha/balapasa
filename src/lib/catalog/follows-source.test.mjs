@@ -25,12 +25,12 @@ function files(dir, out = []) {
   return out
 }
 
-test('the public shop select holds twelve columns and nothing private', () => {
+test('the public shop select holds thirteen columns and nothing private', () => {
   const text = src('src/lib/catalog/shops.ts')
   const select = /export const PUBLIC_SHOP_PAGE_SELECT = \{([^}]*)\}/.exec(text)?.[1] ?? ''
   const keys = [...select.matchAll(/(\w+): true/g)].map(m => m[1]).sort()
   assert.deepEqual(keys, [
-    'accent', 'banner', 'featured', 'id', 'logo', 'name', 'pageTemplate', 'productCount', 'publicSince', 'ratingAvg', 'ratingCount', 'slug',
+    'accent', 'banner', 'featured', 'id', 'logo', 'name', 'pageTemplate', 'productCount', 'publicSince', 'ratingAvg', 'ratingCount', 'slug', 'themePreset',
   ])
   for (const forbidden of ['tier', 'pickupAddress', 'phone', 'pricePercent', 'dailyOrderLimit', 'vendor', 'catalogNote']) {
     assert.equal(select.includes(forbidden), false, forbidden)

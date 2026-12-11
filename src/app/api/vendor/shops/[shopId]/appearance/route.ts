@@ -1,4 +1,5 @@
 import { stat } from 'fs/promises'
+import { revalidatePath } from 'next/cache'
 import { join } from 'path'
 import { requireVendor } from '@/lib/vendor/context'
 import { getAppearance, saveAppearance } from '@/lib/vendor/queries'
@@ -28,9 +29,9 @@ export async function GET(_req: Request, ctx: Ctx) {
   return found ? Response.json({ ...found, shellLive: await shellLive() }) : notFound()
 }
 
-// PATCH any of { logo, banner, pageTemplate, accent }: null removes a picture; a picture must be
-// this shop's own upload and still on disk. This is the only writer of a shop's pictures. It does
-// not revalidate the storefront: cached pages show the change when they are next rebuilt. A banned
+// PATCH any of { logo, banner, pageTemplate, accent, themePreset }: null removes a picture; a picture must be
+// this shop's own upload and still on disk. This is the only writer of a shop's pictures. The store
+// page is revalidated so the new look shows at once. A banned
 // shop answers 403 with the ban sentence.
 export async function PATCH(req: Request, ctx: Ctx) {
   const { shopId } = await ctx.params
@@ -39,5 +40,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const saved = await saveAppearance(gate.access, shopId, await body(req), onDisk)
   if (!saved) return notFound()
   if ('error' in saved) return Response.json({ error: saved.error }, { status: saved.status ?? 400 })
+  revalidatePath(`/shop/${saved.slug}`)
   return Response.json({ ...saved, shellLive: await shellLive() })
 }

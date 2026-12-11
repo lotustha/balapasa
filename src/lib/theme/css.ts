@@ -1,6 +1,6 @@
 import { contrast, ensureContrast, isDark, mix, onColor, rgbTriplet } from './color'
 import { marketCss, marketTokens } from './market'
-import { FONT_OPTIONS, PRESETS, RADIUS_OPTIONS, type ThemeConfig } from './presets'
+import { FONT_OPTIONS, PRESETS, RADIUS_OPTIONS, normalizeTheme, type Shell, type ThemeConfig } from './presets'
 
 // Turns a theme into CSS. The storefront reads everything through custom properties, so one
 // generated block re-skins every page. The block is scoped with `:has([data-shop-theme])`, an
@@ -82,7 +82,7 @@ export function themeWarnings(t: ThemeConfig): string[] {
   return out
 }
 
-export function buildThemeCss(t: ThemeConfig): string {
+export function buildThemeCss(t: ThemeConfig, scope: string = SCOPE): string {
   const c = themeColors(t)
   const classic = isClassicAurora(t)
   const font = FONT_OPTIONS[t.font]
@@ -168,12 +168,12 @@ export function buildThemeCss(t: ThemeConfig): string {
   )
 
   return [
-    `${SCOPE}{${v.join(';')}}`,
-    `${SCOPE} .th-chrome-scope{${blockScope(c.chromeBg, c.chromeFg, c, t.chrome === 'accent')}}`,
-    `${SCOPE} .th-ink-scope{${blockScope(c.dark ? mix(c.bg, '#000000', 0.35) : c.ink, c.dark ? c.ink : '#FFFFFF', c, false)}}`,
-    `${SCOPE} .th-neutral{${neutral.join(';')}}`,
+    `${scope}{${v.join(';')}}`,
+    `${scope} .th-chrome-scope{${blockScope(c.chromeBg, c.chromeFg, c, t.chrome === 'accent')}}`,
+    `${scope} .th-ink-scope{${blockScope(c.dark ? mix(c.bg, '#000000', 0.35) : c.ink, c.dark ? c.ink : '#FFFFFF', c, false)}}`,
+    `${scope} .th-neutral{${neutral.join(';')}}`,
     // White hairlines belong to the glass look; elsewhere they follow the text colour.
-    classic ? '' : `${SCOPE} [class*="border-white"]{border-color:var(--th-hairline)}`,
+    classic ? '' : `${scope} [class*="border-white"]{border-color:var(--th-hairline)}`,
   ].join('')
 }
 
@@ -205,4 +205,17 @@ function blockScope(bg: string, fg: string, c: ThemeColors, onAccent: boolean): 
   )
   if (onAccent) out.push(`--clr-primary:${fg}`, `--clr-primary-dark:${mix(fg, bg, 0.15)}`, `--th-on-accent:${bg}`)
   return out.join(';')
+}
+
+/**
+ * A shop's own theme for its store page: the preset's colours, font, corners and decor, never its
+ * layout or homepage (those are the site's). Scoped to the page's `[data-shop-scope]` wrapper, so
+ * the site header and footer keep the site look; custom properties cascade into everything inside.
+ * Empty for an unknown preset or an id that is not a plain cuid.
+ */
+export function shopThemeCss(preset: string, shopId: string, shell: Shell): string {
+  if (!/^[a-z0-9]+$/.test(shopId) || !Object.prototype.hasOwnProperty.call(PRESETS, preset)) return ''
+  const scope = `[data-shop-scope="${shopId}"]`
+  const t = normalizeTheme({ ...PRESETS[preset], shell })
+  return buildThemeCss(t, scope) + `${scope}{background:var(--th-bg);color:var(--th-ink);font-family:var(--th-font-body)}`
 }

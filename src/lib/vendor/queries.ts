@@ -18,7 +18,7 @@ import { OPEN_ORDERS_FIRST, PICKUP_NEEDED, PLATFORM_SELLS_ITSELF, readyToSell } 
 import { getCredit } from '@/lib/vendor/credit'
 import { BLOCK_MATCH_SQL, IDENTITY_REFUSAL_ACCOUNT, SHOP_BANNED_VENDOR, identitiesOf } from '@/lib/catalog/blacklist'
 import { isIdentityBlocked } from '@/lib/catalog/blacklist-store'
-import { cleanAppearance, shopAccentHex, shopTemplate, type ShopTemplate } from '@/lib/catalog/shop-look'
+import { cleanAppearance, shopAccentHex, shopTemplate, shopThemeNamed, type ShopTemplate, type ShopTheme } from '@/lib/catalog/shop-look'
 import { ordersToday as websiteOrdersTodayByShop } from '@/lib/catalog/shop-day'
 import { videoSummary } from '@/lib/video/rules.mjs'
 import { HOUSE_SHOP_SLUG, parsePercent } from '../../../scripts/daraz/catalog-rules.mjs'
@@ -263,7 +263,7 @@ export async function updateShop(access: VendorAccess, shopId: string, input: Sh
 // The shop's logo, cover, store page template and colour. Uploads and saves need 'shop.edit'
 // (owner and manager, never a packer); a shop of another vendor is not there at all.
 
-const appearanceSelect = { id: true, name: true, slug: true, logo: true, banner: true, pageTemplate: true, accent: true } satisfies Prisma.ShopSelect
+const appearanceSelect = { id: true, name: true, slug: true, logo: true, banner: true, pageTemplate: true, accent: true, themePreset: true } satisfies Prisma.ShopSelect
 
 /** The shop's appearance row, or null unless it is the caller's and the caller may edit it. Used by the upload route. */
 export async function shopForAppearance(access: VendorAccess, shopId: string) {
@@ -274,6 +274,8 @@ export async function shopForAppearance(access: VendorAccess, shopId: string) {
 export interface ShopAppearance {
   name: string; slug: string; logo: string | null; banner: string | null
   pageTemplate: ShopTemplate; accent: string | null; accentHex: string; canEdit: boolean
+  /** One of the six site presets for this store page; null follows the site's theme. */
+  themePreset: ShopTheme | null
 }
 
 /**
@@ -288,6 +290,7 @@ export async function getAppearance(access: VendorAccess, shopId: string): Promi
   return {
     name: shop.name, slug: shop.slug, logo: shop.logo, banner: shop.banner,
     pageTemplate: shopTemplate(shop.pageTemplate), accent: shop.accent, accentHex: shopAccentHex(shop.accent, shop.slug),
+    themePreset: shopThemeNamed(shop.themePreset),
     canEdit: access.can('shop.edit', shopId),
   }
 }
