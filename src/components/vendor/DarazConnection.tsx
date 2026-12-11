@@ -1,12 +1,14 @@
 'use client'
 
 import { ago, card, when, type ConnectionView } from '@/components/vendor/ui'
+import SyncNow from '@/components/vendor/SyncNow'
 
 interface Props {
   shop: {
     id: string; name: string; status: string
     connection: (ConnectionView & { sellerId: string | null; connectedAt: string | null }) | null
     abilities: { connect: boolean }
+    catalogSync?: boolean; catalogStatus?: string | null; catalogNote?: string | null; catalogSyncedAt?: string | null
   }
   onChanged: () => void
 }
@@ -29,7 +31,11 @@ export default function DarazConnection({ shop }: Props) {
           <div><dt className="text-slate-500">Connected</dt><dd className="mt-0.5 font-semibold text-slate-900">{when(c.connectedAt)}</dd></div>
           <div><dt className="text-slate-500">Last order sync</dt><dd className="mt-0.5 font-semibold text-slate-900">{ago(c.lastSyncAt)}</dd></div>
         </dl>
-      ) : c?.status === 'REAUTH_NEEDED' ? (
+      ) : null}
+      {connected && shop.catalogSync ? (
+        <SyncNow path={`/api/vendor/shops/${encodeURIComponent(shop.id)}/daraz/sync`} canPress={shop.abilities.connect}
+          catalog={{ status: shop.catalogStatus ?? null, note: shop.catalogNote ?? null, syncedAt: shop.catalogSyncedAt ?? null }} />
+      ) : connected ? null : c?.status === 'REAUTH_NEEDED' ? (
         <p className="mt-3 text-sm text-slate-700">
           Daraz stopped accepting this shop&apos;s authorization, so its orders are not being copied.
           {shop.abilities.connect ? ' Reconnecting from here is being set up. Contact us and we will reconnect it for you.' : ' Ask the owner of this account to reconnect it.'}

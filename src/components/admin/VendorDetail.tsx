@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Ban, Check, Copy, ImageOff, Pause, Play, RotateCcw, ShieldBan, ShieldOff, Trash2, X } from 'lucide-react'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
 import VendorCredit from '@/components/admin/VendorCredit'
+import SyncNow from '@/components/vendor/SyncNow'
 import ShopModeControls, { type ShopModeView } from '@/components/admin/ShopModeControls'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
@@ -216,8 +217,8 @@ function LimitField({ shop, busy, save }: { shop: Shop; busy: boolean; save: Sav
 }
 
 /** One shop's place on the storefront: listed, copied, tier, limit, featured. */
-function StoreControls({ shop, isPlatform, busy, save, onDelete }:
-  { shop: Shop; isPlatform: boolean; busy: string | null; save: SaveCatalog; onDelete: (shop: Shop) => void }) {
+function StoreControls({ shop, vendorId, isPlatform, busy, save, onDelete }:
+  { shop: Shop; vendorId: string; isPlatform: boolean; busy: string | null; save: SaveCatalog; onDelete: (shop: Shop) => void }) {
   const working = (field: string) => busy === `${field}-${shop.id}`
   const failed = shop.catalogStatus === 'FAILED'
   const isHouse = isPlatform && shop.slug === HOUSE_SLUG
@@ -293,6 +294,12 @@ function StoreControls({ shop, isPlatform, busy, save, onDelete }:
           }} />
         <LimitField shop={shop} busy={working('limit')} save={save} />
       </div>
+
+      {/* Sync now: an outside seller's connected shop with its catalog copied (the house shop's is in Settings, Daraz). */}
+      {!isHouse && shop.catalogSync && shop.connection?.status === 'CONNECTED' && (
+        <SyncNow path={`/api/admin/vendors/${encodeURIComponent(vendorId)}/shops/${encodeURIComponent(shop.id)}/sync`} canPress
+          logHref="/admin/daraz" catalog={{ status: shop.catalogStatus, note: shop.catalogNote, syncedAt: shop.catalogSyncedAt }} />
+      )}
 
       {/* The store page as customers would see it with vendor listings on, listed or not. */}
       <Link href={previewStoreHref(shop.slug)}
@@ -532,7 +539,7 @@ export default function VendorDetail({ id }: { id: string }) {
                       )}
                       {!s.ban && (
                         <>
-                          <StoreControls shop={s} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
+                          <StoreControls shop={s} vendorId={vendor.id} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
                             save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
                           <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
                           {!vendor.isPlatform && <SellingControls shop={s} busy={busy} patch={patch} />}

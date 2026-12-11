@@ -1324,6 +1324,7 @@ model Shop {
   catalogSyncedAt     DateTime? @map("catalog_synced_at")
   catalogStatus       String?   @map("catalog_status") // OK | FAILED | SKIPPED
   catalogNote         String?   @map("catalog_note") @db.Text
+  catalogSyncRequestedAt DateTime? @map("catalog_sync_requested_at") // last "Sync with Daraz now": one per hour
   productCount        Int       @default(0) @map("product_count")
   ratingAvg           Float     @default(0) @map("rating_avg")
   ratingCount         Int       @default(0) @map("rating_count")
