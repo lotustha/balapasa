@@ -26,7 +26,8 @@ export function sellerFromToken(res) {
 export const CONNECT_MESSAGES = {
   connected: 'Daraz is connected. Your products are being copied now; this takes a few minutes.',
   reconnected: 'Daraz is reconnected. Orders and products will sync again.',
-  expired: 'That Daraz login took too long or was already used. Press Connect Daraz again.',
+  expired: 'That Daraz login took too long, was already used, or was started by someone else. Press Connect Daraz again.',
+  signin: 'Sign in to Bala Pasa on this device first, then press Connect Daraz again.',
   cancelled: 'Daraz login was cancelled. Nothing was changed.',
   'no-seller': 'Daraz did not say which seller account this is. Try connecting again.',
   banned: 'This Daraz seller account cannot be connected to Bala Pasa.',

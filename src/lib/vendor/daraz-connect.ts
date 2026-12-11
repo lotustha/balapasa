@@ -78,25 +78,32 @@ export interface FinishResult {
 
 type Claimed = { vendor_id: string; shop_id: string | null; actor_id: string; by_staff: boolean; mode: string }
 
-/** Takes the state once: a second use, or one after ten minutes, finds nothing. */
-async function claim(state: string): Promise<Claimed | null> {
+/**
+ * Takes the state once, and only for the person who pressed Connect: a second use, one after ten
+ * minutes, or a Daraz link passed on to someone else (a different or no login here) finds nothing.
+ */
+async function claim(state: string, actorId: string): Promise<Claimed | null> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(state)) return null
   // Times are passed in, not now(): the columns hold UTC without a zone, and the database's now() is local time.
   const now = new Date()
   const rows = await prisma.$queryRaw<Claimed[]>`
     UPDATE daraz_oauth_states SET used_at = ${now}
-     WHERE id = ${state} AND used_at IS NULL AND expires_at > ${now}
+     WHERE id = ${state} AND actor_id = ${actorId} AND used_at IS NULL AND expires_at > ${now}
      RETURNING vendor_id, shop_id, actor_id, by_staff, mode`
   return rows[0] ?? null
 }
 
-/** The Daraz shop name and logo address, from /seller/get. Missing values are empty. */
-async function sellerProfile(accessToken: string): Promise<{ name: string; logo: string }> {
+/** The seller id, Daraz shop name and logo address, from /seller/get (as migrate-platform reads it). Missing values are empty. */
+async function sellerProfile(accessToken: string): Promise<{ sellerId: string | null; name: string; logo: string }> {
   try {
     const data = ((await darazGet('/seller/get', {}, { accessToken })) as { data?: Record<string, unknown> }).data ?? {}
-    return { name: String(data.name ?? data.name_company ?? '').trim(), logo: String(data.logo_url ?? data.logo ?? '').trim() }
+    const id = data.seller_id
+    return {
+      sellerId: id === undefined || id === null || id === '' ? null : String(id),
+      name: String(data.name ?? data.name_company ?? '').trim(), logo: String(data.logo_url ?? data.logo ?? '').trim(),
+    }
   } catch {
-    return { name: '', logo: '' }
+    return { sellerId: null, name: '', logo: '' }
   }
 }
 
@@ -147,8 +154,9 @@ const uniqueClash = (e: unknown) => {
 }
 
 /** Daraz came back with `code` for `state`. Every refusal is a code; nothing here throws to the route. */
-export async function finishConnect(code: string | null, state: string | null, darazError: string | null): Promise<FinishResult> {
-  const claimed = state ? await claim(state) : null
+export async function finishConnect(code: string | null, state: string | null, darazError: string | null, userId: string | null): Promise<FinishResult> {
+  if (!userId) return { code: 'signin', vendorId: null, shopId: null, byStaff: false }
+  const claimed = state ? await claim(state, userId) : null
   if (!claimed) return { code: 'expired', vendorId: null, shopId: null, byStaff: false }
   const base = { vendorId: claimed.vendor_id, shopId: claimed.shop_id, byStaff: claimed.by_staff }
   if (darazError || !code) return { ...base, code: 'cancelled' }
@@ -175,7 +183,9 @@ export async function finishConnect(code: string | null, state: string | null, d
     return { ...base, code: 'failed' }
   }
 
-  const sellerId = seller.sellerId
+  // /seller/get is the source the rest of the app trusts for the id; the token answer is the fallback.
+  const profile = await sellerProfile(tokens.accessToken)
+  const sellerId = profile.sellerId ?? seller.sellerId
   const banned = sellerId ? await isIdentityBlocked(identitiesOf({ sellerIds: [sellerId] })) : false
   const live = sellerId
     ? await prisma.darazConnection.findFirst({
@@ -186,7 +196,6 @@ export async function finishConnect(code: string | null, state: string | null, d
   const refusal = connectRefusal({ mode, sellerId, banned, liveElsewhere: Boolean(live), shopSellerId: shop?.connection?.sellerId ?? null })
   if (refusal || !sellerId) return { ...base, code: refusal ?? 'no-seller' }
 
-  const profile = await sellerProfile(tokens.accessToken)
   const shopId = shop?.id ?? await makeShop(claimed.vendor_id, vendor.isPlatform, profile.name, sellerId)
   if (!shopId) return { ...base, code: 'closed' }
 

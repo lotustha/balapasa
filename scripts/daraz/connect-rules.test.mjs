@@ -48,7 +48,7 @@ test('a new shop from a clean seller is allowed', () => {
 })
 
 test('every refusal code has a sentence, and an unknown code has none', () => {
-  for (const code of ['no-seller', 'banned', 'different', 'taken', 'expired', 'failed', 'connected', 'reconnected', 'cancelled', 'closed']) {
+  for (const code of ['signin', 'no-seller', 'banned', 'different', 'taken', 'expired', 'failed', 'connected', 'reconnected', 'cancelled', 'closed']) {
     assert.equal(typeof CONNECT_MESSAGES[code], 'string', code)
     assert.equal(connectMessage(code), CONNECT_MESSAGES[code])
   }
