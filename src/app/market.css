@@ -1751,6 +1751,10 @@
 [data-shell="marketplace"] .mk-spot-wide-wrap { display: none; }
 [data-shell="marketplace"] .mk-spot { position: relative; }
 [data-shell="marketplace"] .mk-spot-slide {
+  /* Keeps each slide's absolutely placed parts (the screen-reader price label) inside it.
+     Without it they belong to .mk-spot, escape the swiped row's clipping, and widen the
+     page to the full row (1176px on a phone), which older phone browsers let pan sideways. */
+  position: relative;
   border: 1px solid var(--mk-tint-line);
   border-radius: var(--mk-r-lg);
   overflow: hidden;
