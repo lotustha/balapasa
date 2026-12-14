@@ -19,7 +19,7 @@
 - Rule logic lives in import-free `.ts` files with a `*.test.mjs` beside them. Run with quoted globs: `node --test "src/**/*.test.mjs" "scripts/**/*.test.mjs" "tools/**/*.test.mjs"`. Record the pass count before Task 1; it must only grow.
 - `npx tsc --noEmit` clean and `npm run build` passing before each commit that touches `.ts/.tsx` (a type error fails the deploy).
 - Only `src/lib/chat-bot/client.ts` imports `@anthropic-ai/sdk` for chat. Read the `claude-api` skill (`typescript/claude-api/README.md`, `tool-use.md`, `shared/tool-use-concepts.md`, `shared/prompt-caching.md`) before writing it; do not write SDK calls from memory.
-- Model ids, exact strings, no date suffix: `claude-opus-5-5` (default), `claude-sonnet-5-5`, `claude-haiku-5-5`. Never send `temperature`, `budget_tokens`, forced `tool_choice`, or `thinking: {type:'disabled'}`.
+- Model ids, exact strings, no date suffix: `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` (default). Never send `temperature`, `budget_tokens`, forced `tool_choice`, or `thinking: {type:'disabled'}`.
 - Customer-visible copy is plain English, no "AI" jargon; the bot is named by `CHATBOT_NAME`.
 - No code copied from `D:\nextjs\balapasa\6ammart`.
 - Commits end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Nothing is pushed or deployed by this plan.
@@ -94,7 +94,7 @@ export function nepalDay(now: Date): string
 export function costMicros(model: string, u: { input: number; output: number; cacheRead: number; cacheWrite: number }): number
 ```
 
-`parseBotSettings` defaults: `app` false, `web` false, `name` `'Bala Pasa Assistant'`, `greeting` `'Hi! Ask me about products, delivery or your order.'`, `facts` `''`, `dailyCapUsd` 1, `idleHours` 6, `model` `'claude-opus-5-5'`. `'1'` or `'true'` means on. Cap clamped 0..50, hours 1..72, facts cut at 4000 chars, name at 40, greeting at 200. A model id outside the three in Global Constraints falls back to the default.
+`parseBotSettings` defaults: `app` false, `web` false, `name` `'Bala Pasa Assistant'`, `greeting` `'Hi! Ask me about products, delivery or your order.'`, `facts` `''`, `dailyCapUsd` 1, `idleHours` 6, `model` `'claude-haiku-5-5'`. `'1'` or `'true'` means on. Cap clamped 0..50, hours 1..72, facts cut at 4000 chars, name at 40, greeting at 200. A model id outside the three in Global Constraints falls back to the default.
 
 - [ ] **Step 1:** Copy `.env` from `D:/nextjs/balapasa/ecommerce/.env`, confirm `DATABASE_URL` points at the local database, run the full test glob and write the pass count into this task's commit message.
 - [ ] **Step 2: Failing tests.**

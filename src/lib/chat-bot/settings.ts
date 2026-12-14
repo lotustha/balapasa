@@ -23,7 +23,7 @@ export const BOT_KEYS: readonly string[] = [
 ]
 
 const MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
-const DEFAULT_MODEL = 'claude-opus-5-5'
+const DEFAULT_MODEL = 'claude-haiku-5-5'
 
 function on(v: string | null | undefined): boolean {
   const t = (v ?? '').trim().toLowerCase()

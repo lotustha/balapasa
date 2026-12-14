@@ -6,7 +6,7 @@ test('defaults when nothing is set', () => {
   assert.deepEqual(parseBotSettings({}), {
     app: false, web: false, name: 'Bala Pasa Assistant',
     greeting: 'Hi! Ask me about products, delivery or your order.',
-    facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-opus-5-5',
+    facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-haiku-5-5',
   })
 })
 
@@ -48,5 +48,5 @@ test('text fields are cut', () => {
 test('model must be one of the three', () => {
   assert.equal(parseBotSettings({ CHATBOT_MODEL: 'claude-sonnet-5-5' }).model, 'claude-sonnet-5-5')
   assert.equal(parseBotSettings({ CHATBOT_MODEL: 'claude-haiku-5-5' }).model, 'claude-haiku-5-5')
-  assert.equal(parseBotSettings({ CHATBOT_MODEL: 'gpt-4' }).model, 'claude-opus-5-5')
+  assert.equal(parseBotSettings({ CHATBOT_MODEL: 'gpt-4' }).model, 'claude-haiku-5-5')
 })
