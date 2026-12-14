@@ -2,6 +2,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { recordIncoming } from '@/lib/chat-bot/incoming'
 import { CHAT_PLATFORM, chatAfter, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
+import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
 
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
 const SIGNED_OUT = () => Response.json({ error: 'Not authenticated' }, { status: 401 })
@@ -21,10 +22,7 @@ export async function GET(req: Request) {
       select: { id: true, status: true },
     })
     if (!conv) return Response.json({ conversation: null, messages: [] }, noStore)
-    const rows = after
-      ? await prisma.message.findMany({ where: { conversationId: conv.id, createdAt: { gt: after } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 100 })
-      : (await prisma.message.findMany({ where: { conversationId: conv.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100 })).reverse()
-    return Response.json({ conversation: conv, messages: rows.map(chatMessageJson) }, noStore)
+    return Response.json({ conversation: conv, messages: await threadMessages(conv.id, after) }, noStore)
   } catch {
     return Response.json({ error: 'Could not read your messages' }, { status: 500 })
   }
@@ -44,18 +42,8 @@ export async function POST(req: Request) {
   if (!text && !mediaUrl) return Response.json({ error: 'Write a message first' }, { status: 400 })
 
   try {
-    const profile = await prisma.profile.findUnique({ where: { id: user.sub }, select: { name: true, phone: true } })
-    const name = profile?.name || user.name || user.email
-    const conv = await prisma.conversation.upsert({
-      where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
-      create: { platform: CHAT_PLATFORM, customerId: user.sub, customerName: name, customerPhone: profile?.phone ?? null, status: 'OPEN', lastMessageAt: new Date() },
-      update: { status: 'OPEN', lastMessageAt: new Date(), customerName: name, ...(profile?.phone ? { customerPhone: profile.phone } : {}) },
-      select: { id: true, platform: true, botState: true },
-    })
-    const recent = await prisma.message.count({
-      where: { conversationId: conv.id, direction: 'IN', createdAt: { gte: new Date(Date.now() - 60_000) } },
-    })
-    if (recent >= PER_MINUTE) return Response.json({ error: 'Slow down a little, then try again' }, { status: 429 })
+    const { conv, name } = await openAppChat(user)
+    if (await sentLastMinute(conv.id) >= PER_MINUTE) return Response.json({ error: 'Slow down a little, then try again' }, { status: 429 })
 
     // The bot answers when it is on and the chat is its own; otherwise staff devices are told.
     const message = await recordIncoming(conv, { text, mediaUrl }, {
