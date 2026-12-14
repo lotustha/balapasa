@@ -149,6 +149,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           // left over from an earlier new-format booking (cancel reads that column first).
           carrierTrackingId: null,
           carrierCharge:     null,
+          carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+          carrierCodCheckedAt: null,
           deliveryCharge: pathaoCharge,
           total:          pathaoTotal,
           // Keep the partial-COD remainder in sync with the recomputed total so
@@ -246,6 +248,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           // See the Pathao branch: clear what an earlier new-format booking left.
           carrierTrackingId: null,
           carrierCharge:     null,
+          carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+          carrierCodCheckedAt: null,
           deliveryCharge:   newCharge,
           total:            newTotal,
           codAmount:        isPartial ? codToCollect(newTotal) : order.codAmount,
@@ -273,6 +277,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         data: {
           status:         'CONFIRMED',
           pathaoOrderId:  trackingNumber ?? null,
+          carrierCod:          null,
+          carrierCodCheckedAt: null,
           pathaoHash:     trackingNumber ?? null,
           trackingUrl:    trackingUrl    ?? null,
           deliveryCharge: manualCharge,
@@ -366,6 +372,8 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
       where: { id: order.id, ...HOUSE_ORDER },
       data: {
         ...bookingColumns(provider.key, booked, current),
+        carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+        carrierCodCheckedAt: null,
         notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
       },
       include: { items: true },

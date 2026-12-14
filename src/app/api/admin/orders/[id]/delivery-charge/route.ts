@@ -33,10 +33,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
     // Booked parcel: ask the courier what cash it will collect now. A failed read never blocks the save.
     let codCheck: { carrierCod: number | null; expected: number; state: string } | undefined
+    let shown = updated
     if (isBooked(updated)) {
       try {
-        const { carrierCod, expected, state } = await refreshCarrierCod(updated)
+        const { carrierCod, expected, state, checkedAt } = await refreshCarrierCod(updated)
         codCheck = { carrierCod, expected, state }
+        shown = { ...updated, carrierCod, carrierCodCheckedAt: checkedAt }
       } catch (e) {
         console.warn('[delivery-charge] courier cash check failed:', String(e))
       }
@@ -44,7 +46,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
     return Response.json({
       ok: true,
-      order: { ...updated, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
+      order: { ...shown, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
       ...(codCheck ? { codCheck } : {}),
     })
   } catch (e) {

@@ -2,7 +2,7 @@ import type { Order } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getPndOrderDetails } from '@/lib/pickndrop'
 import { codToCollect } from '@/lib/delivery/booking-rules'
-import { codMatch, parseCarrierAmount, type CodState } from '@/lib/delivery/cod-match'
+import { checkCarrierCod, parseCarrierAmount, pndParcelId, type CodCheck } from '@/lib/delivery/cod-match'
 
 /**
  * The cash the courier will collect, as the courier reports it now. Only Pick & Drop reports it
@@ -11,7 +11,7 @@ import { codMatch, parseCarrierAmount, type CodState } from '@/lib/delivery/cod-
  */
 export async function readCarrierCod(order: Order): Promise<number | null> {
   if (order.shippingProvider !== 'PICKNDROP') return null
-  const id = order.pndOrderId ?? order.carrierTrackingId
+  const id = pndParcelId(order)
   if (!id) return null
   try {
     const d = await getPndOrderDetails(id, order.shopId)
@@ -21,28 +21,27 @@ export async function readCarrierCod(order: Order): Promise<number | null> {
   }
 }
 
-/** Stores an amount that was actually read. Nothing is written for null, so a known amount is never wiped. */
+/**
+ * Stores an amount that was actually read, and when. Nothing is written for null, so a known
+ * amount is never wiped. Raw SQL on house orders only, so updated_at is left alone (the delivery
+ * cron's poll order depends on it, as with carrier_polled_at).
+ */
 export async function storeCarrierCod(orderId: string, carrierCod: number | null): Promise<Date | null> {
   if (carrierCod === null) return null
   const checkedAt = new Date()
-  // any-order: callers hold an order they already checked (house order or seller refusal done)
-  await prisma.order.update({ where: { id: orderId }, data: { carrierCod, carrierCodCheckedAt: checkedAt } })
+  await prisma.$executeRaw`UPDATE orders SET carrier_cod = ${carrierCod}, carrier_cod_checked_at = ${checkedAt} WHERE id = ${orderId} AND shop_id IS NULL`
   return checkedAt
 }
 
-/** Reads the courier amount (`reader` is a seam for tests), stores it when a number came back, and says whether it matches. */
-export async function refreshCarrierCod(order: Order, reader: (o: Order) => Promise<number | null> = readCarrierCod): Promise<{ carrierCod: number | null; expected: number; state: CodState; checkedAt: Date | null }> {
-  const cash = order.paymentMethod === 'COD' || order.paymentMethod === 'PARTIAL_COD'
-  // Prepaid: nothing is collected, so the courier is not asked.
-  const read = cash ? await reader(order) : null
-  const checkedAt = await storeCarrierCod(order.id, read)
-  // A failed read leaves the stored amount in place; that stored amount is what is compared.
-  const carrierCod = read ?? order.carrierCod ?? null
-  const expected = codToCollect(order, order.total)
-  return {
-    carrierCod,
-    expected,
-    state: !cash ? 'not_needed' : read === null ? 'unknown' : codMatch(order, expected, read),
-    checkedAt: checkedAt ?? order.carrierCodCheckedAt ?? null,
-  }
+/**
+ * Reads the courier amount, stores it when a number came back, and says whether it matches
+ * (see checkCarrierCod). `reader` and `store` are seams for tests.
+ */
+export function refreshCarrierCod(
+  order: Order,
+  reader: (o: Order) => Promise<number | null> = readCarrierCod,
+  store: (id: string, n: number) => Promise<Date | null> = storeCarrierCod,
+): Promise<CodCheck> {
+  return checkCarrierCod(order, codToCollect(order, order.total), reader, store,
+    e => console.warn('[courier-cod] could not store the amount:', String(e)))
 }

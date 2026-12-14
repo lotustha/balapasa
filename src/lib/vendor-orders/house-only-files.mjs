@@ -29,7 +29,6 @@ export const HOUSE = [
   'src/app/api/admin/orders/[id]/cancel-delivery/route.ts',
   'src/app/api/admin/orders/[id]/delivery-charge/route.ts',
   'src/app/api/admin/orders/[id]/courier-cod/route.ts',
-  'src/lib/delivery/read-carrier-cod.ts',
   'src/lib/delivery/charge-change.ts',       // the customer-charge change: house order update + its status log
   'src/app/api/admin/orders/[id]/delivery-address/route.ts',
   'src/app/api/admin/orders/[id]/items/route.ts',
@@ -44,6 +43,7 @@ export const HOUSE = [
   'src/app/api/admin/danger/route.ts',
   // Helpers that act on the platform's orders: the filter, or an early return.
   'src/lib/pickndrop-webhook.ts',
+  'src/lib/delivery/read-carrier-cod.ts',    // raw SQL on shop_id IS NULL
   'src/lib/delivery/apply-status.ts',
   'src/app/api/webhooks/helloservice/[secret]/route.ts',
   'src/app/api/cron/delivery-status/route.ts',

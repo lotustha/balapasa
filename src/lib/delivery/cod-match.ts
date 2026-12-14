@@ -27,3 +27,33 @@ export function parseCarrierAmount(v: unknown): number | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
   return Number.isFinite(n) && n >= 0 ? n : null
 }
+
+/** The id a Pick & Drop parcel is asked about: the new-format column first, then the old one. */
+export function pndParcelId(o: { carrierTrackingId?: string | null; pndOrderId?: string | null }): string | null {
+  return o.carrierTrackingId || o.pndOrderId || null
+}
+
+export interface CodCheck { carrierCod: number | null; expected: number; state: CodState; checkedAt: Date | null }
+
+/**
+ * The whole check with its two I/O steps passed in, so it runs under node --test. Not booked or
+ * prepaid: not_needed and `read` is never called. Booked cash order whose read gave nothing:
+ * unknown, `store` is not called and the stored amount is kept. A store failure is swallowed
+ * (the answer still carries what was read) and handed to `onStoreError`.
+ */
+export async function checkCarrierCod<O extends { id: string; paymentMethod: string; carrierCod?: number | null; carrierCodCheckedAt?: Date | null } & BookedShape>(
+  order: O,
+  expected: number,
+  read: (o: O) => Promise<number | null>,
+  store: (id: string, amount: number) => Promise<Date | null>,
+  onStoreError: (e: unknown) => void = () => {},
+): Promise<CodCheck> {
+  const stored = { carrierCod: order.carrierCod ?? null, checkedAt: order.carrierCodCheckedAt ?? null }
+  const cash = order.paymentMethod === 'COD' || order.paymentMethod === 'PARTIAL_COD'
+  if (!cash || !isBooked(order)) return { ...stored, expected, state: 'not_needed' }
+  const got = await read(order)
+  if (got === null) return { ...stored, expected, state: 'unknown' }
+  let checkedAt: Date | null = null
+  try { checkedAt = await store(order.id, got) } catch (e) { onStoreError(e) }
+  return { carrierCod: got, expected, state: codMatch(order, expected, got), checkedAt }
+}
