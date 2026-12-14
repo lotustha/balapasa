@@ -13,8 +13,10 @@ import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { buildParcel } from '@/lib/delivery/parcel'
 import { customerChoiceId } from '@/lib/delivery/admin-panel'
 import {
-  asDestination, bookingColumns, codToCollect as cashToCollect, isNewFormatBody, toOrderForBooking,
+  asDestination, bookingColumns, codToCollect as cashToCollect, isNewFormatBody, parseCustomerCharge, pathaoKnownCharge, toOrderForBooking,
 } from '@/lib/delivery/booking-rules'
+import { applyChargeChange } from '@/lib/delivery/charge-change'
+import { getCurrentUser } from '@/lib/auth'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import type { BookingChoice } from '@/lib/delivery/types'
 import type { Order } from '@prisma/client'
@@ -111,6 +113,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       !isCodOrder ? 0 : Math.max(0, total - (isPartial ? advance : 0))
 
     if (type === 'PATHAO') {
+      // The charge written below, when it is known before the parcel is created (free delivery, or
+      // the request's charge): the cash Pathao collects comes from that total, the same one written.
+      // Without a charge in the request it comes from Pathao's answer, so the order's total is used.
+      const knownCharge = pathaoKnownCharge(order.deliveryCharge, deliveryCharge)
+      const knownTotal  = knownCharge === null ? null : await computeOrderTotal(order, knownCharge)
       const parcel = await createParcel({
         sid, serviceOptionId,
         receiverName:    order.name,
@@ -122,7 +129,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         receiverLng:     PATHAO_RX_LNG,
         // For COD/partial, total_value is what Pathao collects → pass the
         // amount actually owed (remainder for partial). Prepaid: declared value.
-        totalValue:      isCodOrder ? codToCollect(order.total) : order.total,
+        totalValue:      isCodOrder ? codToCollect(knownTotal ?? order.total) : order.total,
         externalRefId:   order.id,
         isCod:           isCodOrder,
       })
@@ -130,7 +137,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       // Pathao response: data.order_id (display), data.hashed_id (cancel ref), data.tracking_url
       const d = parcel.data ?? {}
       const pathaoCharge = deliveryIsFree ? 0 : (deliveryCharge ?? d.charge ?? 0)
-      const pathaoTotal  = await computeOrderTotal(order, pathaoCharge)
+      const pathaoTotal  = knownTotal ?? await computeOrderTotal(order, pathaoCharge)
       const updated = await prisma.order.update({
         where: { id, ...HOUSE_ORDER },
         data: {
@@ -294,9 +301,15 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
 // Books a house order with a partner from the delivery registry. Writes the tracking
 // columns as the old route did, plus carrierTrackingId and carrierCharge (what the
-// partner charges the shop). deliveryCharge, total and codAmount are not touched: the
-// customer's charge was fixed when the order was placed. Errors are thrown to POST's catch.
+// partner charges the shop). The booking itself never touches deliveryCharge, total or
+// codAmount: the customer's charge changes only when the body carries `customerCharge`
+// (with `reason` when it differs), applied as its own logged step before the booking, so
+// the partner is sent the cash of the new total. Errors are thrown to POST's catch.
 async function bookThroughRegistry(order: Order, body: Record<string, unknown>) {
+  // Checked before anything is cancelled or written.
+  const customer = parseCustomerCharge(body, order.deliveryCharge ?? 0)
+  if ('error' in customer) return Response.json({ error: customer.error }, { status: 400 })
+
   const provider = providers.find(p => p.key === body.provider)
   if (!provider) {
     return Response.json({ error: `Unknown provider. Use one of: ${providers.map(p => p.key).join(', ')}` }, { status: 400 })
@@ -324,16 +337,42 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
   const quantity = orderItems.reduce((n, i) => n + i.quantity, 0)
   const pkg = await aggregateOrderPackage(order.id)
 
-  const booked = await provider.book(toOrderForBooking(order, { key: provider.key, description, quantity, pkg }), choice)
+  // The customer's new charge is saved and logged first; it stays if the booking then fails.
+  let current: Order = order
+  if (customer.change) {
+    const user = await getCurrentUser()
+    current = await applyChargeChange(order, customer.change, user?.name ?? user?.email ?? null)
+  }
 
-  const updated = await prisma.order.update({
-    where: { id: order.id, ...HOUSE_ORDER },
-    data: {
-      ...bookingColumns(provider.key, booked, order),
-      notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
-    },
-    include: { items: true },
-  })
+  // After a charge change, a failure says in plain words that the change stays.
+  const changedThen = (what: string, e: unknown) => {
+    if (!customer.change) throw e
+    return Response.json({
+      error: `The delivery charge was changed to Rs ${customer.change.deliveryCharge}, but ${what}: ${e instanceof Error ? e.message : String(e)}`,
+      chargeChanged: true,
+    }, { status: 500 })
+  }
+
+  let booked: Awaited<ReturnType<typeof provider.book>>
+  try {
+    booked = await provider.book(toOrderForBooking(current, { key: provider.key, description, quantity, pkg }), choice)
+  } catch (e) {
+    return changedThen('the parcel was not booked', e)
+  }
+
+  let updated
+  try {
+    updated = await prisma.order.update({
+      where: { id: order.id, ...HOUSE_ORDER },
+      data: {
+        ...bookingColumns(provider.key, booked, current),
+        notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
+      },
+      include: { items: true },
+    })
+  } catch (e) {
+    return changedThen(`the parcel was booked (${booked.displayId || booked.trackingId}) and saving the booking failed`, e)
+  }
   // Confirmed: the order now counts for its shop's day. Never throws.
   await settleOrderCount(updated.id)
   notifyDeliveryDispatched({

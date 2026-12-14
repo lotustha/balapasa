@@ -30,6 +30,7 @@ export const HOUSE = [
   'src/app/api/admin/orders/[id]/delivery-charge/route.ts',
   'src/app/api/admin/orders/[id]/courier-cod/route.ts',
   'src/lib/delivery/read-carrier-cod.ts',
+  'src/lib/delivery/charge-change.ts',       // the customer-charge change: house order update + its status log
   'src/app/api/admin/orders/[id]/delivery-address/route.ts',
   'src/app/api/admin/orders/[id]/items/route.ts',
   'src/app/api/admin/orders/[id]/providers/route.ts',

@@ -248,5 +248,34 @@ export function parseChargeChange(body: unknown): { deliveryCharge: number; reas
   return { deliveryCharge: charge, reason }
 }
 
+/**
+ * The customer's charge sent with a new-format booking (`customerCharge`, `reason`). Absent, null
+ * or equal to the order's current charge: no change, so a free-delivery order stays free unless
+ * staff send a positive charge. A different charge needs a reason, as the delivery-charge route does.
+ */
+export function parseCustomerCharge(body: unknown, current: number): { change: null } | { change: { deliveryCharge: number; reason: string } } | { error: string } {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const charge = b.customerCharge
+  if (charge === undefined || charge === null) return { change: null }
+  if (typeof charge !== 'number' || !Number.isFinite(charge) || charge < 0) {
+    return { error: 'customerCharge must be a number of 0 or more' }
+  }
+  if (charge === current) return { change: null }
+  const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
+  if (!reason) return { error: 'A reason is required' }
+  return { change: { deliveryCharge: charge, reason } }
+}
+
+/**
+ * Old-format Pathao booking: the customer charge the order will be written with, when it is known
+ * before the parcel is created. Free delivery (current charge 0 or less) is written as 0; otherwise
+ * the request's number. Null when the request has no number: the route then writes Pathao's own
+ * charge from its answer, which is not known before the call.
+ */
+export function pathaoKnownCharge(current: number | null, requested: unknown): number | null {
+  if ((current ?? 0) <= 0) return 0
+  return typeof requested === 'number' && Number.isFinite(requested) ? requested : null
+}
+
 // The status-log line for a charge change is a fixed sentence (CHARGE_CHANGED_COMMENT in
 // status-log-text.ts): the amounts, the reason and who changed it stay in the row's payload.
