@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chatText, chatMediaUrl, chatAfter, chatMessageJson, CHAT_MAX_CHARS, replyPushBody } from './app-chat.ts'
+import { chatText, chatMediaUrl, chatAfter, chatMessageJson, CHAT_MAX_CHARS, replyPushBody, chatMeta, WEB_PLATFORM } from './app-chat.ts'
 
 test('text is trimmed and capped', () => {
   assert.equal(chatText('  hi  '), 'hi')
@@ -28,7 +28,7 @@ test('a message goes out as mine or theirs, with no internal fields', () => {
   const at = new Date('2026-12-10T10:00:00Z')
   assert.deepEqual(
     chatMessageJson({ id: 'm1', direction: 'IN', content: 'hello', mediaUrl: null, mediaType: null, createdAt: at, externalId: 'x', status: 'SENT' }),
-    { id: 'm1', fromMe: true, text: 'hello', mediaUrl: null, mediaType: null, createdAt: '2026-12-10T10:00:00.000Z' },
+    { id: 'm1', fromMe: true, text: 'hello', mediaUrl: null, mediaType: null, createdAt: '2026-12-10T10:00:00.000Z', sender: 'me', meta: null },
   )
   assert.equal(chatMessageJson({ id: 'm2', direction: 'OUT', content: '', mediaUrl: '/uploads/a.png', mediaType: 'image', createdAt: at }).fromMe, false)
 })
@@ -46,4 +46,26 @@ test('only ordinary photo files, never an SVG or other type', () => {
   for (const bad of ['/uploads/x.svg', '/uploads/x.html', '/uploads/x.bin', '/uploads/x', '/uploads/x.svg.png/../y.svg']) {
     assert.equal(chatMediaUrl(bad), null, bad)
   }
+})
+
+test('who sent a message: me, bot or staff (old rows without a label are staff)', () => {
+  const at = new Date('2026-12-10T10:00:00Z')
+  const row = { id: 'm', content: 'x', mediaUrl: null, mediaType: null, createdAt: at }
+  assert.equal(chatMessageJson({ ...row, direction: 'IN' }).sender, 'me')
+  assert.equal(chatMessageJson({ ...row, direction: 'OUT', sender: 'BOT' }).sender, 'bot')
+  assert.equal(chatMessageJson({ ...row, direction: 'OUT', sender: 'STAFF' }).sender, 'staff')
+  assert.equal(chatMessageJson({ ...row, direction: 'OUT', sender: null }).sender, 'staff')
+  const m = chatMessageJson({ ...row, direction: 'OUT', sender: 'BOT', meta: { quickReplies: ['a'] } })
+  assert.deepEqual(m.meta, { quickReplies: ['a'] })
+  assert.equal(WEB_PLATFORM, 'WEB')
+})
+
+test('meta keeps only well-formed products and quick replies', () => {
+  const p = (n) => ({ slug: 's' + n, name: 'N' + n, price: n, image: null, url: '/p/' + n })
+  const out = chatMeta({ junk: 1, products: [1, 2, 3, 4, 5].map(p), quickReplies: ['a', 'b', 'c', 'd', 7] })
+  assert.equal(out.products.length, 4)
+  assert.deepEqual(out.quickReplies, ['a', 'b', 'c'])
+  assert.equal('junk' in out, false)
+  assert.deepEqual(chatMeta({ products: [{ slug: 's', name: 'n', price: Infinity, url: '/u' }, { slug: 's', name: 'n', price: 1 }, p(9)] }).products, [p(9)])
+  for (const bad of ['x', [], null, undefined, {}, { other: 1 }, { products: [], quickReplies: [] }]) assert.equal(chatMeta(bad), null)
 })

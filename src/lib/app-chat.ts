@@ -3,6 +3,7 @@
 // WhatsApp and Messenger. IN = from the customer, OUT = from the shop. Pure helpers.
 
 export const CHAT_PLATFORM = 'APP'
+export const WEB_PLATFORM = 'WEB'
 export const CHAT_MAX_CHARS = 2000
 
 export function chatText(raw: unknown): string {
@@ -42,6 +43,37 @@ export interface ChatMessage {
   mediaUrl: string | null
   mediaType: string | null
   createdAt: string
+  sender: 'me' | 'bot' | 'staff'
+  meta: MessageMeta | null
+}
+
+export interface MessageMeta {
+  products?: { slug: string; name: string; price: number; image: string | null; url: string }[]
+  quickReplies?: string[]
+}
+
+/** Cards and quick replies a bot message carries; anything malformed is dropped. */
+export function chatMeta(raw: unknown): MessageMeta | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const out: MessageMeta = {}
+  if (Array.isArray(r.products)) {
+    const products: NonNullable<MessageMeta['products']> = []
+    for (const p of r.products) {
+      if (!p || typeof p !== 'object') continue
+      const o = p as Record<string, unknown>
+      if (typeof o.slug !== 'string' || typeof o.name !== 'string' || typeof o.url !== 'string') continue
+      if (typeof o.price !== 'number' || !Number.isFinite(o.price)) continue
+      products.push({ slug: o.slug, name: o.name, price: o.price, image: typeof o.image === 'string' ? o.image : null, url: o.url })
+      if (products.length === 4) break
+    }
+    if (products.length) out.products = products
+  }
+  if (Array.isArray(r.quickReplies)) {
+    const q = r.quickReplies.filter((x): x is string => typeof x === 'string').slice(0, 3)
+    if (q.length) out.quickReplies = q
+  }
+  return out.products || out.quickReplies ? out : null
 }
 
 export function chatMessageJson(m: ChatRow): ChatMessage {
@@ -52,6 +84,8 @@ export function chatMessageJson(m: ChatRow): ChatMessage {
     mediaUrl: m.mediaUrl,
     mediaType: m.mediaType,
     createdAt: m.createdAt.toISOString(),
+    sender: m.direction === 'IN' ? 'me' : m.sender === 'BOT' ? 'bot' : 'staff',
+    meta: chatMeta(m.meta),
   }
 }
 
