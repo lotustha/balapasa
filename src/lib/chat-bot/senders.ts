@@ -33,7 +33,7 @@ export async function deliver(
   // App and web chats have no outside service: the reply is stored and the app/page reads the thread.
   const stored = conv.platform === CHAT_PLATFORM || conv.platform === WEB_PLATFORM
 
-  const data = (createdAt?: Date) => ({
+  const data = (createdAt: Date) => ({
     conversationId: conv.id,
     direction: 'OUT',
     content: trimmed,
@@ -74,7 +74,7 @@ export async function deliver(
         extId = await sendMessengerText(conv.customerId, trimmed)
       }
     }
-    message = await prisma.message.create({ data: data() })
+    message = await prisma.message.create({ data: data(new Date()) })
     await prisma.conversation.update({ where: { id: conv.id }, data: { lastMessageAt: new Date() } })
   }
 

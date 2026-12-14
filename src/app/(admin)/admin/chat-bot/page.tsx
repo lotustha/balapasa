@@ -20,12 +20,13 @@ const helpCls = 'text-xs text-slate-500 mt-1.5 leading-relaxed'
 
 const toForm = (s: BotSettings): Form => ({ ...s, dailyCapUsd: String(s.dailyCapUsd), idleHours: String(s.idleHours) })
 
-function Switch({ id, label, help, checked, onChange }: { id: string; label: string; help: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Switch({ id, label, help, note, checked, onChange }: { id: string; label: string; help: string; note?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
         <p id={`${id}-label`} className="font-bold text-slate-800 text-sm">{label}</p>
         <p className="text-xs text-slate-500">{help}</p>
+        {note && <p className="text-xs text-slate-500 mt-0.5">{note}</p>}
       </div>
       <button type="button" role="switch" aria-checked={checked} aria-labelledby={`${id}-label`} onClick={() => onChange(!checked)}
         className={`relative w-11 h-6 shrink-0 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`}>
@@ -117,7 +118,7 @@ export default function ChatBotPage() {
             </p>
           )}
           <Switch id="bot-app" label="Answer in the app" help="The assistant replies to customers who chat in the Bala Pasa app." checked={form.app} onChange={v => set({ app: v })} />
-          <Switch id="bot-web" label="Answer on the website" help="The assistant replies in the chat bubble on the website." checked={form.web} onChange={v => set({ web: v })} />
+          <Switch id="bot-web" label="Answer on the website" help="The assistant replies in the chat bubble on the website." note="Signed-in shoppers on the website use the app switch." checked={form.web} onChange={v => set({ web: v })} />
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6 space-y-5">

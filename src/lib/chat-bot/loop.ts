@@ -33,6 +33,25 @@ const MAX_CARDS = 4
 const MAX_QUICK_REPLIES = 3
 export const QUICK_REPLY_MAX = 24
 const MAX_REASON_CHARS = 200
+const DISPLAY_TOOLS = new Set(['show_products', 'suggest_replies'])
+/** A tool call that has not answered in this long gets an error result, like a failed one. */
+export const TOOL_TIMEOUT_MS = 15_000
+/** Tool calls handled in one turn; any after these get an error result. */
+export const MAX_TOOL_CALLS = 5
+const TOO_MANY_CALLS = 'too many tool calls'
+
+/** The tool's answer, or a rejection once `ms` have passed. */
+async function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('tool timed out')), ms)
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 const TOOL_FAILED = 'That lookup failed. Tell the customer you could not check this and offer to hand over.'
 
 type Card = NonNullable<MessageMeta['products']>[number]
@@ -66,7 +85,9 @@ export async function converse(
   system: string,
   turns: Turn[],
   ctx: ToolCtx,
+  opts: { toolTimeoutMs?: number } = {},
 ): Promise<LoopResult> {
+  const toolTimeoutMs = opts.toolTimeoutMs ?? TOOL_TIMEOUT_MS
   const messages: ModelMessage[] = [...turns]
   const usage: Usage[] = []
   const seen = new Map<string, Card>()
@@ -84,10 +105,9 @@ export async function converse(
     usage.push(res.usage)
 
     const responseText = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
-    if (responseText.trim()) lastText = responseText
 
     if (res.stop_reason === 'end_turn') {
-      const text = cutReply(lastText)
+      const text = cutReply(responseText.trim() ? responseText : lastText)
       if (!text.trim()) throw new BotFailed('empty reply', usage)
       const meta: MessageMeta = {}
       if (cards.length) meta.products = cards
@@ -97,6 +117,13 @@ export async function converse(
     if (res.stop_reason !== 'tool_use') throw new BotFailed(`stopped: ${res.stop_reason}`, usage)
 
     const calls = res.content.filter((b) => b.type === 'tool_use')
+    // Text sent beside display-only calls can stand as the answer if the last turn is empty. Beside a
+    // data lookup it is only a preamble ("let me check"): the lookup's result still needs answering.
+    if (calls.every((c) => DISPLAY_TOOLS.has(c.name ?? ''))) {
+      if (responseText.trim()) lastText = responseText
+    } else {
+      lastText = ''
+    }
     const handOver = calls.find((c) => c.name === 'hand_over')
     if (handOver) {
       const reason = String(field(handOver.input, 'reason') ?? '').trim().slice(0, MAX_REASON_CHARS)
@@ -106,11 +133,15 @@ export async function converse(
     if (calls.length === 0) throw new BotFailed('tool_use without tool calls', usage)
 
     const results: { type: 'tool_result'; tool_use_id: string | undefined; content: string; is_error?: true }[] = []
-    for (const call of calls) {
+    for (const [i, call] of calls.entries()) {
+      if (i >= MAX_TOOL_CALLS) {
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: TOO_MANY_CALLS, is_error: true })
+        continue
+      }
       try {
         const tool = tools.find((t) => t.name === call.name)
         if (!tool) throw new Error(`unknown tool ${call.name}`)
-        const out = await tool.run(call.input, ctx)
+        const out = await inTime(Promise.resolve().then(() => tool.run(call.input, ctx)), toolTimeoutMs)
         const json = JSON.stringify(out ?? null)
         if (call.name === 'search_products' && Array.isArray(out)) {
           for (const p of out) { const c = toCard(p); if (c) seen.set(c.slug, c) }

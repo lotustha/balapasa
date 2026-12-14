@@ -1,7 +1,7 @@
 // One bot run: claim a waiting conversation, answer it or hand it to a person, then release it.
 import type { Conversation, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { getSetting } from '@/lib/appSettings'
+import { getSetting, getSettings } from '@/lib/appSettings'
 import { CHAT_PLATFORM } from '@/lib/app-chat'
 import { botMayAnswer, wantsPerson, claimable, requestTimeout, HANDOVER_LINE, RUN_STALE_MS, RUN_BUDGET_MS } from './rules'
 import { parseBotSettings, BOT_KEYS, type BotSettings } from './settings'
@@ -39,8 +39,7 @@ async function clearPending(id: string, before: Date): Promise<boolean> {
 
 /** The bot's settings as saved in admin settings. */
 export async function loadBotSettings(): Promise<BotSettings> {
-  const raw = Object.fromEntries(await Promise.all(BOT_KEYS.map(async (k) => [k, await getSetting(k)] as const)))
-  return parseBotSettings(raw)
+  return parseBotSettings(await getSettings(BOT_KEYS))
 }
 
 export async function runBot(conversationId: string, deps: Deps = {}): Promise<Outcome> {

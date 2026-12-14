@@ -114,7 +114,13 @@ test('the required schema names the product video columns, and nothing else was 
   // columns (holiday_start, holiday_end, maintenance_since, maintenance_until, maintenance_by,
   // maintenance_note) and the tables shop_holidays and shop_maintenances.
   // Then 3 for sponsored positions (sponsored_slots, sponsored_bookings, sponsored_booking_days).
-  assert.equal(REQUIRED_SCHEMA.length, 64)
+  // Then 3 for the chat bot (conversations.bot_state, messages.sender, bot_usage).
+  assert.equal(REQUIRED_SCHEMA.length, 67)
+})
+
+test('the required schema names the chat bot columns and table', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  for (const name of ['conversations.bot_state', 'messages.sender', 'bot_usage']) assert.ok(names.includes(name), name)
 })
 
 test('the required schema names the shop mode columns and tables, every column nullable with no default', () => {
@@ -184,7 +190,11 @@ test('every required table and column exists in schema.prisma under that name', 
   for (const r of REQUIRED_SCHEMA) {
     const body = modelOf(r.table)
     assert.ok(body !== null, `no model maps to ${r.table}`)
-    if (r.column) assert.ok(body.includes(`@map("${r.column}")`), `${r.table}.${r.column} is not mapped`)
+    // A column is mapped by name, or is a field whose name is already the column's (messages.sender).
+    if (r.column) {
+      const bare = body.split(/\r?\n/).some(l => new RegExp(`^ +${r.column} +\\S`).test(l) && !l.includes('@map('))
+      assert.ok(body.includes(`@map("${r.column}")`) || bare, `${r.table}.${r.column} is not mapped`)
+    }
   }
 })
 

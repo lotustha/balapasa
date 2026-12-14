@@ -145,6 +145,10 @@ export const REQUIRED_SCHEMA = [
   { table: 'sponsored_slots' },
   { table: 'sponsored_bookings' },
   { table: 'sponsored_booking_days' },
+  // The chat bot (chat-bot Stage 1): every chat message write and the inbox read these.
+  { table: 'conversations', column: 'bot_state' },
+  { table: 'messages', column: 'sender' },
+  { table: 'bot_usage' },
 ]
 
 /**

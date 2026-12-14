@@ -349,11 +349,84 @@ test('hand_over with text alongside still has empty text', async () => {
 })
 
 test('the earlier text is cut like any other reply', async () => {
-  const t = tool('lookup', ok)
   const { ask } = script([
-    tools_([text('Short one. ' + 'b'.repeat(2000)), use('a', 'lookup', {})]),
+    tools_([text('Short one. ' + 'b'.repeat(2000)), use('a', 'suggest_replies', { options: ['x'] })]),
     { content: [], stop_reason: 'end_turn', usage: U },
   ])
-  const r = await converse(ask, [t], 'S', turns, ctx)
+  const r = await converse(ask, [repliesTool], 'S', turns, ctx)
   assert.equal(r.text, 'Short one.')
+})
+
+const emptyEnd = { content: [], stop_reason: 'end_turn', usage: U }
+const isEmpty = (e) => e instanceof BotFailed && e.message === 'empty reply'
+
+test('text sent with a data tool is not the answer: an empty last turn after it hands over', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([tools_([text('Let me check your order.'), use('a', 'lookup', {})]), emptyEnd])
+  await assert.rejects(converse(ask, [t], 'S', turns, ctx), isEmpty)
+})
+
+test('a turn mixing a data tool with show_products does not keep its text', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([
+    tools_([text('Looking now.'), use('p', 'show_products', { slugs: [] }), use('a', 'lookup', {})]),
+    emptyEnd,
+  ])
+  await assert.rejects(converse(ask, [t, showTool], 'S', turns, ctx), isEmpty)
+})
+
+test('display text, then a data tool, then nothing: hands over', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([
+    tools_([text('Here are some bottles.'), use('r', 'suggest_replies', { options: ['More'] })]),
+    tools_([use('a', 'lookup', {})]),
+    emptyEnd,
+  ])
+  await assert.rejects(converse(ask, [t, repliesTool], 'S', turns, ctx), isEmpty)
+})
+
+test('a data tool, then text with show_products and suggest_replies, then nothing: the text is the answer', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([
+    tools_([use('a', 'lookup', {})]),
+    tools_([text('These two fit.'), use('p', 'show_products', { slugs: [] }), use('r', 'suggest_replies', { options: ['More'] })]),
+    emptyEnd,
+  ])
+  const r = await converse(ask, [t, showTool, repliesTool], 'S', turns, ctx)
+  assert.equal(r.text, 'These two fit.')
+})
+
+test('tool limits: 15 s per call and at most 5 calls a turn', async () => {
+  const { TOOL_TIMEOUT_MS, MAX_TOOL_CALLS } = await import('./loop.ts')
+  assert.equal(TOOL_TIMEOUT_MS, 15_000)
+  assert.equal(MAX_TOOL_CALLS, 5)
+})
+
+test('a tool that does not answer in time gets an error result, like a failed tool', async () => {
+  const slow = tool('lookup', () => new Promise(() => {}))
+  const fast = tool('other', async () => ({ fine: true }))
+  const { ask, requests } = script([tools_([use('a', 'lookup', {}), use('b', 'other', {})]), end('Sorry, I could not check that.')])
+  const t0 = Date.now()
+  const r = await converse(ask, [slow, fast], 'S', turns, ctx, { toolTimeoutMs: 30 })
+  assert.ok(Date.now() - t0 < 2000)
+  assert.equal(r.text, 'Sorry, I could not check that.')
+  const results = requests[1].messages[2].content
+  assert.equal(results[0].is_error, true)
+  assert.match(results[0].content, /lookup failed/)
+  assert.equal(results[1].is_error, undefined)
+  assert.equal(results[1].content, '{"fine":true}')
+})
+
+test('only the first 5 tool calls of a turn run; the rest get "too many tool calls"', async () => {
+  let ran = 0
+  const t = tool('lookup', async () => { ran++; return ran })
+  const calls = Array.from({ length: 7 }, (_, i) => use(`c${i}`, 'lookup', {}))
+  const { ask, requests } = script([tools_(calls), end('done')])
+  await converse(ask, [t], 'S', turns, ctx)
+  assert.equal(ran, 5)
+  const results = requests[1].messages[2].content
+  assert.equal(results.length, 7)
+  assert.deepEqual(results.map((r) => r.tool_use_id), ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+  for (const r of results.slice(0, 5)) assert.equal(r.is_error, undefined)
+  for (const r of results.slice(5)) assert.deepEqual(r, { type: 'tool_result', tool_use_id: r.tool_use_id, content: 'too many tool calls', is_error: true })
 })
