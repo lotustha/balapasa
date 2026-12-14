@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   showChat, floatBottom, allowedHref, cardImage, nepalTime, nepalDay, dayLabel, withDayChips,
   nextPollDelay, mergeMessages, settleSent, pollCursor, newestQuickReplies, hasUnreadReply,
-  arrivedAlready, dropArrived, withPending,
+  arrivedAlready, dropArrived, withPending, settleArrived, timeoutSignal,
 } from './chat-view.ts'
 
 const on = { CHATBOT_WEB: true, mode: { kind: 'open' } }
@@ -168,27 +168,63 @@ test('an unread reply is a shop message newer than the last one seen', () => {
   assert.equal(hasUnreadReply([msg('s', '2026-12-14T10:05:00Z', { sender: 'staff' })], '2026-12-14T10:00:00Z'), true)
 })
 
-test('a pending message has arrived when a later message of mine has the same text', () => {
-  const p = local('l1', 'hi', 'failed', '2026-12-14T10:00:00Z')
-  const mine = (id, at, text = 'hi') => msg(id, at, { sender: 'me', fromMe: true, text })
-  assert.equal(arrivedAlready(p, [mine('m1', '2026-12-14T10:00:05Z')]), true)
-  assert.equal(arrivedAlready(p, [mine('m0', '2026-12-14T09:59:00Z')]), false)       // the same words, sent before
-  assert.equal(arrivedAlready(p, [mine('m1', '2026-12-14T10:00:00Z')]), false)       // not later than the cursor
-  assert.equal(arrivedAlready(p, [mine('m1', '2026-12-14T10:00:05Z', 'hello')]), false)
-  assert.equal(arrivedAlready(p, [msg('b1', '2026-12-14T10:00:05Z', { text: 'hi' })]), false) // the shop's, not mine
-  assert.equal(arrivedAlready(local('l2', 'hi', 'failed', null), [mine('m0', '2026-12-14T09:59:00Z')]), true)
-  assert.equal(arrivedAlready(local('l2', 'hi', 'failed', null), []), false)
+const mine = (id, at, text = 'ok') => msg(id, at, { sender: 'me', fromMe: true, text })
+const C0 = '2026-12-14T10:00:00Z'
+
+test('settleArrived: two "ok" sends in flight, the first saved, the second failed: the second stays failed', () => {
+  const pending = [local('l2', 'ok', 'failed', C0)]
+  // The first send's POST returned m1, so m1 is claimed.
+  assert.deepEqual(settleArrived(pending, [mine('m1', '2026-12-14T10:00:02Z')], ['m1']), [])
+  // Even before its POST returned: the first (still sending) reserves m1.
+  assert.deepEqual(settleArrived([local('l1', 'ok', 'sending', C0), ...pending], [mine('m1', '2026-12-14T10:00:02Z')], []), [])
 })
 
-test('dropArrived removes only failed messages that turned out to have arrived', () => {
-  const mine = msg('m1', '2026-12-14T10:00:05Z', { sender: 'me', fromMe: true, text: 'hi' })
-  const pending = [
-    local('l1', 'hi', 'failed', '2026-12-14T10:00:00Z'),
-    local('l2', 'hi', 'sending', '2026-12-14T10:00:00Z'),
-    local('l3', 'other', 'failed', '2026-12-14T10:00:00Z'),
-  ]
-  assert.deepEqual(dropArrived(pending, [mine]).map(p => p.localId), ['l2', 'l3'])
+test('settleArrived: two failures and two saved messages settle one each, oldest first', () => {
+  const pending = [local('l1', 'ok', 'failed', C0), local('l2', 'ok', 'failed', C0)]
+  const messages = [mine('m2', '2026-12-14T10:00:03Z'), mine('m1', '2026-12-14T10:00:02Z')]
+  assert.deepEqual(settleArrived(pending, messages, []), [{ localId: 'l1', messageId: 'm1' }, { localId: 'l2', messageId: 'm2' }])
+})
+
+test('settleArrived: a saved message already claimed by a successful send settles nothing', () => {
+  assert.deepEqual(settleArrived([local('l2', 'ok', 'failed', C0)], [mine('m1', '2026-12-14T10:00:02Z')], ['m1']), [])
+})
+
+test('settleArrived: a send with no cursor (history not loaded) is never settled', () => {
+  assert.deepEqual(settleArrived([local('l1', 'ok', 'failed', null)], [mine('m1', '2026-12-14T10:00:02Z')], []), [])
+  // ...and it does not free a message for a later identical send either.
+  const pending = [local('l1', 'ok', 'failed', null), local('l2', 'ok', 'failed', C0)]
+  assert.deepEqual(settleArrived(pending, [mine('m1', '2026-12-14T10:00:02Z')], []), [])
+})
+
+test('settleArrived: only newer, same words, mine; a chosen item can be settled while sending (Retry)', () => {
+  const p = local('l1', 'ok', 'sending', C0)
+  assert.deepEqual(settleArrived([p], [mine('m0', '2026-12-14T09:59:00Z')], [], (x) => x.localId === 'l1'), [])
+  assert.deepEqual(settleArrived([p], [mine('m1', C0)], [], (x) => x.localId === 'l1'), [])
+  assert.deepEqual(settleArrived([p], [mine('m1', '2026-12-14T10:00:02Z', 'hello')], [], (x) => x.localId === 'l1'), [])
+  assert.deepEqual(settleArrived([p], [msg('b1', '2026-12-14T10:00:02Z', { text: 'ok' })], [], (x) => x.localId === 'l1'), [])
+  assert.deepEqual(settleArrived([p], [mine('m1', '2026-12-14T10:00:02Z')], [], (x) => x.localId === 'l1'), [{ localId: 'l1', messageId: 'm1' }])
+  // By default a sending item is not settled (its POST will answer).
+  assert.deepEqual(settleArrived([p], [mine('m1', '2026-12-14T10:00:02Z')], []), [])
+})
+
+test('arrivedAlready and dropArrived follow the same rule', () => {
+  assert.equal(arrivedAlready(local('l1', 'ok', 'failed', C0), [mine('m1', '2026-12-14T10:00:02Z')]), true)
+  assert.equal(arrivedAlready(local('l1', 'ok', 'failed', null), [mine('m1', '2026-12-14T10:00:02Z')]), false)
+  const pending = [local('l1', 'ok', 'failed', C0), local('l2', 'ok', 'failed', C0), local('l3', 'x', 'sending', C0)]
+  assert.deepEqual(dropArrived(pending, [mine('m1', '2026-12-14T10:00:02Z')]).map(p => p.localId), ['l2', 'l3'])
+  assert.deepEqual(dropArrived(pending, [mine('m1', '2026-12-14T10:00:02Z')], ['m1']).map(p => p.localId), ['l1', 'l2', 'l3'])
   assert.equal(dropArrived(pending, []), pending)
+})
+
+test('timeoutSignal aborts after the time, and not once cleared', async () => {
+  const a = timeoutSignal(20)
+  assert.equal(a.signal.aborted, false)
+  await new Promise((r) => setTimeout(r, 40))
+  assert.equal(a.signal.aborted, true)
+  const b = timeoutSignal(20)
+  b.clear()
+  await new Promise((r) => setTimeout(r, 40))
+  assert.equal(b.signal.aborted, false)
 })
 
 test('withPending puts a pending message before server messages newer than its send', () => {

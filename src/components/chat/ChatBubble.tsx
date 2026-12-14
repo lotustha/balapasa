@@ -11,8 +11,8 @@ import type { ChatMessage } from '@/lib/app-chat'
 import ChatThread from './ChatThread'
 import ChatComposer from './ChatComposer'
 import {
-  arrivedAlready, dropArrived, floatBottom, hasUnreadReply, mergeMessages, newestQuickReplies, nextPollDelay, pollCursor,
-  settleSent, showChat, type Pending,
+  floatBottom, hasUnreadReply, mergeMessages, newestQuickReplies, nextPollDelay, pollCursor,
+  settleArrived, settleSent, showChat, timeoutSignal, type Pending,
 } from './chat-view'
 
 // The website chat bubble: drawn only when the public store config (already loaded for the
@@ -67,6 +67,11 @@ export default function ChatBubble() {
   const phoneRef = useRef<HTMLInputElement>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<ChatMessage[]>([])
+  const pendingRef = useRef<Pending[]>([])
+  // Saved messages that already settled a send (its POST answered, or a failed send was matched
+  // to it): never used to settle another one, so two identical sends are told apart.
+  const claimed = useRef(new Set<string>())
+  const retrying = useRef(new Set<string>()) // Retry does its own check for these
   const openRef = useRef(false)
   const gen = useRef(0)          // bumped by "Start a new chat": older responses are dropped
   const pollGen = useRef(0)      // bumped on close as well: a load still on its way is dropped
@@ -76,6 +81,7 @@ export default function ChatBubble() {
   const seq = useRef(0)
   const wasOpen = useRef(false)
   useEffect(() => { messagesRef.current = messages }, [messages])
+  useEffect(() => { pendingRef.current = pending }, [pending])
   useEffect(() => { openRef.current = open }, [open])
 
   useEffect(() => {
@@ -113,10 +119,11 @@ export default function ChatBubble() {
     if (inflight.current && !full && !force) return null
     inflight.current = true
     const g = pollGen.current
+    const limit = timeoutSignal(TIMEOUT_MS)
     try {
       const after = full ? null : pollCursor(messagesRef.current) ?? (openRef.current ? null : read(SEEN_KEY))
       const res = await fetch(after ? `/api/chat?after=${encodeURIComponent(after)}` : '/api/chat', {
-        cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS),
+        cache: 'no-store', signal: limit.signal,
       })
       if (!res.ok || g !== pollGen.current) return null
       const d = await res.json() as { enabled?: boolean; signedIn?: boolean; needsPhone?: boolean; messages?: ChatMessage[] }
@@ -129,6 +136,7 @@ export default function ChatBubble() {
       if (knownSignedIn.current !== null && knownSignedIn.current !== nowSignedIn) {
         gen.current++
         pollGen.current++
+        claimed.current.clear()
         knownSignedIn.current = nowSignedIn
         store(THREAD_FLAG, null)
         store(SEEN_KEY, null)
@@ -161,14 +169,20 @@ export default function ChatBubble() {
         setMessages((m) => full ? got : mergeMessages(m, got))
         if (!openRef.current && hasUnreadReply(got, read(SEEN_KEY))) setUnread(true)
         // A send that failed on the way back but did reach us: its "Not sent. Retry" goes.
-        const seen = [...messagesRef.current, ...got]
-        setPending((ps) => dropArrived(ps, seen))
+        const settled = settleArrived(pendingRef.current, [...messagesRef.current, ...got], [...claimed.current],
+          (p) => p.status === 'failed' && !retrying.current.has(p.localId))
+        if (settled.length) {
+          for (const x of settled) claimed.current.add(x.messageId)
+          const gone = new Set(settled.map((x) => x.localId))
+          setPending((ps) => ps.filter((p) => !gone.has(p.localId)))
+        }
       }
       return got
     } catch {
       // Offline, a blip or a timeout: the next poll tries again.
       return null
     } finally {
+      limit.clear()
       inflight.current = false
     }
   }, [])
@@ -266,9 +280,13 @@ export default function ChatBubble() {
     if (retry) {
       setPending((p) => p.map((x) => x.localId === localId ? { ...x, status: 'sending' } : x))
       // The first try may have reached us with only its answer lost: look before sending again.
+      retrying.current.add(localId)
       const got = await poll(false, true)
+      retrying.current.delete(localId)
       if (g !== gen.current) return
-      if (arrivedAlready(retry, [...messagesRef.current, ...(got ?? [])])) { drop(); return }
+      const hit = settleArrived(pendingRef.current, [...messagesRef.current, ...(got ?? [])], [...claimed.current],
+        (p) => p.localId === localId)
+      if (hit.length) { claimed.current.add(hit[0].messageId); drop(); return }
     } else {
       setPending((p) => [...p, { localId, text: t, status: 'sending', cursorAtSend: pollCursor(messagesRef.current) }])
       if (fromComposer) setText('')
@@ -276,18 +294,20 @@ export default function ChatBubble() {
     setNotice(null)
     lastSend.current = Date.now()
     setSendTick((n) => n + 1)
+    const limit = timeoutSignal(TIMEOUT_MS)
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(askPhone ? { text: t, phone: phone.trim() } : { text: t }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: limit.signal,
       })
       if (g !== gen.current) return
       const d = await res.json().catch(() => ({})) as { message?: ChatMessage; error?: string; needsPhone?: boolean }
       if (g !== gen.current) return
       if (res.ok && d.message) {
         const message = d.message
+        claimed.current.add(message.id)
         setMessages((m) => settleSent({ messages: m, pending: [] }, localId, message).messages)
         drop()
         setNeedsPhone(false)
@@ -314,6 +334,8 @@ export default function ChatBubble() {
     } catch {
       if (g !== gen.current) return
       setPending((p) => p.map((x) => x.localId === localId ? { ...x, status: 'failed' } : x))
+    } finally {
+      limit.clear()
     }
   }
 
@@ -328,6 +350,7 @@ export default function ChatBubble() {
     }
     gen.current++
     pollGen.current++
+    claimed.current.clear()
     store(THREAD_FLAG, null)
     store(SEEN_KEY, null)
     setMessages([])

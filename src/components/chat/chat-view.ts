@@ -149,15 +149,49 @@ export function hasUnreadReply(messages: ChatMessage[], lastSeen: string | null)
   return messages.some((m) => m.sender !== 'me' && (lastSeen === null || m.createdAt > lastSeen))
 }
 
-/** Whether a pending message reached the server after all: a message of mine with its words, newer than its send. */
-export function arrivedAlready(p: Pending, messages: ChatMessage[]): boolean {
-  return messages.some((m) => m.sender === 'me' && m.text === p.text && (p.cursorAtSend === null || m.createdAt > p.cursorAtSend))
+/**
+ * Which pending messages reached the server after all, each with the saved message that is its.
+ * In send order every pending item takes the oldest unclaimed message of mine with its words that
+ * is newer than its cursor, so two identical sends never share one saved message. Only the items
+ * `settleable` picks (failed ones, by default) are settled; the rest just hold their match, since
+ * their own POST will answer. An item with no cursor (sent before the history loaded) cannot be
+ * told from an older identical message: it is never settled, and it holds the oldest identical one.
+ * `claimed`: ids already settled (returned by a successful POST, or used for another item).
+ */
+export function settleArrived(
+  pending: Pending[],
+  messages: ChatMessage[],
+  claimed: readonly string[],
+  settleable: (p: Pending) => boolean = (p) => p.status === 'failed',
+): { localId: string; messageId: string }[] {
+  const taken = new Set(claimed)
+  const mine = messages.filter((m) => m.sender === 'me').sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)
+  const out: { localId: string; messageId: string }[] = []
+  for (const p of pending) {
+    const match = mine.find((m) => !taken.has(m.id) && m.text === p.text && (p.cursorAtSend === null || m.createdAt > p.cursorAtSend))
+    if (!match) continue
+    taken.add(match.id)
+    if (p.cursorAtSend !== null && settleable(p)) out.push({ localId: p.localId, messageId: match.id })
+  }
+  return out
+}
+
+/** Whether this one failed message reached the server after all (settleArrived for it alone). */
+export function arrivedAlready(p: Pending, messages: ChatMessage[], claimed: readonly string[] = []): boolean {
+  return settleArrived([p], messages, claimed, () => true).length > 0
 }
 
 /** Failed messages that arrived after all leave (their "Not sent. Retry" goes); the rest stay. */
-export function dropArrived(pending: Pending[], messages: ChatMessage[]): Pending[] {
-  const keep = pending.filter((p) => p.status !== 'failed' || !arrivedAlready(p, messages))
-  return keep.length === pending.length ? pending : keep
+export function dropArrived(pending: Pending[], messages: ChatMessage[], claimed: readonly string[] = []): Pending[] {
+  const settled = new Set(settleArrived(pending, messages, claimed).map((x) => x.localId))
+  return settled.size ? pending.filter((p) => !settled.has(p.localId)) : pending
+}
+
+/** An abort signal that fires after `ms`, and the way to cancel it (AbortSignal.timeout is missing in older browsers). */
+export function timeoutSignal(ms: number): { signal: AbortSignal; clear: () => void } {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), ms)
+  return { signal: controller.signal, clear: () => clearTimeout(timer) }
 }
 
 export type ThreadItem = ListItem | { kind: 'pending'; pending: Pending }
