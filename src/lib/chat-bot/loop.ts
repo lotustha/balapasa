@@ -10,8 +10,12 @@ export interface BotTool {
   run(input: unknown, ctx: ToolCtx): Promise<unknown>
 }
 export interface Usage { input: number; output: number; cacheRead: number; cacheWrite: number }
-export interface AskResult { content: any[]; stop_reason: string | null; usage: Usage }
-export type Ask = (req: { system: string; tools: BotTool[]; messages: any[] }) => Promise<AskResult>
+/** A content block as the API returns it; only the fields the loop reads are named, the rest pass through. */
+export interface ContentBlock { type: string; text?: string; id?: string; name?: string; input?: unknown }
+/** One message sent to the model: a stored turn, or the loop's own tool turns. */
+export interface ModelMessage { role: 'user' | 'assistant'; content: string | readonly object[] }
+export interface AskResult { content: ContentBlock[]; stop_reason: string | null; usage: Usage }
+export type Ask = (req: { system: string; tools: BotTool[]; messages: ModelMessage[] }) => Promise<AskResult>
 export interface LoopResult { text: string; meta: MessageMeta | null; handOver: string | null; usage: Usage[] }
 
 export class BotFailed extends Error {
@@ -33,11 +37,18 @@ const TOOL_FAILED = 'That lookup failed. Tell the customer you could not check t
 
 type Card = NonNullable<MessageMeta['products']>[number]
 
-function toCard(p: any): Card | null {
-  if (!p || typeof p.slug !== 'string' || typeof p.name !== 'string' || typeof p.url !== 'string') return null
+function toCard(raw: unknown): Card | null {
+  if (!raw || typeof raw !== 'object') return null
+  const p = raw as Record<string, unknown>
+  if (typeof p.slug !== 'string' || typeof p.name !== 'string' || typeof p.url !== 'string') return null
   const price = Number.isFinite(p.salePrice) ? p.salePrice : p.price
-  if (!Number.isFinite(price)) return null
-  return { slug: p.slug, name: p.name, price, image: p.image ?? null, url: p.url }
+  if (typeof price !== 'number' || !Number.isFinite(price)) return null
+  return { slug: p.slug, name: p.name, price, image: (p.image as string | null | undefined) ?? null, url: p.url }
+}
+
+/** A field of a tool call's input, whatever the model sent. */
+function field(input: unknown, key: string): unknown {
+  return input && typeof input === 'object' ? (input as Record<string, unknown>)[key] : undefined
 }
 
 function cutReply(text: string): string {
@@ -56,7 +67,7 @@ export async function converse(
   turns: Turn[],
   ctx: ToolCtx,
 ): Promise<LoopResult> {
-  const messages: any[] = [...turns]
+  const messages: ModelMessage[] = [...turns]
   const usage: Usage[] = []
   const seen = new Map<string, Card>()
   let cards: Card[] = []
@@ -88,13 +99,13 @@ export async function converse(
     const calls = res.content.filter((b) => b.type === 'tool_use')
     const handOver = calls.find((c) => c.name === 'hand_over')
     if (handOver) {
-      const reason = String(handOver.input?.reason ?? '').trim().slice(0, MAX_REASON_CHARS)
+      const reason = String(field(handOver.input, 'reason') ?? '').trim().slice(0, MAX_REASON_CHARS)
       return { text: '', meta: null, handOver: reason || 'handover requested', usage }
     }
     if (turn === MAX_TURNS) throw new BotFailed('too many tool turns', usage)
     if (calls.length === 0) throw new BotFailed('tool_use without tool calls', usage)
 
-    const results: any[] = []
+    const results: { type: 'tool_result'; tool_use_id: string | undefined; content: string; is_error?: true }[] = []
     for (const call of calls) {
       try {
         const tool = tools.find((t) => t.name === call.name)
@@ -106,10 +117,12 @@ export async function converse(
         } else if (call.name === 'get_product') {
           const c = toCard(out); if (c) seen.set(c.slug, c)
         } else if (call.name === 'show_products') {
-          const slugs: unknown[] = Array.isArray(call.input?.slugs) ? call.input.slugs : []
+          const given = field(call.input, 'slugs')
+          const slugs: unknown[] = Array.isArray(given) ? given : []
           cards = slugs.map((s) => seen.get(String(s))).filter((c): c is Card => !!c).slice(0, MAX_CARDS)
         } else if (call.name === 'suggest_replies') {
-          const opts: unknown[] = Array.isArray(call.input?.options) ? call.input.options : []
+          const given = field(call.input, 'options')
+          const opts: unknown[] = Array.isArray(given) ? given : []
           quickReplies = opts
             .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
             .map((o) => o.trim())
@@ -117,7 +130,7 @@ export async function converse(
             .slice(0, MAX_QUICK_REPLIES)
         }
         results.push({ type: 'tool_result', tool_use_id: call.id, content: json })
-      } catch (e) {
+      } catch {
         results.push({ type: 'tool_result', tool_use_id: call.id, content: TOOL_FAILED, is_error: true })
       }
     }

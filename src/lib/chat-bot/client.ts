@@ -74,7 +74,8 @@ export function makeAsk(model: string, apiKey: string, opts: { deadline?: number
       model,
       max_tokens: MAX_TOKENS,
       system,
-      messages,
+      // Stored turns plus the API's own content blocks and our tool results, as the loop built them.
+      messages: messages as unknown as Anthropic.MessageParam[],
       tools: toolParams(tools),
       output_config: { effort: 'low' as const },
       cache_control: { type: 'ephemeral' as const },

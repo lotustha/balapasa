@@ -19,7 +19,7 @@ type Deps = { ask?: Ask; now?: () => Date }
 type Spend = { model: string; usage: Usage[]; replied: boolean }
 
 // Shown to staff in the "Chat needs you" alert.
-const WHY = {
+export const WHY = {
   asked: 'The customer asked for a person',
   failed: 'The assistant could not answer',
   cap: 'Daily spending limit reached',
