@@ -1,0 +1,158 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  showChat, floatBottom, allowedHref, cardImage, nepalTime, nepalDay, dayLabel, withDayChips,
+  nextPollDelay, mergeMessages, settleSent, pollCursor, newestQuickReplies, hasUnreadReply,
+} from './chat-view.ts'
+
+const on = { CHATBOT_WEB: true, mode: { kind: 'open' } }
+
+test('the bubble shows only when the switch is on, off checkout and admin, and the store is not closed', () => {
+  assert.equal(showChat(on, '/'), true)
+  assert.equal(showChat(on, '/products/x'), true)
+  assert.equal(showChat({ CHATBOT_WEB: true }, '/'), true)
+  assert.equal(showChat({ CHATBOT_WEB: false, mode: { kind: 'open' } }, '/'), false)
+  assert.equal(showChat({ CHATBOT_WEB: 'true' }, '/'), false)
+  assert.equal(showChat({}, '/'), false)
+  assert.equal(showChat(null, '/'), false)
+  assert.equal(showChat(on, '/checkout'), false)
+  assert.equal(showChat(on, '/checkout/payment'), false)
+  assert.equal(showChat(on, '/admin/orders'), false)
+  assert.equal(showChat({ CHATBOT_WEB: true, mode: { kind: 'closed' } }, '/'), false)
+  assert.equal(showChat({ CHATBOT_WEB: true, mode: { kind: 'paused' } }, '/'), true)
+  assert.equal(showChat(on, null), true)
+})
+
+test('floatBottom without the bubble is exactly the WhatsApp button offset it always was', () => {
+  assert.equal(floatBottom(true, false, false, false), 'max(1.5rem, calc(var(--mk-bottom) + env(safe-area-inset-bottom) + 0.75rem))')
+  assert.equal(floatBottom(true, true, true, false), 'max(1.5rem, calc(var(--mk-bottom) + env(safe-area-inset-bottom) + 5.5rem))')
+  assert.equal(floatBottom(false, true, false, false), '1.5rem')
+  assert.equal(floatBottom(false, true, true, false), '6rem')
+  assert.equal(floatBottom(false, false, false, false), 'calc(env(safe-area-inset-bottom) + 4.5rem)')
+  assert.equal(floatBottom(false, false, true, false), 'calc(env(safe-area-inset-bottom) + 9rem)')
+})
+
+test('floatBottom above the bubble lifts by the bubble and a gap', () => {
+  assert.equal(floatBottom(false, true, false, true), 'calc(1.5rem + 4.25rem)')
+  assert.equal(floatBottom(true, false, false, true), 'calc(max(1.5rem, calc(var(--mk-bottom) + env(safe-area-inset-bottom) + 0.75rem)) + 4.25rem)')
+})
+
+test('allowedHref keeps same-site paths and own-origin URLs, nothing else', () => {
+  const o = 'https://balapasa.com'
+  assert.equal(allowedHref('/products/red-kettle', o), '/products/red-kettle')
+  assert.equal(allowedHref('/products/a?x=1#top', o), '/products/a?x=1#top')
+  assert.equal(allowedHref('https://balapasa.com/products/a', o), '/products/a')
+  assert.equal(allowedHref('//evil.com/x', o), null)
+  assert.equal(allowedHref('/\\evil.com', o), null)
+  assert.equal(allowedHref('javascript:alert(1)', o), null)
+  assert.equal(allowedHref('https://balapasa.com.evil.com/a', o), null)
+  assert.equal(allowedHref('http://balapasa.com/a', o), null)
+  assert.equal(allowedHref('https://evil.com/products/a', o), null)
+  assert.equal(allowedHref('data:text/html,hi', o), null)
+  assert.equal(allowedHref('', o), null)
+  assert.equal(allowedHref(42, o), null)
+})
+
+test('cardImage passes a site path or an http(s) URL, else null', () => {
+  assert.equal(cardImage('/uploads/a.webp'), '/uploads/a.webp')
+  assert.equal(cardImage('https://img.daraz.com.np/a.jpg'), 'https://img.daraz.com.np/a.jpg')
+  assert.equal(cardImage('//evil.com/a.jpg'), null)
+  assert.equal(cardImage('javascript:alert(1)'), null)
+  assert.equal(cardImage(''), null)
+  assert.equal(cardImage(null), null)
+})
+
+test('times and days are Nepal time (UTC+5:45)', () => {
+  assert.equal(nepalTime('2026-12-14T04:15:00Z'), '10:00')
+  assert.equal(nepalTime('2026-12-14T18:14:00Z'), '23:59')
+  assert.equal(nepalTime('2026-12-14T18:15:00Z'), '00:00')
+  assert.equal(nepalDay('2026-12-14T18:14:00Z'), '2026-12-14')
+  assert.equal(nepalDay('2026-12-14T18:15:00Z'), '2026-12-15')
+})
+
+test('day labels: Today, Yesterday, then a date', () => {
+  const now = new Date('2026-12-15T06:00:00Z') // 11:45 on 15 Dec in Nepal
+  assert.equal(dayLabel('2026-12-15', now), 'Today')
+  assert.equal(dayLabel('2026-12-14', now), 'Yesterday')
+  assert.equal(dayLabel('2026-12-10', now), '10 Dec 2026')
+  assert.equal(dayLabel('2026-01-01', now), '1 Jan 2026')
+  // Just after Nepal midnight, a message from 23:00 the evening before is yesterday.
+  const early = new Date('2026-12-14T18:30:00Z')
+  assert.equal(dayLabel(nepalDay('2026-12-14T17:15:00Z'), early), 'Yesterday')
+})
+
+const msg = (id, createdAt, over = {}) => ({ id, fromMe: false, text: id, mediaUrl: null, mediaType: null, createdAt, sender: 'bot', meta: null, ...over })
+
+test('withDayChips puts a chip before the first message of each Nepal day', () => {
+  const now = new Date('2026-12-15T06:00:00Z')
+  const items = withDayChips([
+    msg('a', '2026-12-14T10:00:00Z'),
+    msg('b', '2026-12-14T18:14:00Z'),
+    msg('c', '2026-12-14T18:16:00Z'),
+  ], now)
+  assert.deepEqual(items.map(i => i.kind === 'day' ? `day:${i.label}` : i.message.id), ['day:Yesterday', 'a', 'b', 'day:Today', 'c'])
+  assert.deepEqual(withDayChips([], now), [])
+})
+
+test('poll delay: 5s open, 1.5s and 3s after a send, 30s closed with a thread, none hidden or without one', () => {
+  const never = Infinity
+  assert.equal(nextPollDelay({ open: true, hasThread: false, hidden: false, msSinceSend: never }), 5000)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 0 }), 1500)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 1000 }), 500)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 1500 }), 1500)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 2900 }), 100)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 3000 }), 5000)
+  assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: false, msSinceSend: never }), 30000)
+  assert.equal(nextPollDelay({ open: false, hasThread: false, hidden: false, msSinceSend: never }), null)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: true, msSinceSend: 0 }), null)
+  assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: true, msSinceSend: never }), null)
+})
+
+const local = (localId, text, status = 'sending') => ({ localId, text, status })
+
+test('mergeMessages: no duplicates, oldest first, pending kept', () => {
+  const a = msg('a', '2026-12-14T10:00:00Z')
+  const b = msg('b', '2026-12-14T10:01:00Z')
+  const c = msg('c', '2026-12-14T10:02:00Z')
+  assert.deepEqual(mergeMessages([a, b], [b, c]).map(m => m.id), ['a', 'b', 'c'])
+  assert.deepEqual(mergeMessages([c], [a]).map(m => m.id), ['a', 'c'])
+  assert.deepEqual(mergeMessages([], []), [])
+  // A later copy of the same id replaces the earlier one.
+  assert.equal(mergeMessages([a], [{ ...a, text: 'new' }])[0].text, 'new')
+})
+
+test('settleSent swaps the pending message for the server one, once', () => {
+  const a = msg('a', '2026-12-14T10:00:00Z')
+  const mine = msg('m1', '2026-12-14T10:01:00Z', { sender: 'me', fromMe: true, text: 'hi' })
+  const out = settleSent({ messages: [a], pending: [local('l1', 'hi'), local('l2', 'more')] }, 'l1', mine)
+  assert.deepEqual(out.messages.map(m => m.id), ['a', 'm1'])
+  assert.deepEqual(out.pending.map(p => p.localId), ['l2'])
+  // The poll already brought it: still one copy.
+  const again = settleSent({ messages: [a, mine], pending: [local('l1', 'hi')] }, 'l1', mine)
+  assert.deepEqual(again.messages.map(m => m.id), ['a', 'm1'])
+  assert.deepEqual(again.pending, [])
+})
+
+test('pollCursor is the newest server message time, or null', () => {
+  assert.equal(pollCursor([]), null)
+  assert.equal(pollCursor([msg('a', '2026-12-14T10:00:00Z'), msg('b', '2026-12-14T10:05:00Z'), msg('c', '2026-12-14T10:01:00Z')]), '2026-12-14T10:05:00Z')
+})
+
+test('quick replies come only from the newest message, and only a shop one', () => {
+  const q = { quickReplies: ['Yes', 'No'] }
+  assert.deepEqual(newestQuickReplies([msg('a', '2026-12-14T10:00:00Z', { meta: q })]), { id: 'a', replies: ['Yes', 'No'] })
+  assert.equal(newestQuickReplies([msg('a', '2026-12-14T10:00:00Z', { meta: q }), msg('b', '2026-12-14T10:01:00Z')]), null)
+  assert.equal(newestQuickReplies([msg('a', '2026-12-14T10:00:00Z', { meta: q, sender: 'me' })]), null)
+  assert.equal(newestQuickReplies([]), null)
+  assert.equal(newestQuickReplies([msg('a', '2026-12-14T10:00:00Z')], 1), null)
+  assert.deepEqual(newestQuickReplies([msg('a', '2026-12-14T10:00:00Z', { meta: q })], 0), { id: 'a', replies: ['Yes', 'No'] })
+})
+
+test('an unread reply is a shop message newer than the last one seen', () => {
+  const m = [msg('a', '2026-12-14T10:00:00Z'), msg('b', '2026-12-14T10:05:00Z', { sender: 'me' })]
+  assert.equal(hasUnreadReply(m, null), true)
+  assert.equal(hasUnreadReply(m, '2026-12-14T09:59:00Z'), true)
+  assert.equal(hasUnreadReply(m, '2026-12-14T10:00:00Z'), false)
+  assert.equal(hasUnreadReply([msg('b', '2026-12-14T10:05:00Z', { sender: 'me' })], null), false)
+  assert.equal(hasUnreadReply([msg('s', '2026-12-14T10:05:00Z', { sender: 'staff' })], '2026-12-14T10:00:00Z'), true)
+})

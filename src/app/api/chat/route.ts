@@ -138,3 +138,19 @@ function withNoStore(res: Response): Response {
   res.headers.set('Cache-Control', 'private, no-store')
   return res
 }
+
+// DELETE: "Start a new chat" for a signed-out visitor on a shared computer. Only this browser
+// forgets the thread: the cookie goes (under both names; a __Host- cookie is only replaced by one
+// that is Secure with path /), and nothing is deleted, so staff keep the history. Signed in: nothing.
+export async function DELETE() {
+  try {
+    if (await getCurrentUser()) return json({ ok: true })
+    const jar = await cookies()
+    const gone = { value: '', httpOnly: true, sameSite: 'lax' as const, path: '/', maxAge: 0 }
+    jar.set({ name: visitorCookieName(true), ...gone, secure: true })
+    jar.set({ name: visitorCookieName(false), ...gone, secure: PRODUCTION })
+    return json({ ok: true })
+  } catch {
+    return json({ error: 'Could not start a new chat' }, 500)
+  }
+}
