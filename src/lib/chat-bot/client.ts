@@ -51,6 +51,13 @@ function callFailure(e: unknown, now: number): CallFailure & { retryAfterMs?: nu
   return { kind: 'other' }
 }
 
+/** The underlying network error's code or message, for the log (never the request or key). */
+function cause(e: unknown): string {
+  const c = (e as { cause?: { code?: unknown; message?: unknown } })?.cause
+  const text = typeof c?.code === 'string' ? c.code : typeof c?.message === 'string' ? c.message : ''
+  return text ? `: ${text.slice(0, 120)}` : ''
+}
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
@@ -93,7 +100,7 @@ export function makeAsk(model: string, apiKey: string, opts: { deadline?: number
         const msLeft = opts.deadline === undefined ? Infinity : opts.deadline - at
         const next = shouldRetryCall({ ...f, attempt, msLeft })
         const status = f.kind === 'http' ? ` ${f.status ?? '?'}` : ''
-        console.warn(`[chat-bot] model call ${attempt} failed (${f.kind}${status}) after ${at - started}ms; ${next.retry ? `retrying in ${next.waitMs}ms` : 'not retrying'}`)
+        console.warn(`[chat-bot] model call ${attempt} failed (${f.kind}${status}${cause(e)}) after ${at - started}ms; ${next.retry ? `retrying in ${next.waitMs}ms` : 'not retrying'}`)
         if (!next.retry) throw failure(e)
         await sleep(next.waitMs)
       }
