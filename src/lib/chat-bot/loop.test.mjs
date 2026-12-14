@@ -209,3 +209,107 @@ test('text blocks of the last response are concatenated', async () => {
   const r = await converse(ask, [], 'S', turns, ctx)
   assert.equal(r.text, 'Hello')
 })
+
+test('empty end_turn text throws, also with cards or replies recorded', async () => {
+  await assert.rejects(converse(script([end('   ')]).ask, [], 'S', turns, ctx), (e) => {
+    assert.ok(e instanceof BotFailed)
+    assert.equal(e.message, 'empty reply')
+    assert.equal(e.usage.length, 1)
+    return true
+  })
+  const { ask } = script([
+    tools_([use('r', 'suggest_replies', { options: ['yes'] })]),
+    end(''),
+  ])
+  await assert.rejects(converse(ask, [repliesTool], 'S', turns, ctx), BotFailed)
+})
+
+test('a rejecting ask becomes BotFailed carrying earlier usage', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([tools_([use('a', 'lookup', {})])])
+  await assert.rejects(converse(ask, [t], 'S', turns, ctx), (e) => {
+    assert.ok(e instanceof BotFailed)
+    assert.equal(e.usage.length, 1)
+    return true
+  })
+  const first = async () => { throw new Error('network') }
+  await assert.rejects(converse(first, [], 'S', turns, ctx), (e) => {
+    assert.ok(e instanceof BotFailed)
+    assert.deepEqual(e.usage, [])
+    return true
+  })
+})
+
+test('malformed products make no card', async () => {
+  const good = product('good')
+  const search = tool('search_products', async () => [
+    good,
+    { slug: 'noname', url: '/p', price: 5 },
+    { slug: 'nourl', name: 'N', price: 5 },
+    { slug: 'noprice', name: 'N', url: '/p' },
+    { slug: 'nan', name: 'N', url: '/p', price: Number.NaN },
+    null,
+  ])
+  const { ask } = script([
+    tools_([use('s', 'search_products', {})]),
+    tools_([use('p', 'show_products', { slugs: ['good', 'noname', 'nourl', 'noprice', 'nan'] })]),
+    end('ok'),
+  ])
+  const r = await converse(ask, [search, showTool], 'S', turns, ctx)
+  assert.deepEqual(r.meta.products.map((p) => p.slug), ['good'])
+})
+
+test('hand_over on the last allowed turn still hands over', async () => {
+  const t = tool('lookup', ok)
+  const responses = [
+    ...Array.from({ length: MAX_TURNS - 1 }, (_, i) => tools_([use(`t${i}`, 'lookup', {})])),
+    tools_([use('h', 'hand_over', { reason: 'late' })]),
+  ]
+  const r = await converse(script(responses).ask, [t, handOverTool], 'S', turns, ctx)
+  assert.equal(r.handOver, 'late')
+})
+
+test('tool_use with no tool_use blocks throws', async () => {
+  const { ask } = script([tools_([text('hmm')])])
+  await assert.rejects(converse(ask, [], 'S', turns, ctx), BotFailed)
+})
+
+test('tool errors reach the model as a fixed generic string', async () => {
+  const t = tool('boom', async () => { throw new Error('SELECT secret FROM users') })
+  const { ask, requests } = script([tools_([use('x', 'boom', {}), use('y', 'ghost', {})]), end('ok')])
+  await converse(ask, [t], 'S', turns, ctx)
+  const blocks = requests[1].messages[2].content
+  const generic = 'That lookup failed. Tell the customer you could not check this and offer to hand over.'
+  assert.deepEqual(blocks.map((b) => b.content), [generic, generic])
+  assert.ok(!JSON.stringify(requests[1].messages).includes('SELECT'))
+})
+
+test('an unserialisable result records nothing', async () => {
+  const p = product('loop')
+  p.self = p
+  const search = tool('search_products', async () => [p])
+  const { ask, requests } = script([
+    tools_([use('s', 'search_products', {})]),
+    tools_([use('p', 'show_products', { slugs: ['loop'] })]),
+    end('ok'),
+  ])
+  const r = await converse(ask, [search, showTool], 'S', turns, ctx)
+  assert.equal(r.meta, null)
+  assert.equal(requests[1].messages[2].content[0].is_error, true)
+})
+
+test('hand_over reason is a string capped at 200 chars', async () => {
+  const long = await converse(script([tools_([use('h', 'hand_over', { reason: 'r'.repeat(500) })])]).ask, [handOverTool], 'S', turns, ctx)
+  assert.equal(long.handOver.length, 200)
+  const num = await converse(script([tools_([use('h', 'hand_over', { reason: 42 })])]).ask, [handOverTool], 'S', turns, ctx)
+  assert.equal(num.handOver, '42')
+})
+
+test('suggest_replies drops non-strings and blanks before limiting', async () => {
+  const { ask } = script([
+    tools_([use('r', 'suggest_replies', { options: [1, '  ', null, ' a ', {}, 'b', 'c', 'd'] })]),
+    end('ok'),
+  ])
+  const r = await converse(ask, [repliesTool], 'S', turns, ctx)
+  assert.deepEqual(r.meta, { quickReplies: ['a', 'b', 'c'] })
+})

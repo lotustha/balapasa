@@ -28,12 +28,15 @@ export const MAX_REPLY_CHARS = 1500
 const MAX_CARDS = 4
 const MAX_QUICK_REPLIES = 3
 const QUICK_REPLY_CHARS = 24
+const MAX_REASON_CHARS = 200
+const TOOL_FAILED = 'That lookup failed. Tell the customer you could not check this and offer to hand over.'
 
 type Card = NonNullable<MessageMeta['products']>[number]
 
 function toCard(p: any): Card | null {
-  if (!p || typeof p.slug !== 'string') return null
+  if (!p || typeof p.slug !== 'string' || typeof p.name !== 'string' || typeof p.url !== 'string') return null
   const price = Number.isFinite(p.salePrice) ? p.salePrice : p.price
+  if (!Number.isFinite(price)) return null
   return { slug: p.slug, name: p.name, price, image: p.image ?? null, url: p.url }
 }
 
@@ -60,25 +63,32 @@ export async function converse(
   let quickReplies: string[] = []
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
-    const res = await ask({ system, tools, messages })
+    let res: AskResult
+    try {
+      res = await ask({ system, tools, messages })
+    } catch (e) {
+      throw new BotFailed(`ask failed: ${(e as Error)?.message ?? e}`, usage)
+    }
     usage.push(res.usage)
 
     if (res.stop_reason === 'end_turn') {
       const text = cutReply(res.content.filter((b) => b.type === 'text').map((b) => b.text).join(''))
+      if (!text.trim()) throw new BotFailed('empty reply', usage)
       const meta: MessageMeta = {}
       if (cards.length) meta.products = cards
       if (quickReplies.length) meta.quickReplies = quickReplies
       return { text, meta: cards.length || quickReplies.length ? meta : null, handOver: null, usage }
     }
     if (res.stop_reason !== 'tool_use') throw new BotFailed(`stopped: ${res.stop_reason}`, usage)
-    if (turn === MAX_TURNS) throw new BotFailed('too many tool turns', usage)
 
     const calls = res.content.filter((b) => b.type === 'tool_use')
     const handOver = calls.find((c) => c.name === 'hand_over')
     if (handOver) {
-      const reason = String(handOver.input?.reason ?? '').trim()
+      const reason = String(handOver.input?.reason ?? '').trim().slice(0, MAX_REASON_CHARS)
       return { text: '', meta: null, handOver: reason || 'handover requested', usage }
     }
+    if (turn === MAX_TURNS) throw new BotFailed('too many tool turns', usage)
+    if (calls.length === 0) throw new BotFailed('tool_use without tool calls', usage)
 
     const results: any[] = []
     for (const call of calls) {
@@ -86,6 +96,7 @@ export async function converse(
         const tool = tools.find((t) => t.name === call.name)
         if (!tool) throw new Error(`unknown tool ${call.name}`)
         const out = await tool.run(call.input, ctx)
+        const json = JSON.stringify(out ?? null)
         if (call.name === 'search_products' && Array.isArray(out)) {
           for (const p of out) { const c = toCard(p); if (c) seen.set(c.slug, c) }
         } else if (call.name === 'get_product') {
@@ -95,11 +106,14 @@ export async function converse(
           cards = slugs.map((s) => seen.get(String(s))).filter((c): c is Card => !!c).slice(0, MAX_CARDS)
         } else if (call.name === 'suggest_replies') {
           const opts: unknown[] = Array.isArray(call.input?.options) ? call.input.options : []
-          quickReplies = opts.slice(0, MAX_QUICK_REPLIES).map((o) => String(o).slice(0, QUICK_REPLY_CHARS))
+          quickReplies = opts
+            .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+            .map((o) => o.trim().slice(0, QUICK_REPLY_CHARS))
+            .slice(0, MAX_QUICK_REPLIES)
         }
-        results.push({ type: 'tool_result', tool_use_id: call.id, content: JSON.stringify(out ?? null) })
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: json })
       } catch (e) {
-        results.push({ type: 'tool_result', tool_use_id: call.id, content: String((e as Error).message), is_error: true })
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: TOOL_FAILED, is_error: true })
       }
     }
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results })

@@ -8,6 +8,7 @@ export const HISTORY_ROWS = 20
 export function toTurns(rows: { direction: string; content: string; mediaUrl: string | null }[]): Turn[] {
   const turns: Turn[] = []
   for (const r of rows.slice(-HISTORY_ROWS)) {
+    if (!r.mediaUrl && !r.content.trim()) continue
     const role = r.direction === 'IN' ? 'user' : 'assistant'
     const content = r.mediaUrl ? (r.content ? `[photo] ${r.content}` : '[photo]') : r.content
     const last = turns[turns.length - 1]
@@ -18,15 +19,26 @@ export function toTurns(rows: { direction: string; content: string; mediaUrl: st
   return turns
 }
 
+// The name is customer-written profile text: flatten it to one short, plain line.
+function cleanName(name: string | null): string {
+  return (name ?? '')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N} .'-]/gu, '')
+    .trim()
+    .slice(0, 40)
+    .trim()
+}
+
 // Everything above the final line is identical for every customer, so the prompt cache can reuse it.
 export function systemPrompt(
   s: BotSettings,
   who: { signedIn: boolean; name: string | null; platform: string },
 ): string {
   const where = who.platform === 'APP' ? 'in the app' : 'on the website'
+  const name = cleanName(who.name) || 'a customer'
   const line = who.signedIn
-    ? `Customer: signed in as ${who.name ?? 'a customer'}, chatting ${where}.`
-    : `Customer: website visitor, not signed in, chatting ${where}.`
+    ? `Customer: ${name}, signed in, ${where}.`
+    : `Customer: website visitor, not signed in, ${where}.`
   return [
     `You are ${s.name}, the shop assistant for Bala Pasa, an online shop in Nepal. You speak for Bala Pasa and help customers with products, prices, delivery and orders.`,
     'Answer only from the results of your tools and from the shop facts below. Never guess a price, a stock level or a delivery date. If you do not know, say so plainly.',
