@@ -127,9 +127,9 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
     where: { conversationId: id },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: HISTORY_ROWS,
-    select: { direction: true, content: true, mediaUrl: true },
+    select: { direction: true, content: true, mediaUrl: true, sender: true },
   })).reverse()
-  const turns = toTurns(rows)
+  const turns = toTurns(rows, HANDOVER_LINE)
   const newest = rows[rows.length - 1]
   // Only a customer message is answered; never reply to our own last message.
   if (!newest || newest.direction !== 'IN' || turns[turns.length - 1]?.role !== 'user') {

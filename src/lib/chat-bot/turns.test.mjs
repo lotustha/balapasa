@@ -1,8 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { toTurns, systemPrompt, HISTORY_ROWS } from './turns.ts'
+import { toTurns as toTurnsWith, systemPrompt, HISTORY_ROWS } from './turns.ts'
+import { HANDOVER_LINE } from './rules.ts'
 
-const row = (direction, content, mediaUrl = null) => ({ direction, content, mediaUrl })
+// OUT rows are the bot's unless a test says otherwise.
+const row = (direction, content, mediaUrl = null, sender = direction === 'IN' ? 'CUSTOMER' : 'BOT') =>
+  ({ direction, content, mediaUrl, sender })
+const toTurns = (rows) => toTurnsWith(rows, HANDOVER_LINE)
+const STAFF = '[A person at Bala Pasa replied] '
+const PAST_HANDOVER = '[The chat was passed to a person here. That hand-over is finished.]'
 const settings = {
   app: true, web: true, name: 'Bala', greeting: 'Hi', facts: 'We open 9 to 5 in Kathmandu.',
   dailyCapUsd: 5, idleHours: 12, model: 'm',
@@ -101,4 +107,77 @@ test('prompt says answers are text and cards never replace them', () => {
   assert.ok(p.includes('at most 24 characters'))
   assert.ok(!/markdown/i.test(p))
   assert.ok(p.replace(settings.facts, '').split(/\s+/).length < 350)
+})
+
+test('a staff reply is marked as written by a person', () => {
+  assert.deepEqual(toTurns([row('IN', 'a'), row('OUT', 'Hi, this is Sita from the shop.', null, 'STAFF')]), [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: `${STAFF}Hi, this is Sita from the shop.` },
+  ])
+})
+
+test('an OUT row with no sender (stored before the bot) counts as a person\'s reply', () => {
+  assert.deepEqual(toTurns([row('IN', 'a'), row('OUT', 'old reply', null, null)]), [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: `${STAFF}old reply` },
+  ])
+  assert.deepEqual(toTurns([row('IN', 'a'), { direction: 'OUT', content: 'older', mediaUrl: null }]), [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: `${STAFF}older` },
+  ])
+})
+
+test('a staff photo keeps the person marker and the photo marker', () => {
+  assert.deepEqual(toTurns([row('IN', 'a'), row('OUT', 'here', 'http://x/y.jpg', 'STAFF')]), [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: `${STAFF}[photo] here` },
+  ])
+})
+
+test('the bot\'s hand-over line becomes a note that the hand-over is finished', () => {
+  assert.deepEqual(toTurns([row('IN', 'talk to a person'), row('OUT', HANDOVER_LINE)]), [
+    { role: 'user', content: 'talk to a person' },
+    { role: 'assistant', content: PAST_HANDOVER },
+  ])
+  // Only the bot's own line: the same words from staff are a person's reply.
+  assert.deepEqual(toTurns([row('IN', 'a'), row('OUT', HANDOVER_LINE, null, 'STAFF')]), [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: `${STAFF}${HANDOVER_LINE}` },
+  ])
+})
+
+test('a normal bot reply is unchanged', () => {
+  assert.deepEqual(toTurns([row('IN', 'a'), row('OUT', 'It costs Rs 256.')]), [
+    { role: 'user', content: 'a' },
+    { role: 'assistant', content: 'It costs Rs 256.' },
+  ])
+})
+
+test('a hand-over, a staff reply and the bot still merge into one assistant turn', () => {
+  const rows = [
+    row('IN', 'talk to a person'),
+    row('OUT', HANDOVER_LINE),
+    row('OUT', 'How can I help?', null, 'STAFF'),
+    row('IN', 'price of the masher?'),
+    row('OUT', 'Rs 256.'),
+    row('IN', 'thanks'),
+  ]
+  assert.deepEqual(toTurns(rows), [
+    { role: 'user', content: 'talk to a person' },
+    { role: 'assistant', content: `${PAST_HANDOVER}\n${STAFF}How can I help?` },
+    { role: 'user', content: 'price of the masher?' },
+    { role: 'assistant', content: 'Rs 256.' },
+    { role: 'user', content: 'thanks' },
+  ])
+  // Leading assistant rows are still dropped, whoever wrote them.
+  assert.deepEqual(toTurns([row('OUT', 'hello', null, 'STAFF'), row('OUT', HANDOVER_LINE), row('IN', 'hi')]), [
+    { role: 'user', content: 'hi' },
+  ])
+})
+
+test('prompt explains the notes and that an earlier hand-over is finished, before the shop facts', () => {
+  const p = systemPrompt(settings, { signedIn: true, name: 'Sita', platform: 'APP' })
+  const rule = 'Lines in square brackets are notes about the chat, and lines marked as written by a person were not written by you. An earlier hand-over is finished: answer the customer\'s newest message yourself, and hand over again only if it is needed now.'
+  assert.ok(p.includes(rule))
+  assert.ok(p.indexOf(rule) < p.indexOf('Shop facts:'))
 })
