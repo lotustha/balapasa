@@ -94,3 +94,11 @@ test('rows with no media and blank text are skipped', () => {
     { role: 'user', content: 'a\nb' },
   ])
 })
+
+test('prompt says answers are text and cards never replace them', () => {
+  const p = systemPrompt(settings, { signedIn: false, name: null, platform: 'WEB' })
+  assert.ok(p.includes('never replace'))
+  assert.ok(p.includes('at most 24 characters'))
+  assert.ok(!/markdown/i.test(p))
+  assert.ok(p.replace(settings.facts, '').split(/\s+/).length < 350)
+})

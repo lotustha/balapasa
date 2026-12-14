@@ -262,7 +262,7 @@ export function botTools(): BotTool[] {
     },
     {
       name: 'suggest_replies', strict: true,
-      description: 'Offer the customer up to 3 short quick-reply buttons, each a few words, for the likely next thing they would say.',
+      description: 'Offer the customer up to 3 short quick-reply buttons, at most 24 characters each; longer ones are discarded, for the likely next thing they would say.',
       input_schema: schema({ options: { type: 'array', items: { type: 'string' }, description: 'Short replies the customer can tap.' } }),
       run: ok,
     },

@@ -27,7 +27,7 @@ export const MAX_TURNS = 6
 export const MAX_REPLY_CHARS = 1500
 const MAX_CARDS = 4
 const MAX_QUICK_REPLIES = 3
-const QUICK_REPLY_CHARS = 24
+export const QUICK_REPLY_MAX = 24
 const MAX_REASON_CHARS = 200
 const TOOL_FAILED = 'That lookup failed. Tell the customer you could not check this and offer to hand over.'
 
@@ -61,6 +61,7 @@ export async function converse(
   const seen = new Map<string, Card>()
   let cards: Card[] = []
   let quickReplies: string[] = []
+  let lastText = ''
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     let res: AskResult
@@ -71,8 +72,11 @@ export async function converse(
     }
     usage.push(res.usage)
 
+    const responseText = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
+    if (responseText.trim()) lastText = responseText
+
     if (res.stop_reason === 'end_turn') {
-      const text = cutReply(res.content.filter((b) => b.type === 'text').map((b) => b.text).join(''))
+      const text = cutReply(lastText)
       if (!text.trim()) throw new BotFailed('empty reply', usage)
       const meta: MessageMeta = {}
       if (cards.length) meta.products = cards
@@ -108,7 +112,8 @@ export async function converse(
           const opts: unknown[] = Array.isArray(call.input?.options) ? call.input.options : []
           quickReplies = opts
             .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
-            .map((o) => o.trim().slice(0, QUICK_REPLY_CHARS))
+            .map((o) => o.trim())
+            .filter((o) => o.length <= QUICK_REPLY_MAX)
             .slice(0, MAX_QUICK_REPLIES)
         }
         results.push({ type: 'tool_result', tool_use_id: call.id, content: json })

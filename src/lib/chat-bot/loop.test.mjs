@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { converse, BotFailed, MAX_TURNS, MAX_REPLY_CHARS } from './loop.ts'
+import { converse, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX } from './loop.ts'
 
 const U = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }
 const ctx = { conversationId: 'c1', platform: 'APP', userId: 'u1', phone: null }
@@ -142,10 +142,10 @@ test('get_product results count, salePrice wins, missing image is null', async (
   })
 })
 
-test('suggest_replies keeps 3 options cut to 24 chars', async () => {
+test('suggest_replies keeps 3 options and drops ones over 24 chars', async () => {
   const long = 'x'.repeat(40)
   const { ask } = script([
-    tools_([use('r', 'suggest_replies', { options: ['one', long, 'three', 'four', 'five'] })]),
+    tools_([use('r', 'suggest_replies', { options: ['one', long, 'x'.repeat(24), 'three', 'four'] })]),
     end('ok'),
   ])
   const r = await converse(ask, [repliesTool], 'S', turns, ctx)
@@ -312,4 +312,48 @@ test('suggest_replies drops non-strings and blanks before limiting', async () =>
   ])
   const r = await converse(ask, [repliesTool], 'S', turns, ctx)
   assert.deepEqual(r.meta, { quickReplies: ['a', 'b', 'c'] })
+})
+
+test('QUICK_REPLY_MAX is 24', () => assert.equal(QUICK_REPLY_MAX, 24))
+
+test('text sent with a tool call is kept when the last turn has none', async () => {
+  const { ask } = script([
+    tools_([text('Your order is on the way.'), use('r', 'suggest_replies', { options: ['Track my order'] })]),
+    { content: [], stop_reason: 'end_turn', usage: U },
+  ])
+  const r = await converse(ask, [repliesTool], 'S', turns, ctx)
+  assert.equal(r.text, 'Your order is on the way.')
+  assert.deepEqual(r.meta, { quickReplies: ['Track my order'] })
+})
+
+test('final text wins over earlier text and turns are not joined', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([
+    tools_([text('Checking...'), use('a', 'lookup', {})]),
+    end('Here it is.'),
+  ])
+  assert.equal((await converse(ask, [t], 'S', turns, ctx)).text, 'Here it is.')
+})
+
+test('no text in any turn still fails', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([tools_([use('a', 'lookup', {})]), { content: [], stop_reason: 'end_turn', usage: U }])
+  await assert.rejects(converse(ask, [t], 'S', turns, ctx), (e) => e instanceof BotFailed && e.message === 'empty reply')
+})
+
+test('hand_over with text alongside still has empty text', async () => {
+  const { ask } = script([tools_([text('Let me get someone.'), use('h', 'hand_over', { reason: 'r' })])])
+  const r = await converse(ask, [handOverTool], 'S', turns, ctx)
+  assert.equal(r.text, '')
+  assert.equal(r.handOver, 'r')
+})
+
+test('the earlier text is cut like any other reply', async () => {
+  const t = tool('lookup', ok)
+  const { ask } = script([
+    tools_([text('Short one. ' + 'b'.repeat(2000)), use('a', 'lookup', {})]),
+    { content: [], stop_reason: 'end_turn', usage: U },
+  ])
+  const r = await converse(ask, [t], 'S', turns, ctx)
+  assert.equal(r.text, 'Short one.')
 })
