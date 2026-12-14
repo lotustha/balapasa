@@ -43,3 +43,27 @@ export function orderScope(ctx: ToolCtx, code?: string): OrderScope {
   if (!ctx.userId && phone === null) return { kind: 'none' }
   return { kind: 'code', code: wanted, userId: ctx.userId, phoneDigits: phone }
 }
+
+/**
+ * May the person in `scope` see this order? Its owner (the signed-in account), or whoever holds the
+ * phone it was delivered to or the phone of the buyer who ordered it for someone else. A scope with
+ * no account and no phone, or an empty order phone, never matches.
+ */
+export function mayView(
+  scope: OrderScope,
+  order: { userId: string | null; phone: string | null; buyerPhone: string | null },
+): boolean {
+  if (scope.kind === 'none') return false
+  if (scope.userId !== null && order.userId !== null && order.userId === scope.userId) return true
+  if (scope.kind !== 'code') return false
+  return samePhone(order.phone, scope.phoneDigits) || samePhone(order.buyerPhone, scope.phoneDigits)
+}
+
+/**
+ * Is a Pick & Drop quote for a place we actually know? A live answer means a branch matched the name.
+ * The hand-tuned table answers every unknown name with its catch-all FAR zone, which is a guess for
+ * the name, not a price for the place, so that one is not recognised (the named zones are).
+ */
+export function recognisedQuote(option: { estimated: boolean; zone: unknown }): boolean {
+  return !option.estimated || (typeof option.zone === 'string' && option.zone !== '' && option.zone !== 'FAR')
+}

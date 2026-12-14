@@ -12,7 +12,7 @@ import { providers, quoteAllWith } from '@/lib/delivery/registry'
 import { buildParcel } from '@/lib/delivery/parcel'
 import { isKtmValley } from '@/lib/delivery-zone'
 import { parseBotSettings, BOT_KEYS } from './settings'
-import { orderScope, samePhone } from './tool-rules'
+import { orderScope, mayView, recognisedQuote } from './tool-rules'
 import type { BotTool, ToolCtx } from './loop'
 
 type StrictTool = BotTool & { strict: true }
@@ -114,35 +114,30 @@ async function getProduct(slug: string) {
 // ── Delivery ─────────────────────────────────────────────────────────────────
 
 // The estimate route quotes Pick & Drop from the city name alone (no address, no coordinates), for a
-// default 1 kg parcel, and the answer needs nothing else. Pathao needs coordinates a chat cannot give,
-// so only Pick & Drop is asked. Nothing here invents a price: no quote means { unknown: true }.
+// default 1 kg parcel. Pathao needs coordinates a chat cannot give, so only Pick & Drop is asked.
+// A name the courier does not know would be priced by its catch-all table row, so only a recognised
+// place gets a figure (recognisedQuote); anything else is { unknown: true }. A failing lookup throws.
 async function deliveryCharge(city: string) {
   if (!city) return { unknown: true }
-  try {
-    const dest = { text: city, district: city, inValley: isKtmValley(city), cityOnly: true }
-    const parcel = buildParcel({ subtotal: 0, codAmount: 0 })
-    const list = providers.map(p => (p.key === 'PICKNDROP' ? { ...p, isActive: async () => true } : p))
-    const { options } = await quoteAllWith(list, dest, parcel, { only: ['PICKNDROP'] })
-    const best = options.filter(o => Number.isFinite(o.charge) && o.charge >= 0)[0]
-    if (!best) return { unknown: true }
-    const eta = Number(best.meta?.dropoffEta)
-    return {
-      city, charge: best.charge, days: eta > 0 ? Math.max(1, Math.ceil(eta / 86400)) : null,
-      ...(best.estimated ? { estimated: true } : {}),
-    }
-  } catch {
-    return { unknown: true }
-  }
+  const dest = { text: city, district: city, inValley: isKtmValley(city), cityOnly: true }
+  const parcel = buildParcel({ subtotal: 0, codAmount: 0 })
+  const list = providers.map(p => (p.key === 'PICKNDROP' ? { ...p, isActive: async () => true } : p))
+  const { options, errors } = await quoteAllWith(list, dest, parcel, { only: ['PICKNDROP'] })
+  if (options.length === 0 && errors.length > 0) throw new Error(errors[0])
+  const best = options.find(o => Number.isFinite(o.charge) && o.charge >= 0 && recognisedQuote({ estimated: o.estimated, zone: o.meta?.zone }))
+  if (!best) return { unknown: true }
+  const eta = Number(best.meta?.dropoffEta)
+  return { city, charge: best.charge, days: eta > 0 ? Math.max(1, Math.ceil(eta / 86400)) : null, approximate: true }
 }
 
 // ── Orders ───────────────────────────────────────────────────────────────────
 
 const ORDER_SELECT = {
-  id: true, orderCode: true, status: true, total: true, createdAt: true, phone: true, userId: true,
+  id: true, orderCode: true, status: true, total: true, createdAt: true, phone: true, buyerPhone: true, userId: true,
   shippingProvider: true, pathaoHash: true, pathaoOrderId: true, trackingUrl: true, carrierTrackingId: true, shopId: true,
 } as const
 type OrderRow = {
-  id: string; orderCode: string | null; status: string; total: number; createdAt: Date; phone: string; userId: string | null
+  id: string; orderCode: string | null; status: string; total: number; createdAt: Date; phone: string; buyerPhone: string | null; userId: string | null
   shippingProvider: string | null; pathaoHash: string | null; pathaoOrderId: string | null
   trackingUrl: string | null; carrierTrackingId: string | null; shopId: string | null
 }
@@ -164,7 +159,7 @@ async function trackingStatus(o: OrderRow): Promise<string | null> {
 
 async function orderView(o: OrderRow) {
   return {
-    code: o.orderCode ?? o.id,
+    code: o.orderCode ?? null,
     status: o.status,
     total: o.total,
     placedAt: o.createdAt.toISOString(),
@@ -189,8 +184,7 @@ async function orderStatus(input: unknown, ctx: ToolCtx) {
   // against who is asking. "No such order" and "not yours" give the same answer.
   const order: OrderRow | null = await prisma.order.findFirst({ where: { orderCode: scope.code }, select: ORDER_SELECT })
   if (!order) return { notFound: true }
-  const mine = scope.userId !== null && order.userId === scope.userId
-  if (!mine && !samePhone(order.phone, scope.phoneDigits)) return { notFound: true }
+  if (!mayView(scope, order)) return { notFound: true }
   return orderView(order)
 }
 
@@ -238,7 +232,7 @@ export function botTools(): BotTool[] {
     },
     {
       name: 'delivery_charge', strict: true,
-      description: 'Look up the delivery charge and the usual number of days to deliver to a city, for a standard small parcel. If the shop cannot say, it answers unknown: then do not guess, tell the customer it is shown at checkout.',
+      description: 'Look up the delivery charge and the usual number of days to deliver to a city, to a city. The charge is approximate, for a small parcel: say "around Rs X" and that the exact charge is shown at checkout. If the result is unknown, say you cannot check that place and offer to hand over to a person; never guess a figure.',
       input_schema: schema({ city: text('The city or district to deliver to, for example Kathmandu or Pokhara.') }),
       run: input => deliveryCharge(arg(input, 'city', 60)),
     },

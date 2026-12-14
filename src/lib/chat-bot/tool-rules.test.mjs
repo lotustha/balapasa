@@ -50,3 +50,30 @@ test('samePhone', () => {
   assert.equal(samePhone('9800000001', null), false)
   assert.equal(samePhone(null, null), false)
 })
+
+import { mayView, recognisedQuote } from './tool-rules.ts'
+
+test('mayView', () => {
+  const order = { userId: 'u1', phone: '9800000001', buyerPhone: '9800000009' }
+  const code = (userId, phoneDigits) => ({ kind: 'code', code: 'BLP-0001', userId, phoneDigits })
+  assert.equal(mayView(code(null, null), { userId: null, phone: '9800000001', buyerPhone: null }), false)
+  assert.equal(mayView(code(null, null), { userId: null, phone: null, buyerPhone: null }), false)
+  assert.equal(mayView(code('u1', null), order), true)
+  assert.equal(mayView({ kind: 'mine', userId: 'u1' }, order), true)
+  assert.equal(mayView({ kind: 'mine', userId: 'u2' }, order), false)
+  assert.equal(mayView(code('u2', null), order), false)
+  assert.equal(mayView(code('u2', '9800000001'), order), true)
+  assert.equal(mayView(code(null, '9800000001'), order), true)
+  assert.equal(mayView(code(null, '9800000002'), order), false)
+  assert.equal(mayView(code(null, '9800000009'), order), true)
+  assert.equal(mayView(code(null, '9800000001'), { userId: 'u1', phone: '', buyerPhone: null }), false)
+  assert.equal(mayView({ kind: 'none' }, order), false)
+})
+
+test('a quote is trusted only for a place the courier or its table knows', () => {
+  assert.equal(recognisedQuote({ estimated: true, zone: 'FAR' }), false)
+  assert.equal(recognisedQuote({ estimated: true, zone: 'SAME' }), true)
+  assert.equal(recognisedQuote({ estimated: true, zone: 'MID' }), true)
+  assert.equal(recognisedQuote({ estimated: false, zone: 'POKHARA' }), true)
+  assert.equal(recognisedQuote({ estimated: true, zone: undefined }), false)
+})
