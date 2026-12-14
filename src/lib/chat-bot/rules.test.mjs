@@ -108,3 +108,14 @@ test('requestTimeout: remaining budget, capped at 45s, none under 5s', () => {
   assert.equal(requestTimeout(t0 + 4_999, t0), null)
   assert.equal(requestTimeout(t0 - 1, t0), null)
 })
+
+test('price per million tokens, in US$, from the same table costMicros uses', async () => {
+  const { pricePerMillion } = await import('./rules.ts')
+  assert.deepEqual(pricePerMillion('claude-haiku-5-5'), { input: 0.1, output: 0.5 })
+  assert.deepEqual(pricePerMillion('claude-sonnet-5-5'), { input: 2, output: 10 })
+  assert.deepEqual(pricePerMillion('claude-opus-5-5'), { input: 4, output: 20 })
+  assert.equal(pricePerMillion('gpt-4'), null)
+  assert.equal(pricePerMillion('toString'), null)
+  // A million output tokens on Haiku costs what the table says.
+  assert.equal(costMicros('claude-haiku-5-5', { input: 0, output: 1e6, cacheRead: 0, cacheWrite: 0 }), 0.5 * 1e6)
+})

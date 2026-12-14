@@ -80,6 +80,12 @@ const PRICES: Record<string, { input: number; output: number; cacheRead: number 
   'claude-haiku-5-5': { input: 10, output: 50, cacheRead: 2 },
 }
 
+/** A model's price per million tokens in US$ (in and out), from the table above; null for an unknown model. */
+export function pricePerMillion(model: string): { input: number; output: number } | null {
+  if (!Object.hasOwn(PRICES, model)) return null
+  return { input: PRICES[model].input / 100, output: PRICES[model].output / 100 }
+}
+
 export function costMicros(
   model: string,
   u: { input: number; output: number; cacheRead: number; cacheWrite: number },

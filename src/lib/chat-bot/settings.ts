@@ -22,7 +22,7 @@ export const BOT_KEYS: readonly string[] = [
   'CHATBOT_MODEL',
 ]
 
-const MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+export const BOT_MODELS: readonly string[] = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const DEFAULT_MODEL = 'claude-haiku-5-5'
 
 function on(v: string | null | undefined): boolean {
@@ -53,6 +53,6 @@ export function parseBotSettings(raw: Record<string, string | null | undefined>)
     facts: (raw.CHATBOT_FACTS ?? '').slice(0, 4000),
     dailyCapUsd: num(raw.CHATBOT_DAILY_CAP_USD, 1, 0, 50),
     idleHours: num(raw.CHATBOT_IDLE_HOURS, 6, 1, 72),
-    model: MODELS.includes(model) ? model : DEFAULT_MODEL,
+    model: BOT_MODELS.includes(model) ? model : DEFAULT_MODEL,
   }
 }
