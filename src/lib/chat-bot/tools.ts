@@ -1,0 +1,283 @@
+// The tools the chat bot may call: thin wrappers over the shop's existing code. Order tools take
+// no phone, email or user id from the model; who is asking comes from ToolCtx alone (tool-rules.ts).
+import { prisma } from '@/lib/prisma'
+import { getSetting } from '@/lib/appSettings'
+import { getSiteSettings } from '@/lib/site-settings'
+import { searchProductIds } from '@/lib/product-search'
+import { getShopScope, listWhere } from '@/lib/catalog/scope'
+import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
+import { fetchCarrierStatus } from '@/lib/tracking'
+import { ACTIVE_STATES } from '@/lib/tracking-shared'
+import { providers, quoteAllWith } from '@/lib/delivery/registry'
+import { buildParcel } from '@/lib/delivery/parcel'
+import { isKtmValley } from '@/lib/delivery-zone'
+import { parseBotSettings, BOT_KEYS } from './settings'
+import { orderScope, samePhone } from './tool-rules'
+import type { BotTool, ToolCtx } from './loop'
+
+type StrictTool = BotTool & { strict: true }
+
+const MAX_RESULTS = 6
+const MAX_ORDERS = 5
+const DESCRIPTION_CHARS = 600
+const POLICY_CHARS = 1200
+
+/** Plain text of a stored description (many are Daraz HTML), cut to `max`. */
+function plain(html: string, max: number): string {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+/** A model-written string: anything that is not a string is empty, and long ones are cut. */
+function str(v: unknown, max: number): string {
+  return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : ''
+}
+function arg(input: unknown, key: string, max: number): string {
+  return input && typeof input === 'object' ? str((input as Record<string, unknown>)[key], max) : ''
+}
+
+// ── Products ─────────────────────────────────────────────────────────────────
+
+const PRODUCT_SELECT = {
+  slug: true, name: true, price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
+  stock: true, trackInventory: true, images: true,
+} as const
+
+interface ProductRow {
+  slug: string; name: string; price: number; salePrice: number | null
+  salePriceStartsAt: Date | null; salePriceExpiresAt: Date | null
+  stock: number; trackInventory: boolean; images: string[]
+}
+
+/** The price a shopper pays now: the sale price only while its window is open (as the product list shows it). */
+function livePrice(p: ProductRow, now: Date): { price: number; salePrice: number | null } {
+  const ended = !!p.salePriceExpiresAt && p.salePriceExpiresAt <= now
+  const notStarted = !!p.salePriceStartsAt && p.salePriceStartsAt > now
+  const live = p.salePrice !== null && !ended && !notStarted && p.salePrice < p.price
+  return { price: p.price, salePrice: live ? p.salePrice : null }
+}
+
+function productCard(p: ProductRow, now: Date) {
+  return {
+    slug: p.slug,
+    name: p.name,
+    ...livePrice(p, now),
+    inStock: !p.trackInventory || p.stock > 0,
+    url: `/products/${p.slug}`,
+    image: p.images[0] ?? null,
+  }
+}
+
+// The same shopper-visible conditions as the list route's search branch (active, not blocked,
+// a shop that is listed and open): search ids scoped to the listable shops, then listWhere.
+async function searchProducts(query: string) {
+  if (!query) return []
+  const scope = await getShopScope()
+  const ids = (await searchProductIds(query, { shopIds: scope.listShopIds, noShop: scope.noShop.listable })).slice(0, 30)
+  if (ids.length === 0) return []
+  const rows: (ProductRow & { id: string })[] = await prisma.product.findMany({
+    where: { id: { in: ids }, isActive: true, AND: listWhere(scope) },
+    select: { id: true, ...PRODUCT_SELECT },
+  })
+  const rank = new Map(ids.map((id, i) => [id, i]))
+  rows.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
+  const now = new Date()
+  return rows.slice(0, MAX_RESULTS).map(r => productCard(r, now))
+}
+
+async function getProduct(slug: string) {
+  if (!slug) return { notFound: true }
+  const scope = await getShopScope()
+  const row = await prisma.product.findFirst({
+    where: { slug, isActive: true, AND: listWhere(scope) },
+    select: {
+      ...PRODUCT_SELECT, description: true,
+      variants: { where: { isActive: true }, select: { title: true, price: true, stock: true }, orderBy: { createdAt: 'asc' }, take: 30 },
+    },
+  })
+  if (!row) return { notFound: true }
+  const now = new Date()
+  const card = productCard(row, now)
+  return {
+    ...card,
+    description: plain(row.description, DESCRIPTION_CHARS),
+    variants: row.variants.map(v => ({
+      name: v.title,
+      price: v.price ?? (card.salePrice ?? card.price),
+      inStock: !row.trackInventory || v.stock > 0,
+    })),
+  }
+}
+
+// ── Delivery ─────────────────────────────────────────────────────────────────
+
+// The estimate route quotes Pick & Drop from the city name alone (no address, no coordinates), for a
+// default 1 kg parcel, and the answer needs nothing else. Pathao needs coordinates a chat cannot give,
+// so only Pick & Drop is asked. Nothing here invents a price: no quote means { unknown: true }.
+async function deliveryCharge(city: string) {
+  if (!city) return { unknown: true }
+  try {
+    const dest = { text: city, district: city, inValley: isKtmValley(city), cityOnly: true }
+    const parcel = buildParcel({ subtotal: 0, codAmount: 0 })
+    const list = providers.map(p => (p.key === 'PICKNDROP' ? { ...p, isActive: async () => true } : p))
+    const { options } = await quoteAllWith(list, dest, parcel, { only: ['PICKNDROP'] })
+    const best = options.filter(o => Number.isFinite(o.charge) && o.charge >= 0)[0]
+    if (!best) return { unknown: true }
+    const eta = Number(best.meta?.dropoffEta)
+    return {
+      city, charge: best.charge, days: eta > 0 ? Math.max(1, Math.ceil(eta / 86400)) : null,
+      ...(best.estimated ? { estimated: true } : {}),
+    }
+  } catch {
+    return { unknown: true }
+  }
+}
+
+// ── Orders ───────────────────────────────────────────────────────────────────
+
+const ORDER_SELECT = {
+  id: true, orderCode: true, status: true, total: true, createdAt: true, phone: true, userId: true,
+  shippingProvider: true, pathaoHash: true, pathaoOrderId: true, trackingUrl: true, carrierTrackingId: true, shopId: true,
+} as const
+type OrderRow = {
+  id: string; orderCode: string | null; status: string; total: number; createdAt: Date; phone: string; userId: string | null
+  shippingProvider: string | null; pathaoHash: string | null; pathaoOrderId: string | null
+  trackingUrl: string | null; carrierTrackingId: string | null; shopId: string | null
+}
+
+/** What the carrier says about a parcel on its way; null once an order is closed or when the carrier cannot be reached. */
+async function trackingStatus(o: OrderRow): Promise<string | null> {
+  if (!ACTIVE_STATES.has(o.status) || !o.shippingProvider) return null
+  try {
+    const c = await fetchCarrierStatus(o.id, {
+      shippingProvider: o.shippingProvider, pathaoHash: o.pathaoHash, pathaoOrderId: o.pathaoOrderId,
+      trackingUrl: o.trackingUrl, internalStatus: o.status,
+      shippingProviderTrackingId: o.pathaoOrderId, carrierTrackingId: o.carrierTrackingId, shopId: o.shopId,
+    })
+    return c.liveStatus
+  } catch {
+    return null
+  }
+}
+
+async function orderView(o: OrderRow) {
+  return {
+    code: o.orderCode ?? o.id,
+    status: o.status,
+    total: o.total,
+    placedAt: o.createdAt.toISOString(),
+    trackingStatus: await trackingStatus(o),
+  }
+}
+
+async function myOrders(ctx: ToolCtx) {
+  const scope = orderScope(ctx)
+  if (scope.kind !== 'mine') return { signedIn: false }
+  const rows: OrderRow[] = await prisma.order.findMany({
+    where: { userId: scope.userId, ...HOUSE_ORDER },
+    select: ORDER_SELECT, orderBy: { createdAt: 'desc' }, take: MAX_ORDERS,
+  })
+  return Promise.all(rows.map(orderView))
+}
+
+async function orderStatus(input: unknown, ctx: ToolCtx) {
+  const scope = orderScope(ctx, arg(input, 'code', 40))
+  if (scope.kind !== 'code') return { notFound: true }
+  // Any order (a seller's too) is found by its exact code, as the tracking page does, and then checked
+  // against who is asking. "No such order" and "not yours" give the same answer.
+  const order: OrderRow | null = await prisma.order.findFirst({ where: { orderCode: scope.code }, select: ORDER_SELECT })
+  if (!order) return { notFound: true }
+  const mine = scope.userId !== null && order.userId === scope.userId
+  if (!mine && !samePhone(order.phone, scope.phoneDigits)) return { notFound: true }
+  return orderView(order)
+}
+
+// ── Shop info ────────────────────────────────────────────────────────────────
+
+async function shopInfo() {
+  const [site, raw] = await Promise.all([
+    getSiteSettings(),
+    Promise.all(BOT_KEYS.map(async k => [k, await getSetting(k)] as const)),
+  ])
+  const bot = parseBotSettings(Object.fromEntries(raw))
+  const cut = (s: string) => plain(s, POLICY_CHARS)
+  return {
+    name: site.siteName,
+    phone: site.storePhone,
+    address: site.storeAddress,
+    hours: site.content.contact.hours,
+    returnPolicy: cut(site.content.legal.refund),
+    deliveryPolicy: cut(site.content.legal.shipping),
+    facts: bot.facts,
+  }
+}
+
+// ── The tool list ────────────────────────────────────────────────────────────
+
+function schema(properties: Record<string, object>): object {
+  return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
+}
+const text = (description: string) => ({ type: 'string', description })
+
+export function botTools(): BotTool[] {
+  const ok = async () => ({ ok: true })
+  const tools: StrictTool[] = [
+    {
+      name: 'search_products', strict: true,
+      description: 'Search the shop for products by a few words, such as a product name, brand or type. Returns up to 6 products with price, sale price, stock and link. Use this before recommending anything.',
+      input_schema: schema({ query: text('What the customer is looking for, in a few words.') }),
+      run: input => searchProducts(arg(input, 'query', 100)),
+    },
+    {
+      name: 'get_product', strict: true,
+      description: 'Get the details of one product by its slug: price, sale price, stock, a short description and its variants (sizes, colours) with their own prices and stock.',
+      input_schema: schema({ slug: text('The slug of the product, as returned by search_products.') }),
+      run: input => getProduct(arg(input, 'slug', 200)),
+    },
+    {
+      name: 'delivery_charge', strict: true,
+      description: 'Look up the delivery charge and the usual number of days to deliver to a city, for a standard small parcel. If the shop cannot say, it answers unknown: then do not guess, tell the customer it is shown at checkout.',
+      input_schema: schema({ city: text('The city or district to deliver to, for example Kathmandu or Pokhara.') }),
+      run: input => deliveryCharge(arg(input, 'city', 60)),
+    },
+    {
+      name: 'my_orders', strict: true,
+      description: 'List the last 5 orders of the signed-in customer with status, total, date and delivery progress. Only works when the customer is signed in; otherwise ask them for an order code and use order_status.',
+      input_schema: schema({}),
+      run: (_input, ctx) => myOrders(ctx),
+    },
+    {
+      name: 'order_status', strict: true,
+      description: 'Check one order by its order code. It only answers for the signed-in customer\'s own orders, or for an order placed with the phone number this chat comes from; otherwise it says not found, which can also mean the code is wrong.',
+      input_schema: schema({ code: text('The order code the customer gave, for example BLP-AIRP-0001.') }),
+      run: (input, ctx) => orderStatus(input, ctx),
+    },
+    {
+      name: 'shop_info', strict: true,
+      description: 'Get the shop name, phone, address, opening hours, return policy, delivery policy and other facts the owner wants customers told.',
+      input_schema: schema({}),
+      run: () => shopInfo(),
+    },
+    {
+      name: 'show_products', strict: true,
+      description: 'Show product cards to the customer under your reply. Pass the slugs of up to 4 products you found with search_products or get_product.',
+      input_schema: schema({ slugs: { type: 'array', items: { type: 'string' }, description: 'Slugs of the products to show.' } }),
+      run: ok,
+    },
+    {
+      name: 'suggest_replies', strict: true,
+      description: 'Offer the customer up to 3 short quick-reply buttons, each a few words, for the likely next thing they would say.',
+      input_schema: schema({ options: { type: 'array', items: { type: 'string' }, description: 'Short replies the customer can tap.' } }),
+      run: ok,
+    },
+    {
+      name: 'hand_over', strict: true,
+      description: 'Pass the conversation to a person from the shop. Use it when the customer asks for a person, is upset, or you cannot help.',
+      input_schema: schema({ reason: text('One short sentence on why a person is needed.') }),
+      run: ok,
+    },
+  ]
+  return tools
+}

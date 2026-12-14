@@ -51,6 +51,7 @@ export const HOUSE = [
 ]
 
 export const ANY = {
+  'src/lib/chat-bot/tools.ts': "the chat bot answers one order by its exact code, only to the signed-in owner or the phone it was placed with (tool-rules.ts), else not found; my_orders is house orders of the signed-in customer",
   'src/lib/delivery/pickup.ts': "lists each delivery partner's parcels waiting at one account: the house when shopId is null, else that shop's own",
   'src/app/api/orders/route.ts': "the customer's own orders, and placing them (Tasks 7 and 8 add the vendor branch)",
   'src/app/(shop)/account/page.tsx': "the signed-in customer's own orders",
