@@ -13,9 +13,9 @@ import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { buildParcel } from '@/lib/delivery/parcel'
 import { customerChoiceId } from '@/lib/delivery/admin-panel'
 import {
-  asDestination, bookingColumns, codToCollect as cashToCollect, isNewFormatBody, parseCustomerCharge, pathaoKnownCharge, toOrderForBooking,
+  asDestination, bookingWrite, codToCollect as cashToCollect, isNewFormatBody, parseCustomerCharge, pathaoKnownCharge, toOrderForBooking, withPlannedCharge,
 } from '@/lib/delivery/booking-rules'
-import { applyChargeChange } from '@/lib/delivery/charge-change'
+import { chargeLogWrite, planChargeChange } from '@/lib/delivery/charge-change'
 import { getCurrentUser } from '@/lib/auth'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import type { BookingChoice } from '@/lib/delivery/types'
@@ -89,8 +89,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const refused = vendorOrderRefusal(order)
     if (refused) return refused
 
-    // New format `{ provider, optionId?, dest?, charge?, notes? }`: booked through the
-    // delivery registry, and the customer's charge is left alone (spec section 8).
+    // New format `{ provider, optionId?, dest?, charge?, notes?, customerCharge?, reason? }`:
+    // booked through the delivery registry. The customer's charge changes only when
+    // `customerCharge` is sent, and only once the partner has booked (spec section 8).
     // Any body with `type` is the old format below and behaves as it always has.
     if (isNewFormatBody(body)) return await bookThroughRegistry(order, body)
 
@@ -307,10 +308,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
 // Books a house order with a partner from the delivery registry. Writes the tracking
 // columns as the old route did, plus carrierTrackingId and carrierCharge (what the
-// partner charges the shop). The booking itself never touches deliveryCharge, total or
-// codAmount: the customer's charge changes only when the body carries `customerCharge`
-// (with `reason` when it differs), applied as its own logged step before the booking, so
-// the partner is sent the cash of the new total. Errors are thrown to POST's catch.
+// partner charges the shop). deliveryCharge, total and codAmount change only when the body
+// carries `customerCharge` (with `reason` when it differs): the new figures are planned in
+// memory, the partner is sent the cash of the new total, and only after it has booked are
+// the money, the booking columns and the charge's status-log row written in one transaction.
+// A refused booking writes nothing. Errors are thrown to POST's catch.
 async function bookThroughRegistry(order: Order, body: Record<string, unknown>) {
   // Checked before anything is cancelled or written.
   const customer = parseCustomerCharge(body, order.deliveryCharge ?? 0)
@@ -343,43 +345,34 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
   const quantity = orderItems.reduce((n, i) => n + i.quantity, 0)
   const pkg = await aggregateOrderPackage(order.id)
 
-  // The customer's new charge is saved and logged first; it stays if the booking then fails.
-  let current: Order = order
-  if (customer.change) {
-    const user = await getCurrentUser()
-    current = await applyChargeChange(order, customer.change, user?.name ?? user?.email ?? null)
-  }
+  // A new customer charge is planned, not written: the partner books with it in memory.
+  const plan = customer.change
+    ? await planChargeChange(order, customer.change, await currentStaffName())
+    : null
+  const planned = plan?.fields ?? null
 
-  // After a charge change, a failure says in plain words that the change stays.
-  const changedThen = (what: string, e: unknown) => {
-    if (!customer.change) throw e
-    return Response.json({
-      error: `The delivery charge was changed to Rs ${customer.change.deliveryCharge}, but ${what}: ${e instanceof Error ? e.message : String(e)}`,
-      chargeChanged: true,
-    }, { status: 500 })
-  }
+  const booked = await provider.book(toOrderForBooking(withPlannedCharge(order, planned), { key: provider.key, description, quantity, pkg }), choice)
 
-  let booked: Awaited<ReturnType<typeof provider.book>>
-  try {
-    booked = await provider.book(toOrderForBooking(current, { key: provider.key, description, quantity, pkg }), choice)
-  } catch (e) {
-    return changedThen('the parcel was not booked', e)
-  }
-
+  // Not run until awaited: alone, or in one transaction with the charge's status-log row.
+  const orderUpdate = prisma.order.update({
+    where:   { id: order.id, ...HOUSE_ORDER },
+    data:    bookingWrite(provider.key, booked, order, planned, notes),
+    include: { items: true },
+  })
   let updated
-  try {
-    updated = await prisma.order.update({
-      where: { id: order.id, ...HOUSE_ORDER },
-      data: {
-        ...bookingColumns(provider.key, booked, current),
-        carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
-        carrierCodCheckedAt: null,
-        notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
-      },
-      include: { items: true },
-    })
-  } catch (e) {
-    return changedThen(`the parcel was booked (${booked.displayId || booked.trackingId}) and saving the booking failed`, e)
+  if (!plan) {
+    updated = await orderUpdate
+  } else {
+    try {
+      [updated] = await prisma.$transaction([orderUpdate, chargeLogWrite(plan)])
+    } catch (e) {
+      // The courier holds the parcel but the order does not say so: staff must fix it by hand.
+      const ref = booked.displayId || booked.trackingId
+      console.error(`[assign-delivery] BOOKED BUT NOT SAVED: order ${order.id}, ${provider.label} tracking id ${ref}, intended delivery charge ${planned!.deliveryCharge}:`, String(e))
+      return Response.json({
+        error: `The parcel was booked with ${provider.label} (tracking id ${ref}), but the order could not be updated, so its delivery charge is still Rs ${order.deliveryCharge}: ${e instanceof Error ? e.message : String(e)}`,
+      }, { status: 500 })
+    }
   }
   // Confirmed: the order now counts for its shop's day. Never throws.
   await settleOrderCount(updated.id)
@@ -399,6 +392,12 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
       carrierCharge: booked.charge,
     },
   })
+}
+
+// Who changes the charge, for the status-log payload (the middleware already checked the role).
+async function currentStaffName(): Promise<string | null> {
+  const user = await getCurrentUser()
+  return user?.name ?? user?.email ?? null
 }
 
 // The delivery options for a house order's own destination and real parcel. The destination is the

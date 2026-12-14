@@ -266,6 +266,52 @@ export function parseCustomerCharge(body: unknown, current: number): { change: n
   return { change: { deliveryCharge: charge, reason } }
 }
 
+/** The customer's money fields after a charge change. */
+export interface ChargeFields { deliveryCharge: number; total: number; codAmount: number | null }
+
+/**
+ * The money fields for a new customer charge, given the total the caller computed for it
+ * (computeOrderTotal). codAmount is kept in step only for PARTIAL_COD, as the delivery-charge
+ * route has always done; other orders keep theirs.
+ */
+export function chargeFields(
+  order: { paymentMethod: string; advancePaid: number | null; codAmount: number | null },
+  deliveryCharge: number,
+  total: number,
+): ChargeFields {
+  return { deliveryCharge, total, codAmount: order.paymentMethod === 'PARTIAL_COD' ? codToCollect(order, total) : order.codAmount }
+}
+
+/**
+ * The order handed to the partner: the stored row, or, when the booking carries a new
+ * customer charge, the row with the planned money in memory, so the partner is sent the cash
+ * of the new total. Nothing is written before the partner has booked.
+ */
+export function withPlannedCharge<T extends { deliveryCharge: number; total: number; codAmount: number | null }>(order: T, planned: ChargeFields | null): T {
+  return planned ? { ...order, ...planned } : order
+}
+
+/**
+ * What a successful new-format booking writes on the order: the planned money fields when the
+ * customer's charge changes (none otherwise), the booking columns, the courier cash amount
+ * cleared (a new parcel), and the staff note appended.
+ */
+export function bookingWrite(
+  key: ProviderKey,
+  booked: BookingResult,
+  order: Pick<BookingOrderRow, 'pndAttempts' | 'hsnAttempts'> & { notes?: string | null },
+  planned: ChargeFields | null,
+  notes: string | undefined,
+): Partial<ChargeFields> & BookingColumns & { carrierCod: null; carrierCodCheckedAt: null; notes: string | null } {
+  return {
+    ...(planned ?? {}),
+    ...bookingColumns(key, booked, order),
+    carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+    carrierCodCheckedAt: null,
+    notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : (order.notes ?? null),
+  }
+}
+
 /**
  * Old-format Pathao booking: the customer charge the order will be written with, when it is known
  * before the parcel is created. Free delivery (current charge 0 or less) is written as 0; otherwise
