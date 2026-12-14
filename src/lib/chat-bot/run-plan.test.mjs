@@ -47,6 +47,8 @@ test('an empty reply without a handover is handed over', () => {
   assert.deepEqual(planAfterRun(before, same, result({ text: '   \n' })), { do: 'handover', say: true })
 })
 
+// Pure-function case only: the runner's guarded commit (botPendingAt must still equal `before`)
+// rejects this send, so in practice it ends as a drop.
 test('pending cleared by someone else (not later) still sends', () => {
   assert.deepEqual(planAfterRun(before, { botState: 'BOT', botPendingAt: null }, result()), { do: 'send', text: 'We have it for Rs 500.', meta })
 })

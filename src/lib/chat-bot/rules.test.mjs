@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { botMayAnswer, wantsPerson, handBackDue, claimable, nepalDay, costMicros, HANDOVER_LINE, RUN_STALE_MS, CRON_PENDING_MS } from './rules.ts'
+import { botMayAnswer, wantsPerson, handBackDue, claimable, nepalDay, costMicros, HANDOVER_LINE, RUN_STALE_MS, CRON_PENDING_MS, RUN_BUDGET_MS, requestTimeout } from './rules.ts'
 
 const S = { app: true, web: true, name: 'x', greeting: 'x', facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-opus-5-5' }
 
@@ -67,7 +67,11 @@ test('costMicros', () => {
   assert.equal(costMicros('claude-sonnet-5-5', u({ output: 1e6 })), 10_000_000)
   assert.equal(costMicros('claude-haiku-5-5', u({ input: 1e6 })), 100_000)
   assert.equal(costMicros('claude-haiku-5-5', u({ output: 1e6 })), 500_000)
-  assert.equal(costMicros('claude-opus-5-5', u({ cacheRead: 1e6 })), 400_000)
+  // Cache reads: 0.05x input on Opus 5.5 and Sonnet 5.5, 0.1x on Haiku 5.5 (claude-api shared/prompt-caching.md).
+  assert.equal(costMicros('claude-opus-5-5', u({ cacheRead: 1e6 })), 200_000)
+  assert.equal(costMicros('claude-sonnet-5-5', u({ cacheRead: 1e6 })), 100_000)
+  assert.equal(costMicros('claude-haiku-5-5', u({ cacheRead: 1e6 })), 10_000)
+  assert.equal(costMicros('mystery', u({ cacheRead: 1e6 })), 200_000)
   assert.equal(costMicros('claude-opus-5-5', u({ cacheWrite: 1e6 })), 5_000_000)
   assert.equal(costMicros('mystery', u({ input: 1e6 })), 4_000_000)
   assert.equal(costMicros('claude-haiku-5-5', u({ input: 1 })), 1)
@@ -89,4 +93,18 @@ test('costMicros never returns NaN', () => {
   const zeros = costMicros('claude-opus-5-5', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 })
   assert.equal(costMicros('claude-opus-5-5', { input: 1e6, output: 0, cacheRead: null, cacheWrite: undefined }), zeros)
   assert.equal(costMicros('claude-opus-5-5', { input: NaN, output: undefined, cacheRead: null, cacheWrite: 0 }), 0)
+})
+
+test('a run fits inside its claim', () => {
+  assert.equal(RUN_BUDGET_MS, 75_000)
+  assert.ok(RUN_BUDGET_MS < RUN_STALE_MS)
+})
+
+test('requestTimeout: remaining budget, capped at 45s, none under 5s', () => {
+  const t0 = 1_000_000
+  assert.equal(requestTimeout(t0 + 75_000, t0), 45_000)
+  assert.equal(requestTimeout(t0 + 30_000, t0), 30_000)
+  assert.equal(requestTimeout(t0 + 5_000, t0), 5_000)
+  assert.equal(requestTimeout(t0 + 4_999, t0), null)
+  assert.equal(requestTimeout(t0 - 1, t0), null)
 })

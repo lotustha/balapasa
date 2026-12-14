@@ -1,7 +1,7 @@
 // The only place the chat bot talks to Anthropic. Everything else sees an injected `Ask`.
 import Anthropic from '@anthropic-ai/sdk'
 import { prisma } from '@/lib/prisma'
-import { costMicros, nepalDay } from './rules'
+import { costMicros, nepalDay, requestTimeout } from './rules'
 import { BotFailed, type Ask, type AskResult, type BotTool, type Usage } from './loop'
 
 const MAX_TOKENS = 4000
@@ -38,9 +38,20 @@ function failure(e: unknown): BotFailed {
   return new BotFailed(`Anthropic call failed: ${(e as Error)?.message ?? e}`, [])
 }
 
-export function makeAsk(model: string, apiKey: string): Ask {
+/**
+ * With a `deadline` (epoch ms) every request gets the budget that is left (at most 45s) and no retry,
+ * and a request with under 5s left is not made at all: the run ends before its claim goes stale.
+ */
+export function makeAsk(model: string, apiKey: string, opts: { deadline?: number; now?: () => number } = {}): Ask {
   const client = new Anthropic({ apiKey, timeout: 45_000, maxRetries: 1 })
+  const now = opts.now ?? Date.now
   return async ({ system, tools, messages }): Promise<AskResult> => {
+    let request: { timeout: number; maxRetries: number } | undefined
+    if (opts.deadline !== undefined) {
+      const timeout = requestTimeout(opts.deadline, now())
+      if (timeout === null) throw new BotFailed('run deadline reached', [])
+      request = { timeout, maxRetries: 0 }
+    }
     const params = {
       model,
       max_tokens: MAX_TOKENS,
@@ -52,10 +63,10 @@ export function makeAsk(model: string, apiKey: string): Ask {
     }
     try {
       if (FALLBACK_MODELS.includes(model)) {
-        const res = await client.beta.messages.create({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' })
+        const res = await client.beta.messages.create({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' }, request)
         return { content: res.content, stop_reason: res.stop_reason, usage: toUsage(res.usage) }
       }
-      const res = await client.messages.create(params)
+      const res = await client.messages.create(params, request)
       return { content: res.content, stop_reason: res.stop_reason, usage: toUsage(res.usage) }
     } catch (e) {
       throw failure(e)

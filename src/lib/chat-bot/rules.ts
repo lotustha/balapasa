@@ -3,6 +3,17 @@ import type { BotSettings } from './settings.ts'
 
 export const HANDOVER_LINE = 'Thanks for your message. A person from Bala Pasa will reply here soon.'
 export const RUN_STALE_MS = 90_000
+// A run must finish inside its claim, or the cron would start a second, paying run beside it.
+export const RUN_BUDGET_MS = 75_000
+const REQUEST_MAX_MS = 45_000
+const REQUEST_MIN_MS = 5_000
+
+/** Timeout for the next model request, or null when too little of the run's budget is left. */
+export function requestTimeout(deadline: number, now: number): number | null {
+  const left = deadline - now
+  if (left < REQUEST_MIN_MS) return null
+  return Math.min(REQUEST_MAX_MS, left)
+}
 export const CRON_PENDING_MS = 60_000
 
 export type Skip = 'off' | 'human' | 'cap'
@@ -62,10 +73,11 @@ export function nepalDay(now: Date): string {
 }
 
 // Prices in hundredths of a micro-dollar per token (= USD per million tokens x 100).
-const PRICES: Record<string, { input: number; output: number }> = {
-  'claude-opus-5-5': { input: 400, output: 2000 },
-  'claude-sonnet-5-5': { input: 200, output: 1000 },
-  'claude-haiku-5-5': { input: 10, output: 50 },
+// cacheRead is the cache-read rate in twentieths of input: 1 = 0.05x (Opus 5.5, Sonnet 5.5), 2 = 0.1x.
+const PRICES: Record<string, { input: number; output: number; cacheRead: number }> = {
+  'claude-opus-5-5': { input: 400, output: 2000, cacheRead: 1 },
+  'claude-sonnet-5-5': { input: 200, output: 1000, cacheRead: 1 },
+  'claude-haiku-5-5': { input: 10, output: 50, cacheRead: 2 },
 }
 
 export function costMicros(
@@ -75,7 +87,7 @@ export function costMicros(
   const p = Object.hasOwn(PRICES, model) ? PRICES[model] : PRICES['claude-opus-5-5']
   const n = (v: number) => (Number.isFinite(v) ? v : 0)
   const input = n(u.input), output = n(u.output), cacheRead = n(u.cacheRead), cacheWrite = n(u.cacheWrite)
-  // Integer maths: cacheRead = 0.1x input, cacheWrite = 1.25x input. Divisor 2000 undoes the scaling.
-  const scaled = input * p.input * 20 + output * p.output * 20 + cacheRead * p.input * 2 + cacheWrite * p.input * 25
+  // Integer maths: cacheRead = 0.05x or 0.1x input, cacheWrite = 1.25x input. Divisor 2000 undoes the scaling.
+  const scaled = input * p.input * 20 + output * p.output * 20 + cacheRead * p.input * p.cacheRead + cacheWrite * p.input * 25
   return Math.ceil(scaled / 2000)
 }

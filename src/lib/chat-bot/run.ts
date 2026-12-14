@@ -1,14 +1,15 @@
 // One bot run: claim a waiting conversation, answer it or hand it to a person, then release it.
+import type { Conversation, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getSetting } from '@/lib/appSettings'
 import { CHAT_PLATFORM } from '@/lib/app-chat'
-import { botMayAnswer, wantsPerson, claimable, HANDOVER_LINE, RUN_STALE_MS } from './rules'
+import { botMayAnswer, wantsPerson, claimable, requestTimeout, HANDOVER_LINE, RUN_STALE_MS, RUN_BUDGET_MS } from './rules'
 import { parseBotSettings, BOT_KEYS } from './settings'
 import { toTurns, systemPrompt, HISTORY_ROWS } from './turns'
 import { converse, BotFailed, type Ask, type ToolCtx, type Usage } from './loop'
 import { botTools } from './tools'
 import { deliver } from './senders'
-import { handOver } from './handover'
+import { alertStaff } from './handover'
 import { makeAsk, recordUsage, spentToday } from './client'
 import { planAfterRun, type Ended } from './run-plan'
 
@@ -39,7 +40,25 @@ async function clearPending(id: string, before: Date): Promise<boolean> {
 export async function runBot(conversationId: string, deps: Deps = {}): Promise<Outcome> {
   const first = await runOnce(conversationId, deps)
   if (!first.again) return first.outcome
-  return (await runOnce(conversationId, deps)).outcome
+  const second = await runOnce(conversationId, deps)
+  return first.outcome !== 'skipped' ? first.outcome : second.outcome
+}
+
+/** The ask, held to the run's deadline whatever it is (a real client or an injected one). */
+function bounded(ask: Ask, deadline: number, clock: () => Date): Ask {
+  return async (req) => {
+    const timeout = requestTimeout(deadline, clock().getTime())
+    if (timeout === null) throw new BotFailed('run deadline reached', [])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new BotFailed('run deadline reached', [])), timeout)
+    })
+    try {
+      return await Promise.race([ask(req), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 }
 
 async function runOnce(id: string, deps: Deps): Promise<{ outcome: Outcome; again: boolean }> {
@@ -61,6 +80,10 @@ async function runOnce(id: string, deps: Deps): Promise<{ outcome: Outcome; agai
   let outcome: Outcome
   try {
     outcome = await answer(id, deps, claimedAt, spend)
+  } catch (e) {
+    // Nothing was sent and botPendingAt is left set, so a repeat or the cron tries again.
+    console.error('[chat-bot] run error', id, e)
+    outcome = 'dropped'
   } finally {
     // 6. Release our own claim only (a later run may have taken over a stale one), then record cost.
     await prisma.conversation
@@ -74,7 +97,9 @@ async function runOnce(id: string, deps: Deps): Promise<{ outcome: Outcome; agai
 
   // A newer message arrived during the run (even while our reply was being delivered): answer it
   // now rather than wait for the cron. After a reply pending is null, after a handover the chat is HUMAN.
-  const now = await prisma.conversation.findUnique({ where: { id }, select: { botState: true, botPendingAt: true, botRunAt: true } })
+  const now = await prisma.conversation
+    .findUnique({ where: { id }, select: { botState: true, botPendingAt: true, botRunAt: true } })
+    .catch(() => null)
   return { outcome, again: !!now && now.botState === 'BOT' && claimable(now, clock()) }
 }
 
@@ -116,7 +141,10 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
   } else {
     // 4. Ask the model.
     const key = deps.ask ? null : await getSetting('ANTHROPIC_API_KEY')
-    const ask = deps.ask ?? (key ? makeAsk(s.model, key) : null)
+    const deadline = claimedAt.getTime() + RUN_BUDGET_MS
+    const clock = deps.now ?? (() => new Date())
+    const base = deps.ask ?? (key ? makeAsk(s.model, key, { deadline, now: () => clock().getTime() }) : null)
+    const ask = base && bounded(base, deadline, clock)
     if (!ask) {
       ended = 'nokey'
     } else {
@@ -135,36 +163,60 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
     }
   }
 
-  // 5. Re-read and decide. The conditional update is the commit point: it succeeds only if the
-  //    chat is still the bot's and no newer message has arrived, so a staff reply or a second
-  //    message landing at any moment before it means nothing is sent.
-  const after = await prisma.conversation.findUnique({ where: { id } })
+  // 5. Re-read and decide. Sending is guarded: in one transaction, a conditional update on the
+  //    conversation (still the bot's, no newer message) takes the row lock, then the bot row is written.
+  //    A staff reply or a second message landing at any moment before that means nothing is sent.
+  let after: Conversation | null
+  try {
+    after = await prisma.conversation.findUnique({ where: { id } })
+  } catch (e) {
+    console.error('[chat-bot] re-read failed', id, e)
+    return handOverOnce(conv, before, WHY.failed, false)
+  }
   if (!after) return 'dropped'
   const plan = planAfterRun({ botPendingAt: before }, after, ended)
   if (plan.do === 'drop') return 'dropped'
 
   if (plan.do === 'send') {
-    const won = await prisma.conversation.updateMany({
-      where: { id, botState: 'BOT', botPendingAt: before },
-      data: { botPendingAt: null },
-    })
-    if (won.count === 0) return 'dropped'
-    await deliver(after, { sender: 'BOT', text: plan.text, meta: plan.meta })
-    spend.replied = true
-    return 'replied'
+    try {
+      const sent = await deliver(after, { sender: 'BOT', text: plan.text, meta: plan.meta }, {
+        guard: async (tx) => (await tx.conversation.updateMany({
+          where: { id, botState: 'BOT', botPendingAt: before },
+          data: { botPendingAt: null },
+        })).count > 0,
+      })
+      if (!sent) return 'dropped'
+      spend.replied = true
+      return 'replied'
+    } catch (e) {
+      console.error('[chat-bot] reply not sent', id, e)
+      return handOverOnce(after, before, WHY.failed, true)
+    }
   }
+  return handOverOnce(after, before, why(ended), false, plan.say)
+}
 
-  // Handover: the chat becomes a person's before the line goes out, so the line is said once.
-  const won = await prisma.conversation.updateMany({
-    where: { id, botState: 'BOT', botPendingAt: before },
-    data: { botState: 'HUMAN', humanSince: new Date(), botPendingAt: null },
-  })
-  if (won.count === 0) return 'dropped'
+/**
+ * The chat becomes a person's in the same transaction that stores the handover line, so the line
+ * is said at most once and never after staff or a newer message. Staff are alerted without touching
+ * state again. On any error nothing changes, botPendingAt stays set and a later run retries.
+ * `afterSend`: a half-done send may already have cleared botPendingAt.
+ */
+async function handOverOnce(conv: Conversation, before: Date, reason: string, afterSend: boolean, say = true): Promise<Outcome> {
+  const pending: Prisma.ConversationWhereInput = afterSend
+    ? { OR: [{ botPendingAt: before }, { botPendingAt: null }] }
+    : { botPendingAt: before }
   try {
-    if (plan.say) await deliver(after, { sender: 'BOT', text: HANDOVER_LINE })
+    const guard = async (tx: Prisma.TransactionClient) => (await tx.conversation.updateMany({
+      where: { id: conv.id, botState: 'BOT', ...pending },
+      data: { botState: 'HUMAN', humanSince: new Date(), botPendingAt: null },
+    })).count > 0
+    const won = say ? (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard })) !== null : await guard(prisma)
+    if (!won) return 'dropped'
   } catch (e) {
-    console.error('[chat-bot] handover line not sent', id, e)
+    console.error('[chat-bot] handover failed', conv.id, e)
+    return 'dropped'
   }
-  await handOver(id, { alertStaff: true, why: why(ended) })
+  await alertStaff(conv.id, reason)
   return 'handed_over'
 }
