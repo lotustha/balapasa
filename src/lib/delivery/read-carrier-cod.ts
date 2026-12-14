@@ -24,13 +24,26 @@ export async function readCarrierCod(order: Order): Promise<number | null> {
 /**
  * Stores an amount that was actually read, and when. Nothing is written for null, so a known
  * amount is never wiped. Raw SQL on house orders only, so updated_at is left alone (the delivery
- * cron's poll order depends on it, as with carrier_polled_at).
+ * cron's poll order depends on it, as with carrier_polled_at). `parcelId` is the parcel the
+ * amount was read from: it is stored only while the order still points at that parcel (the
+ * pndParcelId preference: carrier_tracking_id, then pnd_order_id, an empty id counting as none),
+ * so a re-book that swapped in another parcel meanwhile is never given the old parcel's amount.
+ * Null when nothing was written.
  */
-export async function storeCarrierCod(orderId: string, carrierCod: number | null): Promise<Date | null> {
+export async function storeCarrierCod(orderId: string, carrierCod: number | null, parcelId: string): Promise<Date | null> {
   if (carrierCod === null) return null
   const checkedAt = new Date()
-  await prisma.$executeRaw`UPDATE orders SET carrier_cod = ${carrierCod}, carrier_cod_checked_at = ${checkedAt} WHERE id = ${orderId} AND shop_id IS NULL`
-  return checkedAt
+  const n = await prisma.$executeRaw`UPDATE orders SET carrier_cod = ${carrierCod}, carrier_cod_checked_at = ${checkedAt} WHERE id = ${orderId} AND shop_id IS NULL AND COALESCE(NULLIF(carrier_tracking_id, ''), NULLIF(pnd_order_id, '')) = ${parcelId}`
+  return n > 0 ? checkedAt : null
+}
+
+/**
+ * Forgets the courier amount, after the parcel it was read from has been cancelled (a re-book
+ * that then fails must not leave it, or a green line, against a cancelled parcel). Raw SQL on
+ * house orders only; updated_at untouched, as storeCarrierCod.
+ */
+export async function clearCarrierCod(orderId: string): Promise<void> {
+  await prisma.$executeRaw`UPDATE orders SET carrier_cod = NULL, carrier_cod_checked_at = NULL WHERE id = ${orderId} AND shop_id IS NULL`
 }
 
 /**
@@ -40,7 +53,7 @@ export async function storeCarrierCod(orderId: string, carrierCod: number | null
 export function refreshCarrierCod(
   order: Order,
   reader: (o: Order) => Promise<number | null> = readCarrierCod,
-  store: (id: string, n: number) => Promise<Date | null> = storeCarrierCod,
+  store: (id: string, n: number) => Promise<Date | null> = (id, n) => storeCarrierCod(id, n, pndParcelId(order) ?? ''),
 ): Promise<CodCheck> {
   return checkCarrierCod(order, codToCollect(order, order.total), reader, store,
     e => console.warn('[courier-cod] could not store the amount:', String(e)))

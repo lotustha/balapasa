@@ -53,7 +53,7 @@ export default function CourierCodLine({ orderId, order, changedThisVisit, finis
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 
-  const canReport = courierReportsCod(order.shippingProvider)
+  const canReport = courierReportsCod(order)
   const view = courierCodView(order, { canReport, changedThisVisit, finished }, { codToCollect, codMatch, money: formatPrice })
   if (!view) return null
 

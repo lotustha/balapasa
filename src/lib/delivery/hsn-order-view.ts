@@ -51,9 +51,14 @@ export interface CodViewRules {
 
 const NEPAL = 'Asia/Kathmandu'
 
-/** Only Pick & Drop tells us the cash amount it will collect (the same rule as readCarrierCod). */
-export function courierReportsCod(shippingProvider: string | null | undefined): boolean {
-  return shippingProvider === 'PICKNDROP'
+/**
+ * Only a Pick & Drop parcel tells us the cash amount it will collect (the same rule as
+ * readCarrierCod: the provider, and a parcel id, carrierTrackingId before pndOrderId). An order
+ * that chose Pick & Drop at checkout but was booked by Manual, a rider or old Pathao has no
+ * parcel to ask about.
+ */
+export function courierReportsCod(order: { shippingProvider?: string | null; carrierTrackingId?: string | null; pndOrderId?: string | null }): boolean {
+  return order.shippingProvider === 'PICKNDROP' && !!(order.carrierTrackingId || order.pndOrderId)
 }
 
 /** "checked 14:32" in Nepal time; "checked 12 Dec 14:32" when it was not today there. */

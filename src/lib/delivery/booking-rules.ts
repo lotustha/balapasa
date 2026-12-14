@@ -196,7 +196,11 @@ export function bookingColumns(key: ProviderKey, booked: BookingResult, order: P
   return base
 }
 
-/** The order as a partner adapter sees it. The cash to collect comes from the unchanged total. */
+/**
+ * The order as a partner adapter sees it. The cash to collect comes from the row's total: the
+ * order's own total, or the planned total when it is handed withPlannedCharge(order, planned)
+ * for a booking that changes the customer's charge.
+ */
 export function toOrderForBooking(
   o: BookingOrderRow,
   extra: { key: ProviderKey; description: string; quantity: number; pkg: { weightKg: number; lengthCm: number; widthCm: number; heightCm: number } },

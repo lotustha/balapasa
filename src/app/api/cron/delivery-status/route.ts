@@ -146,7 +146,7 @@ async function run(house: typeof HOUSE_ORDER) {
         const d = await getPndOrderDetails(trackingId, null)
         // The details are already in hand: remember a cash order's courier amount at no extra call
         // (raw SQL, updated_at untouched). Prepaid parcels collect nothing, so nothing is written.
-        try { if (o.paymentMethod === 'COD' || o.paymentMethod === 'PARTIAL_COD') await storeCarrierCod(o.id, parseCarrierAmount(d?.cod_amount)) } catch (e) { console.warn('[cron/delivery-status] could not store carrier cod:', String(e)) }
+        try { if (o.paymentMethod === 'COD' || o.paymentMethod === 'PARTIAL_COD') await storeCarrierCod(o.id, parseCarrierAmount(d?.cod_amount), trackingId) } catch (e) { console.warn('[cron/delivery-status] could not store carrier cod:', String(e)) }
         const status = pndPolledCurrentStatus(d)
         if (!status) { out.pickndrop.noStatus++; continue }
         const latest = Array.isArray(d?.status_logs) && d.status_logs.length ? d.status_logs[d.status_logs.length - 1] : null

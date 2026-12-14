@@ -104,12 +104,24 @@ test('plainChargeError: the two refusals in plain words; anything else is not a 
   assert.equal(plainChargeError(undefined), null)
 })
 
-test('courierReportsCod: only Pick & Drop tells us the cash amount (as readCarrierCod)', async () => {
+test('courierReportsCod: only a Pick & Drop parcel tells us the cash amount (as readCarrierCod)', async () => {
   const { courierReportsCod } = await import('./hsn-order-view.ts')
-  assert.equal(courierReportsCod('PICKNDROP'), true)
-  assert.equal(courierReportsCod('PATHAO'), false)
-  assert.equal(courierReportsCod('HELLOSERVICE'), false)
-  assert.equal(courierReportsCod(null), false)
+  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', carrierTrackingId: 'FAKE-T1' }), true)
+  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', pndOrderId: 'FAKE-P1' }), true)
+  // chose Pick & Drop at checkout, booked by Manual, a rider or old Pathao: no parcel to ask about
+  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', pathaoOrderId: 'FAKE-M1' }), false)
+  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', carrierTrackingId: '', pndOrderId: null }), false)
+  assert.equal(courierReportsCod({ shippingProvider: 'PATHAO', carrierTrackingId: 'FAKE-T1' }), false)
+  assert.equal(courierReportsCod({ shippingProvider: 'HELLOSERVICE', carrierTrackingId: 'FAKE-T1' }), false)
+  assert.equal(courierReportsCod({ shippingProvider: null, pndOrderId: 'FAKE-P1' }), false)
+})
+
+test('a cash order on PICKNDROP booked by Manual says what to collect, with no Check', async () => {
+  const { courierReportsCod } = await import('./hsn-order-view.ts')
+  const order = { paymentMethod: 'COD', total: 1500, advancePaid: null, shippingProvider: 'PICKNDROP', pathaoOrderId: 'FAKE-M1', trackingUrl: null }
+  const v = view(order, { canReport: courierReportsCod(order), changedThisVisit: false, finished: false })
+  assert.equal(v.text, 'This courier does not report the cash amount. Make sure it collects Rs 1500.')
+  assert.deepEqual(v.actions, ['rebook'])
 })
 
 test('recheckNote: what a Re-check that got no amount says', () => {
