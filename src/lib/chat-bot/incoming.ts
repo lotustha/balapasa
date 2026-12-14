@@ -29,7 +29,8 @@ export async function recordIncoming(
   let spent = 0
   try {
     settings = await loadBotSettings()
-    spent = await spentToday(new Date())
+    // With the bot off everywhere it cannot answer, so today's spend is not needed.
+    if (settings.app || settings.web) spent = await spentToday(new Date())
   } catch (e) {
     console.error('[chat-bot] settings not read, staff answer', conv.id, e)
     settings = parseBotSettings({})
@@ -61,7 +62,12 @@ export async function recordIncoming(
   })
 
   if (plan.trigger) {
-    after(() => runBot(conv.id).catch((e) => console.error('[chat-bot] run after message failed', conv.id, e)))
+    try {
+      after(() => runBot(conv.id).catch((e) => console.error('[chat-bot] run after message failed', conv.id, e)))
+    } catch (e) {
+      // The message is stored and waiting; the cron answers it.
+      console.error('[chat-bot] run not scheduled', conv.id, e)
+    }
   }
   if (plan.pushStaff) pushToStaff(staffPush).catch(() => {})
   return message

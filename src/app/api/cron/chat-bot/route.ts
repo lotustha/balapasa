@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { runBot, loadBotSettings } from '@/lib/chat-bot/run'
-import { giveBack } from '@/lib/chat-bot/handover'
-import { CRON_PENDING_MS, handBackDue } from '@/lib/chat-bot/rules'
+import { CRON_PENDING_MS, RUN_STALE_MS, handBackDue } from '@/lib/chat-bot/rules'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,7 +32,12 @@ export async function GET(req: NextRequest) {
   let ran = 0
   try {
     const waiting = await prisma.conversation.findMany({
-      where: { botState: 'BOT', botPendingAt: { lt: new Date(started - CRON_PENDING_MS) } },
+      where: {
+        botState: 'BOT',
+        botPendingAt: { lt: new Date(started - CRON_PENDING_MS) },
+        // Only free chats: one a live run holds is left to it, unless that run died.
+        OR: [{ botRunAt: null }, { botRunAt: { lt: new Date(started - RUN_STALE_MS) } }],
+      },
       orderBy: { botPendingAt: 'asc' },
       take: BATCH,
       select: { id: true },
@@ -52,25 +57,43 @@ export async function GET(req: NextRequest) {
 
   let handedBack = 0
   try {
-    const { idleHours } = await loadBotSettings()
-    const now = new Date()
-    const cutoff = new Date(now.getTime() - idleHours * 3600_000)
-    const idle = await prisma.conversation.findMany({
-      where: { botState: 'HUMAN', humanSince: { lte: cutoff } },
-      select: { id: true, botState: true, humanSince: true, lastMessageAt: true },
-    })
-    for (const c of idle) {
-      if (!handBackDue(c, idleHours, now)) continue
-      try {
-        await giveBack(c.id)
-        handedBack++
-      } catch (e) {
-        console.error('[cron/chat-bot] hand-back failed', c.id, e)
-      }
+    const s = await loadBotSettings()
+    // With the bot off everywhere, chats stay as staff left them.
+    if (s.app || s.web) {
+      handedBack = await handBack(s.idleHours)
     }
   } catch (e) {
     console.error('[cron/chat-bot] idle chats not read', e)
   }
 
   return Response.json({ ok: true, ran, handedBack }, { headers: { 'Cache-Control': 'no-store' } })
+}
+
+/**
+ * Gives idle chats back to the bot. `handBackDue` is the rule; the update repeats it as its
+ * condition, so a staff reply or customer message landing after the read keeps the chat a person's.
+ */
+async function handBack(idleHours: number): Promise<number> {
+  const now = new Date()
+  const cutoff = new Date(now.getTime() - idleHours * 3600_000)
+  const due: Prisma.ConversationWhereInput = {
+    botState: 'HUMAN',
+    humanSince: { lte: cutoff },
+    OR: [{ lastMessageAt: null }, { lastMessageAt: { lte: cutoff } }],
+  }
+  const idle = await prisma.conversation.findMany({
+    where: due,
+    select: { id: true, botState: true, humanSince: true, lastMessageAt: true },
+  })
+  let handedBack = 0
+  for (const c of idle) {
+    if (!handBackDue(c, idleHours, now)) continue
+    try {
+      const r = await prisma.conversation.updateMany({ where: { id: c.id, ...due }, data: { botState: 'BOT', humanSince: null } })
+      if (r.count > 0) handedBack++
+    } catch (e) {
+      console.error('[cron/chat-bot] hand-back failed', c.id, e)
+    }
+  }
+  return handedBack
 }
