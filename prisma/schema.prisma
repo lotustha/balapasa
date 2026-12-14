@@ -342,6 +342,9 @@ model Order {
   // When the delivery-status cron last asked the partner about this order. Set with raw SQL so
   // updatedAt is not touched; the cron asks the never/least recently asked orders first.
   carrierPolledAt  DateTime?     @map("carrier_polled_at")
+  // What the courier will collect in cash, as the courier last reported it (null until read).
+  carrierCod          Float?    @map("carrier_cod")
+  carrierCodCheckedAt DateTime? @map("carrier_cod_checked_at")
   notes            String?
   // Who ordered, when the parcel goes to someone else ("Deliver to: Someone else"). name/phone/
   // address above are always the recipient's (what the courier gets). Null for "Myself".

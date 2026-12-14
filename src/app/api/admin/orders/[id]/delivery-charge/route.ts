@@ -4,6 +4,8 @@ import { requireRole } from '@/lib/auth'
 import { computeOrderTotal } from '@/lib/order-total'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
 import { codToCollect, parseChargeChange } from '@/lib/delivery/booking-rules'
+import { isBooked } from '@/lib/delivery/cod-match'
+import { refreshCarrierCod } from '@/lib/delivery/read-carrier-cod'
 import { CHARGE_CHANGED_COMMENT } from '@/lib/delivery/status-log-text'
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -50,9 +52,21 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       }),
     ])
 
+    // Booked parcel: ask the courier what cash it will collect now. A failed read never blocks the save.
+    let codCheck: { carrierCod: number | null; expected: number; state: string } | undefined
+    if (isBooked(updated)) {
+      try {
+        const { carrierCod, expected, state } = await refreshCarrierCod(updated)
+        codCheck = { carrierCod, expected, state }
+      } catch (e) {
+        console.warn('[delivery-charge] courier cash check failed:', String(e))
+      }
+    }
+
     return Response.json({
       ok: true,
       order: { ...updated, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
+      ...(codCheck ? { codCheck } : {}),
     })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
