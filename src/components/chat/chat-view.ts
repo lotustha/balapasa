@@ -39,6 +39,8 @@ export function allowedHref(raw: unknown, origin: string): string | null {
     return null
   }
   if (u.origin !== origin || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null
+  // "/.//evil.com" or "https://<origin>//evil.com" normalise to a path the browser reads as another host.
+  if (u.pathname.startsWith('//') || u.pathname.startsWith('/\\')) return null
   return `${u.pathname}${u.search}${u.hash}`
 }
 
@@ -112,7 +114,8 @@ export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): 
   return [...byId.values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)
 }
 
-export interface Pending { localId: string; text: string; status: 'sending' | 'failed' }
+/** A message on its way. `cursorAtSend`: the newest server message's time when it was sent. */
+export interface Pending { localId: string; text: string; status: 'sending' | 'failed'; cursorAtSend: string | null }
 
 /** A send that went through: its pending copy leaves and the server's message joins (once). */
 export function settleSent(
@@ -144,4 +147,36 @@ export function newestQuickReplies(messages: ChatMessage[], pendingCount = 0): {
 /** Whether a shop message (bot or staff) arrived after the last one this browser showed. */
 export function hasUnreadReply(messages: ChatMessage[], lastSeen: string | null): boolean {
   return messages.some((m) => m.sender !== 'me' && (lastSeen === null || m.createdAt > lastSeen))
+}
+
+/** Whether a pending message reached the server after all: a message of mine with its words, newer than its send. */
+export function arrivedAlready(p: Pending, messages: ChatMessage[]): boolean {
+  return messages.some((m) => m.sender === 'me' && m.text === p.text && (p.cursorAtSend === null || m.createdAt > p.cursorAtSend))
+}
+
+/** Failed messages that arrived after all leave (their "Not sent. Retry" goes); the rest stay. */
+export function dropArrived(pending: Pending[], messages: ChatMessage[]): Pending[] {
+  const keep = pending.filter((p) => p.status !== 'failed' || !arrivedAlready(p, messages))
+  return keep.length === pending.length ? pending : keep
+}
+
+export type ThreadItem = ListItem | { kind: 'pending'; pending: Pending }
+
+/**
+ * The thread with day chips and the messages on their way, each before the server messages that
+ * came after it was sent, so a reply never shows above the question still "Sending…".
+ */
+export function withPending(messages: ChatMessage[], pending: Pending[], now: Date): ThreadItem[] {
+  const out: ThreadItem[] = []
+  const waiting = [...pending]
+  for (const item of withDayChips(messages, now)) {
+    if (item.kind === 'message') {
+      while (waiting.length && (waiting[0].cursorAtSend === null || item.message.createdAt > waiting[0].cursorAtSend)) {
+        out.push({ kind: 'pending', pending: waiting.shift()! })
+      }
+    }
+    out.push(item)
+  }
+  for (const p of waiting) out.push({ kind: 'pending', pending: p })
+  return out
 }

@@ -4,6 +4,13 @@ import type { RefObject } from 'react'
 import { SendHorizontal } from 'lucide-react'
 import { CHAT_MAX_CHARS } from '@/lib/app-chat'
 
+function countAnnouncement(left: number): string {
+  if (left <= 0) return 'No characters left'
+  if (left <= 50) return '50 or fewer characters left'
+  if (left <= 100) return '100 or fewer characters left'
+  return ''
+}
+
 /** The phone field (a signed-out visitor's first message only) and the message box. Enter sends; Shift+Enter is a new line. */
 export default function ChatComposer({ text, setText, phone, setPhone, askPhone, phoneError, onSend, inputRef, phoneRef }: {
   text: string
@@ -61,7 +68,9 @@ export default function ChatComposer({ text, setText, phone, setPhone, askPhone,
           <SendHorizontal size={20} aria-hidden="true" />
         </button>
       </div>
-      {left <= 200 && <p className="bp-chat-count" aria-live="polite">{left} characters left</p>}
+      {left <= 200 && <p className="bp-chat-count" aria-hidden="true">{left} characters left</p>}
+      {/* Read out only at a few steps, not on every key. */}
+      <p className="bp-sr-only" aria-live="polite">{countAnnouncement(left)}</p>
     </form>
   )
 }

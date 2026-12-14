@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { ImageOff } from 'lucide-react'
 import type { ChatMessage, MessageMeta } from '@/lib/app-chat'
 import { formatPrice } from '@/lib/utils'
-import { allowedHref, cardImage, nepalTime, withDayChips, type Pending } from './chat-view'
+import { allowedHref, cardImage, nepalTime, withPending, type Pending } from './chat-view'
 
 /** The messages, oldest first, with day chips; the greeting while the thread is empty. Text is always plain text. */
 export default function ChatThread({ messages, pending, greeting, onRetry, onCardTap }: {
@@ -16,7 +16,8 @@ export default function ChatThread({ messages, pending, greeting, onRetry, onCar
   onRetry: (p: Pending) => void
   onCardTap: () => void
 }) {
-  const items = withDayChips(messages, new Date())
+  // Each message on its way sits before the replies that came after it was sent.
+  const items = withPending(messages, pending, new Date())
   return (
     <>
       {greeting && messages.length === 0 && pending.length === 0 && (
@@ -27,22 +28,27 @@ export default function ChatThread({ messages, pending, greeting, onRetry, onCar
       )}
       {items.map((item) => item.kind === 'day'
         ? <p key={`day-${item.key}`} className="bp-chat-day">{item.label}</p>
+        : item.kind === 'pending'
+        ? <PendingRow key={item.pending.localId} p={item.pending} onRetry={onRetry} />
         : <MessageRow key={item.message.id} m={item.message} onCardTap={onCardTap} />)}
-      {pending.map((p) => (
-        <div key={p.localId} className="bp-chat-row is-me">
-          <span className="bp-sr-only">You:</span>
-          <p className="bp-chat-text">{p.text}</p>
-          <span className="bp-chat-meta">
-            {p.status === 'sending'
-              ? 'Sending…'
-              : <>
-                  <span className="bp-chat-failed">Not sent.</span>
-                  <button type="button" className="bp-chat-retry" onClick={() => onRetry(p)}>Retry</button>
-                </>}
-          </span>
-        </div>
-      ))}
     </>
+  )
+}
+
+function PendingRow({ p, onRetry }: { p: Pending; onRetry: (p: Pending) => void }) {
+  return (
+    <div className="bp-chat-row is-me">
+      <span className="bp-sr-only">You:</span>
+      <p className="bp-chat-text">{p.text}</p>
+      <span className="bp-chat-meta">
+        {p.status === 'sending'
+          ? 'Sending…'
+          : <>
+              <span className="bp-chat-failed">Not sent.</span>
+              <button type="button" className="bp-chat-retry" onClick={() => onRetry(p)}>Retry</button>
+            </>}
+      </span>
+    </div>
   )
 }
 

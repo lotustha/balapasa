@@ -11,8 +11,8 @@ import type { ChatMessage } from '@/lib/app-chat'
 import ChatThread from './ChatThread'
 import ChatComposer from './ChatComposer'
 import {
-  floatBottom, hasUnreadReply, mergeMessages, newestQuickReplies, nextPollDelay, pollCursor, settleSent, showChat,
-  type Pending,
+  arrivedAlready, dropArrived, floatBottom, hasUnreadReply, mergeMessages, newestQuickReplies, nextPollDelay, pollCursor,
+  settleSent, showChat, type Pending,
 } from './chat-view'
 
 // The website chat bubble: drawn only when the public store config (already loaded for the
@@ -22,6 +22,8 @@ import {
 const THREAD_FLAG = 'bp_chat_thread' // this browser has sent a message: poll for replies while closed
 const SEEN_KEY = 'bp_chat_seen'      // the newest message time this browser has shown
 const TOO_FAST = "You're sending messages too quickly. Please wait a moment."
+const TIMEOUT_MS = 15_000 // a request that hangs this long counts as failed (a send then offers Retry)
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 function store(key: string, value: string | null) {
   try {
@@ -42,6 +44,7 @@ export default function ChatBubble() {
   const [config, setConfig] = useState<Config | null>(null)
   const [shown, setShown] = useState<Record<string, unknown> | null>(null)
   const [isMd, setIsMd] = useState(false)
+  const [narrow, setNarrow] = useState(false) // under 640px: the panel is a full-screen, modal sheet
   const [hidden, setHidden] = useState(false)
 
   const [open, setOpen] = useState(false)
@@ -90,26 +93,35 @@ export default function ChatBubble() {
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)')
-    const update = () => setIsMd(mq.matches)
+    const sm = window.matchMedia('(min-width: 640px)')
+    const update = () => { setIsMd(mq.matches); setNarrow(!sm.matches) }
     update()
     mq.addEventListener('change', update)
+    sm.addEventListener('change', update)
     const vis = () => setHidden(document.hidden)
     vis()
     document.addEventListener('visibilitychange', vis)
-    return () => { mq.removeEventListener('change', update); document.removeEventListener('visibilitychange', vis) }
+    return () => {
+      mq.removeEventListener('change', update)
+      sm.removeEventListener('change', update)
+      document.removeEventListener('visibilitychange', vis)
+    }
   }, [])
 
-  const poll = useCallback(async (full: boolean) => {
-    if (inflight.current && !full) return
+  /** One poll. `force` runs it even while another is on its way (Retry's check). The messages it got, or null. */
+  const poll = useCallback(async (full: boolean, force = false): Promise<ChatMessage[] | null> => {
+    if (inflight.current && !full && !force) return null
     inflight.current = true
     const g = pollGen.current
     try {
       const after = full ? null : pollCursor(messagesRef.current) ?? (openRef.current ? null : read(SEEN_KEY))
-      const res = await fetch(after ? `/api/chat?after=${encodeURIComponent(after)}` : '/api/chat', { cache: 'no-store' })
-      if (!res.ok || g !== pollGen.current) return
+      const res = await fetch(after ? `/api/chat?after=${encodeURIComponent(after)}` : '/api/chat', {
+        cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS),
+      })
+      if (!res.ok || g !== pollGen.current) return null
       const d = await res.json() as { enabled?: boolean; signedIn?: boolean; needsPhone?: boolean; messages?: ChatMessage[] }
-      if (g !== pollGen.current) return
-      if (d.enabled === false) { setEnabled(false); return }
+      if (g !== pollGen.current) return null
+      if (d.enabled === false) { setEnabled(false); return null }
       setEnabled(true)
       // Someone signed in or out in this tab (a client-side navigation keeps this component):
       // nothing of the other person's chat stays, and this answer is for the new one only.
@@ -133,7 +145,7 @@ export default function ChatBubble() {
         if (!full) {
           setSignedIn(nowSignedIn)
           setNeedsPhone(!!d.needsPhone)
-          return
+          return null
         }
       }
       knownSignedIn.current = nowSignedIn
@@ -148,9 +160,14 @@ export default function ChatBubble() {
       if (got.length || full) {
         setMessages((m) => full ? got : mergeMessages(m, got))
         if (!openRef.current && hasUnreadReply(got, read(SEEN_KEY))) setUnread(true)
+        // A send that failed on the way back but did reach us: its "Not sent. Retry" goes.
+        const seen = [...messagesRef.current, ...got]
+        setPending((ps) => dropArrived(ps, seen))
       }
+      return got
     } catch {
-      // Offline or a blip: the next poll tries again.
+      // Offline, a blip or a timeout: the next poll tries again.
+      return null
     } finally {
       inflight.current = false
     }
@@ -208,21 +225,30 @@ export default function ChatBubble() {
     if (input && document.activeElement === input && !input.value) phoneRef.current?.focus()
   }, [open, needsPhone, signedIn])
 
-  // The full-screen sheet on a phone: the page behind does not scroll.
+  // The full-screen sheet on a phone: the page behind does not scroll (re-checked as the window changes).
   useEffect(() => {
-    if (!open || window.matchMedia('(min-width: 640px)').matches) return
+    if (!open || !narrow) return
     const root = document.documentElement
     const before = root.style.overflow
     root.style.overflow = 'hidden'
     return () => { root.style.overflow = before }
-  }, [open])
+  }, [open, narrow])
 
-  // Leaving for checkout (or the store closing) closes the panel.
+  // Leaving for checkout (or the store closing) closes the panel the way the close button does.
   const [prevShow, setPrevShow] = useState(show)
   if (show !== prevShow) {
     setPrevShow(show)
-    if (!show) setOpen(false)
+    if (!show) {
+      setConfirmReset(false)
+      setOpen(false)
+      setLoaded(false)
+      setMessages([])
+    }
   }
+  // ...and a load still on its way is dropped.
+  useEffect(() => {
+    if (!show) pollGen.current++
+  }, [show])
 
   async function send(body: string, retry?: Pending, fromComposer = false) {
     const t = body.trim()
@@ -234,22 +260,28 @@ export default function ChatBubble() {
       return
     }
     const localId = retry?.localId ?? `local-${++seq.current}`
-    if (retry) setPending((p) => p.map((x) => x.localId === localId ? { ...x, status: 'sending' } : x))
-    else {
-      setPending((p) => [...p, { localId, text: t, status: 'sending' }])
+    const g = gen.current
+    const drop = () => setPending((p) => p.filter((x) => x.localId !== localId))
+    const restore = () => setText((cur) => cur || t)
+    if (retry) {
+      setPending((p) => p.map((x) => x.localId === localId ? { ...x, status: 'sending' } : x))
+      // The first try may have reached us with only its answer lost: look before sending again.
+      const got = await poll(false, true)
+      if (g !== gen.current) return
+      if (arrivedAlready(retry, [...messagesRef.current, ...(got ?? [])])) { drop(); return }
+    } else {
+      setPending((p) => [...p, { localId, text: t, status: 'sending', cursorAtSend: pollCursor(messagesRef.current) }])
       if (fromComposer) setText('')
     }
     setNotice(null)
     lastSend.current = Date.now()
     setSendTick((n) => n + 1)
-    const g = gen.current
-    const drop = () => setPending((p) => p.filter((x) => x.localId !== localId))
-    const restore = () => setText((cur) => cur || t)
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(askPhone ? { text: t, phone: phone.trim() } : { text: t }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       })
       if (g !== gen.current) return
       const d = await res.json().catch(() => ({})) as { message?: ChatMessage; error?: string; needsPhone?: boolean }
@@ -353,9 +385,19 @@ export default function ChatBubble() {
           id="bp-chat-panel"
           className="bp-chat-panel"
           role="dialog"
+          aria-modal={narrow ? true : undefined}
           aria-labelledby="bp-chat-title"
           style={{ '--bp-chat-bottom': `calc(${bottom} + 4.25rem)` } as React.CSSProperties}
           onKeyDown={(e) => {
+            // The phone sheet covers the page, so Tab goes round inside it.
+            if (e.key === 'Tab' && narrow) {
+              const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)]
+              const first = items[0]
+              const last = items[items.length - 1]
+              if (first && e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+              else if (last && !e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+              return
+            }
             if (e.key !== 'Escape') return
             e.stopPropagation()
             if (confirmReset) setConfirmReset(false)
@@ -375,7 +417,7 @@ export default function ChatBubble() {
               pending={pending}
               greeting={loaded && config.greeting ? config.greeting : null}
               onRetry={(p) => void send(p.text, p)}
-              onCardTap={() => { if (!window.matchMedia('(min-width: 640px)').matches) close() }}
+              onCardTap={() => { if (narrow) close() }}
             />
           </div>
 

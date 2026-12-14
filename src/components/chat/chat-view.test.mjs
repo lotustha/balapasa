@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   showChat, floatBottom, allowedHref, cardImage, nepalTime, nepalDay, dayLabel, withDayChips,
   nextPollDelay, mergeMessages, settleSent, pollCursor, newestQuickReplies, hasUnreadReply,
+  arrivedAlready, dropArrived, withPending,
 } from './chat-view.ts'
 
 const on = { CHATBOT_WEB: true, mode: { kind: 'open' } }
@@ -51,6 +52,16 @@ test('allowedHref keeps same-site paths and own-origin URLs, nothing else', () =
   assert.equal(allowedHref('data:text/html,hi', o), null)
   assert.equal(allowedHref('', o), null)
   assert.equal(allowedHref(42, o), null)
+})
+
+test('allowedHref never returns a protocol-relative path, however the URL is spelt', () => {
+  const o = 'https://balapasa.com'
+  assert.equal(allowedHref('/.//evil.com/x', o), null)
+  assert.equal(allowedHref('https://balapasa.com//evil.com/x', o), null)
+  assert.equal(allowedHref('/./\\evil.com', o), null)
+  assert.equal(allowedHref('/a/..//evil.com', o), null)
+  // A doubled slash later in the path is harmless: it stays on this site.
+  assert.equal(allowedHref('/products//x', o), '/products//x')
 })
 
 test('cardImage passes a site path or an http(s) URL, else null', () => {
@@ -108,7 +119,7 @@ test('poll delay: 5s open, 1.5s and 3s after a send, 30s closed with a thread, n
   assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: true, msSinceSend: never }), null)
 })
 
-const local = (localId, text, status = 'sending') => ({ localId, text, status })
+const local = (localId, text, status = 'sending', cursorAtSend = null) => ({ localId, text, status, cursorAtSend })
 
 test('mergeMessages: no duplicates, oldest first, pending kept', () => {
   const a = msg('a', '2026-12-14T10:00:00Z')
@@ -155,4 +166,40 @@ test('an unread reply is a shop message newer than the last one seen', () => {
   assert.equal(hasUnreadReply(m, '2026-12-14T10:00:00Z'), false)
   assert.equal(hasUnreadReply([msg('b', '2026-12-14T10:05:00Z', { sender: 'me' })], null), false)
   assert.equal(hasUnreadReply([msg('s', '2026-12-14T10:05:00Z', { sender: 'staff' })], '2026-12-14T10:00:00Z'), true)
+})
+
+test('a pending message has arrived when a later message of mine has the same text', () => {
+  const p = local('l1', 'hi', 'failed', '2026-12-14T10:00:00Z')
+  const mine = (id, at, text = 'hi') => msg(id, at, { sender: 'me', fromMe: true, text })
+  assert.equal(arrivedAlready(p, [mine('m1', '2026-12-14T10:00:05Z')]), true)
+  assert.equal(arrivedAlready(p, [mine('m0', '2026-12-14T09:59:00Z')]), false)       // the same words, sent before
+  assert.equal(arrivedAlready(p, [mine('m1', '2026-12-14T10:00:00Z')]), false)       // not later than the cursor
+  assert.equal(arrivedAlready(p, [mine('m1', '2026-12-14T10:00:05Z', 'hello')]), false)
+  assert.equal(arrivedAlready(p, [msg('b1', '2026-12-14T10:00:05Z', { text: 'hi' })]), false) // the shop's, not mine
+  assert.equal(arrivedAlready(local('l2', 'hi', 'failed', null), [mine('m0', '2026-12-14T09:59:00Z')]), true)
+  assert.equal(arrivedAlready(local('l2', 'hi', 'failed', null), []), false)
+})
+
+test('dropArrived removes only failed messages that turned out to have arrived', () => {
+  const mine = msg('m1', '2026-12-14T10:00:05Z', { sender: 'me', fromMe: true, text: 'hi' })
+  const pending = [
+    local('l1', 'hi', 'failed', '2026-12-14T10:00:00Z'),
+    local('l2', 'hi', 'sending', '2026-12-14T10:00:00Z'),
+    local('l3', 'other', 'failed', '2026-12-14T10:00:00Z'),
+  ]
+  assert.deepEqual(dropArrived(pending, [mine]).map(p => p.localId), ['l2', 'l3'])
+  assert.equal(dropArrived(pending, []), pending)
+})
+
+test('withPending puts a pending message before server messages newer than its send', () => {
+  const now = new Date('2026-12-15T06:00:00Z')
+  const old = msg('a', '2026-12-14T10:00:00Z')
+  const reply = msg('r', '2026-12-15T05:00:00Z')
+  const show = (items) => items.map(i => i.kind === 'day' ? `day:${i.label}` : i.kind === 'pending' ? `p:${i.pending.localId}` : i.message.id)
+  assert.deepEqual(show(withPending([old, reply], [local('l1', 'q', 'sending', old.createdAt)], now)), ['day:Yesterday', 'a', 'day:Today', 'p:l1', 'r'])
+  // Nothing newer: at the end, in the order sent.
+  assert.deepEqual(show(withPending([old], [local('l1', 'q'), local('l2', 'q2')].map(p => ({ ...p, cursorAtSend: old.createdAt })), now)), ['day:Yesterday', 'a', 'p:l1', 'p:l2'])
+  // Sent into an empty thread: before everything that came after.
+  assert.deepEqual(show(withPending([reply], [local('l1', 'q', 'failed', null)], now)), ['day:Today', 'p:l1', 'r'])
+  assert.deepEqual(show(withPending([], [local('l1', 'q')], now)), ['p:l1'])
 })
