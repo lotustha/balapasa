@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readPndEvent, pndPayloadShape } from './pnd-webhook-payload.ts'
+import { readPndEvent, pndPayloadKinds, pndPayloadShape } from './pnd-webhook-payload.ts'
 
 // Reading a Pick & Drop webhook body (src/lib/pnd-webhook-payload.ts). The documented body is
 // flat; the live sender (Frappe) has been refused with every post, so wrapped and renamed forms
@@ -59,4 +59,15 @@ test('the shape of a refused body names its keys, never its values', () => {
   assert.ok(!shape.includes('9800000000'))
   assert.equal(pndPayloadShape([1, 2]), '[array]')
   assert.equal(pndPayloadShape('x'), '(string)')
+})
+
+test('the kinds of a refused body say which id or status value was unusable, never the value', () => {
+  // The keys the live posts of 2026-12-10..11 carried; which value was unusable is not known yet.
+  const body = { comments: 'secret words', epod: null, package_type: 'Regular', status: 'delivered', timestamp: 't', tracking_number: null }
+  assert.equal(readPndEvent(body), null)
+  assert.equal(pndPayloadKinds(body), 'tracking_number=null,status=string')
+  assert.equal(pndPayloadKinds({ tracking_number: ' ', status: { name: 'x' } }), 'tracking_number=empty,status=object')
+  assert.equal(pndPayloadKinds({ data: { name: 7, status: [] } }), 'wrapped.name=number,wrapped.status=array')
+  assert.ok(!pndPayloadKinds(body).includes('delivered'))
+  assert.equal(pndPayloadKinds('x'), '')
 })

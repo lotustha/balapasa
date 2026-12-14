@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { processPndWebhookEvent } from '@/lib/pickndrop-webhook'
-import { pndPayloadShape, readPndEvent, type PndEventRead } from '@/lib/pnd-webhook-payload'
+import { pndPayloadKinds, pndPayloadShape, readPndEvent, type PndEventRead } from '@/lib/pnd-webhook-payload'
 import { webhookAccountShop } from '@/lib/delivery/pick-account'
 import { checkPndWebhook, webhookHeaderNames } from '@/lib/pnd-webhook-auth'
 
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   // that still cannot be read is logged by its key names only, so its shape can be seen.
   const event: PndEventRead | null = readPndEvent(body)
   if (!event) {
-    console.warn(`[webhooks/pickndrop] no order id or status in body; keys: ${pndPayloadShape(body)}`)
+    console.warn(`[webhooks/pickndrop] no order id or status in body; keys: ${pndPayloadShape(body)}; kinds: ${pndPayloadKinds(body) || 'none'}`)
     return Response.json({ error: 'Missing tracking_number or status' }, { status: 400 })
   }
 

@@ -82,3 +82,21 @@ export function pndPayloadShape(body: unknown): string {
     return isObj(v) ? `${k}{${Object.keys(v).join(',')}}` : k
   }).join(',')
 }
+
+/**
+ * What kind of value sits under each id and status key of a body (and of its wrappers), never
+ * the value: 'status=string,tracking_number=null'. A refused body that has the keys still says
+ * nothing in pndPayloadShape; this says which of them was empty or not text.
+ */
+export function pndPayloadKinds(body: unknown): string {
+  if (!isObj(body)) return ''
+  const kind = (v: unknown) =>
+    v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'string' ? (v.trim() ? 'string' : 'empty') : typeof v
+  const out: string[] = []
+  candidates(body).forEach((o, i) => {
+    for (const k of [...ORDER_ID_KEYS, ...TRACKING_KEYS, ...STATUS_KEYS]) {
+      if (k in o) out.push(`${i === 0 ? '' : 'wrapped.'}${k}=${kind(o[k])}`)
+    }
+  })
+  return out.join(',')
+}

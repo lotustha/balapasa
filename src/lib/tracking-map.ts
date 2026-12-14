@@ -59,6 +59,16 @@ export const PND_POLLED_STATUS: Record<string, Omit<PndPolledMapped, 'label'>> =
   'cancelled':                         { stage: 'CANCELLED', flag: false },  // (delivery_failed_and_cancelled)
   'return to vendor':                  { stage: 'CANCELLED', flag: false },  // on its way back to us (return_at_transit_hub)
   'delivered to vendor':               { stage: 'CANCELLED', flag: false },  // back with us (package_returned)
+  // What the live get_order_details really answers in `status` (read off the live account on
+  // 2026-12-14, orders ZLI-1632 and ZHF-051): Open, Initiated, Received, Processing,
+  // Re-Processing, Failed Attempt, Cancelled, Return To Vendor, Delivered To Vendor, Completed.
+  // The dashboard words above ("Delivered", "Sent for Delivery") are its other field,
+  // status_after_warehouse. Until these were listed, a delivered parcel stayed SHIPPED for good.
+  'initiated':                         { stage: 'SHIPPED',   flag: false },  // collected from us by their rider
+  'processing':                        { stage: 'SHIPPED',   flag: false },  // between hubs, or out with the rider
+  're processing':                     { stage: 'SHIPPED',   flag: false },  // "Re-Processing": going out again after a failed attempt
+  'failed attempt':                    { stage: null,        flag: true  },  // a failed attempt, may be retried
+  'completed':                         { stage: 'DELIVERED', flag: false },  // "has been delivered to the customer"; a return ends as Delivered To Vendor
 }
 
 const pndPolledKey = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, ' ').replace(/\s*&\s*/g, ' & ')
@@ -91,6 +101,11 @@ export function pndPolledCurrentStatus(d: { status?: unknown; status_logs?: unkn
 }
 
 export function mapPndStatus(raw: string): number {
+  // A polled word first: "Completed" and "Processing" hold none of the substrings below.
+  const polled = mapPndPolledStatus(raw)?.stage
+  if (polled === 'DELIVERED') return STAGE.DELIVERED
+  if (polled === 'SHIPPED')   return STAGE.SHIPPED
+  if (polled === 'CANCELLED') return -1
   const s = raw.toLowerCase()
   if (isFailed(s))                                return -1
   if (isOutForDelivery(s))                        return STAGE.SHIPPED
