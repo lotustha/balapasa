@@ -694,6 +694,11 @@ model Conversation {
   lastMessageAt DateTime? @map("last_message_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
+  botState      String    @default("BOT") @map("bot_state") // BOT | HUMAN
+  humanSince    DateTime? @map("human_since")
+  staffUnread   Int       @default(0) @map("staff_unread")
+  botPendingAt  DateTime? @map("bot_pending_at")
+  botRunAt      DateTime? @map("bot_run_at")
   messages      Message[]
 
   @@unique([platform, customerId])
@@ -710,10 +715,24 @@ model Message {
   mediaMime      String?      @map("media_mime")
   externalId     String?      @map("external_id")
   status         String       @default("SENT") // SENT | DELIVERED | READ | FAILED
+  sender         String? // CUSTOMER | STAFF | BOT
+  meta           Json?
   createdAt      DateTime     @default(now()) @map("created_at")
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@map("messages")
+}
+
+model BotUsage {
+  day              String @id // YYYY-MM-DD, Nepal time
+  inputTokens      Int    @default(0) @map("input_tokens")
+  outputTokens     Int    @default(0) @map("output_tokens")
+  cacheReadTokens  Int    @default(0) @map("cache_read_tokens")
+  cacheWriteTokens Int    @default(0) @map("cache_write_tokens")
+  costMicros       Int    @default(0) @map("cost_micros") // USD millionths
+  replies          Int    @default(0)
+
+  @@map("bot_usage")
 }
 
 model NotificationLog {
