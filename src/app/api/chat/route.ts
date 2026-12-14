@@ -5,7 +5,7 @@ import { recordIncoming } from '@/lib/chat-bot/incoming'
 import { loadBotSettings } from '@/lib/chat-bot/run'
 import { CHAT_PLATFORM, WEB_PLATFORM, chatAfter, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
-import { VISITOR_COOKIE, VISITOR_COOKIE_MAX_AGE, WEB_LIMITS, guestPhone, newVisitorId, visitorCustomerId } from '@/lib/web-chat'
+import { VISITOR_COOKIE_MAX_AGE, visitorCookieName, WEB_LIMITS, guestPhone, newVisitorId, visitorCustomerId } from '@/lib/web-chat'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
 
@@ -16,6 +16,8 @@ import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE })
 
+const PRODUCTION = process.env.NODE_ENV === 'production'
+const COOKIE = visitorCookieName(PRODUCTION)
 const TEN_MINUTES = 10 * 60_000
 const HOUR = 60 * 60_000
 
@@ -30,7 +32,7 @@ async function webChatOn(): Promise<boolean> {
 
 /** The signed-out visitor's thread, found by the cookie alone. */
 async function guestThread() {
-  const customerId = visitorCustomerId((await cookies()).get(VISITOR_COOKIE)?.value)
+  const customerId = visitorCustomerId((await cookies()).get(COOKIE)?.value)
   if (!customerId) return null
   return prisma.conversation.findUnique({
     where: { platform_customerId: { platform: WEB_PLATFORM, customerId } },
@@ -96,6 +98,7 @@ export async function POST(req: Request) {
 
     let conv = await guestThread()
     if (conv) {
+      if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
       // The phone given when the thread was opened stays: a later `phone` is ignored.
       await prisma.conversation.update({ where: { id: conv.id }, data: { status: 'OPEN', lastMessageAt: new Date() } })
     } else {
@@ -114,12 +117,12 @@ export async function POST(req: Request) {
         select: { id: true, platform: true, botState: true, customerPhone: true },
       })
       recordAttempt(threadKey, HOUR)
-      ;(await cookies()).set(VISITOR_COOKIE, visitorId, {
-        httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: VISITOR_COOKIE_MAX_AGE,
+      ;(await cookies()).set(COOKIE, visitorId, {
+        httpOnly: true, sameSite: 'lax', secure: PRODUCTION, path: '/', maxAge: VISITOR_COOKIE_MAX_AGE,
       })
     }
 
-    if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
+    // A new thread has no messages yet, so only a reopened one is counted (above, before its write).
     const message = await recordIncoming(conv, { text, mediaUrl: null }, {
       title: `Website · ${conv.customerPhone ?? 'Visitor'}`,
       body: text,

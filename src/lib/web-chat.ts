@@ -3,8 +3,13 @@
 // runtime imports, so node --test loads it: the phone normaliser (delivery/phone.ts) is passed in,
 // as in delivery/hsn-booking.ts.
 
-/** httpOnly, SameSite=Lax, Secure in production, path /, 180 days. */
+/** httpOnly, SameSite=Lax, Secure in production, path /, 180 days. The name in development. */
 export const VISITOR_COOKIE = 'bp_chat'
+
+/** In production `__Host-bp_chat`: the browser keeps it only if Secure, path / and no Domain. */
+export function visitorCookieName(production: boolean): string {
+  return production ? `__Host-${VISITOR_COOKIE}` : VISITOR_COOKIE
+}
 export const VISITOR_COOKIE_MAX_AGE = 180 * 24 * 60 * 60
 
 /** Customer messages a minute per thread; posts per address in 10 minutes; new guest threads per address an hour. */

@@ -34,10 +34,20 @@ export function clearAttempts(key: string): void {
   buckets.delete(key)
 }
 
-/** The visitor's address as nginx reports it. */
+/**
+ * The visitor's address as nginx reports it. nginx sets X-Real-IP to $remote_addr and appends
+ * $remote_addr to X-Forwarded-For, so the first forwarded entry is whatever the client sent and
+ * only X-Real-IP, or failing it the last forwarded entry, can be trusted.
+ */
+export function pickClientIp(realIp: string | null | undefined, forwardedFor: string | null | undefined): string {
+  const real = realIp?.trim()
+  if (real) return real
+  const last = (forwardedFor ?? '').split(',').map((s) => s.trim()).filter(Boolean).pop()
+  return last || 'unknown'
+}
+
 export function clientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-  return forwarded || req.headers.get('x-real-ip') || 'unknown'
+  return pickClientIp(req.headers.get('x-real-ip'), req.headers.get('x-forwarded-for'))
 }
 
 export const tooManyAttempts = (seconds: number) =>

@@ -59,6 +59,9 @@ const PUBLIC_KEYS = [
   'CHATBOT_GREETING',
 ]
 
+/** The chat bubble's values when nothing can be read: off, with the default name and greeting. */
+const CHAT_OFF = parseBotSettings({})
+
 export async function GET() {
   // Cached pages catch up at a mode's start or end; after the response, never in its way.
   after(() => settleModeBoundaries(new Date()))
@@ -112,6 +115,6 @@ export async function GET() {
       platformShopIds: scope?.platformShopIds ?? [],
     }, { headers: { 'Cache-Control': 'public, max-age=60' } })
   } catch {
-    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', CHATBOT_WEB: false, DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null, spotlight: [] })
+    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', CHATBOT_WEB: CHAT_OFF.web, CHATBOT_NAME: CHAT_OFF.name, CHATBOT_GREETING: CHAT_OFF.greeting, DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null, spotlight: [] })
   }
 }

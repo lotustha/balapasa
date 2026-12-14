@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { VISITOR_COOKIE, newVisitorId, visitorCustomerId, guestPhone, WEB_LIMITS } from './web-chat.ts'
+import { VISITOR_COOKIE, visitorCookieName, newVisitorId, visitorCustomerId, guestPhone, WEB_LIMITS } from './web-chat.ts'
 import { normaliseNepalMobile } from './delivery/phone.ts'
 
 const phone = (raw) => guestPhone(raw, normaliseNepalMobile)
@@ -39,4 +39,9 @@ test('a guest phone is a Nepali mobile number, digits only', () => {
   assert.equal(phone(9800000001), null)
   assert.equal(phone(undefined), null)
   assert.equal(phone(null), null)
+})
+
+test('the cookie is host-only (__Host-) in production, plain in development', () => {
+  assert.equal(visitorCookieName(true), '__Host-bp_chat')
+  assert.equal(visitorCookieName(false), 'bp_chat')
 })
