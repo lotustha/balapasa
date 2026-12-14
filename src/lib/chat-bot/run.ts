@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getSetting } from '@/lib/appSettings'
 import { CHAT_PLATFORM } from '@/lib/app-chat'
 import { botMayAnswer, wantsPerson, claimable, requestTimeout, HANDOVER_LINE, RUN_STALE_MS, RUN_BUDGET_MS } from './rules'
-import { parseBotSettings, BOT_KEYS } from './settings'
+import { parseBotSettings, BOT_KEYS, type BotSettings } from './settings'
 import { toTurns, systemPrompt, HISTORY_ROWS } from './turns'
 import { converse, BotFailed, type Ask, type ToolCtx, type Usage } from './loop'
 import { botTools } from './tools'
@@ -35,6 +35,12 @@ function why(ended: Ended): string {
 async function clearPending(id: string, before: Date): Promise<boolean> {
   const r = await prisma.conversation.updateMany({ where: { id, botPendingAt: before }, data: { botPendingAt: null } })
   return r.count > 0
+}
+
+/** The bot's settings as saved in admin settings. */
+export async function loadBotSettings(): Promise<BotSettings> {
+  const raw = Object.fromEntries(await Promise.all(BOT_KEYS.map(async (k) => [k, await getSetting(k)] as const)))
+  return parseBotSettings(raw)
 }
 
 export async function runBot(conversationId: string, deps: Deps = {}): Promise<Outcome> {
@@ -109,8 +115,7 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
   const conv = await prisma.conversation.findUnique({ where: { id } })
   if (!conv?.botPendingAt) return 'skipped'
   const before = conv.botPendingAt
-  const raw = Object.fromEntries(await Promise.all(BOT_KEYS.map(async (k) => [k, await getSetting(k)] as const)))
-  const s = parseBotSettings(raw)
+  const s = await loadBotSettings()
   spend.model = s.model
   const may = botMayAnswer(conv, s, await spentToday(claimedAt))
   if (!may.answer && may.why !== 'cap') {

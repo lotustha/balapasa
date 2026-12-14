@@ -1,6 +1,6 @@
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { pushToStaff } from '@/lib/push'
+import { recordIncoming } from '@/lib/chat-bot/incoming'
 import { CHAT_PLATFORM, chatAfter, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
@@ -31,7 +31,7 @@ export async function GET(req: Request) {
 }
 
 // POST { text?, mediaUrl? }: sends a message (a photo from /api/upload/image, a caption, or both).
-// Opens the thread on first use and tells staff devices.
+// Opens the thread on first use; the bot answers it, or staff devices are told.
 export async function POST(req: Request) {
   const user = await getCurrentUser()
   if (!user) return SIGNED_OUT()
@@ -50,21 +50,19 @@ export async function POST(req: Request) {
       where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
       create: { platform: CHAT_PLATFORM, customerId: user.sub, customerName: name, customerPhone: profile?.phone ?? null, status: 'OPEN', lastMessageAt: new Date() },
       update: { status: 'OPEN', lastMessageAt: new Date(), customerName: name, ...(profile?.phone ? { customerPhone: profile.phone } : {}) },
-      select: { id: true },
+      select: { id: true, platform: true, botState: true },
     })
     const recent = await prisma.message.count({
       where: { conversationId: conv.id, direction: 'IN', createdAt: { gte: new Date(Date.now() - 60_000) } },
     })
     if (recent >= PER_MINUTE) return Response.json({ error: 'Slow down a little, then try again' }, { status: 429 })
 
-    const message = await prisma.message.create({
-      data: { conversationId: conv.id, direction: 'IN', content: text, mediaUrl, mediaType: mediaUrl ? 'image' : null, status: 'SENT' },
-    })
-    pushToStaff({
+    // The bot answers when it is on and the chat is its own; otherwise staff devices are told.
+    const message = await recordIncoming(conv, { text, mediaUrl }, {
       title: `App · ${name}`,
       body: text || '📷 Photo',
       data: { type: 'chat', conversationId: conv.id, platform: CHAT_PLATFORM },
-    }).catch(() => {})
+    })
     return Response.json({ message: chatMessageJson(message) }, noStore)
   } catch {
     return Response.json({ error: 'Could not send your message' }, { status: 500 })
