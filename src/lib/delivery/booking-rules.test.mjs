@@ -20,6 +20,7 @@ const row = (over = {}) => ({
 test('cash to collect: whole total for COD, the remainder for part-paid, nothing for prepaid', () => {
   assert.equal(codToCollect({ paymentMethod: 'COD', advancePaid: null }, 750), 750)
   assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 200 }, 750), 550)
+  assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 300 }, 1000), 700)
   assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 900 }, 750), 0)
   assert.equal(codToCollect({ paymentMethod: 'ESEWA', advancePaid: null }, 750), 0)
 })

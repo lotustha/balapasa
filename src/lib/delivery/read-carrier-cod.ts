@@ -1,7 +1,8 @@
 import type { Order } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getPndOrderDetails } from '@/lib/pickndrop'
-import { codMatch, expectedCod, parseCarrierAmount, type CodState } from '@/lib/delivery/cod-match'
+import { codToCollect } from '@/lib/delivery/booking-rules'
+import { codMatch, parseCarrierAmount, type CodState } from '@/lib/delivery/cod-match'
 
 /**
  * The cash the courier will collect, as the courier reports it now. Only Pick & Drop reports it
@@ -29,16 +30,19 @@ export async function storeCarrierCod(orderId: string, carrierCod: number | null
   return checkedAt
 }
 
-/** Reads the courier amount, stores it when a number came back, and says whether it matches. */
-export async function refreshCarrierCod(order: Order): Promise<{ carrierCod: number | null; expected: number; state: CodState; checkedAt: Date | null }> {
-  const read = await readCarrierCod(order)
+/** Reads the courier amount (`reader` is a seam for tests), stores it when a number came back, and says whether it matches. */
+export async function refreshCarrierCod(order: Order, reader: (o: Order) => Promise<number | null> = readCarrierCod): Promise<{ carrierCod: number | null; expected: number; state: CodState; checkedAt: Date | null }> {
+  const cash = order.paymentMethod === 'COD' || order.paymentMethod === 'PARTIAL_COD'
+  // Prepaid: nothing is collected, so the courier is not asked.
+  const read = cash ? await reader(order) : null
   const checkedAt = await storeCarrierCod(order.id, read)
   // A failed read leaves the stored amount in place; that stored amount is what is compared.
   const carrierCod = read ?? order.carrierCod ?? null
+  const expected = codToCollect(order, order.total)
   return {
     carrierCod,
-    expected: expectedCod(order),
-    state: read === null ? 'unknown' : codMatch(order, read),
+    expected,
+    state: !cash ? 'not_needed' : read === null ? 'unknown' : codMatch(order, expected, read),
     checkedAt: checkedAt ?? order.carrierCodCheckedAt ?? null,
   }
 }
