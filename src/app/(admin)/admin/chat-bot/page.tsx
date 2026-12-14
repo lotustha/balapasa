@@ -60,7 +60,9 @@ export default function ChatBotPage() {
       const d = await res.json().catch(() => ({}))
       if (!res.ok) { setNote({ ok: false, text: d.error ?? 'Could not save. Try again.' }); return }
       const saved = d as State
-      const adjusted = String(saved.settings.dailyCapUsd) !== form.dailyCapUsd.trim() || String(saved.settings.idleHours) !== form.idleHours.trim()
+      // A blank number field keeps the saved value; only a number the server moved into range is reported.
+      const moved = (typed: string, kept: number) => typed.trim() !== '' && Number(typed) !== kept
+      const adjusted = moved(form.dailyCapUsd, saved.settings.dailyCapUsd) || moved(form.idleHours, saved.settings.idleHours)
       setState(saved); setForm(toForm(saved.settings))
       setNote({ ok: true, text: adjusted ? 'Saved. A number was outside the allowed range, so it was changed to the nearest allowed value.' : 'Saved.' })
     } catch {

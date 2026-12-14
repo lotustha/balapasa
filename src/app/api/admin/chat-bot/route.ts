@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { getSetting, setSetting } from '@/lib/appSettings'
@@ -45,6 +46,9 @@ export async function PUT(req: NextRequest) {
     if (!raw) return Response.json({ error: 'Nothing to save.' }, { status: 400 })
     const stored = rawFromSettings(parseBotSettings(raw))
     for (const key of BOT_KEYS) await setSetting(key, stored[key])
+    // The website bubble's switch, name and greeting are public site settings: cached pages catch up,
+    // as they do when the same keys are saved from Settings.
+    revalidatePath('/', 'layout')
     return Response.json(await state())
   } catch {
     return Response.json({ error: 'Could not save. Check the connection and try again.' }, { status: 500 })
