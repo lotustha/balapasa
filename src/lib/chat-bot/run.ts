@@ -50,11 +50,16 @@ export async function runBot(conversationId: string, deps: Deps = {}): Promise<O
   return first.outcome !== 'skipped' ? first.outcome : second.outcome
 }
 
-/** The ask, held to the run's deadline whatever it is (a real client or an injected one). */
+/**
+ * The ask, held to the run's deadline whatever it is (a real client or an injected one). The timer is
+ * the whole budget left, not one request's cap: the real client times each request itself and may
+ * retry a failed one inside this window.
+ */
 function bounded(ask: Ask, deadline: number, clock: () => Date): Ask {
   return async (req) => {
-    const timeout = requestTimeout(deadline, clock().getTime())
-    if (timeout === null) throw new BotFailed('run deadline reached', [])
+    const at = clock().getTime()
+    if (requestTimeout(deadline, at) === null) throw new BotFailed('run deadline reached', [])
+    const timeout = deadline - at
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new BotFailed('run deadline reached', [])), timeout)

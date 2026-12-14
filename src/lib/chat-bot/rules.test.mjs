@@ -119,3 +119,56 @@ test('price per million tokens, in US$, from the same table costMicros uses', as
   // A million output tokens on Haiku costs what the table says.
   assert.equal(costMicros('claude-haiku-5-5', { input: 0, output: 1e6, cacheRead: 0, cacheWrite: 0 }), 0.5 * 1e6)
 })
+
+test('shouldRetryCall: one retry for a timed-out, failed or busy call, inside the budget', async () => {
+  const { shouldRetryCall, RETRY_WAIT_MS } = await import('./rules.ts')
+  const ok = { retry: true, waitMs: RETRY_WAIT_MS }
+  // Timeout and network failure: retried once.
+  assert.deepEqual(shouldRetryCall({ kind: 'timeout', attempt: 1, msLeft: 30_000 }), ok)
+  assert.deepEqual(shouldRetryCall({ kind: 'network', attempt: 1, msLeft: 30_000 }), ok)
+  // 429 and 5xx (overloaded 529 included) are passing troubles too.
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000 }), ok)
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 500, attempt: 1, msLeft: 30_000 }), ok)
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 529, attempt: 1, msLeft: 30_000 }), ok)
+  // Never a second retry.
+  assert.deepEqual(shouldRetryCall({ kind: 'timeout', attempt: 2, msLeft: 30_000 }), { retry: false })
+  assert.deepEqual(shouldRetryCall({ kind: 'network', attempt: 3, msLeft: 30_000 }), { retry: false })
+  // Other 4xx: the same request would fail the same way.
+  for (const status of [400, 401, 403, 404, 413, 422]) {
+    assert.deepEqual(shouldRetryCall({ kind: 'http', status, attempt: 1, msLeft: 30_000 }), { retry: false }, String(status))
+  }
+  assert.deepEqual(shouldRetryCall({ kind: 'http', attempt: 1, msLeft: 30_000 }), { retry: false })
+  // The run's own deadline and unknown errors are not retried.
+  assert.deepEqual(shouldRetryCall({ kind: 'deadline', attempt: 1, msLeft: 30_000 }), { retry: false })
+  assert.deepEqual(shouldRetryCall({ kind: 'other', attempt: 1, msLeft: 30_000 }), { retry: false })
+})
+
+test('shouldRetryCall: the retry must still get 5s of request after its wait', async () => {
+  const { shouldRetryCall, RETRY_WAIT_MS } = await import('./rules.ts')
+  assert.deepEqual(shouldRetryCall({ kind: 'timeout', attempt: 1, msLeft: 5_000 + RETRY_WAIT_MS }), { retry: true, waitMs: RETRY_WAIT_MS })
+  assert.deepEqual(shouldRetryCall({ kind: 'timeout', attempt: 1, msLeft: 4_999 + RETRY_WAIT_MS }), { retry: false })
+  assert.deepEqual(shouldRetryCall({ kind: 'network', attempt: 1, msLeft: 0 }), { retry: false })
+  assert.deepEqual(shouldRetryCall({ kind: 'network', attempt: 1, msLeft: -10 }), { retry: false })
+  // retry-after is honoured when it fits, and means no retry when it does not.
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000, retryAfterMs: 20_000 }), { retry: true, waitMs: 20_000 })
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000, retryAfterMs: 25_000 }), { retry: true, waitMs: 25_000 })
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000, retryAfterMs: 25_001 }), { retry: false })
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 503, attempt: 1, msLeft: 30_000, retryAfterMs: 60_000 }), { retry: false })
+  // A zero or nonsense retry-after falls back to the normal short wait.
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000, retryAfterMs: 0 }), { retry: true, waitMs: 0 })
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000, retryAfterMs: null }), { retry: true, waitMs: RETRY_WAIT_MS })
+  assert.deepEqual(shouldRetryCall({ kind: 'http', status: 429, attempt: 1, msLeft: 30_000, retryAfterMs: NaN }), { retry: true, waitMs: RETRY_WAIT_MS })
+})
+
+test('retryAfterMs: reads retry-after-ms, retry-after seconds or date', async () => {
+  const { retryAfterMs } = await import('./rules.ts')
+  const now = Date.parse('2026-12-14T10:00:00Z')
+  assert.equal(retryAfterMs({ ms: '1500', after: '9' }, now), 1500)
+  assert.equal(retryAfterMs({ ms: null, after: '3' }, now), 3000)
+  assert.equal(retryAfterMs({ ms: null, after: '0.5' }, now), 500)
+  assert.equal(retryAfterMs({ ms: null, after: 'Mon, 14 Dec 2026 10:00:04 GMT' }, now), 4000)
+  assert.equal(retryAfterMs({ ms: null, after: 'Mon, 14 Dec 2026 09:59:00 GMT' }, now), 0)
+  assert.equal(retryAfterMs({ ms: null, after: null }, now), null)
+  assert.equal(retryAfterMs({ ms: 'x', after: 'soon' }, now), null)
+  assert.equal(retryAfterMs({ ms: '-5', after: null }, now), null)
+})

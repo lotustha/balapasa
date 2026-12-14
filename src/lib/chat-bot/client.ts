@@ -1,7 +1,7 @@
 // The only place the chat bot talks to Anthropic. Everything else sees an injected `Ask`.
 import Anthropic from '@anthropic-ai/sdk'
 import { prisma } from '@/lib/prisma'
-import { costMicros, nepalDay, requestTimeout } from './rules'
+import { costMicros, nepalDay, requestTimeout, retryAfterMs, shouldRetryCall, type CallFailure } from './rules'
 import { BotFailed, type Ask, type AskResult, type BotTool, type Usage } from './loop'
 
 const MAX_TOKENS = 4000
@@ -38,20 +38,31 @@ function failure(e: unknown): BotFailed {
   return new BotFailed(`Anthropic call failed: ${(e as Error)?.message ?? e}`, [])
 }
 
+/** What kind of failure this was, for the retry rule. Timeout is checked first: it is also a connection error. */
+function callFailure(e: unknown, now: number): CallFailure & { retryAfterMs?: number | null } {
+  if (e instanceof BotFailed) return { kind: 'deadline' }
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return { kind: 'timeout' }
+  if (e instanceof Anthropic.APIConnectionError) return { kind: 'network' }
+  if (e instanceof Anthropic.APIError) {
+    const h = e.headers as Headers | undefined
+    const after = h && typeof h.get === 'function' ? retryAfterMs({ ms: h.get('retry-after-ms'), after: h.get('retry-after') }, now) : null
+    return { kind: 'http', status: e.status ?? undefined, retryAfterMs: after }
+  }
+  return { kind: 'other' }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
 /**
- * With a `deadline` (epoch ms) every request gets the budget that is left (at most 45s) and no retry,
- * and a request with under 5s left is not made at all: the run ends before its claim goes stale.
+ * With a `deadline` (epoch ms) every request gets the budget that is left (at most 45s), and a request
+ * with under 5s left is not made at all: the run ends before its claim goes stale. A call that timed out,
+ * failed to connect, or got 429/5xx is tried once more if the rule in rules.ts allows (`shouldRetryCall`);
+ * the SDK's own retries are off, so one model turn is at most two HTTP requests.
  */
 export function makeAsk(model: string, apiKey: string, opts: { deadline?: number; now?: () => number } = {}): Ask {
-  const client = new Anthropic({ apiKey, timeout: 45_000, maxRetries: 1 })
+  const client = new Anthropic({ apiKey, timeout: 45_000, maxRetries: 0 })
   const now = opts.now ?? Date.now
   return async ({ system, tools, messages }): Promise<AskResult> => {
-    let request: { timeout: number; maxRetries: number } | undefined
-    if (opts.deadline !== undefined) {
-      const timeout = requestTimeout(opts.deadline, now())
-      if (timeout === null) throw new BotFailed('run deadline reached', [])
-      request = { timeout, maxRetries: 0 }
-    }
     const params = {
       model,
       max_tokens: MAX_TOKENS,
@@ -61,15 +72,31 @@ export function makeAsk(model: string, apiKey: string, opts: { deadline?: number
       output_config: { effort: 'low' as const },
       cache_control: { type: 'ephemeral' as const },
     }
-    try {
-      if (FALLBACK_MODELS.includes(model)) {
-        const res = await client.beta.messages.create({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' }, request)
-        return { content: res.content, stop_reason: res.stop_reason, usage: toUsage(res.usage) }
+    for (let attempt = 1; ; attempt++) {
+      let request: { timeout: number; maxRetries: number } | undefined
+      if (opts.deadline !== undefined) {
+        const timeout = requestTimeout(opts.deadline, now())
+        if (timeout === null) throw new BotFailed('run deadline reached', [])
+        request = { timeout, maxRetries: 0 }
       }
-      const res = await client.messages.create(params, request)
-      return { content: res.content, stop_reason: res.stop_reason, usage: toUsage(res.usage) }
-    } catch (e) {
-      throw failure(e)
+      const started = now()
+      try {
+        if (FALLBACK_MODELS.includes(model)) {
+          const res = await client.beta.messages.create({ ...params, betas: [FALLBACK_BETA], fallbacks: 'default' }, request)
+          return { content: res.content, stop_reason: res.stop_reason, usage: toUsage(res.usage) }
+        }
+        const res = await client.messages.create(params, request)
+        return { content: res.content, stop_reason: res.stop_reason, usage: toUsage(res.usage) }
+      } catch (e) {
+        const at = now()
+        const f = callFailure(e, at)
+        const msLeft = opts.deadline === undefined ? Infinity : opts.deadline - at
+        const next = shouldRetryCall({ ...f, attempt, msLeft })
+        const status = f.kind === 'http' ? ` ${f.status ?? '?'}` : ''
+        console.warn(`[chat-bot] model call ${attempt} failed (${f.kind}${status}) after ${at - started}ms; ${next.retry ? `retrying in ${next.waitMs}ms` : 'not retrying'}`)
+        if (!next.retry) throw failure(e)
+        await sleep(next.waitMs)
+      }
     }
   }
 }

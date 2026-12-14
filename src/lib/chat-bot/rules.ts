@@ -16,6 +16,48 @@ export function requestTimeout(deadline: number, now: number): number | null {
 }
 export const CRON_PENDING_MS = 60_000
 
+// One retry for a model call that failed in passing (timeout, network, 429, 5xx), never more.
+export const RETRY_WAIT_MS = 1_000
+export type CallFailure =
+  | { kind: 'timeout' | 'network' | 'deadline' | 'other' }
+  | { kind: 'http'; status?: number }
+
+/**
+ * Whether a failed model call is tried again. `attempt` is the attempt that just failed (1 = first).
+ * The retry waits `retry-after` when the server sent one, else RETRY_WAIT_MS, and must still have
+ * REQUEST_MIN_MS of the run's budget left after that wait; otherwise the run hands over as before.
+ */
+export function shouldRetryCall(
+  f: CallFailure & { attempt: number; msLeft: number; retryAfterMs?: number | null },
+): { retry: false } | { retry: true; waitMs: number } {
+  if (f.attempt !== 1) return { retry: false }
+  const passing =
+    f.kind === 'timeout' ||
+    f.kind === 'network' ||
+    (f.kind === 'http' && f.status !== undefined && (f.status === 429 || f.status >= 500))
+  if (!passing) return { retry: false }
+  const waitMs = typeof f.retryAfterMs === 'number' && Number.isFinite(f.retryAfterMs) && f.retryAfterMs >= 0
+    ? f.retryAfterMs
+    : RETRY_WAIT_MS
+  if (f.msLeft - waitMs < REQUEST_MIN_MS) return { retry: false }
+  return { retry: true, waitMs }
+}
+
+/** The wait a 429/5xx response asks for, from `retry-after-ms` or `retry-after` (seconds or a date). */
+export function retryAfterMs(h: { ms: string | null; after: string | null }, now: number): number | null {
+  if (h.ms !== null && h.ms.trim() !== '') {
+    const ms = Number(h.ms)
+    if (Number.isFinite(ms) && ms >= 0) return ms
+  }
+  if (h.after !== null && h.after.trim() !== '') {
+    const secs = Number(h.after)
+    if (Number.isFinite(secs)) return secs >= 0 ? Math.round(secs * 1000) : null
+    const at = Date.parse(h.after)
+    if (Number.isFinite(at)) return Math.max(0, at - now)
+  }
+  return null
+}
+
 export type Skip = 'off' | 'human' | 'cap'
 
 export function botMayAnswer(
