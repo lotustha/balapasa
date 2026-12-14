@@ -5,7 +5,7 @@ import { sendWhatsAppText, sendWhatsAppMedia } from '@/lib/whatsapp'
 import { sendMessengerText, sendMessengerMedia } from '@/lib/messenger'
 import { pushToUser } from '@/lib/push'
 import { getSetting } from '@/lib/appSettings'
-import { CHAT_PLATFORM, WEB_PLATFORM, replyPushBody, type MessageMeta } from '@/lib/app-chat'
+import { CHAT_PLATFORM, WEB_PLATFORM, replyPushBody, chatMeta, type MessageMeta } from '@/lib/app-chat'
 import { parseBotSettings } from './settings'
 
 export interface Outgoing {
@@ -49,21 +49,27 @@ export async function deliver(conv: Conversation, out: Outgoing): Promise<Messag
       externalId: extId ?? undefined,
       status: extId || stored ? 'SENT' : 'FAILED',
       sender: out.sender,
-      meta: out.meta ? (out.meta as object) : undefined,
+      meta: (chatMeta(out.meta) as object | null) ?? undefined,
     },
   })
   await prisma.conversation.update({ where: { id: conv.id }, data: { lastMessageAt: new Date() } })
 
   if (conv.platform === CHAT_PLATFORM) {
-    const title = out.sender === 'BOT'
-      ? parseBotSettings({ CHATBOT_NAME: await getSetting('CHATBOT_NAME') }).name
-      : 'Reply from Bala Pasa'
-    pushToUser(conv.customerId, {
-      title,
-      body: replyPushBody(trimmed),
-      // The message id keeps two identical replies ("ok", "ok") from reading as one repeat.
-      data: { conversationId: conv.id, messageId: message.id, screen: 'chat' },
-    }).catch(() => {})
+    try {
+      let title = 'Reply from Bala Pasa'
+      if (out.sender === 'BOT') {
+        title = parseBotSettings({}).name
+        try { title = parseBotSettings({ CHATBOT_NAME: await getSetting('CHATBOT_NAME') }).name } catch {}
+      }
+      pushToUser(conv.customerId, {
+        title,
+        body: replyPushBody(trimmed),
+        // The message id keeps two identical replies ("ok", "ok") from reading as one repeat.
+        data: { conversationId: conv.id, messageId: message.id, screen: 'chat' },
+      }).catch(() => {})
+    } catch {
+      // The reply is stored; a failed push must never fail the delivery.
+    }
   }
   return message
 }

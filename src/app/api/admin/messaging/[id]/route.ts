@@ -18,8 +18,10 @@ export async function GET(_: NextRequest, { params }: Ctx) {
     })
     if (!conv) return Response.json({ error: 'Not found' }, { status: 404 })
     // Staff opened it, so whatever was waiting is seen.
-    if (conv.staffUnread) await prisma.conversation.update({ where: { id }, data: { staffUnread: 0 } })
-    return Response.json({ conversation: conv })
+    if (conv.staffUnread) {
+      await prisma.conversation.update({ where: { id }, data: { staffUnread: 0 } }).catch(() => {})
+    }
+    return Response.json({ conversation: { ...conv, staffUnread: 0 } })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
   }
@@ -43,12 +45,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const conv = await prisma.conversation.findUnique({ where: { id } })
     if (!conv) return Response.json({ error: 'Not found' }, { status: 404 })
 
-    const message = await deliver(conv, { sender: 'STAFF', text: trimmed, mediaUrl, mediaType })
-    // A person answered, so the bot steps back until someone hands the chat back.
+    // A person is answering, so the bot steps back first: nothing can slip in between send and write.
     await prisma.conversation.update({
       where: { id },
       data: { botState: 'HUMAN', humanSince: new Date(), botPendingAt: null, staffUnread: 0 },
     })
+    const message = await deliver(conv, { sender: 'STAFF', text: trimmed, mediaUrl, mediaType })
 
     return Response.json({ message })
   } catch (e) {
