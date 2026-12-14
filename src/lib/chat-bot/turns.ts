@@ -19,8 +19,7 @@ export function toTurns(
   rows: { direction: string; content: string; mediaUrl: string | null; sender?: string | null }[],
   handoverLine: string,
 ): Turn[] {
-  const built: { role: Turn['role']; parts: string[]; afterNote: boolean }[] = []
-  let noteSeen = false
+  const built: { role: Turn['role']; parts: string[] }[] = []
   for (const r of rows.slice(-HISTORY_ROWS)) {
     if (!r.mediaUrl && !r.content.trim()) continue
     const role = r.direction === 'IN' ? 'user' : 'assistant'
@@ -31,17 +30,19 @@ export function toTurns(
     }
     const last = built[built.length - 1]
     if (last && last.role === role) last.parts.push(content)
-    else built.push({ role, parts: [content], afterNote: noteSeen })
-    if (role === 'assistant' && (content.startsWith(STAFF_NOTE) || content === PAST_HANDOVER)) noteSeen = true
+    else built.push({ role, parts: [content] })
   }
-  // Customer messages written while a person had the chat were already seen by that person.
-  const turns: Turn[] = built.map((b) => {
-    const parts = b.role === 'user' && b.afterNote && b.parts.length > 1
+  while (built.length > 0 && built[0].role === 'assistant') built.shift()
+  // Customer messages sent right after a person's turn (or a finished hand-over) were seen by that person.
+  const turns: Turn[] = built.map((b, i) => {
+    const prev = built[i - 1]
+    const prevEnd = prev && prev.role === 'assistant' ? prev.parts[prev.parts.length - 1] : ''
+    const afterPerson = prevEnd.startsWith(STAFF_NOTE) || prevEnd === PAST_HANDOVER
+    const parts = b.role === 'user' && afterPerson && b.parts.length > 1
       ? [...b.parts.slice(0, -1), SEEN_LINE, b.parts[b.parts.length - 1]]
       : b.parts
     return { role: b.role, content: parts.join('\n') }
   })
-  while (turns.length > 0 && turns[0].role === 'assistant') turns.shift()
   return turns
 }
 

@@ -225,3 +225,25 @@ test('prompt limits bracket notes to the bot turns', () => {
   assert.ok(p.includes('answer what the customer wrote after it'))
   assert.ok(p.replace(settings.facts, '').split(/\s+/).length < 350)
 })
+
+test('seen marker: an earlier staff note does not count once the bot has replied', () => {
+  const t = toTurns([row('IN', 'a'), row('OUT', 's', null, 'STAFF'), row('IN', 'b'), row('OUT', 'r'), row('IN', 'c1'), row('IN', 'c2')])
+  assert.equal(t.at(-1).content, 'c1\nc2')
+})
+
+test('seen marker: a dropped leading staff row sets nothing', () => {
+  assert.deepEqual(toTurns([row('OUT', 's', null, 'STAFF'), row('IN', 'a'), row('IN', 'b')]), [{ role: 'user', content: 'a\nb' }])
+})
+
+test('seen marker: last OUT row decides', () => {
+  const staffLast = toTurns([row('IN', 'q'), row('OUT', 'r'), row('OUT', 's', null, 'STAFF'), row('IN', 'c1'), row('IN', 'c2')])
+  assert.equal(staffLast.at(-1).content, `c1\n${SEEN}\nc2`)
+  const botLast = toTurns([row('IN', 'q'), row('OUT', 's', null, 'STAFF'), row('OUT', 'r'), row('IN', 'c1'), row('IN', 'c2')])
+  assert.equal(botLast.at(-1).content, 'c1\nc2')
+})
+
+test('seen marker: single row after hand-over, then a later bot reply, adds none', () => {
+  const t = toTurns([row('IN', 'q'), row('OUT', HANDOVER_LINE), row('IN', 'c1'), row('OUT', 'r'), row('IN', 'd1'), row('IN', 'd2')])
+  assert.equal(t[2].content, 'c1')
+  assert.equal(t.at(-1).content, 'd1\nd2')
+})
