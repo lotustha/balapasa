@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import { deliver } from '@/lib/chat-bot/senders'
 import { handOver, giveBack } from '@/lib/chat-bot/handover'
+import { botOnFor } from '@/lib/chat-bot/availability'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -21,7 +22,9 @@ export async function GET(_: NextRequest, { params }: Ctx) {
     if (conv.staffUnread) {
       await prisma.conversation.update({ where: { id }, data: { staffUnread: 0 } }).catch(() => {})
     }
-    return Response.json({ conversation: { ...conv, staffUnread: 0 } })
+    // botOn (added): whether the bot can answer this chat now.
+    const botOn = (await botOnFor())(conv.platform)
+    return Response.json({ conversation: { ...conv, staffUnread: 0, botOn } })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })
   }

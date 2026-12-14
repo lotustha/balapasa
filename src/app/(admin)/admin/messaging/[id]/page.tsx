@@ -19,7 +19,7 @@ interface Message {
 interface Conversation {
   id: string; platform: string; customerId: string
   customerName: string | null; customerPhone: string | null; status: string
-  botState?: string
+  botState?: string; botOn?: boolean
   messages: Message[]
 }
 
@@ -54,7 +54,7 @@ function MetaView({ raw }: { raw: unknown }) {
   const origin = typeof window === 'undefined' ? '' : window.location.origin
   return (
     <div className="mt-1.5 space-y-1.5 w-full max-w-xs">
-      {meta.products?.map(p => {
+      {meta.products?.map((p, i) => {
         const href = origin ? allowedHref(p.url, origin) : null
         const img = cardImage(p.image)
         const body = (
@@ -67,14 +67,15 @@ function MetaView({ raw }: { raw: unknown }) {
           </>
         )
         const cls = 'flex items-center gap-2.5 p-2 bg-white border border-slate-200 rounded-xl'
+        const key = `${i}-${p.slug}`
         return href
-          ? <a key={p.slug} href={href} target="_blank" rel="noopener noreferrer" className={`${cls} hover:border-primary/40 transition-colors`}>{body}</a>
-          : <div key={p.slug} className={cls}>{body}</div>
+          ? <a key={key} href={href} target="_blank" rel="noopener noreferrer" className={`${cls} hover:border-primary/40 transition-colors`}>{body}</a>
+          : <div key={key} className={cls}>{body}</div>
       })}
       {meta.quickReplies && (
         <div className="flex flex-wrap justify-end gap-1.5" aria-label="Quick replies the customer was offered">
-          {meta.quickReplies.map(q => (
-            <span key={q} className="px-2.5 py-1 bg-white border border-slate-200 text-slate-600 text-[11px] font-semibold rounded-full">{q}</span>
+          {meta.quickReplies.map((q, i) => (
+            <span key={`${i}-${q}`} className="px-2.5 py-1 bg-white border border-slate-200 text-slate-600 text-[11px] font-semibold rounded-full">{q}</span>
           ))}
         </div>
       )}
@@ -152,15 +153,23 @@ export default function ConversationPage() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const inputRef  = useRef<HTMLTextAreaElement>(null)
 
+  // Bumped when a take-over or give-back starts and again when it ends: a poll that began before then
+  // may carry the old state, so its botState is not taken.
+  const switchGen = useRef(0)
+
   const load = useCallback(async () => {
+    const gen = switchGen.current
     const res = await fetch(`/api/admin/messaging/${id}`)
-    if (res.ok) setConv((await res.json()).conversation)
+    if (!res.ok) return
+    const next = (await res.json()).conversation as Conversation
+    setConv(prev => gen === switchGen.current || !prev ? next : { ...next, botState: prev.botState })
   }, [id])
 
-  useEffect(() => { load() }, [load])
+  // The first load runs from a timer, like the polls after it.
   useEffect(() => {
+    const first = setTimeout(load, 0)
     const t = setInterval(load, 4000)
-    return () => clearInterval(t)
+    return () => { clearTimeout(first); clearInterval(t) }
   }, [load])
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -193,6 +202,7 @@ export default function ConversationPage() {
   async function switchBot(next: 'BOT' | 'HUMAN') {
     if (switching) return
     setSwitching(true); setBarError(null)
+    switchGen.current++
     try {
       const res = await fetch(`/api/admin/messaging/${id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -207,6 +217,7 @@ export default function ConversationPage() {
       // The server's error text can be a raw database message: staff get plain words.
       setBarError(`${next === 'HUMAN' ? 'Could not take over' : 'Could not give the chat back'}. Check the connection and try again.`)
     } finally {
+      switchGen.current++
       setSwitching(false)
     }
   }
@@ -231,7 +242,8 @@ export default function ConversationPage() {
   const isWeb = conv.platform === 'WEB'
   const platformName = isWA ? 'WhatsApp' : isApp ? 'the app' : isWeb ? 'the website chat' : 'Messenger'
   const title = conversationTitle(conv)
-  const bar = botBar(conv.platform, conv.botState)
+  const bar = botBar(conv.platform, conv.botState, conv.botOn === true)
+  const barTone = !bar?.next ? 'slate' : conv.botState === 'HUMAN' ? 'amber' : 'sky'
 
   return (
     <div className="flex flex-col" style={{ height: 'calc(100vh - 64px)' }}>
@@ -257,11 +269,18 @@ export default function ConversationPage() {
                 {isWA ? 'WhatsApp' : isApp ? 'App' : isWeb ? 'Website' : 'Messenger'}
               </span>
             </div>
-            {conv.customerPhone && conv.customerPhone !== title && (
-              <p className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
-                <Phone size={9} /> {conv.customerPhone}
-              </p>
-            )}
+            <div className="flex items-center gap-2 mt-0.5 empty:hidden">
+              {/* On narrow screens the status pill on the right is hidden; this short label stands in. */}
+              <span className={`sm:hidden flex items-center gap-1 text-[11px] font-bold ${conv.status === 'OPEN' ? 'text-green-700' : 'text-slate-500'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${conv.status === 'OPEN' ? 'bg-green-500' : 'bg-slate-400'}`} />
+                {conv.status === 'OPEN' ? 'Open' : 'Closed'}
+              </span>
+              {conv.customerPhone && conv.customerPhone !== title && (
+                <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                  <Phone size={9} /> {conv.customerPhone}
+                </p>
+              )}
+            </div>
           </div>
         </div>
 
@@ -281,17 +300,19 @@ export default function ConversationPage() {
 
       {/* Who is answering: the bot or a person (app and website chats only) */}
       {bar && (
-        <div className={`flex items-center justify-between gap-3 px-4 md:px-6 py-2.5 border-b shrink-0 ${conv.botState === 'HUMAN' ? 'bg-amber-50 border-amber-100' : 'bg-sky-50 border-sky-100'}`}>
+        <div className={`flex items-center justify-between gap-3 px-4 md:px-6 py-2.5 border-b shrink-0 ${barTone === 'amber' ? 'bg-amber-50 border-amber-100' : barTone === 'sky' ? 'bg-sky-50 border-sky-100' : 'bg-slate-50 border-slate-200'}`}>
           <div className="min-w-0">
-            <p className={`flex items-center gap-1.5 text-sm font-bold ${conv.botState === 'HUMAN' ? 'text-amber-800' : 'text-sky-800'}`}>
-              {conv.botState === 'HUMAN' ? <UserRound size={14} aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />} {bar.text}
+            <p className={`flex items-center gap-1.5 text-sm font-bold ${barTone === 'amber' ? 'text-amber-800' : barTone === 'sky' ? 'text-sky-800' : 'text-slate-700'}`}>
+              {barTone === 'sky' ? <Bot size={14} aria-hidden="true" /> : <UserRound size={14} aria-hidden="true" />} {bar.text}
             </p>
             {barError && <p role="alert" className="text-xs text-red-600 mt-0.5">{barError}</p>}
           </div>
-          <button onClick={() => switchBot(bar.next)} disabled={switching}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer transition-colors shrink-0">
-            {switching && <Loader2 size={12} className="animate-spin" />} {bar.action}
-          </button>
+          {bar.next && (
+            <button onClick={() => bar.next && switchBot(bar.next)} disabled={switching}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer transition-colors shrink-0">
+              {switching && <Loader2 size={12} className="animate-spin" />} {bar.action}
+            </button>
+          )}
         </div>
       )}
 

@@ -5,11 +5,11 @@ import Link from 'next/link'
 import { Bot, Loader2, Save, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react'
 import type { BotSettings } from '@/lib/chat-bot/settings'
 import { pricePerMillion } from '@/lib/chat-bot/rules'
-import { modelOptions, todayLine } from '@/lib/chat-bot/admin-view'
+import { modelOptions, todayLine, savedNote } from '@/lib/chat-bot/admin-view'
 
 // The chat bot's settings: where it answers, what it says and how much it may spend a day.
 
-interface State { settings: BotSettings; keySet: boolean; today: { replies: number; costUsd: number } }
+interface State { settings: BotSettings; keySet: boolean; canSaveKey?: boolean; today: { replies: number; costUsd: number } }
 type Form = Omit<BotSettings, 'dailyCapUsd' | 'idleHours'> & { dailyCapUsd: string; idleHours: string }
 
 const MODELS = modelOptions(pricePerMillion)
@@ -60,11 +60,8 @@ export default function ChatBotPage() {
       const d = await res.json().catch(() => ({}))
       if (!res.ok) { setNote({ ok: false, text: d.error ?? 'Could not save. Try again.' }); return }
       const saved = d as State
-      // A blank number field keeps the saved value; only a number the server moved into range is reported.
-      const moved = (typed: string, kept: number) => typed.trim() !== '' && Number(typed) !== kept
-      const adjusted = moved(form.dailyCapUsd, saved.settings.dailyCapUsd) || moved(form.idleHours, saved.settings.idleHours)
       setState(saved); setForm(toForm(saved.settings))
-      setNote({ ok: true, text: adjusted ? 'Saved. A number was outside the allowed range, so it was changed to the nearest allowed value.' : 'Saved.' })
+      setNote({ ok: true, text: savedNote(form, saved.settings) })
     } catch {
       setNote({ ok: false, text: 'Could not save. Check the connection and try again.' })
     } finally {
@@ -114,7 +111,9 @@ export default function ChatBotPage() {
           {!state.keySet && (
             <p className="flex items-start gap-2 px-4 py-3 rounded-xl bg-amber-50 border border-amber-100 text-amber-800 text-sm">
               <AlertTriangle size={15} className="shrink-0 mt-0.5" />
-              <span>The assistant cannot answer until a key is saved in <Link href="/admin/settings" className="font-bold underline">Settings → AI</Link>.</span>
+              {state.canSaveKey
+                ? <span>The assistant cannot answer until a key is saved in <Link href="/admin/settings" className="font-bold underline">Settings → AI</Link> (open the AI tab).</span>
+                : <span>The assistant cannot answer until a key is saved. Ask the shop owner to save a key in Settings → AI.</span>}
             </p>
           )}
           <Switch id="bot-app" label="Answer in the app" help="The assistant replies to customers who chat in the Bala Pasa app." checked={form.app} onChange={v => set({ app: v })} />
@@ -153,7 +152,7 @@ export default function ChatBotPage() {
           <div>
             <label htmlFor="bot-idle" className="text-sm text-slate-700 leading-loose">
               Give the chat back to the bot after{' '}
-              <input id="bot-idle" type="number" inputMode="numeric" min={1} max={72} value={form.idleHours}
+              <input id="bot-idle" type="number" inputMode="numeric" min={1} max={72} step="1" value={form.idleHours}
                 onChange={e => set({ idleHours: e.target.value })}
                 className="inline-block w-20 mx-1 px-2.5 py-1.5 text-sm border border-slate-200 rounded-lg bg-white text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10" />
               {' '}hours without a reply

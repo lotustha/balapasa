@@ -27,4 +27,13 @@ export async function setSetting(key: string, value: string): Promise<void> {
   `
 }
 
+/** Several settings written together: all of them or none. */
+export async function setSettings(entries: [string, string][]): Promise<void> {
+  await prisma.$transaction(entries.map(([key, value]) => prisma.$executeRaw`
+    INSERT INTO app_settings (key, value, updated_at)
+    VALUES (${key}, ${value}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = ${value}, updated_at = NOW()
+  `))
+}
+
 export function clearSettingsCache() {}

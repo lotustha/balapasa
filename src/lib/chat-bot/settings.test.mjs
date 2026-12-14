@@ -35,6 +35,14 @@ test('idle hours clamp 1..72', () => {
   assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '0' }).idleHours, 1)
   assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '12' }).idleHours, 12)
   assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '500' }).idleHours, 72)
+})
+
+test('hours are whole numbers; the spending limit keeps its cents', () => {
+  assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '2.5' }).idleHours, 3)
+  assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '2.4' }).idleHours, 2)
+  assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '0.4' }).idleHours, 1)
+  assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: '71.6' }).idleHours, 72)
+  assert.equal(parseBotSettings({ CHATBOT_DAILY_CAP_USD: '2.5' }).dailyCapUsd, 2.5)
   assert.equal(parseBotSettings({ CHATBOT_IDLE_HOURS: 'x' }).idleHours, 6)
 })
 

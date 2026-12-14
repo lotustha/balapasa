@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import {
   MessageCircle, Search, Loader2, RefreshCw,
-  ChevronRight, Phone, Users, CheckCircle2, AlertCircle, Zap,
+  ChevronRight, Phone, Users, Zap,
   Smartphone, Globe,
 } from 'lucide-react'
 import { botChip, unreadBadge, conversationTitle, previewPrefix } from '@/lib/chat-bot/admin-view'
@@ -13,7 +13,7 @@ interface Conversation {
   id: string; platform: string; customerId: string
   customerName: string | null; customerPhone: string | null
   status: string; lastMessageAt: string | null
-  staffUnread?: number; botState?: string
+  staffUnread?: number; botState?: string; botOn?: boolean
   messages: { content: string; direction: string; createdAt: string; mediaType?: string | null; sender?: string | null }[]
 }
 
@@ -23,29 +23,6 @@ function WaIcon() {
       <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/>
       <path d="M12 0C5.374 0 0 5.373 0 12c0 2.117.554 4.147 1.602 5.927L0 24l6.273-1.641A11.947 11.947 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.8 9.8 0 01-5.003-1.366l-.356-.213-3.726.976.994-3.62-.232-.372A9.785 9.785 0 012.182 12C2.182 6.57 6.57 2.182 12 2.182S21.818 6.57 21.818 12 17.43 21.818 12 21.818z"/>
     </svg>
-  )
-}
-
-function PlatformChip({ platform }: { platform: string }) {
-  if (platform === 'APP') return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-violet-100 text-violet-700 text-[10px] font-bold rounded-full">
-      <Smartphone size={9} /> APP
-    </span>
-  )
-  if (platform === 'WEB') return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-100 text-sky-700 text-[10px] font-bold rounded-full">
-      <Globe size={9} /> WEB
-    </span>
-  )
-  if (platform === 'WHATSAPP') return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-[10px] font-bold rounded-full">
-      <WaIcon /> WA
-    </span>
-  )
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold rounded-full">
-      <MessageCircle size={9} /> MSG
-    </span>
   )
 }
 
@@ -74,10 +51,11 @@ export default function MessagingPage() {
     setLoading(false)
   }, [platform, status])
 
-  useEffect(() => { load() }, [load])
+  // The first load runs from a timer, like the polls after it.
   useEffect(() => {
+    const first = setTimeout(load, 0)
     const id = setInterval(load, 5000)
-    return () => clearInterval(id)
+    return () => { clearTimeout(first); clearInterval(id) }
   }, [load])
 
   const filtered = convs.filter(c => {
@@ -88,7 +66,6 @@ export default function MessagingPage() {
   })
 
   const waCount  = convs.filter(c => c.platform === 'WHATSAPP').length
-  const msgCount = convs.filter(c => c.platform === 'MESSENGER').length
   const openCount = convs.filter(c => c.status === 'OPEN').length
 
   return (
@@ -208,7 +185,7 @@ export default function MessagingPage() {
               const title = conversationTitle(c)
               const initials = title[0]?.toUpperCase() ?? '?'
               const isOpen = c.status === 'OPEN'
-              const chip = botChip(c.platform, c.botState)
+              const chip = botChip(c.platform, c.botState, c.botOn === true)
               const badge = unreadBadge(c.staffUnread)
               return (
                 <Link key={c.id} href={`/admin/messaging/${c.id}`}

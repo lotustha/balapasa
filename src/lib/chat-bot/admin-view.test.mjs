@@ -2,10 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   senderLabel, previewPrefix, botChip, botBar, unreadBadge, conversationTitle,
-  spendText, todayLine, modelOptions, bodyToRaw, rawFromSettings,
+  spendText, todayLine, modelOptions, bodyToRaw, rawFromSettings, savedNote, WEBSITE_VISITOR_NAME,
 } from './admin-view.ts'
 import { parseBotSettings, BOT_KEYS, BOT_MODELS } from './settings.ts'
-import { pricePerMillion } from './rules.ts'
+import { pricePerMillion, botOn } from './rules.ts'
 
 const CURRENT = {
   app: true, web: false, name: 'Asha', greeting: 'Hello', facts: 'Open 10-6',
@@ -28,19 +28,41 @@ test('list preview prefix', () => {
   assert.equal(previewPrefix('IN', 'CUSTOMER'), '')
 })
 
-test('Bot/You chip only where the bot can answer (app and website)', () => {
-  assert.equal(botChip('APP', 'BOT'), 'Bot')
-  assert.equal(botChip('WEB', 'HUMAN'), 'You')
-  assert.equal(botChip('WEB', 'BOT'), 'Bot')
-  assert.equal(botChip('WHATSAPP', 'BOT'), null)
-  assert.equal(botChip('MESSENGER', 'HUMAN'), null)
+test('Bot/You chip only where the bot can answer now', () => {
+  assert.equal(botChip('APP', 'BOT', true), 'Bot')
+  assert.equal(botChip('WEB', 'HUMAN', true), 'You')
+  assert.equal(botChip('WEB', 'BOT', true), 'Bot')
+  // Switched off, no key or over the limit: nobody but staff answers, so no chip claims otherwise.
+  assert.equal(botChip('APP', 'BOT', false), null)
+  assert.equal(botChip('WEB', 'HUMAN', false), null)
+  assert.equal(botChip('WHATSAPP', 'BOT', false), null)
+  assert.equal(botChip('MESSENGER', 'HUMAN', true), null)
 })
 
 test('hand-over bar', () => {
-  assert.deepEqual(botBar('APP', 'BOT'), { text: 'The bot is answering', action: 'Take over', next: 'HUMAN' })
-  assert.deepEqual(botBar('WEB', 'HUMAN'), { text: 'You are answering', action: 'Give back to bot', next: 'BOT' })
-  assert.equal(botBar('WHATSAPP', 'BOT'), null)
-  assert.equal(botBar('MESSENGER', 'HUMAN'), null)
+  assert.deepEqual(botBar('APP', 'BOT', true), { text: 'The bot is answering', action: 'Take over', next: 'HUMAN' })
+  assert.deepEqual(botBar('WEB', 'HUMAN', true), { text: 'You are answering', action: 'Give back to bot', next: 'BOT' })
+  assert.equal(botBar('WHATSAPP', 'BOT', false), null)
+  assert.equal(botBar('MESSENGER', 'HUMAN', true), null)
+})
+
+test('the bar says the bot is off, with no buttons, when it cannot answer', () => {
+  const off = { text: 'The bot is off for this chat. You are answering.', action: null, next: null }
+  assert.deepEqual(botBar('APP', 'BOT', false), off)
+  assert.deepEqual(botBar('WEB', 'HUMAN', false), off)
+})
+
+test('whether the bot can answer a chat now: the same rule the bot runs on, plus a saved key', () => {
+  const s = { ...CURRENT, app: true, web: false, dailyCapUsd: 1 }
+  assert.equal(botOn('APP', s, true, 0), true)
+  assert.equal(botOn('APP', s, true, 999_999), true)
+  assert.equal(botOn('APP', s, true, 1_000_000), false, 'today\'s limit reached')
+  assert.equal(botOn('APP', s, false, 0), false, 'no key saved')
+  assert.equal(botOn('WEB', s, true, 0), false, 'website switch off')
+  assert.equal(botOn('APP', { ...s, app: false }, true, 0), false, 'app switch off')
+  assert.equal(botOn('WEB', { ...s, web: true }, true, 0), true)
+  assert.equal(botOn('WHATSAPP', { ...s, web: true }, true, 0), false)
+  assert.equal(botOn('MESSENGER', { ...s, web: true }, true, 0), false)
 })
 
 test('unread badge: hidden at 0, capped at 99+', () => {
@@ -54,6 +76,7 @@ test('unread badge: hidden at 0, capped at 99+', () => {
 })
 
 test('website guests are titled by their phone', () => {
+  assert.equal(WEBSITE_VISITOR_NAME, 'Website visitor')
   assert.equal(conversationTitle({ customerName: 'Website visitor', customerPhone: '9800000071', customerId: 'web:abc' }), '9800000071')
   assert.equal(conversationTitle({ customerName: 'Website visitor', customerPhone: null, customerId: 'web:abc' }), 'Website visitor')
   assert.equal(conversationTitle({ customerName: 'Ram', customerPhone: '9800000071', customerId: 'x' }), 'Ram')
@@ -125,4 +148,26 @@ test('what is stored reads back as the same settings', () => {
   assert.equal(raw.CHATBOT_APP, 'true')
   assert.equal(raw.CHATBOT_WEB, 'false')
   assert.deepEqual(parseBotSettings(raw), CURRENT)
+})
+
+test('a __proto__ key in the body is ignored and pollutes nothing', () => {
+  const body = JSON.parse('{"__proto__":{"name":"Evil","app":true},"constructor":{"x":1},"greeting":"Hi there"}')
+  const raw = bodyToRaw(body, CURRENT)
+  assert.equal(raw.CHATBOT_NAME, 'Asha')
+  assert.equal(raw.CHATBOT_APP, 'true')
+  assert.equal(raw.CHATBOT_GREETING, 'Hi there')
+  assert.deepEqual(Object.keys(raw).sort(), [...BOT_KEYS].sort())
+  assert.equal({}.name, undefined)
+  assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, 'name'), false)
+})
+
+test('the saved note mentions a moved number only when one was typed and changed', () => {
+  const saved = { ...CURRENT, dailyCapUsd: 50, idleHours: 3 }
+  const moved = 'Saved. A number was outside the allowed range, so it was changed to the nearest allowed value.'
+  assert.equal(savedNote({ dailyCapUsd: '75', idleHours: '3' }, saved), moved)
+  assert.equal(savedNote({ dailyCapUsd: '50', idleHours: '2.6' }, saved), moved)
+  assert.equal(savedNote({ dailyCapUsd: '50', idleHours: '3' }, saved), 'Saved.')
+  assert.equal(savedNote({ dailyCapUsd: ' 50 ', idleHours: '3.0' }, saved), 'Saved.')
+  // A blank field keeps the saved value: nothing was moved.
+  assert.equal(savedNote({ dailyCapUsd: '', idleHours: '  ' }, saved), 'Saved.')
 })

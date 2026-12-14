@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server'
-import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
-import { getSetting, setSetting } from '@/lib/appSettings'
+import { getSetting, setSettings } from '@/lib/appSettings'
 import { loadBotSettings } from '@/lib/chat-bot/run'
 import { parseBotSettings, BOT_KEYS } from '@/lib/chat-bot/settings'
 import { nepalDay } from '@/lib/chat-bot/rules'
@@ -29,7 +28,8 @@ export async function GET() {
   const auth = await requireRole('MANAGER')
   if ('error' in auth) return auth.error
   try {
-    return Response.json(await state())
+    // canSaveKey: the key lives in Settings → AI, which only ADMIN can open.
+    return Response.json({ ...(await state()), canSaveKey: auth.user.role === 'ADMIN' })
   } catch {
     return Response.json({ error: 'Could not load the chat bot settings. Try again.' }, { status: 500 })
   }
@@ -45,11 +45,8 @@ export async function PUT(req: NextRequest) {
     const raw = bodyToRaw(body, await loadBotSettings())
     if (!raw) return Response.json({ error: 'Nothing to save.' }, { status: 400 })
     const stored = rawFromSettings(parseBotSettings(raw))
-    for (const key of BOT_KEYS) await setSetting(key, stored[key])
-    // The website bubble's switch, name and greeting are public site settings: cached pages catch up,
-    // as they do when the same keys are saved from Settings.
-    revalidatePath('/', 'layout')
-    return Response.json(await state())
+    await setSettings(BOT_KEYS.map(key => [key, stored[key]]))
+    return Response.json({ ...(await state()), canSaveKey: auth.user.role === 'ADMIN' })
   } catch {
     return Response.json({ error: 'Could not save. Check the connection and try again.' }, { status: 500 })
   }

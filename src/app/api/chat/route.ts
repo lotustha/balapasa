@@ -5,6 +5,7 @@ import { recordIncoming } from '@/lib/chat-bot/incoming'
 import { loadBotSettings } from '@/lib/chat-bot/run'
 import { CHAT_PLATFORM, WEB_PLATFORM, chatAfter, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
+import { WEBSITE_VISITOR_NAME } from '@/lib/chat-bot/admin-view'
 import { VISITOR_COOKIE_MAX_AGE, visitorCookieName, WEB_LIMITS, guestPhone, newVisitorId, visitorCustomerId } from '@/lib/web-chat'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
@@ -111,7 +112,7 @@ export async function POST(req: Request) {
       const visitorId = newVisitorId(crypto.getRandomValues(new Uint8Array(16)))
       conv = await prisma.conversation.create({
         data: {
-          platform: WEB_PLATFORM, customerId: visitorCustomerId(visitorId)!, customerName: 'Website visitor',
+          platform: WEB_PLATFORM, customerId: visitorCustomerId(visitorId)!, customerName: WEBSITE_VISITOR_NAME,
           customerPhone: phone, status: 'OPEN', lastMessageAt: new Date(),
         },
         select: { id: true, platform: true, botState: true, customerPhone: true },

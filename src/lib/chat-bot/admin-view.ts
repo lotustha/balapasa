@@ -5,6 +5,9 @@ import type { BotSettings } from './settings.ts'
 
 const BOT_PLATFORMS = ['APP', 'WEB']
 
+/** The name a website guest's conversation is created with. */
+export const WEBSITE_VISITOR_NAME = 'Website visitor'
+
 /** The label over a shop bubble; customer bubbles have none. Rows with no sender are the shop's. */
 export function senderLabel(direction: string, sender: string | null | undefined): string | null {
   if (direction !== 'OUT') return null
@@ -17,17 +20,26 @@ export function previewPrefix(direction: string, sender: string | null | undefin
   return sender === 'BOT' ? 'Assistant: ' : 'You: '
 }
 
-/** "Bot" or "You" for chats the bot can answer (app and website); null elsewhere. */
-export function botChip(platform: string, botState: string | null | undefined): 'Bot' | 'You' | null {
-  if (!BOT_PLATFORMS.includes(platform)) return null
+/**
+ * "Bot" or "You" for an app or website chat while the bot can answer it (`botOn`: switched on, a key
+ * saved, today's limit not reached); null otherwise, since then only staff answer.
+ */
+export function botChip(platform: string, botState: string | null | undefined, botOn: boolean): 'Bot' | 'You' | null {
+  if (!BOT_PLATFORMS.includes(platform) || !botOn) return null
   return botState === 'HUMAN' ? 'You' : 'Bot'
 }
 
-export interface BotBar { text: string; action: string; next: 'BOT' | 'HUMAN' }
+export type BotBar =
+  | { text: string; action: string; next: 'BOT' | 'HUMAN' }
+  | { text: string; action: null; next: null }
 
-/** The bar over a thread the bot can answer: who is answering and the button that switches it. */
-export function botBar(platform: string, botState: string | null | undefined): BotBar | null {
+/**
+ * The bar over an app or website thread: who is answering and the button that switches it. When the
+ * bot cannot answer now it says so, with no button. WhatsApp and Messenger have no bar.
+ */
+export function botBar(platform: string, botState: string | null | undefined, botOn: boolean): BotBar | null {
   if (!BOT_PLATFORMS.includes(platform)) return null
+  if (!botOn) return { text: 'The bot is off for this chat. You are answering.', action: null, next: null }
   return botState === 'HUMAN'
     ? { text: 'You are answering', action: 'Give back to bot', next: 'BOT' }
     : { text: 'The bot is answering', action: 'Take over', next: 'HUMAN' }
@@ -41,7 +53,7 @@ export function unreadBadge(n: number | null | undefined): string | null {
 
 /** A conversation's title: a website guest by their phone, anyone else by name. */
 export function conversationTitle(c: { customerName: string | null; customerPhone: string | null; customerId: string }): string {
-  if (c.customerName === 'Website visitor' && c.customerPhone) return c.customerPhone
+  if (c.customerName === WEBSITE_VISITOR_NAME && c.customerPhone) return c.customerPhone
   return c.customerName ?? c.customerId
 }
 
@@ -57,6 +69,17 @@ export function todayLine(today: { replies: number; costUsd: number } | null | u
   if (!today || (!(today.replies > 0) && !(today.costUsd > 0))) return null
   const n = today.replies > 0 ? today.replies : 0
   return `Today: ${n} ${n === 1 ? 'reply' : 'replies'}, ${spendText(today.costUsd)}`
+}
+
+/**
+ * The note after a save. The server moves an out-of-range number to the nearest allowed one (and
+ * rounds hours); a blank field keeps the saved value. Only a typed number that changed is called out.
+ */
+export function savedNote(typed: { dailyCapUsd: string; idleHours: string }, saved: BotSettings): string {
+  const moved = (t: string, kept: number) => t.trim() !== '' && Number(t) !== kept
+  return moved(typed.dailyCapUsd, saved.dailyCapUsd) || moved(typed.idleHours, saved.idleHours)
+    ? 'Saved. A number was outside the allowed range, so it was changed to the nearest allowed value.'
+    : 'Saved.'
 }
 
 export interface ModelOption { id: string; label: string; blurb: string; recommended: boolean; price: string }

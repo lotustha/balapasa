@@ -52,7 +52,8 @@ export function parseBotSettings(raw: Record<string, string | null | undefined>)
     greeting: text(raw.CHATBOT_GREETING, 'Hi! Ask me about products, delivery or your order.', 200),
     facts: (raw.CHATBOT_FACTS ?? '').slice(0, 4000),
     dailyCapUsd: num(raw.CHATBOT_DAILY_CAP_USD, 1, 0, 50),
-    idleHours: num(raw.CHATBOT_IDLE_HOURS, 6, 1, 72),
+    // Whole hours: the page offers whole numbers, and a stored 2.5 reads as 3.
+    idleHours: Math.round(num(raw.CHATBOT_IDLE_HOURS, 6, 1, 72)),
     model: BOT_MODELS.includes(model) ? model : DEFAULT_MODEL,
   }
 }

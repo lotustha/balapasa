@@ -30,6 +30,14 @@ export function botMayAnswer(
   return { answer: true }
 }
 
+/**
+ * Whether the bot can answer a chat on this platform right now, whoever holds it: the platform's
+ * switch, today's spending under the limit (the rule above) and a saved key. Shown in the inbox.
+ */
+export function botOn(platform: string, s: BotSettings, keySet: boolean, spentMicros: number): boolean {
+  return keySet && botMayAnswer({ platform, botState: 'BOT' }, s, spentMicros).answer
+}
+
 const PERSON_WORDS = ['agent', 'human', 'person', 'staff', 'operator']
 const PERSON_WORDS_WITH_CONTEXT = [...PERSON_WORDS, 'manche', 'मान्छे']
 const CONTEXT_WORDS = ['talk', 'speak', 'chat', 'call', 'connect', 'kura', 'कुरा']
