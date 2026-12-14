@@ -21,7 +21,8 @@ export function botMayAnswer(
 
 const PERSON_WORDS = ['agent', 'human', 'person', 'staff', 'operator']
 const PERSON_WORDS_WITH_CONTEXT = [...PERSON_WORDS, 'manche', 'मान्छे']
-const CONTEXT_WORDS = ['talk', 'speak', 'chat', 'call', 'connect', 'kura', 'कुरा', 'real', 'please']
+const CONTEXT_WORDS = ['talk', 'speak', 'chat', 'call', 'connect', 'kura', 'कुरा']
+const FILLER_WORDS = ['please', 'a', 'an', 'the', 'real', 'to']
 
 export function wantsPerson(text: string): boolean {
   const words = text
@@ -30,7 +31,12 @@ export function wantsPerson(text: string): boolean {
     .filter(Boolean)
   if (words.length === 0) return false
   if (words.length === 1 && PERSON_WORDS.includes(words[0])) return true
-  return words.some((w) => PERSON_WORDS_WITH_CONTEXT.includes(w)) && words.some((w) => CONTEXT_WORDS.includes(w))
+  const hasPerson = words.some((w) => PERSON_WORDS_WITH_CONTEXT.includes(w))
+  if (hasPerson && words.some((w) => CONTEXT_WORDS.includes(w))) return true
+  if (words.length <= 3 && words.some((w) => PERSON_WORDS_WITH_CONTEXT.includes(w))) {
+    return words.every((w) => PERSON_WORDS_WITH_CONTEXT.includes(w) || FILLER_WORDS.includes(w))
+  }
+  return false
 }
 
 export function handBackDue(
@@ -66,8 +72,10 @@ export function costMicros(
   model: string,
   u: { input: number; output: number; cacheRead: number; cacheWrite: number },
 ): number {
-  const p = PRICES[model] ?? PRICES['claude-opus-5-5']
+  const p = Object.hasOwn(PRICES, model) ? PRICES[model] : PRICES['claude-opus-5-5']
+  const n = (v: number) => (Number.isFinite(v) ? v : 0)
+  const input = n(u.input), output = n(u.output), cacheRead = n(u.cacheRead), cacheWrite = n(u.cacheWrite)
   // Integer maths: cacheRead = 0.1x input, cacheWrite = 1.25x input. Divisor 2000 undoes the scaling.
-  const scaled = u.input * p.input * 20 + u.output * p.output * 20 + u.cacheRead * p.input * 2 + u.cacheWrite * p.input * 25
+  const scaled = input * p.input * 20 + output * p.output * 20 + cacheRead * p.input * 2 + cacheWrite * p.input * 25
   return Math.ceil(scaled / 2000)
 }

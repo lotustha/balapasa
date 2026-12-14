@@ -72,3 +72,21 @@ test('costMicros', () => {
   assert.equal(costMicros('mystery', u({ input: 1e6 })), 4_000_000)
   assert.equal(costMicros('claude-haiku-5-5', u({ input: 1 })), 1)
 })
+
+test('wantsPerson does not over-match shopping questions', () => {
+  for (const t of ['is this real human hair', 'please send staff uniform', 'real human hair wig', 'कुराकानी मान्छेहरु'])
+    assert.equal(wantsPerson(t), false, t)
+})
+
+test('wantsPerson short polite requests', () => {
+  for (const t of ['human please', 'a real person', 'staff please'])
+    assert.equal(wantsPerson(t), true, t)
+})
+
+test('costMicros never returns NaN', () => {
+  assert.equal(costMicros('constructor', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 }), 4_000_000)
+  assert.equal(costMicros('toString', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 }), 4_000_000)
+  const zeros = costMicros('claude-opus-5-5', { input: 1e6, output: 0, cacheRead: 0, cacheWrite: 0 })
+  assert.equal(costMicros('claude-opus-5-5', { input: 1e6, output: 0, cacheRead: null, cacheWrite: undefined }), zeros)
+  assert.equal(costMicros('claude-opus-5-5', { input: NaN, output: undefined, cacheRead: null, cacheWrite: 0 }), 0)
+})
