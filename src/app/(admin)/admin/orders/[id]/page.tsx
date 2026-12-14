@@ -29,6 +29,7 @@ interface Order {
   expressDelivery?: boolean
   pathaoOrderId: string | null; pndOrderId: string | null; trackingUrl: string | null
   carrierTrackingId?: string | null; carrierCharge?: number | null; quotedCharge?: number | null
+  carrierCod?: number | null; carrierCodCheckedAt?: string | null
   deliveryNote: string | null; deliveryMode: string | null
   orderCode: string | null
   createdAt: string; items: OrderItem[]
