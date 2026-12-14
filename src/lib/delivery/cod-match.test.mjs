@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isBooked, codMatch, parseCarrierAmount, pndParcelId, checkCarrierCod } from './cod-match.ts'
+import { isBooked, codMatch, parseCarrierAmount, pndParcelId, currentPndParcelId, checkCarrierCod } from './cod-match.ts'
+import { BOOKING_CASES } from './booking-cases.fixture.mjs'
 
 const cod = (over = {}) => ({ paymentMethod: 'COD', advancePaid: null, total: 500, carrierTrackingId: 'T1', ...over })
 
@@ -97,4 +98,9 @@ test('check: a failing store still answers with what was read', async () => {
   let err = null
   const r = await checkCarrierCod(full(), 500, async () => 500, async () => { throw new Error('db') }, e => { err = e })
   assert.equal(r.state, 'match'); assert.equal(r.checkedAt, null); assert.ok(err)
+})
+
+
+test('currentPndParcelId: only while the current booking is that Pick & Drop parcel', () => {
+  for (const [name, order, want] of BOOKING_CASES) assert.equal(currentPndParcelId(order), want, name)
 })

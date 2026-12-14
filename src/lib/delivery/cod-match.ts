@@ -33,6 +33,20 @@ export function pndParcelId(o: { carrierTrackingId?: string | null; pndOrderId?:
   return o.carrierTrackingId || o.pndOrderId || null
 }
 
+/**
+ * The Pick & Drop parcel the order is booked with NOW, or null. Every Pick & Drop booking (the
+ * old form and bookingWrite) writes pathaoOrderId equal to the parcel id; a later Manual or old
+ * Pathao booking overwrites pathaoOrderId but leaves pndOrderId (that parcel may still be live,
+ * and staff may need to cancel it). Such an order is not delivering through that parcel, so its
+ * courier amount is neither read, stored nor shown. hsn-order-view's courierReportsCod is the
+ * same rule.
+ */
+export function currentPndParcelId(o: { shippingProvider?: string | null; carrierTrackingId?: string | null; pndOrderId?: string | null; pathaoOrderId?: string | null }): string | null {
+  if (o.shippingProvider !== 'PICKNDROP') return null
+  const id = pndParcelId(o)
+  return id && o.pathaoOrderId === id ? id : null
+}
+
 export interface CodCheck { carrierCod: number | null; expected: number; state: CodState; checkedAt: Date | null }
 
 /**

@@ -52,13 +52,16 @@ export interface CodViewRules {
 const NEPAL = 'Asia/Kathmandu'
 
 /**
- * Only a Pick & Drop parcel tells us the cash amount it will collect (the same rule as
- * readCarrierCod: the provider, and a parcel id, carrierTrackingId before pndOrderId). An order
- * that chose Pick & Drop at checkout but was booked by Manual, a rider or old Pathao has no
- * parcel to ask about.
+ * Only the Pick & Drop parcel the order is booked with now tells us the cash amount it will
+ * collect: cod-match's currentPndParcelId, written out here so this file stays import-free (the
+ * tests hold the two to the same cases). The provider, a parcel id (carrierTrackingId before
+ * pndOrderId), and pathaoOrderId still equal to it: a Manual or old Pathao booking overwrites
+ * pathaoOrderId, and the old parcel is then not the one delivering.
  */
-export function courierReportsCod(order: { shippingProvider?: string | null; carrierTrackingId?: string | null; pndOrderId?: string | null }): boolean {
-  return order.shippingProvider === 'PICKNDROP' && !!(order.carrierTrackingId || order.pndOrderId)
+export function courierReportsCod(order: { shippingProvider?: string | null; carrierTrackingId?: string | null; pndOrderId?: string | null; pathaoOrderId?: string | null }): boolean {
+  if (order.shippingProvider !== 'PICKNDROP') return false
+  const id = order.carrierTrackingId || order.pndOrderId
+  return !!id && order.pathaoOrderId === id
 }
 
 /** "checked 14:32" in Nepal time; "checked 12 Dec 14:32" when it was not today there. */

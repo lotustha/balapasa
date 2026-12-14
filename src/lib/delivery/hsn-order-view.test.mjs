@@ -106,14 +106,11 @@ test('plainChargeError: the two refusals in plain words; anything else is not a 
 
 test('courierReportsCod: only a Pick & Drop parcel tells us the cash amount (as readCarrierCod)', async () => {
   const { courierReportsCod } = await import('./hsn-order-view.ts')
-  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', carrierTrackingId: 'FAKE-T1' }), true)
-  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', pndOrderId: 'FAKE-P1' }), true)
+  const { BOOKING_CASES } = await import('./booking-cases.fixture.mjs')
+  for (const [name, order, want] of BOOKING_CASES) assert.equal(courierReportsCod(order), want !== null, name)
   // chose Pick & Drop at checkout, booked by Manual, a rider or old Pathao: no parcel to ask about
   assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', pathaoOrderId: 'FAKE-M1' }), false)
-  assert.equal(courierReportsCod({ shippingProvider: 'PICKNDROP', carrierTrackingId: '', pndOrderId: null }), false)
-  assert.equal(courierReportsCod({ shippingProvider: 'PATHAO', carrierTrackingId: 'FAKE-T1' }), false)
-  assert.equal(courierReportsCod({ shippingProvider: 'HELLOSERVICE', carrierTrackingId: 'FAKE-T1' }), false)
-  assert.equal(courierReportsCod({ shippingProvider: null, pndOrderId: 'FAKE-P1' }), false)
+  assert.equal(courierReportsCod({ shippingProvider: null, pndOrderId: 'FAKE-P1', pathaoOrderId: 'FAKE-P1' }), false)
 })
 
 test('a cash order on PICKNDROP booked by Manual says what to collect, with no Check', async () => {

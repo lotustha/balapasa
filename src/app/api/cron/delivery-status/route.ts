@@ -5,7 +5,7 @@ import { hsnBulkStatus } from '@/lib/helloservice'
 import { getPndOrderDetails } from '@/lib/pickndrop'
 import { pndPolledCurrentStatus } from '@/lib/tracking-map'
 import { applyHsnStatus, applyPndPolledStatus } from '@/lib/delivery/apply-status'
-import { parseCarrierAmount, pndParcelId } from '@/lib/delivery/cod-match'
+import { currentPndParcelId, parseCarrierAmount, pndParcelId } from '@/lib/delivery/cod-match'
 import { storeCarrierCod } from '@/lib/delivery/read-carrier-cod'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import { pickPollBatch, pollOrder } from '@/lib/delivery/poll-rotation'
@@ -77,7 +77,7 @@ async function run(house: typeof HOUSE_ORDER) {
       status:            { in: ['CONFIRMED', 'PROCESSING', 'SHIPPED'] },
       shippingProvider:  { in: ['PICKNDROP', 'HELLOSERVICE'] },
     },
-    select:  { id: true, paymentMethod: true, carrierTrackingId: true, pndOrderId: true, shippingProvider: true, carrierPolledAt: true, updatedAt: true },
+    select:  { id: true, paymentMethod: true, carrierTrackingId: true, pndOrderId: true, pathaoOrderId: true, shippingProvider: true, carrierPolledAt: true, updatedAt: true },
     orderBy: [{ carrierPolledAt: { sort: 'asc', nulls: 'first' } }, { updatedAt: 'asc' }],
     take:    MAX_ORDERS,
   })
@@ -145,8 +145,10 @@ async function run(house: typeof HOUSE_ORDER) {
         // null on any failure (HTTP error, bad JSON, no record): nothing to apply.
         const d = await getPndOrderDetails(trackingId, null)
         // The details are already in hand: remember a cash order's courier amount at no extra call
-        // (raw SQL, updated_at untouched). Prepaid parcels collect nothing, so nothing is written.
-        try { if (o.paymentMethod === 'COD' || o.paymentMethod === 'PARTIAL_COD') await storeCarrierCod(o.id, parseCarrierAmount(d?.cod_amount), trackingId) } catch (e) { console.warn('[cron/delivery-status] could not store carrier cod:', String(e)) }
+        // (raw SQL, updated_at untouched). Prepaid parcels collect nothing, so nothing is written,
+        // and neither is a parcel a Manual or old Pathao booking has replaced (its status is still
+        // polled as before; only the amount is not kept).
+        try { if ((o.paymentMethod === 'COD' || o.paymentMethod === 'PARTIAL_COD') && currentPndParcelId(o) === trackingId) await storeCarrierCod(o.id, parseCarrierAmount(d?.cod_amount), trackingId) } catch (e) { console.warn('[cron/delivery-status] could not store carrier cod:', String(e)) }
         const status = pndPolledCurrentStatus(d)
         if (!status) { out.pickndrop.noStatus++; continue }
         const latest = Array.isArray(d?.status_logs) && d.status_logs.length ? d.status_logs[d.status_logs.length - 1] : null
