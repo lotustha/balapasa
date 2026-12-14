@@ -72,8 +72,8 @@ async function runOnce(id: string, deps: Deps): Promise<{ outcome: Outcome; agai
     }
   }
 
-  // A newer message arrived during the run: answer it now rather than wait for the cron.
-  if (outcome !== 'dropped') return { outcome, again: false }
+  // A newer message arrived during the run (even while our reply was being delivered): answer it
+  // now rather than wait for the cron. After a reply pending is null, after a handover the chat is HUMAN.
   const now = await prisma.conversation.findUnique({ where: { id }, select: { botState: true, botPendingAt: true, botRunAt: true } })
   return { outcome, again: !!now && now.botState === 'BOT' && claimable(now, clock()) }
 }
