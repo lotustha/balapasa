@@ -17,6 +17,7 @@ import CourierCodLine from '@/components/admin/CourierCodLine'
 import { formatPrice } from '@/lib/utils'
 import { canBook, quoteShift } from '@/lib/delivery/admin-panel'
 import { canCorrectAddress, correctionRefusal, pinFieldsAfterAddressEdit } from '@/lib/delivery/address-correction'
+import { plainChargeError } from '@/lib/delivery/hsn-order-view'
 import type { Candidate } from '@/lib/delivery/resolve-address'
 import type { DeliveryOption, Destination } from '@/lib/delivery/types'
 
@@ -50,12 +51,6 @@ interface QuoteAnswer {
 
 const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all bg-white disabled:bg-slate-50 disabled:text-slate-500'
 const labelCls = 'block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1'
-// assign-delivery's 400 messages for a bad customerCharge (booking-rules parseCustomerCharge),
-// in the words the panel shows under the box.
-const CHARGE_ERRORS: Record<string, string> = {
-  'A reason is required': 'A reason is required',
-  'customerCharge must be a number of 0 or more': 'Enter what the customer pays (0 for free delivery)',
-}
 
 export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBooked, onMessage }: {
   orderId: string
@@ -84,6 +79,9 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
   const [chargeText, setChargeText] = useState<string | null>(null)
   const [chargeReason, setChargeReason] = useState('')
   const [chargeError, setChargeError] = useState('')
+  // The customer's charge was changed with Change in this visit: a booked parcel still carries the
+  // old cash, so the courier line warns until the amount is known to match.
+  const [changedThisVisit, setChangedThisVisit] = useState(false)
 
   // A quote request is "wanted" for one key; its answer is stored with the key it answered, so
   // `quoting` is simply "the stored answer is for an older key" and a stale answer is dropped.
@@ -144,7 +142,9 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
   }
 
   const chargeShown = chargeText ?? String(order.deliveryCharge)
-  const chargeTyped = chargeShown.trim() === '' ? NaN : Number(chargeShown)
+  // A blank box means "unchanged": nothing is sent. Junk or a negative number is refused.
+  const chargeBlank = chargeShown.trim() === ''
+  const chargeTyped = chargeBlank ? order.deliveryCharge : Number(chargeShown)
   const chargeValid = Number.isFinite(chargeTyped) && chargeTyped >= 0
   const chargeDiffers = chargeValid && chargeTyped !== order.deliveryCharge
 
@@ -167,12 +167,13 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = body.error ?? 'Could not book the parcel'
-        // Only the charge's own refusals (parseCustomerCharge) go under the box; other 400s
-        // (unknown or disabled partner) stay in the panel's error line.
-        if (res.status === 400 && CHARGE_ERRORS[msg]) setChargeError(CHARGE_ERRORS[msg]); else setError(msg)
+        // Only the charge's own refusals (parseCustomerCharge) go under the box, in plain words;
+        // other 400s (unknown or disabled partner) stay in the panel's error line.
+        const plain = res.status === 400 ? plainChargeError(msg) : null
+        if (plain) setChargeError(plain); else setError(msg)
         setBooking(false); return
       }
-      setChargeText(null); setChargeReason('')
+      setChargeText(null); setChargeReason(''); setChangedThisVisit(false)
       onBooked(body.order, `${chosen.providerLabel} booked${body.booking?.displayId || body.booking?.trackingId ? ` — Tracking: ${body.booking.displayId || body.booking.trackingId}` : ''}`)
     } catch (e) { setError(String(e)) }
     setBooking(false)
@@ -201,11 +202,13 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
       </div>
 
       <div className="space-y-2">
-        <DeliveryChargeEditor orderId={orderId} order={order} onSaved={onOrderChange} />
-        <CourierCodLine orderId={orderId} order={order} onOrderChange={onOrderChange}
+        <DeliveryChargeEditor orderId={orderId} order={order}
+          onSaved={o => { onOrderChange(o); setChangedThisVisit(true) }} />
+        <CourierCodLine orderId={orderId} order={order} changedThisVisit={changedThisVisit}
+          finished={can.reason === 'finished'} onOrderChange={onOrderChange}
           onCancelled={(o, warning) => {
             onOrderChange(o)
-            setChargeText(null); setChargeReason(''); setChargeError('')
+            setChargeText(null); setChargeReason(''); setChargeError(''); setChangedThisVisit(false)
             if (warning) setError(`Cancelled locally. Note: ${warning}`)
             else { setError(''); onMessage('Parcel cancelled. Choose a partner below to book it again.') }
           }} />
@@ -340,7 +343,7 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className={labelCls} htmlFor="dp-customer-charge">Customer pays for delivery</label>
-              <input id="dp-customer-charge" type="number" min={0} inputMode="numeric" value={chargeShown}
+              <input id="dp-customer-charge" type="number" min={0} inputMode="decimal" value={chargeShown}
                 onChange={e => { setChargeText(e.target.value); setChargeError('') }}
                 aria-invalid={chargeError ? true : undefined} aria-describedby={chargeError ? 'dp-charge-error' : undefined}
                 className={inputCls} />

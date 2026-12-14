@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chargeDifference, courierCodLine, checkedLabel, recheckNote } from './hsn-order-view.ts'
+import { chargeDifference, courierCodView, checkedLabel, recheckNote, plainChargeError } from './hsn-order-view.ts'
+import { codToCollect } from './booking-rules.ts'
+import { codMatch } from './cod-match.ts'
 
 test('chargeDifference: same, different, and unknown figures', () => {
   assert.deepEqual(chargeDifference(75, 75), { differs: false, text: null })
@@ -25,51 +27,81 @@ test('checkedLabel: Nepal time, the day added only when it is not today', () => 
   assert.equal(checkedLabel('not a date', now), null)
 })
 
-test('courierCodLine: mismatch is red, says both amounts, offers Re-check and Cancel and re-book', () => {
-  const v = courierCodLine({ state: 'mismatch', carrierCod: 549, expected: 500, canReport: true, checkedAt: at }, rs, now)
-  assert.deepEqual(v, {
+// The real rules, as the panel passes them: one source for the expected cash and the state.
+const rules = { codToCollect, codMatch, money: rs }
+const cod = { status: 'CONFIRMED', paymentMethod: 'COD', total: 500, advancePaid: null, carrierTrackingId: 'T1', pathaoOrderId: null, pndOrderId: null, trackingUrl: null, carrierCod: null, carrierCodCheckedAt: null }
+const pnd = { canReport: true, changedThisVisit: false, finished: false }
+const pathao = { canReport: false, changedThisVisit: false, finished: false }
+const view = (o, opts) => courierCodView(o, opts, rules, now)
+
+test('courierCodView: Pick & Drop COD with the courier amount equal, different, or not read', () => {
+  assert.deepEqual(view({ ...cod, carrierCod: 500, carrierCodCheckedAt: at }, pnd), {
+    tone: 'green', text: 'Courier amount matches (Rs 500)', hint: null, actions: [], checked: 'checked 14:32',
+  })
+  assert.deepEqual(view({ ...cod, carrierCod: 549, carrierCodCheckedAt: at }, pnd), {
     tone: 'red',
     text: 'Courier collects Rs 549 · order says Rs 500',
     hint: "Change the amount in the courier's dashboard, then press Re-check.",
     actions: ['recheck', 'rebook'],
     checked: 'checked 14:32',
   })
+  assert.deepEqual(view(cod, pnd), { tone: 'grey', text: 'Courier amount not checked', hint: null, actions: ['check'], checked: null })
+  // within half a rupee is the same amount
+  assert.equal(view({ ...cod, carrierCod: 500.4 }, pnd).tone, 'green')
 })
 
-test('courierCodLine: mismatch keeps both buttons and the hint on any courier', () => {
-  const v = courierCodLine({ state: 'mismatch', carrierCod: 549, expected: 500, canReport: false, checkedAt: null }, rs, now)
-  assert.equal(v.text, 'Courier collects Rs 549 · order says Rs 500')
-  assert.deepEqual(v.actions, ['recheck', 'rebook'])
-  assert.equal(v.checked, null)
+test('courierCodView: PARTIAL_COD expects the total less the advance', () => {
+  const partial = { ...cod, paymentMethod: 'PARTIAL_COD', total: 1000, advancePaid: 300 }
+  assert.equal(view({ ...partial, carrierCod: 700 }, pnd).text, 'Courier amount matches (Rs 700)')
+  assert.equal(view({ ...partial, carrierCod: 1000 }, pnd).text, 'Courier collects Rs 1000 · order says Rs 700')
+  assert.equal(view(partial, pathao).text, 'This courier does not report the cash amount. Make sure it collects Rs 700.')
+})
+
+test('courierCodView: a courier that cannot report still says what it must collect, and offers the cancel', () => {
+  assert.deepEqual(view(cod, pathao), {
+    tone: 'grey', text: 'This courier does not report the cash amount. Make sure it collects Rs 500.', hint: null, actions: ['rebook'], checked: null,
+  })
   // a delivered or cancelled order is never offered the cancel
-  assert.deepEqual(courierCodLine({ state: 'mismatch', carrierCod: 549, expected: 500, canReport: true, checkedAt: null, finished: true }, rs, now).actions, ['recheck'])
+  assert.deepEqual(view(cod, { ...pathao, finished: true }).actions, [])
 })
 
-test('recheckNote: what a Re-check that got no amount says', () => {
-  assert.equal(recheckNote('unknown', false), 'This courier does not report the cash amount')
-  assert.equal(recheckNote('unknown', true), 'The courier did not answer. Try again later.')
-  assert.equal(recheckNote('match', true), null)
-  assert.equal(recheckNote('mismatch', true), null)
+test('courierCodView: after a Change in this visit, an amount that is not known to match is amber', () => {
+  const amber = "The parcel was booked with the old amount. Change it to Rs 500 in the courier's dashboard, or cancel and re-book."
+  assert.deepEqual(view(cod, { ...pathao, changedThisVisit: true }), { tone: 'amber', text: amber, hint: null, actions: ['rebook'], checked: null })
+  // Pick & Drop whose read failed or never ran: Re-check too
+  assert.deepEqual(view(cod, { ...pnd, changedThisVisit: true }), { tone: 'amber', text: amber, hint: null, actions: ['recheck', 'rebook'], checked: null })
+  assert.deepEqual(view(cod, { ...pnd, changedThisVisit: true, finished: true }).actions, ['recheck'])
+  // a known mismatch stays red and a known match stays green: no amber on top
+  assert.equal(view({ ...cod, carrierCod: 549 }, { ...pnd, changedThisVisit: true }).tone, 'red')
+  assert.equal(view({ ...cod, carrierCod: 500 }, { ...pnd, changedThisVisit: true }).tone, 'green')
 })
 
-test('courierCodLine: match is green with the amount', () => {
-  assert.deepEqual(courierCodLine({ state: 'match', carrierCod: 500, expected: 500, canReport: true, checkedAt: at }, rs, now), {
-    tone: 'green', text: 'Courier amount matches (Rs 500)', hint: null, actions: [], checked: 'checked 14:32',
-  })
+test('courierCodView: prepaid and unbooked orders show nothing', () => {
+  assert.equal(view({ ...cod, paymentMethod: 'ESEWA', carrierCod: 500 }, pnd), null)
+  assert.equal(view({ ...cod, paymentMethod: 'ESEWA' }, { ...pathao, changedThisVisit: true }), null)
+  assert.equal(view({ ...cod, carrierTrackingId: null }, { ...pnd, changedThisVisit: true }), null)
 })
 
-test('courierCodLine: unknown is grey with Check, or says the courier does not report it', () => {
-  assert.deepEqual(courierCodLine({ state: 'unknown', carrierCod: null, expected: 500, canReport: true, checkedAt: null }, rs, now), {
-    tone: 'grey', text: 'Courier amount not checked', hint: null, actions: ['check'], checked: null,
-  })
-  assert.deepEqual(courierCodLine({ state: 'unknown', carrierCod: null, expected: 500, canReport: false, checkedAt: null }, rs, now), {
-    tone: 'grey', text: 'This courier does not report the cash amount', hint: null, actions: [], checked: null,
-  })
+test('courierCodView: never green without a stored amount, on any courier', () => {
+  for (const opts of [pnd, pathao, { ...pnd, changedThisVisit: true }, { ...pathao, changedThisVisit: true }]) {
+    for (const carrierCod of [null, undefined, NaN]) {
+      assert.notEqual(view({ ...cod, carrierCod }, opts).tone, 'green')
+    }
+  }
 })
 
-test('courierCodLine: not_needed (prepaid or not booked) shows nothing', () => {
-  assert.equal(courierCodLine({ state: 'not_needed', carrierCod: null, expected: 0, canReport: true, checkedAt: null }, rs, now), null)
-  assert.equal(courierCodLine({ state: 'not_needed', carrierCod: 500, expected: 500, canReport: false, checkedAt: at }, rs, now), null)
+test('courierCodView: a mismatch with no amount (bad input) falls back to the grey line, not nothing', () => {
+  const lying = { ...rules, codMatch: () => 'mismatch' }
+  assert.deepEqual(courierCodView(cod, pnd, lying, now), { tone: 'grey', text: 'Courier amount not checked', hint: null, actions: ['check'], checked: null })
+  assert.equal(courierCodView(cod, pathao, lying, now).text, 'This courier does not report the cash amount. Make sure it collects Rs 500.')
+})
+
+test('plainChargeError: the two refusals in plain words; anything else is not a charge error', () => {
+  assert.equal(plainChargeError('A reason is required'), 'A reason is required')
+  assert.equal(plainChargeError('customerCharge must be a number of 0 or more'), 'Enter what the customer pays (0 for free delivery)')
+  assert.equal(plainChargeError('deliveryCharge must be a number of 0 or more'), 'Enter what the customer pays (0 for free delivery)')
+  assert.equal(plainChargeError('Pick & Drop is disabled'), null)
+  assert.equal(plainChargeError(undefined), null)
 })
 
 test('courierReportsCod: only Pick & Drop tells us the cash amount (as readCarrierCod)', async () => {
@@ -78,4 +110,11 @@ test('courierReportsCod: only Pick & Drop tells us the cash amount (as readCarri
   assert.equal(courierReportsCod('PATHAO'), false)
   assert.equal(courierReportsCod('HELLOSERVICE'), false)
   assert.equal(courierReportsCod(null), false)
+})
+
+test('recheckNote: what a Re-check that got no amount says', () => {
+  assert.equal(recheckNote('unknown', false), 'This courier does not report the cash amount')
+  assert.equal(recheckNote('unknown', true), 'The courier did not answer. Try again later.')
+  assert.equal(recheckNote('match', true), null)
+  assert.equal(recheckNote('mismatch', true), null)
 })

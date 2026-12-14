@@ -673,7 +673,7 @@ export default function OrderDetailPage() {
       )}
 
       <div className="grid lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
+        <div className="lg:col-span-2 space-y-5 min-w-0">
 
           {/* ── Customer Details (fully editable) ── */}
           <div className="bg-white rounded-2xl border border-slate-100 p-5">
@@ -1431,7 +1431,7 @@ export default function OrderDetailPage() {
         </div>
 
         {/* ── Right sidebar ── */}
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0">
           {/* Order summary */}
           <div className="bg-white rounded-2xl border border-slate-100 p-5 sticky top-5">
             <h2 className="font-bold text-slate-800 text-sm mb-4">Order Summary</h2>

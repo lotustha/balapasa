@@ -16,18 +16,37 @@ export function chargeDifference(returned: number | null, quoted: number | null)
   }
 }
 
-// The courier cash line under "Customer pays for delivery". The caller works out `state` with
-// codMatch and `expected` with codToCollect(order, order.total), and passes the panel's money
-// formatter, so this file stays import-free.
+// The courier cash line under "Customer pays for delivery", worked out from the order alone.
+// The expected cash and the match rule are passed in (`rules`: codToCollect from booking-rules,
+// codMatch from cod-match, the panel's money formatter), so this file stays import-free and the
+// panel and the tests use the one same source for both.
 
 export type CourierCodAction = 'recheck' | 'rebook' | 'check'
 
 export interface CourierCodView {
-  tone: 'red' | 'green' | 'grey'
+  tone: 'red' | 'green' | 'grey' | 'amber'
   text: string
   hint: string | null
   actions: CourierCodAction[]
   checked: string | null
+}
+
+export interface CodViewOrder {
+  paymentMethod: string
+  total: number
+  advancePaid: number | null
+  carrierCod?: number | null
+  carrierCodCheckedAt?: string | Date | null
+  carrierTrackingId?: string | null
+  pathaoOrderId?: string | null
+  pndOrderId?: string | null
+  trackingUrl?: string | null
+}
+
+export interface CodViewRules {
+  codToCollect: (o: { paymentMethod: string; advancePaid: number | null }, total: number) => number
+  codMatch: (o: CodViewOrder, expected: number, carrierCod: number | null | undefined) => string
+  money: (n: number) => string
 }
 
 const NEPAL = 'Asia/Kathmandu'
@@ -49,32 +68,62 @@ export function checkedLabel(at: string | Date | null | undefined, now: Date = n
 }
 
 /**
- * What the line says. Null for not_needed (prepaid, or no parcel yet). A mismatch says that the
- * courier still collects its own amount, which is changed in the courier's dashboard or by
- * cancelling and re-booking; a delivered or cancelled order (`finished`) is not offered the cancel.
+ * What the line says for this order. Null for not_needed (prepaid, or no parcel yet).
+ * - match: green. mismatch: red, Re-check and Cancel and re-book.
+ * - unknown after a Change in this visit (`changedThisVisit`): amber, the parcel still carries
+ *   the old amount; Cancel and re-book, and Re-check where the courier reports the amount.
+ * - unknown otherwise: "not checked" with Check, or, for a courier that cannot report, what it
+ *   must collect with Cancel and re-book.
+ * A delivered or cancelled order (`finished`) is never offered the cancel.
  */
-export function courierCodLine(
-  c: { state: string; carrierCod: number | null | undefined; expected: number; canReport: boolean; checkedAt: string | Date | null | undefined; finished?: boolean },
-  money: (n: number) => string,
+export function courierCodView(
+  order: CodViewOrder,
+  opts: { canReport: boolean; changedThisVisit: boolean; finished: boolean },
+  rules: CodViewRules,
   now: Date = new Date(),
 ): CourierCodView | null {
-  const checked = checkedLabel(c.checkedAt, now)
-  if (c.state === 'mismatch' && c.carrierCod !== null && c.carrierCod !== undefined) {
+  const expected = rules.codToCollect(order, order.total)
+  const state = rules.codMatch(order, expected, order.carrierCod)
+  const { money } = rules
+  const rebook: CourierCodAction[] = opts.finished ? [] : ['rebook']
+  const checked = checkedLabel(order.carrierCodCheckedAt, now)
+  const amount = order.carrierCod
+  if (state === 'match' && typeof amount === 'number' && Number.isFinite(amount)) {
+    return { tone: 'green', text: `Courier amount matches (${money(expected)})`, hint: null, actions: [], checked }
+  }
+  if (state === 'mismatch' && typeof amount === 'number' && Number.isFinite(amount)) {
     return {
       tone: 'red',
-      text: `Courier collects ${money(c.carrierCod)} · order says ${money(c.expected)}`,
+      text: `Courier collects ${money(amount)} · order says ${money(expected)}`,
       hint: "Change the amount in the courier's dashboard, then press Re-check.",
-      actions: c.finished ? ['recheck'] : ['recheck', 'rebook'],
+      actions: ['recheck', ...rebook],
       checked,
     }
   }
-  if (c.state === 'match') {
-    return { tone: 'green', text: `Courier amount matches (${money(c.expected)})`, hint: null, actions: [], checked }
+  if (state === 'not_needed') return null
+  // unknown, or a match/mismatch that came without an amount: the amount is not known
+  if (opts.changedThisVisit) {
+    return {
+      tone: 'amber',
+      text: `The parcel was booked with the old amount. Change it to ${money(expected)} in the courier's dashboard, or cancel and re-book.`,
+      hint: null,
+      actions: opts.canReport ? ['recheck', ...rebook] : rebook,
+      checked: null,
+    }
   }
-  if (c.state === 'unknown') {
-    return c.canReport
-      ? { tone: 'grey', text: 'Courier amount not checked', hint: null, actions: ['check'], checked: null }
-      : { tone: 'grey', text: 'This courier does not report the cash amount', hint: null, actions: [], checked: null }
+  return opts.canReport
+    ? { tone: 'grey', text: 'Courier amount not checked', hint: null, actions: ['check'], checked: null }
+    : { tone: 'grey', text: `This courier does not report the cash amount. Make sure it collects ${money(expected)}.`, hint: null, actions: rebook, checked: null }
+}
+
+/**
+ * The plain words for the server's refusal of a customer charge (assign-delivery's customerCharge
+ * or delivery-charge's deliveryCharge); null when the message is not about the charge.
+ */
+export function plainChargeError(message: unknown): string | null {
+  if (message === 'A reason is required') return 'A reason is required'
+  if (message === 'customerCharge must be a number of 0 or more' || message === 'deliveryCharge must be a number of 0 or more') {
+    return 'Enter what the customer pays (0 for free delivery)'
   }
   return null
 }

@@ -9,7 +9,8 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
-import { smallBtnCls } from '@/components/admin/CourierCodLine'
+import { smallBtnCls } from '@/components/admin/delivery-panel-styles'
+import { plainChargeError } from '@/lib/delivery/hsn-order-view'
 
 const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all bg-white'
 const labelCls = 'block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1'
@@ -39,7 +40,7 @@ export default function DeliveryChargeEditor({ orderId, order, onSaved }: {
         body: JSON.stringify({ deliveryCharge: typed, reason }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(data.error ?? 'Could not change the charge'); setSaving(false); return }
+      if (!res.ok) { setError(plainChargeError(data.error) ?? data.error ?? 'Could not change the charge'); setSaving(false); return }
       onSaved(data.order); setOpen(false); setValue(''); setReason('')
     } catch (e) { setError(String(e)) }
     setSaving(false)
@@ -62,7 +63,7 @@ export default function DeliveryChargeEditor({ orderId, order, onSaved }: {
     <div className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 space-y-2">
       <div>
         <label className={labelCls} htmlFor="dc-charge">Customer pays for delivery (NPR)</label>
-        <input id="dc-charge" type="number" min={0} inputMode="numeric" value={value} onChange={e => setValue(e.target.value)} className={inputCls} />
+        <input id="dc-charge" type="number" min={0} inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} className={inputCls} />
       </div>
       {differs && (
         <div>

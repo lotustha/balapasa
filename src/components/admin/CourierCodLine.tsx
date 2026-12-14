@@ -1,21 +1,23 @@
 'use client'
 
 // The line under "Customer pays for delivery" on a booked cash order: does the cash the courier
-// will collect still equal what the order needs collected? The expected cash is always
-// codToCollect(order, order.total), compared with the stored carrierCod through codMatch. Re-check
+// will collect still equal what the order needs collected? What it says comes from the pure
+// courierCodView (expected cash from codToCollect, state from codMatch); this only renders it. Re-check
 // and Check ask the courier again (courier-cod); "Cancel and re-book" cancels the parcel (the
 // existing cancel-delivery route) and leaves the panel at its booking form. Nothing is re-booked
-// automatically. Prepaid and unbooked orders show nothing.
+// automatically. Prepaid and unbooked orders show nothing. `changedThisVisit` (set by the panel
+// after a Change) turns an amount that is not known to match into the amber "booked with the old
+// amount" line.
 
 import { useState } from 'react'
 import { AlertCircle, Check, Loader2, RefreshCw } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { codToCollect } from '@/lib/delivery/booking-rules'
 import { codMatch } from '@/lib/delivery/cod-match'
-import { courierCodLine, courierReportsCod, recheckNote } from '@/lib/delivery/hsn-order-view'
+import { courierCodView, courierReportsCod, recheckNote } from '@/lib/delivery/hsn-order-view'
+import { smallBtnCls } from '@/components/admin/delivery-panel-styles'
 
 export interface CodLineOrder {
-  status: string
   paymentMethod: string
   total: number
   advancePaid: number | null
@@ -32,13 +34,16 @@ const TONE = {
   red:   'text-red-700 bg-red-50 border-red-200',
   green: 'text-emerald-700 bg-emerald-50 border-emerald-200',
   grey:  'text-slate-600 bg-white border-slate-200',
+  amber: 'text-amber-800 bg-amber-50 border-amber-200',
 } as const
 
-export const smallBtnCls = 'inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-primary text-slate-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors'
-
-export default function CourierCodLine({ orderId, order, onOrderChange, onCancelled }: {
+export default function CourierCodLine({ orderId, order, changedThisVisit, finished, onOrderChange, onCancelled }: {
   orderId: string
   order: CodLineOrder
+  /** The customer's charge was changed with Change in this visit. */
+  changedThisVisit: boolean
+  /** Delivered or cancelled: no cancel is offered. */
+  finished: boolean
   /** Fields that changed (a Re-check brings back the courier's amount and when it was read). */
   onOrderChange: (order: unknown) => void
   /** The order after the parcel was cancelled, and the courier's warning if it gave one. */
@@ -48,16 +53,8 @@ export default function CourierCodLine({ orderId, order, onOrderChange, onCancel
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 
-  const expected = codToCollect(order, order.total)
   const canReport = courierReportsCod(order.shippingProvider)
-  const view = courierCodLine({
-    state: codMatch(order, expected, order.carrierCod),
-    carrierCod: order.carrierCod,
-    expected,
-    canReport,
-    checkedAt: order.carrierCodCheckedAt,
-    finished: order.status === 'DELIVERED' || order.status === 'CANCELLED',
-  }, formatPrice)
+  const view = courierCodView(order, { canReport, changedThisVisit, finished }, { codToCollect, codMatch, money: formatPrice })
   if (!view) return null
 
   async function check() {
