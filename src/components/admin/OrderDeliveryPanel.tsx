@@ -50,6 +50,12 @@ interface QuoteAnswer {
 
 const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all bg-white disabled:bg-slate-50 disabled:text-slate-500'
 const labelCls = 'block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1'
+// assign-delivery's 400 messages for a bad customerCharge (booking-rules parseCustomerCharge),
+// in the words the panel shows under the box.
+const CHARGE_ERRORS: Record<string, string> = {
+  'A reason is required': 'A reason is required',
+  'customerCharge must be a number of 0 or more': 'Enter what the customer pays (0 for free delivery)',
+}
 
 export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBooked, onMessage }: {
   orderId: string
@@ -161,7 +167,9 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         const msg = body.error ?? 'Could not book the parcel'
-        if (res.status === 400 && chargeDiffers) setChargeError(msg); else setError(msg)
+        // Only the charge's own refusals (parseCustomerCharge) go under the box; other 400s
+        // (unknown or disabled partner) stay in the panel's error line.
+        if (res.status === 400 && CHARGE_ERRORS[msg]) setChargeError(CHARGE_ERRORS[msg]); else setError(msg)
         setBooking(false); return
       }
       setChargeText(null); setChargeReason('')
