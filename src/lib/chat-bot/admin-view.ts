@@ -140,3 +140,21 @@ export function bodyToRaw(body: unknown, current: BotSettings): Record<string, s
   }
   return out
 }
+
+/**
+ * WA_ORDER_UPDATES_SINCE after a save. Turning order updates on for the first time starts them now,
+ * so older orders are never messaged; after that the saved time is kept, whether the switch is on or off.
+ */
+export function sinceOnSave(prev: Date | null, nextOn: boolean, now: Date): Date | null {
+  if (prev) return prev
+  return nextOn ? now : null
+}
+
+export type WaLink = { state: 'connected' | 'disconnected' | 'unset'; me: string | null }
+
+/** The line on the settings page that says whether the linked WhatsApp number is connected. */
+export function waLinkLine(link: WaLink | null | undefined): { ok: boolean; text: string } {
+  if (link?.state === 'connected') return { ok: true, text: `Linked number: connected${link.me ? ` (+${link.me})` : ''}` }
+  if (link?.state === 'unset') return { ok: false, text: 'Linked number: not set up on this server' }
+  return { ok: false, text: 'Linked number: not connected' }
+}

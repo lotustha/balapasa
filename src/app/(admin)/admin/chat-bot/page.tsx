@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Bot, Loader2, Save, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react'
+import { Bot, Loader2, Save, CheckCircle2, AlertCircle, AlertTriangle, MessageCircle } from 'lucide-react'
 import type { BotSettings } from '@/lib/chat-bot/settings'
 import { pricePerMillion } from '@/lib/chat-bot/rules'
-import { modelOptions, todayLine, savedNote } from '@/lib/chat-bot/admin-view'
+import { modelOptions, todayLine, savedNote, waLinkLine, type WaLink } from '@/lib/chat-bot/admin-view'
 
-// The chat bot's settings: where it answers, what it says and how much it may spend a day.
+// The chat bot's settings: where it answers, what it says and how much it may spend a day, and the
+// WhatsApp switches (bot answers on the linked number; order status messages to customers).
 
-interface State { settings: BotSettings; keySet: boolean; canSaveKey?: boolean; today: { replies: number; costUsd: number } }
+interface State { settings: BotSettings; keySet: boolean; canSaveKey?: boolean; today: { replies: number; costUsd: number }; wa?: WaLink }
 type Form = Omit<BotSettings, 'dailyCapUsd' | 'idleHours'> & { dailyCapUsd: string; idleHours: string }
 
 const MODELS = modelOptions(pricePerMillion)
@@ -20,13 +21,13 @@ const helpCls = 'text-xs text-slate-500 mt-1.5 leading-relaxed'
 
 const toForm = (s: BotSettings): Form => ({ ...s, dailyCapUsd: String(s.dailyCapUsd), idleHours: String(s.idleHours) })
 
-function Switch({ id, label, help, note, checked, onChange }: { id: string; label: string; help: string; note?: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Switch({ id, label, help, note, checked, onChange }: { id: string; label: string; help: string; note?: string | string[]; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <div>
         <p id={`${id}-label`} className="font-bold text-slate-800 text-sm">{label}</p>
         <p className="text-xs text-slate-500">{help}</p>
-        {note && <p className="text-xs text-slate-500 mt-0.5">{note}</p>}
+        {(Array.isArray(note) ? note : note ? [note] : []).map(n => <p key={n} className="text-xs text-slate-500 mt-0.5">{n}</p>)}
       </div>
       <button type="button" role="switch" aria-checked={checked} aria-labelledby={`${id}-label`} onClick={() => onChange(!checked)}
         className={`relative w-11 h-6 shrink-0 rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`}>
@@ -79,6 +80,7 @@ export default function ChatBotPage() {
 
   const set = (p: Partial<Form>) => setForm({ ...form, ...p })
   const today = todayLine(state.today)
+  const link = waLinkLine(state.wa)
   const saveBtn = (
     <button onClick={save} disabled={saving}
       className="flex items-center justify-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary-dark disabled:opacity-50 text-white font-bold text-sm rounded-xl cursor-pointer shrink-0 transition-colors">
@@ -119,6 +121,34 @@ export default function ChatBotPage() {
           )}
           <Switch id="bot-app" label="Answer in the app" help="The assistant replies to customers who chat in the Bala Pasa app." checked={form.app} onChange={v => set({ app: v })} />
           <Switch id="bot-web" label="Answer on the website" help="The assistant replies in the chat bubble on the website." note="Signed-in shoppers on the website use the app switch." checked={form.web} onChange={v => set({ web: v })} />
+        </section>
+
+        <section aria-labelledby="bot-wa-heading" className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6 space-y-5">
+          <div>
+            <h2 id="bot-wa-heading" className="flex items-center gap-2 font-bold text-slate-800 text-sm"><MessageCircle size={15} className="text-emerald-600" /> WhatsApp</h2>
+            <p className={`flex items-center gap-2 text-xs font-semibold mt-1.5 ${link.ok ? 'text-emerald-700' : 'text-amber-700'}`}>
+              <span aria-hidden className={`w-2 h-2 rounded-full shrink-0 ${link.ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {link.text}
+            </p>
+            {!link.ok && (
+              <p className="text-xs text-slate-500 mt-0.5">
+                Nothing goes out on WhatsApp until a number is linked.{' '}
+                {state.canSaveKey
+                  ? <>Link it in <Link href="/admin/whatsapp-bot" className="font-bold underline">WhatsApp bot</Link>.</>
+                  : 'Ask the shop owner to link it in WhatsApp bot.'}
+              </p>
+            )}
+          </div>
+          <Switch id="bot-wa" label="Answer on WhatsApp" help="The assistant answers customers who message your linked WhatsApp number."
+            note="Replies come from that number." checked={form.wa} onChange={v => set({ wa: v })} />
+          <Switch id="bot-wa-orders" label="Order updates on WhatsApp"
+            help="Messages every customer on each status change of their order, from your linked WhatsApp number. Customers can reply STOP."
+            note={[
+              'A message goes out about a minute after the last status change. Several quick changes give one message.',
+              'Turning this on does not message older orders.',
+              'Customer replies to that number come to Messaging, even with Answer on WhatsApp off. START turns messages back on.',
+            ]}
+            checked={form.orderUpdates} onChange={v => set({ orderUpdates: v })} />
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6 space-y-5">

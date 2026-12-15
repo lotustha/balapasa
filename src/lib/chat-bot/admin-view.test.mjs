@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   senderLabel, previewPrefix, botChip, botBar, unreadBadge, conversationTitle,
   spendText, todayLine, modelOptions, bodyToRaw, rawFromSettings, savedNote, WEBSITE_VISITOR_NAME,
+  sinceOnSave, waLinkLine,
 } from './admin-view.ts'
 import { parseBotSettings, BOT_KEYS, BOT_MODELS } from './settings.ts'
 import { pricePerMillion, botOn } from './rules.ts'
@@ -171,4 +172,28 @@ test('the saved note mentions a moved number only when one was typed and changed
   assert.equal(savedNote({ dailyCapUsd: ' 50 ', idleHours: '3.0' }, saved), 'Saved.')
   // A blank field keeps the saved value: nothing was moved.
   assert.equal(savedNote({ dailyCapUsd: '', idleHours: '  ' }, saved), 'Saved.')
+})
+
+test('order updates: switching on with no start time starts it now', () => {
+  const now = new Date('2026-12-15T10:00:00.000Z')
+  assert.equal(sinceOnSave(null, true, now), now)
+})
+
+test('order updates: a saved start time is kept, on or off', () => {
+  const prev = new Date('2026-12-01T00:00:00.000Z')
+  const now = new Date('2026-12-15T10:00:00.000Z')
+  assert.equal(sinceOnSave(prev, true, now), prev)
+  assert.equal(sinceOnSave(prev, false, now), prev)
+})
+
+test('order updates: never switched on means no start time', () => {
+  assert.equal(sinceOnSave(null, false, new Date()), null)
+})
+
+test('the linked number line', () => {
+  assert.deepEqual(waLinkLine({ state: 'connected', me: '9779812345678' }), { ok: true, text: 'Linked number: connected (+9779812345678)' })
+  assert.deepEqual(waLinkLine({ state: 'connected', me: null }), { ok: true, text: 'Linked number: connected' })
+  assert.deepEqual(waLinkLine({ state: 'disconnected', me: null }), { ok: false, text: 'Linked number: not connected' })
+  assert.deepEqual(waLinkLine({ state: 'unset', me: null }), { ok: false, text: 'Linked number: not set up on this server' })
+  assert.deepEqual(waLinkLine(undefined), { ok: false, text: 'Linked number: not connected' })
 })

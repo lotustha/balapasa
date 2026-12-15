@@ -72,6 +72,23 @@ jobs:
               [ "$built" = 1 ]
               mv .next .next-old && mv .next-build .next
               pm2 restart "$2" --update-env
+              # The WhatsApp helper (pm2 name balapasa-wa, docs/wa-notifier.md) runs from this checkout's
+              # tools/wa-notifier. Restart it only when its code changed, and only where it is set up:
+              # a server without it in pm2, or a failed install, never fails the deploy.
+              if [ "$2" = balapasa ] && ! git diff --quiet "$OLD" "$NEW" -- tools/wa-notifier; then
+                wa_ok=1
+                if ! git diff --quiet "$OLD" "$NEW" -- tools/wa-notifier/package-lock.json; then
+                  echo "wa-notifier deps changed -> npm ci"
+                  (cd tools/wa-notifier && npm ci --omit=dev) || { wa_ok=0; echo "::warning::npm ci in tools/wa-notifier failed; balapasa-wa not restarted. Run it by hand."; }
+                fi
+                if [ "$wa_ok" = 1 ]; then
+                  if pm2 describe balapasa-wa >/dev/null 2>&1; then
+                    pm2 restart balapasa-wa --update-env || echo "::warning::pm2 restart balapasa-wa failed. Restart it by hand."
+                  else
+                    echo "balapasa-wa is not in pm2 -> not restarted"
+                  fi
+                fi
+              fi
               rm -rf .next-old
               echo "::endgroup::"
             }

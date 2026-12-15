@@ -5,22 +5,35 @@ import { getSetting, setSettings } from '@/lib/appSettings'
 import { loadBotSettings } from '@/lib/chat-bot/run'
 import { parseBotSettings, BOT_KEYS } from '@/lib/chat-bot/settings'
 import { nepalDay } from '@/lib/chat-bot/rules'
-import { bodyToRaw, rawFromSettings } from '@/lib/chat-bot/admin-view'
+import { bodyToRaw, rawFromSettings, sinceOnSave, type WaLink } from '@/lib/chat-bot/admin-view'
+import { waBot, waBotConfigured, type WaBotStatus } from '@/lib/wa-bot'
 
 export const dynamic = 'force-dynamic'
+
+// Whether the linked WhatsApp number is connected. The page must load when the helper is down or
+// slow, so this waits at most a few seconds and never throws.
+const WA_STATUS_WAIT_MS = 4000
+async function waLink(): Promise<WaLink> {
+  if (!waBotConfigured()) return { state: 'unset', me: null }
+  const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), WA_STATUS_WAIT_MS))
+  const r = await Promise.race([waBot<WaBotStatus>('/status').catch(() => null), timeout])
+  return r?.ok && r.data.connected ? { state: 'connected', me: r.data.me ?? null } : { state: 'disconnected', me: null }
+}
 
 // The chat bot's settings page. The Anthropic key is never returned or written here: only whether
 // one is saved (the same read the bot makes before it answers).
 async function state() {
-  const [settings, key, usage] = await Promise.all([
+  const [settings, key, usage, wa] = await Promise.all([
     loadBotSettings(),
     getSetting('ANTHROPIC_API_KEY'),
     prisma.botUsage.findUnique({ where: { day: nepalDay(new Date()) }, select: { replies: true, costMicros: true } }),
+    waLink(),
   ])
   return {
     settings,
     keySet: Boolean(key),
     today: { replies: usage?.replies ?? 0, costUsd: (usage?.costMicros ?? 0) / 1e6 },
+    wa,
   }
 }
 
@@ -36,15 +49,19 @@ export async function GET() {
 }
 
 // PUT: the BotSettings fields in the body, laid over what is saved, cleaned by parseBotSettings;
-// exactly the CHATBOT_* keys are stored, as the parser returned them. Nothing else is ever written.
+// exactly the bot's keys are stored, as the parser returned them. Nothing else is ever written.
+// WA_ORDER_UPDATES_SINCE is never taken from the body: it is set to now when order updates are first
+// turned on, and kept after that.
 export async function PUT(req: NextRequest) {
   const auth = await requireRole('MANAGER')
   if ('error' in auth) return auth.error
   const body = await req.json().catch(() => null)
   try {
-    const raw = bodyToRaw(body, await loadBotSettings())
+    const current = await loadBotSettings()
+    const raw = bodyToRaw(body, current)
     if (!raw) return Response.json({ error: 'Nothing to save.' }, { status: 400 })
-    const stored = rawFromSettings(parseBotSettings(raw))
+    const next = parseBotSettings(raw)
+    const stored = rawFromSettings({ ...next, orderUpdatesSince: sinceOnSave(current.orderUpdatesSince, next.orderUpdates, new Date()) })
     await setSettings(BOT_KEYS.map(key => [key, stored[key]]))
     return Response.json({ ...(await state()), canSaveKey: auth.user.role === 'ADMIN' })
   } catch {
