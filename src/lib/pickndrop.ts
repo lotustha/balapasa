@@ -74,11 +74,17 @@ export async function getBranches(force = false, shopId?: string | null): Promis
 export function invalidatePndBranchCache() { branchCache.clear() }
 
 // Reverse-lookup for a city alone (estimate, chat bot): which branch prices it. See branchForCity.
+/** City names a quote prices as another place (quote only; booking keeps its own rules). */
+const QUOTE_AS: Record<string, string> = { chapagaun: 'Lalitpur' }
+
 export async function resolveBranchForArea(cityOrArea: string, shopId?: string | null): Promise<PndBranch | null> {
   if (!cityOrArea) return null
   // A valley municipality is priced as its district (Kirtipur as Kathmandu): some far branches list
   // a tole named after a valley town (AMARGADHI in Dadeldhura lists KIRTIPUR).
-  return branchForCity(await getBranches(false, shopId), cityToDistrict(cityOrArea.trim()))
+  // Chapagaun has its own hub (Rs 150) but Lalitpur's SATDOBATO covers it and books it at Rs 100.
+  const city = cityOrArea.trim()
+  const asCity = QUOTE_AS[city.toLowerCase().replace(/[\s_-]/g, '')] ?? cityToDistrict(city)
+  return branchForCity(await getBranches(false, shopId), asCity)
 }
 
 function norm(s: string) { return s.toLowerCase().replace(/\s+/g, '') }
