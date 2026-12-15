@@ -13,6 +13,7 @@ import {
 import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
+import { manualTabPrefill } from '@/lib/delivery/manual-booking'
 import { HelloServiceTab, HelloServiceBooked, type HsnInfo } from '@/components/admin/HelloServiceOrder'
 import OrderDeliveryPanel from '@/components/admin/OrderDeliveryPanel'
 
@@ -166,7 +167,9 @@ export default function OrderDetailPage() {
       setNotesDraft(o.notes ?? '')
       setCustomerDraft({ name: o.name, phone: o.phone, email: o.email ?? '' })
       setAddressDraft(parseAddressToNepal(o))
-      setManualTracking({ trackingNo: o.pathaoOrderId ?? '', trackingUrl: o.trackingUrl ?? '', charge: String(o.deliveryCharge || ''), partner: o.shippingOption ?? '' })
+      // Prefilled only over a Manual booking: over a partner's parcel the tab starts empty, so
+      // saving it unedited never keeps that parcel's id as the Manual number.
+      setManualTracking(manualTabPrefill(o))
       setRiders(rd.riders ?? [])
       if (pv && pv.PATHAO && pv.PICKNDROP) setProviders(pv)
     })
