@@ -63,9 +63,11 @@ export function systemPrompt(
 ): string {
   const where = who.platform === 'APP' ? 'in the app' : 'on the website'
   const name = cleanName(who.name) || 'a customer'
-  const line = who.signedIn
-    ? `Customer: ${name}, signed in, ${where}.`
-    : `Customer: website visitor, not signed in, ${where}.`
+  const line = who.platform === 'WHATSAPP'
+    ? 'Customer: a customer, on WhatsApp.'
+    : who.signedIn
+      ? `Customer: ${name}, signed in, ${where}.`
+      : `Customer: website visitor, not signed in, ${where}.`
   const lines = [
     `You are ${s.name}, the shop assistant for Bala Pasa, an online shop in Nepal. You speak for Bala Pasa and help customers with products, prices, delivery and orders.`,
     'Answer only from the results of your tools and from the shop facts below. Never guess a price, a stock level or a delivery date. If you do not know, say so plainly.',

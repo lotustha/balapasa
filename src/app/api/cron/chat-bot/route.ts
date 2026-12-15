@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
   try {
     const s = await loadBotSettings()
     // With the bot off everywhere, chats stay as staff left them.
-    if (s.app || s.web) {
+    if (s.app || s.web || s.wa) {
       handedBack = await handBack(s.idleHours)
     }
   } catch (e) {

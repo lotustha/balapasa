@@ -101,7 +101,8 @@ export async function POST(req: NextRequest) {
       const conv = await prisma.conversation.upsert({
         where:  { platform_customerId: { platform: 'WHATSAPP', customerId: phone } },
         create: { platform: 'WHATSAPP', customerId: phone, customerName: name, customerPhone: phone, lastMessageAt: new Date(), staffUnread: 1 },
-        update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN', staffUnread: { increment: 1 } },
+        // waJid: null: the channel the customer last used wins, so replies go back through Meta.
+        update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN', staffUnread: { increment: 1 }, waJid: null },
       })
 
       // Save message

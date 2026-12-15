@@ -38,6 +38,13 @@ test('waReplyText cuts long text at a line end', () => {
   assert.ok(text.split('\n').includes(out.split('\n').at(-1)))
 })
 
+test('waReplyText cuts hard when the last line end is far back', () => {
+  const out = waReplyText('Hi\n' + 'x'.repeat(3600), null, SITE)
+  assert.ok(out.length <= 3500)
+  assert.ok(out.length >= 3490, String(out.length))
+  assert.ok(out.startsWith('Hi\nxxx'))
+})
+
 test('customerKey', () => {
   assert.equal(customerKey('9779812345678', 'x@s.whatsapp.net'), '9779812345678')
   assert.equal(customerKey(null, '123456789012345@lid'), 'lid:123456789012345')

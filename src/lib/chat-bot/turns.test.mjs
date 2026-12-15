@@ -266,3 +266,9 @@ test('on WhatsApp the prompt asks for short answers, and other chats are unchang
   const lw = w.split('\n'), lweb = web.split('\n')
   assert.deepEqual(lw.slice(0, lweb.length - 1), lweb.slice(0, -1))
 })
+
+test('on WhatsApp the customer line says WhatsApp, not the website', () => {
+  const w = systemPrompt(settings, { signedIn: false, name: 'Hari', platform: 'WHATSAPP' })
+  assert.equal(w.split('\n').at(-1), 'Customer: a customer, on WhatsApp.')
+  assert.ok(!w.includes('website visitor'))
+})

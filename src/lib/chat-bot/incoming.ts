@@ -141,12 +141,13 @@ const botStaysOut: typeof botMayAnswer = () => ({ answer: false, why: 'off' })
  */
 async function handOverNow(conv: Conversation, why: string, staffPush: PushPayload): Promise<void> {
   try {
-    const guard = async (tx: Prisma.TransactionClient) => (await tx.conversation.updateMany({
-      where: { id: conv.id, botState: 'BOT' },
+    const take = (extra: Prisma.ConversationWhereInput) => async (tx: Prisma.TransactionClient) => (await tx.conversation.updateMany({
+      where: { id: conv.id, botState: 'BOT', ...extra },
       data: { botState: 'HUMAN', humanSince: new Date(), botPendingAt: null },
     })).count > 0
-    const said = await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard })
-    if (said) await alertStaff(conv.id, why)
+    // No line to a chat that sent STOP: then the chat is taken silently and staff are still alerted once.
+    const said = (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard: take({ waOptOutAt: null }) })) !== null
+    if (said || await take({})(prisma)) await alertStaff(conv.id, why)
   } catch (e) {
     console.error('[chat-bot] handover line not sent', conv.id, e)
     pushToStaff(staffPush).catch(() => {})

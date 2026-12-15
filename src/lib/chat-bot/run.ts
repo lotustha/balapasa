@@ -24,6 +24,7 @@ export const WHY = {
   failed: 'The assistant could not answer',
   cap: 'Daily spending limit reached',
   nokey: 'No Anthropic key is saved',
+  unsent: 'The reply could not be sent on WhatsApp',
 } as const
 
 function why(ended: Ended): string {
@@ -198,7 +199,7 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
       if (!sent) return 'dropped'
       // The linked number could not send it (over the hourly cap, disconnected): a person takes over,
       // once. The hand-over line may fail the same way; it is stored and nothing retries it.
-      if (sent.status === 'FAILED') return handOverOnce(after, before, WHY.failed, true)
+      if (sent.status === 'FAILED') return handOverOnce(after, before, WHY.unsent, true)
       spend.replied = true
       return 'replied'
     } catch (e) {
@@ -220,12 +221,14 @@ async function handOverOnce(conv: Conversation, before: Date, reason: string, af
     ? { OR: [{ botPendingAt: before }, { botPendingAt: null }] }
     : { botPendingAt: before }
   try {
-    const guard = async (tx: Prisma.TransactionClient) => (await tx.conversation.updateMany({
-      where: { id: conv.id, botState: 'BOT', ...pending },
+    const take = (extra: Prisma.ConversationWhereInput) => async (tx: Prisma.TransactionClient) => (await tx.conversation.updateMany({
+      where: { id: conv.id, botState: 'BOT', ...pending, ...extra },
       data: { botState: 'HUMAN', humanSince: new Date(), botPendingAt: null },
     })).count > 0
-    // Nothing automatic is said to a chat that sent STOP; staff are still told.
-    const won = say && !conv.waOptOutAt ? (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard })) !== null : await guard(prisma)
+    // The line is said only to a chat that has not sent STOP, checked under the row lock (a STOP can
+    // land while a failing send is still being paced). Otherwise the chat is taken silently.
+    let won = say && (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard: take({ waOptOutAt: null }) })) !== null
+    if (!won) won = await take({})(prisma)
     if (!won) return 'dropped'
   } catch (e) {
     console.error('[chat-bot] handover failed', conv.id, e)

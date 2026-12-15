@@ -26,7 +26,8 @@ export function waReplyText(text: string, meta: MessageMeta | null, siteUrl: str
   if (out.length <= WA_MAX) return out
   const cut = out.slice(0, WA_MAX)
   const nl = cut.lastIndexOf('\n')
-  return (nl > 0 ? cut.slice(0, nl) : cut).trimEnd()
+  // A line end far back would throw most of the message away: then cut mid-line instead.
+  return (nl >= WA_MAX * 0.8 ? cut.slice(0, nl) : cut).trimEnd()
 }
 
 /** The phone digits when known, else `lid:<digits of the jid user part>`. */
