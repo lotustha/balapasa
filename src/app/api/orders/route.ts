@@ -25,6 +25,7 @@ import { verifyQuote, hashItems } from '@/lib/delivery/quote-token'
 import { quoteSecret } from '@/lib/delivery/quote-secret'
 import { hasQuoteToken, readOrderQuote, REQUOTE_ERROR } from '@/lib/delivery/order-quote'
 import { normaliseEmail } from '@/lib/normalise-email'
+import { isReservedEmail, publicEmail } from '@/lib/phone-auth'
 import { subscribeToNews } from '@/lib/newsletter'
 import { getShopScope, platformSql } from '@/lib/catalog/scope'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
@@ -79,7 +80,8 @@ export async function POST(req: NextRequest) {
       // Bearer (mobile) or cookie (web). Null → guest checkout, which is allowed.
       const me = await getCurrentUser()
       userId    = me?.sub   ?? null
-      userEmail = me?.email ?? null
+      // A phone-only account's placeholder email never goes on an order or to a payment provider.
+      userEmail = me?.email ? publicEmail(me.email) : null
     } catch { /* guest checkout */ }
 
     const body = await req.json()
@@ -602,7 +604,8 @@ export async function POST(req: NextRequest) {
     // Failures are non-blocking — the order is already created.
     let magicLinkToken: string | null = null
     let guestProfileId: string | null = null
-    if (!userId && normaliseEmail(email) && typeof email === 'string') {
+    // A .invalid address is a phone-only placeholder: never create an account under it.
+    if (!userId && normaliseEmail(email) && typeof email === 'string' && !isReservedEmail(email)) {
       try {
         const trimmedEmail = email.trim().toLowerCase()
         const existing = await prisma.profile.findUnique({ where: { email: trimmedEmail } })

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CODE_TTL_MS, CODE_MAX_TRIES, isCodePurpose, newCode, hashCode,
-  placeholderEmail, isPlaceholderEmail, publicEmail, codeMessage, checkCode,
+  placeholderEmail, isPlaceholderEmail, publicEmail, codeMessage, checkCode, isReservedEmail,
 } from './phone-auth.ts'
 
 const SECRET = 'test-secret-0123456789'
@@ -74,4 +74,13 @@ test('checkCode outcomes', () => {
 test('hashCode refuses a missing or short secret', () => {
   assert.throws(() => hashCode('123456', '9800000000', 'signup', ''))
   assert.throws(() => hashCode('123456', '9800000000', 'signup', 'short'))
+})
+
+test('.invalid emails are reserved for placeholders', () => {
+  assert.equal(isReservedEmail('p9812345678@phone.invalid'), true)
+  assert.equal(isReservedEmail(' P9812345678@PHONE.INVALID '), true)
+  assert.equal(isReservedEmail('x@anything.Invalid'), true)
+  assert.equal(isReservedEmail('a@invalid.com'), false)
+  assert.equal(isReservedEmail('a@b.invalidx'), false)
+  assert.equal(isReservedEmail(undefined), false)
 })

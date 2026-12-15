@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
   const profile = await prisma.profile.findUnique({ where: { email: payload.email }, select: { id: true, password: true } })
   if (!profile || passwordFingerprint(profile.password) !== payload.fp) return staleLink()
 
-  await prisma.profile.update({ where: { id: profile.id }, data: { password: await bcrypt.hash(password, 12) } })
+  // The session version goes up, so sessions signed in with the old password cannot be refreshed.
+  await prisma.profile.update({
+    where: { id: profile.id },
+    data: { password: await bcrypt.hash(password, 12), sessionVersion: { increment: 1 } },
+  })
   return Response.json({ success: true })
 }

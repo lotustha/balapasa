@@ -1,10 +1,10 @@
 import { getCurrentUser } from '@/lib/auth'
-import { isCodePurpose, isPlaceholderEmail, codeMessage } from '@/lib/phone-auth'
+import { isCodePurpose, placeholderEmail, codeMessage } from '@/lib/phone-auth'
 import { linkTaken, pickResetAccount, signupTaken } from '@/lib/phone-login-rules'
 import {
   MSG, chargeLookup, dropCode, fail, findProfile, issueCode, phoneOf, profilesWithPhone, readBody,
+  waLookup, waSendCode,
 } from '@/lib/phone-auth-server'
-import { waOnWhatsApp, waSendLinked } from '@/lib/wa-bot'
 
 // POST { phone, purpose: 'signup' | 'reset' | 'link' } → sends a 6-digit code on WhatsApp.
 //   200 { sent: true, onWhatsApp: true }    code sent
@@ -30,11 +30,11 @@ export async function POST(req: Request) {
   if (limited) return limited
 
   const rows = await profilesWithPhone(phone)
-  if (purpose === 'signup' && signupTaken(rows, isPlaceholderEmail)) return fail(MSG.taken, 409)
-  if (purpose === 'reset' && !pickResetAccount(rows, isPlaceholderEmail)) return fail(MSG.noAccount, 404)
+  if (purpose === 'signup' && signupTaken(rows, placeholderEmail(phone))) return fail(MSG.taken, 409)
+  if (purpose === 'reset' && !pickResetAccount(rows, placeholderEmail(phone))) return fail(MSG.noAccount, 404)
   if (purpose === 'link' && linkTaken(rows, me!.id)) return fail(MSG.taken, 409)
 
-  const wa = await waOnWhatsApp(phone)
+  const wa = await waLookup(phone)
   if (!wa.ok) {
     console.warn('[phone-code] WhatsApp check failed:', wa.status, wa.error)
     return fail(MSG.waDown, 503)
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
   }
 
   const issued = await issueCode(phone, purpose, me?.id)
-  const sent = await waSendLinked(`977${phone}@s.whatsapp.net`, codeMessage(issued.code))
+  const sent = await waSendCode(phone, codeMessage(issued.code))
   if (!sent.ok) {
     await dropCode(issued.id)
     console.warn('[phone-code] code not sent on WhatsApp:', sent.status, sent.error)

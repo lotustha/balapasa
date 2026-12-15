@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { cleanCode, pickResetAccount } from '@/lib/phone-login-rules'
-import { isPlaceholderEmail } from '@/lib/phone-auth'
+import { placeholderEmail } from '@/lib/phone-auth'
 import { MSG, chargeRequest, consumeCode, fail, phoneOf, profilesWithPhone, readBody, signInResponse } from '@/lib/phone-auth-server'
 
 // POST { phone, code, password } → sets a new password on the customer account this number belongs
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const password = body.password
   if (typeof password !== 'string' || password.length < 8) return fail(MSG.shortPassword, 400)
 
-  const account = pickResetAccount(await profilesWithPhone(phone), isPlaceholderEmail)
+  const account = pickResetAccount(await profilesWithPhone(phone), placeholderEmail(phone))
   if (!account) return fail(MSG.noAccount, 404)
 
   const bad = await consumeCode(req, phone, 'reset', cleanCode(body.code))
@@ -26,7 +26,8 @@ export async function POST(req: Request) {
   const profile = await prisma.profile.update({
     where: { id: account.id },
     // The code just proved control of the number, so it counts as confirmed from now on.
-    data: { password: await bcrypt.hash(password, 12), phoneVerifiedAt: new Date() },
+    // The session version goes up, so sessions signed in with the old password cannot be refreshed.
+    data: { password: await bcrypt.hash(password, 12), phoneVerifiedAt: new Date(), sessionVersion: { increment: 1 } },
   })
   return signInResponse(profile)
 }

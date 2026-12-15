@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { signInResponse } from '@/lib/phone-auth-server'
+import { sessionStale } from '@/lib/session-version'
 
 // POST /api/mobile/refresh
 // Exchanges a STILL-VALID bearer token (or cookie) for a fresh 7-day token —
@@ -20,6 +21,10 @@ export async function POST() {
   const profile = await prisma.profile.findUnique({ where: { id: current.sub } })
   if (!profile) {
     return NextResponse.json({ error: 'Account not found' }, { status: 401 })
+  }
+  // A password reset (or Google removing a password) since this token was signed ends it here.
+  if (sessionStale(current.sv, profile.sessionVersion)) {
+    return NextResponse.json({ error: 'Session expired — please sign in again' }, { status: 401 })
   }
 
   // Same shape as sign-in: a placeholder email shows as null, plus phoneVerified.

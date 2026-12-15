@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
       email: profile.email,
       role:  profile.role,
       name:  profile.name ?? undefined,
+      sv:    profile.sessionVersion,
     })
     const cookieStore = await cookies()
     const opts = cookieOptions(authToken)

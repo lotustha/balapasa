@@ -1,6 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { createMagicToken } from '@/lib/magic-link'
+import { isReservedEmail } from '@/lib/phone-auth'
 
 // The guest "Save my info for next time" logic, for a seller-only checkout. Written from the
 // inline block of POST /api/orders (the "Guest signup nudge"), which keeps its own copy and is
@@ -34,6 +35,8 @@ export async function saveGuestAccount(i: {
   address: GuestAddress
 }): Promise<{ userId: string; magicLinkToken: string } | null> {
   if (i.createAccount !== true || !i.email || typeof i.email !== 'string') return null
+  // A .invalid address is a phone-only placeholder: never create an account under it.
+  if (isReservedEmail(i.email)) return null
   try {
     const trimmedEmail = i.email.trim().toLowerCase()
     const existing = await prisma.profile.findUnique({ where: { email: trimmedEmail } })

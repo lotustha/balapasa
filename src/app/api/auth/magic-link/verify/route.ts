@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
     email: profile.email,
     role:  profile.role,
     name:  profile.name ?? undefined,
+    sv:    profile.sessionVersion,
   })
   const res = NextResponse.redirect(new URL('/account', origin))
   res.cookies.set(AUTH_COOKIE, authToken, cookieOptions(authToken))

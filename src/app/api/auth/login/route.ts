@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   if ('error' in result) return result.error
   const { profile } = result
 
-  const token = await signToken({ sub: profile.id, email: profile.email, role: profile.role, name: profile.name ?? undefined })
+  const token = await signToken({ sub: profile.id, email: profile.email, role: profile.role, name: profile.name ?? undefined, sv: profile.sessionVersion })
   const res = NextResponse.json({ role: profile.role, name: profile.name })
   res.cookies.set(AUTH_COOKIE, token, cookieOptions(token))
   return res

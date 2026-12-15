@@ -1,5 +1,14 @@
 // Pure decision rules for mobile-number and Google sign-in. No imports, so node --test reads it as is.
 
+/**
+ * A row is the phone-only account for a number only when its email is exactly that number's
+ * placeholder (`ownPlaceholder` = placeholderEmail(phone)), never merely the placeholder pattern:
+ * a placeholder for another number says nothing about this one.
+ */
+export function isOwnPlaceholder(email: string, ownPlaceholder: string): boolean {
+  return email.trim().toLowerCase() === ownPlaceholder.toLowerCase()
+}
+
 export interface PhoneAccount {
   id: string
   email: string
@@ -38,11 +47,11 @@ export async function pickPhoneAccount<T extends PhoneAccount>(
 /**
  * The account a password reset by phone changes: customer accounts only (a staff or admin password
  * is never reset this way), and only one that this number really belongs to: its number confirmed,
- * or a phone-only account (placeholder email). An email account that merely has the number typed
+ * or the phone-only account for this very number (its exact placeholder email). An email account that merely has the number typed
  * in is never taken over. Confirmed first, else the newest. Null means "No account uses this number."
  */
-export function pickResetAccount<T extends PhoneAccount>(rows: readonly T[], isPlaceholder: (email: string) => boolean): T | null {
-  return orderPhoneAccounts(rows.filter(r => r.role === 'CUSTOMER' && (r.phoneVerifiedAt !== null || isPlaceholder(r.email))))[0] ?? null
+export function pickResetAccount<T extends PhoneAccount>(rows: readonly T[], ownPlaceholder: string): T | null {
+  return orderPhoneAccounts(rows.filter(r => r.role === 'CUSTOMER' && (r.phoneVerifiedAt !== null || isOwnPlaceholder(r.email, ownPlaceholder))))[0] ?? null
 }
 
 /**
@@ -59,8 +68,8 @@ export function codeSubject(phone: string, purpose: string, userId?: string | nu
  * Sign-up is refused when some account has this number confirmed, or an earlier phone-only sign-up
  * (placeholder email) holds it unconfirmed: one account per number.
  */
-export function signupTaken(rows: readonly PhoneAccount[], isPlaceholder: (email: string) => boolean): boolean {
-  return rows.some(r => r.phoneVerifiedAt !== null || isPlaceholder(r.email))
+export function signupTaken(rows: readonly PhoneAccount[], ownPlaceholder: string): boolean {
+  return rows.some(r => r.phoneVerifiedAt !== null || isOwnPlaceholder(r.email, ownPlaceholder))
 }
 
 /** Linking is refused only when another account has the number confirmed. */
@@ -79,15 +88,20 @@ export function googleDecision(existing: { role: string } | null): GoogleDecisio
 /**
  * What signing in with Google changes on an existing account. Google has just proved the email, so
  * an account whose email was never confirmed (perhaps registered first by someone else) gets the
- * email confirmed and its password removed. `passwordCleared` says a password was actually removed,
- * so the app can tell the person. Null when the email was already confirmed: nothing changes.
+ * email confirmed and its password removed; when a password was actually removed, the session
+ * version goes up too, so sessions signed in with that password cannot be refreshed.
+ * `passwordCleared` lets the app tell the person. Null when the email was already confirmed.
  */
 export function googleClaim(
   p: { emailVerifiedAt: Date | null; password: string | null },
   now: Date,
-): { data: { emailVerifiedAt: Date; password: null }; passwordCleared: boolean } | null {
+): {
+  data: { emailVerifiedAt: Date; password: null; sessionVersion?: { increment: 1 } }
+  passwordCleared: boolean
+} | null {
   if (p.emailVerifiedAt !== null) return null
-  return { data: { emailVerifiedAt: now, password: null }, passwordCleared: p.password !== null }
+  if (p.password === null) return { data: { emailVerifiedAt: now, password: null }, passwordCleared: false }
+  return { data: { emailVerifiedAt: now, password: null, sessionVersion: { increment: 1 } }, passwordCleared: true }
 }
 
 export interface GoogleConfig {

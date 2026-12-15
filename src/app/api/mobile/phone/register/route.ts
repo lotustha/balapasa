@@ -1,12 +1,11 @@
 import bcrypt from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { attributeReferral } from '@/lib/referral'
-import { isPlaceholderEmail, placeholderEmail } from '@/lib/phone-auth'
+import { placeholderEmail } from '@/lib/phone-auth'
 import { cleanCode, cleanName, signupTaken } from '@/lib/phone-login-rules'
 import {
-  MSG, chargeLookup, chargeRequest, consumeCode, fail, isUniqueConflict, phoneOf, profilesWithPhone, readBody, signInResponse,
+  MSG, chargeLookup, chargeRequest, consumeCode, fail, isUniqueConflict, phoneOf, profilesWithPhone, readBody, signInResponse, waLookup,
 } from '@/lib/phone-auth-server'
-import { waOnWhatsApp } from '@/lib/wa-bot'
 
 // POST { phone, name, password, code?, referralCode? } → a customer account for this number.
 // A number on WhatsApp must bring the code from /api/mobile/phone/code (purpose signup) and is
@@ -22,7 +21,7 @@ export async function POST(req: Request) {
   const password = body.password
   if (typeof password !== 'string' || password.length < 8) return fail(MSG.shortPassword, 400)
 
-  if (signupTaken(await profilesWithPhone(phone), isPlaceholderEmail)) return fail(MSG.taken, 409)
+  if (signupTaken(await profilesWithPhone(phone), placeholderEmail(phone))) return fail(MSG.taken, 409)
 
   const code = cleanCode(body.code)
   let verified: boolean
@@ -35,7 +34,7 @@ export async function POST(req: Request) {
     // Without a code WhatsApp is asked, so this counts like sending a code.
     const limited = chargeLookup(req, 'register', phone)
     if (limited) return limited
-    const wa = await waOnWhatsApp(phone)
+    const wa = await waLookup(phone)
     if (!wa.ok) {
       console.warn('[phone-register] WhatsApp check failed:', wa.status, wa.error)
       return fail(MSG.waDown, 503)

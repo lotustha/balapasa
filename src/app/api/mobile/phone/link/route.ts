@@ -2,9 +2,8 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { cleanCode, linkTaken } from '@/lib/phone-login-rules'
 import {
-  MSG, chargeLookup, chargeRequest, consumeCode, fail, findProfile, phoneOf, profilesWithPhone, readBody, userJson,
+  MSG, chargeLookup, chargeRequest, consumeCode, fail, findProfile, phoneOf, profilesWithPhone, readBody, userJson, waLookup,
 } from '@/lib/phone-auth-server'
-import { waOnWhatsApp } from '@/lib/wa-bot'
 
 // POST { phone, code? } (signed in) → saves this number on the account. A number on WhatsApp must
 // bring the code from /api/mobile/phone/code (purpose link) and is saved confirmed; a number not on
@@ -31,7 +30,7 @@ export async function POST(req: Request) {
   } else {
     const limited = chargeLookup(req, 'link', phone)
     if (limited) return limited
-    const wa = await waOnWhatsApp(phone)
+    const wa = await waLookup(phone)
     if (!wa.ok) {
       console.warn('[phone-link] WhatsApp check failed:', wa.status, wa.error)
       return fail(MSG.waDown, 503)

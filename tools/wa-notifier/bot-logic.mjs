@@ -142,3 +142,17 @@ export function createSendLimits({ perNumberHour = 30, totalHour = 120 } = {}) {
     },
   }
 }
+
+/** A sliding one-hour cap on one kind of request in total (e.g. number checks). `take` records only an allowed use. */
+export function createHourCap(limit = 60) {
+  const HOUR = 3_600_000
+  let uses = []
+  return {
+    take(now = Date.now()) {
+      uses = uses.filter(t => now - t <= HOUR)
+      if (uses.length >= limit) return false
+      uses.push(now)
+      return true
+    },
+  }
+}

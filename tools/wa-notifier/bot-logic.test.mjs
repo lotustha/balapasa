@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, unwrapMessage, lastDigits } from "./bot-logic.mjs"
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, unwrapMessage, lastDigits, createHourCap } from "./bot-logic.mjs"
 
 test('a message splits into a lower-case command and the rest', () => {
   assert.deepEqual(parseMessage('  Order   DZ-12-0001 '), { command: 'order', arg: 'DZ-12-0001' })
@@ -185,4 +185,13 @@ test('send limits are a sliding hour per number and in total', () => {
   assert.equal(l.take('B', 0), true)
   assert.equal(l.take('C', 0), false)
   assert.equal(l.take('A', 3600001), true)
+})
+
+test('number checks are capped per hour in total', () => {
+  const cap = createHourCap(2)
+  assert.equal(cap.take(0), true)
+  assert.equal(cap.take(1), true)
+  assert.equal(cap.take(2), false)
+  assert.equal(cap.take(3600000), false, 'the use at 1 ms is still within the hour')
+  assert.equal(cap.take(3600002), true)
 })

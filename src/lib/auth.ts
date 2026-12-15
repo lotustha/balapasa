@@ -20,6 +20,8 @@ export interface AuthPayload {
   email: string
   role: string
   name?: string
+  /** The account's sessionVersion when signed (see src/lib/session-version.ts); absent = 0. */
+  sv?: number
 }
 
 export async function signToken(payload: AuthPayload): Promise<string> {

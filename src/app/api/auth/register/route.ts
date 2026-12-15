@@ -7,10 +7,13 @@ import { render as renderEmail } from '@/lib/emails/registry'
 import { createVerifyEmailToken, verifyEmailUrl } from '@/lib/magic-link'
 import { getSiteSettings } from '@/lib/site-settings'
 import { attributeReferral } from '@/lib/referral'
+import { isReservedEmail } from '@/lib/phone-auth'
 
 export async function POST(req: NextRequest) {
   const { email, password, name, phone, referralCode } = await req.json()
   if (!email || !password) return NextResponse.json({ error: 'Email and password required' }, { status: 400 })
+  // .invalid addresses are the phone-only placeholders: nobody may register one.
+  if (isReservedEmail(email)) return NextResponse.json({ error: 'Enter a valid email address' }, { status: 400 })
   if (password.length < 8) return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 })
 
   const existing = await prisma.profile.findUnique({ where: { email } })
@@ -25,7 +28,7 @@ export async function POST(req: NextRequest) {
   // is granted later, when this customer's first order is delivered).
   await attributeReferral(profile.id, referralCode).catch(() => {})
 
-  const token = await signToken({ sub: profile.id, email: profile.email, role: profile.role, name: profile.name ?? undefined })
+  const token = await signToken({ sub: profile.id, email: profile.email, role: profile.role, name: profile.name ?? undefined, sv: profile.sessionVersion })
   const res = NextResponse.json({ success: true })
   res.cookies.set(AUTH_COOKIE, token, cookieOptions(token))
 

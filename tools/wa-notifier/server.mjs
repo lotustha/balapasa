@@ -22,7 +22,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import pino from 'pino'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits } from './bot-logic.mjs'
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits, createHourCap } from './bot-logic.mjs'
 import * as baileysModule from '@whiskeysockets/baileys'
 
 // The package is CommonJS: depending on the Node version its exports arrive on the namespace or under `default`.
@@ -74,6 +74,8 @@ try { if (existsSync(SENT_FILE)) sentBefore = JSON.parse(readFileSync(SENT_FILE,
 const sent = createSentStore(200, { initial: sentBefore, onChange: saveSent })
 const send = async (s, jid, text) => sent.remember(await s.sendMessage(jid, { text }))
 const limits = createSendLimits()
+// Number checks ("is this number on WhatsApp") from the shop's sign-in routes: at most 60 an hour in total.
+const checkCap = createHourCap(60)
 const chains = new Map() // jid -> tail of the send queue
 function serialised(jid, task) {
   const run = (chains.get(jid) ?? Promise.resolve()).catch(() => {}).then(task)
@@ -433,6 +435,7 @@ async function route(req, res) {
     const { number } = await readBody(req)
     const digits = typeof number === 'string' ? number.replace(/\D/g, '') : ''
     if (!/^\d{8,15}$/.test(digits)) return reply(res, 400, { error: 'invalid number' })
+    if (!checkCap.take()) return reply(res, 503, { error: 'hourly number-check limit reached' })
     try {
       const [found] = await sock.onWhatsApp(digits)
       log(`check-number ***${digits.slice(-3)}: ${found?.exists === true}`)

@@ -16,6 +16,7 @@ model Profile {
   role            Role      @default(CUSTOMER)
   emailVerifiedAt DateTime? @map("email_verified_at")
   phoneVerifiedAt DateTime? @map("phone_verified_at")
+  sessionVersion  Int       @default(0) @map("session_version")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 

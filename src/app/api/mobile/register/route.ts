@@ -3,11 +3,15 @@ import { prisma } from '@/lib/prisma'
 import { signToken, AUTH_COOKIE, cookieOptions } from '@/lib/auth'
 import bcrypt from 'bcryptjs'
 import { attributeReferral } from '@/lib/referral'
+import { isReservedEmail } from '@/lib/phone-auth'
 
 export async function POST(req: NextRequest) {
   const { email, password, name, phone, referralCode } = await req.json()
   if (!email || !password)
     return NextResponse.json({ error: 'Email and password required' }, { status: 400 })
+  // .invalid addresses are the phone-only placeholders: nobody may register one.
+  if (isReservedEmail(email))
+    return NextResponse.json({ error: 'Enter a valid email address' }, { status: 400 })
   if (password.length < 8)
     return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 })
 
@@ -26,7 +30,7 @@ export async function POST(req: NextRequest) {
 
   const token = await signToken({
     sub: profile.id, email: profile.email,
-    role: profile.role, name: profile.name ?? undefined,
+    role: profile.role, name: profile.name ?? undefined, sv: profile.sessionVersion,
   })
 
   const res = NextResponse.json({

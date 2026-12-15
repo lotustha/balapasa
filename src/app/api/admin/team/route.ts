@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
 import bcrypt from 'bcryptjs'
+import { isReservedEmail } from '@/lib/phone-auth'
 
 const STAFF_ROLES = ['STAFF', 'MANAGER', 'ADMIN'] as const
 
@@ -33,6 +34,9 @@ export async function POST(req: NextRequest) {
     }
     if (!email?.trim() || !password)
       return Response.json({ error: 'Email and password required' }, { status: 400 })
+    // .invalid addresses are the phone-only placeholders.
+    if (isReservedEmail(email))
+      return Response.json({ error: 'Enter a valid email address' }, { status: 400 })
     if (password.length < 8)
       return Response.json({ error: 'Password must be at least 8 characters' }, { status: 400 })
     if (!role || !STAFF_ROLES.includes(role as 'STAFF'))

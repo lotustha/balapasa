@@ -8,6 +8,8 @@ import { CODE_MAX_TRIES, CODE_TTL_MS, checkCode, hashCode, newCode, publicEmail,
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
 import { isUniqueConflict } from '@/lib/app-chat'
 import { codeSubject } from '@/lib/phone-login-rules'
+import { HourlyCap } from '@/lib/hourly-cap'
+import { waOnWhatsApp, waSendLinked } from '@/lib/wa-bot'
 
 export { isUniqueConflict }
 
@@ -49,7 +51,7 @@ function codeSecret(): string {
 
 const PROFILE_SELECT = {
   id: true, email: true, name: true, role: true, phone: true, password: true,
-  phoneVerifiedAt: true, createdAt: true,
+  phoneVerifiedAt: true, createdAt: true, sessionVersion: true,
 } as const
 
 export type PhoneProfile = NonNullable<Awaited<ReturnType<typeof findProfile>>>
@@ -109,6 +111,24 @@ export function chargeRequest(req: Request, bucket: string): Response | null {
   if (wait > 0) return tooManyAttempts(wait)
   recordAttempt(ipKey, REQUESTS.window)
   return null
+}
+
+// ── WhatsApp, capped for the whole process ───────────────────────────────────
+// However many numbers and addresses are used, the linked WhatsApp number asks WhatsApp about at
+// most 60 numbers and sends at most 30 codes an hour, so these routes cannot get it flagged.
+const WA_LOOKUPS = new HourlyCap(60)
+const WA_SENDS = new HourlyCap(30)
+
+/** waOnWhatsApp under the hourly cap; over the cap it answers like a helper that is down (503). */
+export async function waLookup(phone: string): ReturnType<typeof waOnWhatsApp> {
+  if (!WA_LOOKUPS.take()) return { ok: false, status: 503, error: 'hourly WhatsApp lookup cap reached' }
+  return waOnWhatsApp(phone)
+}
+
+/** Sends a code message under the hourly cap; over the cap it answers like a failed send (503). */
+export async function waSendCode(phone: string, text: string): ReturnType<typeof waSendLinked> {
+  if (!WA_SENDS.take()) return { ok: false, status: 503, error: 'hourly WhatsApp code-send cap reached' }
+  return waSendLinked(`977${phone}@s.whatsapp.net`, text)
 }
 
 // ── Codes ────────────────────────────────────────────────────────────────────
@@ -176,7 +196,7 @@ export async function consumeCode(
 
 // ── Signed-in response ───────────────────────────────────────────────────────
 
-type ResponseProfile = Pick<PhoneProfile, 'id' | 'email' | 'name' | 'role' | 'phone' | 'phoneVerifiedAt'>
+type ResponseProfile = Pick<PhoneProfile, 'id' | 'email' | 'name' | 'role' | 'phone' | 'phoneVerifiedAt' | 'sessionVersion'>
 
 /** The app's user shape: a placeholder email shows as null; phoneVerified says the number was confirmed. */
 export function userJson(p: ResponseProfile) {
@@ -192,7 +212,7 @@ export function userJson(p: ResponseProfile) {
 
 /** `{ token, user, ...extra }` plus the auth cookie, as /api/mobile/auth answers. */
 export async function signInResponse(p: ResponseProfile, extra: Record<string, unknown> = {}): Promise<NextResponse> {
-  const token = await signToken({ sub: p.id, email: p.email, role: p.role, name: p.name ?? undefined })
+  const token = await signToken({ sub: p.id, email: p.email, role: p.role, name: p.name ?? undefined, sv: p.sessionVersion })
   const res = NextResponse.json({ token, user: userJson(p), ...extra })
   res.cookies.set(AUTH_COOKIE, token, cookieOptions(token))
   return res

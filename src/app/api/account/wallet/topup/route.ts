@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
+import { publicEmail } from '@/lib/phone-auth'
 import { esewaFormData, getEsewaPaymentUrl, khaltiInitiate } from '@/lib/payment'
 import { topUpAmountError } from '@/lib/wallet-topup'
 import { getTopUpConfig } from '@/lib/wallet-topup-server'
@@ -47,7 +48,8 @@ export async function POST(req: NextRequest) {
   const khalti = await khaltiInitiate({
     orderId: topUp.id, orderName: 'Bala Pasa wallet top-up', amount,
     customerName: profile?.name ?? user.name ?? 'Customer',
-    customerEmail: user.email ?? profile?.email ?? '', customerPhone: profile?.phone ?? '',
+    // A phone-only account's placeholder email never goes to Khalti ('' as for a missing email).
+    customerEmail: publicEmail(user.email ?? profile?.email ?? '') ?? '', customerPhone: profile?.phone ?? '',
     kind: 'wallet',
   })
   if (khalti.error || !khalti.payment_url || !khalti.pidx) {

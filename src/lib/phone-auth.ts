@@ -41,6 +41,14 @@ export function publicEmail(email: string): string | null {
   return isPlaceholderEmail(email) ? null : email
 }
 
+/**
+ * Emails people may not register or be given: anything at a `.invalid` domain, which is reserved
+ * for our phone-only placeholders (and never receives mail). Case and surrounding spaces ignored.
+ */
+export function isReservedEmail(email: unknown): boolean {
+  return typeof email === 'string' && /\.invalid$/i.test(email.trim())
+}
+
 export function codeMessage(code: string): string {
   return `Your Bala Pasa code is ${code}. It expires in 10 minutes. Do not share it with anyone.`
 }
