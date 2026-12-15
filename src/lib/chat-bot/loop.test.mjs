@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { converse, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX } from './loop.ts'
+import { converse, toolTimeout, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX } from './loop.ts'
 
 const U = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }
 const ctx = { conversationId: 'c1', platform: 'APP', userId: 'u1', phone: null }
@@ -429,4 +429,44 @@ test('only the first 5 tool calls of a turn run; the rest get "too many tool cal
   assert.deepEqual(results.map((r) => r.tool_use_id), ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
   for (const r of results.slice(0, 5)) assert.equal(r.is_error, undefined)
   for (const r of results.slice(5)) assert.deepEqual(r, { type: 'tool_result', tool_use_id: r.tool_use_id, content: 'too many tool calls', is_error: true })
+})
+
+test('a tool started with 3 s left gets a 3 s timeout, not 15 s', async () => {
+  const slow = tool('slow', () => new Promise(() => {}))
+  const { ask } = script([tools_([use('t1', 'slow', {})]), end('never')])
+  const started = Date.now()
+  await assert.rejects(
+    converse(ask, [slow], 'S', turns, ctx, { deadline: 75_000, now: () => 72_000 + (Date.now() - started), toolTimeoutMs: 15_000 }),
+    (e) => e instanceof BotFailed && /run deadline reached/.test(e.message),
+  )
+  assert.ok(Date.now() - started < 10_000)
+})
+
+test('the tool timeout is min(cap, time left)', async () => {
+  assert.equal(toolTimeout(75_000, 72_000, 15_000), 3_000)
+  assert.equal(toolTimeout(75_000, 10_000, 15_000), 15_000)
+  assert.equal(toolTimeout(75_000, 75_000, 15_000), null)
+  assert.equal(toolTimeout(75_000, 80_000, 15_000), null)
+})
+
+test('no tool starts once the deadline has passed; the run fails as a deadline', async () => {
+  let ran = 0
+  const t = tool('look', async () => { ran++; return {} })
+  const { ask } = script([tools_([use('t1', 'look', {})]), end('half answer')])
+  await assert.rejects(
+    converse(ask, [t], 'S', turns, ctx, { deadline: 1000, now: () => 1000 }),
+    (e) => e instanceof BotFailed && /run deadline reached/.test(e.message) && e.usage.length === 1,
+  )
+  assert.equal(ran, 0)
+})
+
+test('deadline passing during the tools fails the run rather than sending on', async () => {
+  let now = 0
+  const t = tool('look', async () => { now = 5000; return {} })
+  const { ask, requests } = script([tools_([use('t1', 'look', {})]), end('half answer')])
+  await assert.rejects(
+    converse(ask, [t], 'S', turns, ctx, { deadline: 5000, now: () => now }),
+    (e) => e instanceof BotFailed && /run deadline reached/.test(e.message),
+  )
+  assert.equal(requests.length, 1)
 })

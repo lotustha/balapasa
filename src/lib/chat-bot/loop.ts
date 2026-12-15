@@ -40,6 +40,13 @@ export const TOOL_TIMEOUT_MS = 15_000
 export const MAX_TOOL_CALLS = 5
 const TOO_MANY_CALLS = 'too many tool calls'
 
+/** Timeout for the next tool call: its own cap, or what is left before the run deadline. Null once the deadline has passed. */
+export function toolTimeout(deadline: number, now: number, cap: number): number | null {
+  const left = deadline - now
+  if (left <= 0) return null
+  return Math.min(cap, left)
+}
+
 /** The tool's answer, or a rejection once `ms` have passed. */
 async function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -85,9 +92,10 @@ export async function converse(
   system: string,
   turns: Turn[],
   ctx: ToolCtx,
-  opts: { toolTimeoutMs?: number } = {},
+  opts: { toolTimeoutMs?: number; deadline?: number; now?: () => number } = {},
 ): Promise<LoopResult> {
   const toolTimeoutMs = opts.toolTimeoutMs ?? TOOL_TIMEOUT_MS
+  const clock = opts.now ?? Date.now
   const messages: ModelMessage[] = [...turns]
   const usage: Usage[] = []
   const seen = new Map<string, Card>()
@@ -138,10 +146,13 @@ export async function converse(
         results.push({ type: 'tool_result', tool_use_id: call.id, content: TOO_MANY_CALLS, is_error: true })
         continue
       }
+      // No tool work starts after the run deadline, and none runs past it: the run ends like a model call would.
+      const limit = opts.deadline === undefined ? toolTimeoutMs : toolTimeout(opts.deadline, clock(), toolTimeoutMs)
+      if (limit === null) throw new BotFailed('ask failed: run deadline reached', usage)
       try {
         const tool = tools.find((t) => t.name === call.name)
         if (!tool) throw new Error(`unknown tool ${call.name}`)
-        const out = await inTime(Promise.resolve().then(() => tool.run(call.input, ctx)), toolTimeoutMs)
+        const out = await inTime(Promise.resolve().then(() => tool.run(call.input, ctx)), limit)
         const json = JSON.stringify(out ?? null)
         if (call.name === 'search_products' && Array.isArray(out)) {
           for (const p of out) { const c = toCard(p); if (c) seen.set(c.slug, c) }
@@ -164,6 +175,9 @@ export async function converse(
       } catch {
         results.push({ type: 'tool_result', tool_use_id: call.id, content: TOOL_FAILED, is_error: true })
       }
+    }
+    if (opts.deadline !== undefined && toolTimeout(opts.deadline, clock(), toolTimeoutMs) === null) {
+      throw new BotFailed('ask failed: run deadline reached', usage)
     }
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results })
   }
