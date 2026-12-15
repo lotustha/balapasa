@@ -33,6 +33,19 @@ export async function waBot<T>(path: string, init: { method?: string; body?: unk
   }
 }
 
+/**
+ * Sends `text` to a customer's WhatsApp chat from the linked number, paced like a person (typing
+ * first) and counted against the helper's hourly caps. `id` is WhatsApp's id for the sent message.
+ * Failures come back as the helper gave them: 400 a bad chat id, 429 over the hourly cap, 503 not
+ * connected, 502 helper not running.
+ */
+export async function waSendLinked(jid: string, text: string): Promise<{ ok: true; id: string | null } | { ok: false; status: number; error: string }> {
+  const r = await waBot<{ sent?: number; ids?: unknown[] }>('/send', { method: 'POST', body: { jid, text, paced: true } })
+  if (!r.ok) return r
+  const id = Array.isArray(r.data.ids) && typeof r.data.ids[0] === 'string' ? r.data.ids[0] : null
+  return { ok: true, id }
+}
+
 export function waBotResponse<T>(result: WaBotResult<T>): Response {
   return result.ok ? Response.json(result.data) : Response.json({ error: result.error }, { status: result.status })
 }

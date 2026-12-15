@@ -89,3 +89,45 @@ export function orderUpdateDue(
   }
   return 'send'
 }
+
+/** A customer message as the WhatsApp helper forwards it to /api/internal/chat-in. */
+export type ChatInBody = { id: string; jid: string; phone: string | null; name: string | null; text: string }
+
+const JID = /^[^@\s]{1,100}@(s\.whatsapp\.net|lid)$/
+
+/**
+ * The helper's `{ id, jid, phone, name, text, kind }`, checked, or null. `kind` is not kept (the
+ * helper already puts a placeholder text for a photo or voice note). A name over 60 characters is
+ * cut rather than refused: it is the sender's WhatsApp name, not something they typed to us.
+ */
+export function chatInBody(raw: unknown): ChatInBody | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const b = raw as Record<string, unknown>
+  if (typeof b.id !== 'string' || b.id.length < 1 || b.id.length > 128) return null
+  if (typeof b.jid !== 'string' || !JID.test(b.jid)) return null
+  if (typeof b.text !== 'string') return null
+  const text = b.text.trim()
+  if (text.length < 1 || text.length > 4000) return null
+  let phone: string | null = null
+  if (b.phone !== undefined && b.phone !== null) {
+    if (typeof b.phone !== 'string' || !/^\d{8,15}$/.test(b.phone)) return null
+    phone = b.phone
+  }
+  let name: string | null = null
+  if (b.name !== undefined && b.name !== null) {
+    if (typeof b.name !== 'string') return null
+    name = b.name.trim().slice(0, 60).trim() || null
+  }
+  return { id: b.id, jid: b.jid, phone, name, text }
+}
+
+/**
+ * What a WhatsApp customer message does besides being stored. STOP turns automatic messages off
+ * and START turns them on, each with one confirmation line; neither is answered by the bot, and
+ * nor is anything else from a chat that has opted out (staff still see it).
+ */
+export function waIncomingAction(text: string, optedOut: boolean): { noBot: boolean; optOut: 'set' | 'clear' | null; reply: string | null } {
+  if (isStop(text)) return { noBot: true, optOut: 'set', reply: STOP_REPLY }
+  if (isStart(text)) return { noBot: true, optOut: 'clear', reply: START_REPLY }
+  return { noBot: optedOut, optOut: null, reply: null }
+}

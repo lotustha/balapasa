@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isStop, isStart, waReplyText, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY } from './wa-rules.ts'
+import { isStop, isStart, waReplyText, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, chatInBody, waIncomingAction } from './wa-rules.ts'
 
 const SITE = 'https://balapasa.com.np'
 
@@ -70,4 +70,66 @@ test('orderUpdateDue', () => {
   assert.equal(d({ status: 'PENDING', paymentMethod: 'COD', paymentStatus: 'UNPAID' }), 'send')
   assert.equal(d({ status: 'CONFIRMED', waToldStatus: 'PENDING' }), 'send')
   assert.equal(d({ status: 'SHIPPED', waToldStatus: null }), 'send')
+})
+
+const GOOD = { id: '3EB0ABC123', jid: '9779812345678@s.whatsapp.net', phone: '9779812345678', name: 'Sita', text: ' hello ', kind: 'text' }
+
+test('chatInBody accepts a forwarded message and trims it', () => {
+  assert.deepEqual(chatInBody(GOOD), { id: '3EB0ABC123', jid: '9779812345678@s.whatsapp.net', phone: '9779812345678', name: 'Sita', text: 'hello' })
+  assert.deepEqual(chatInBody({ ...GOOD, jid: '123456789@lid', phone: null, name: null }),
+    { id: '3EB0ABC123', jid: '123456789@lid', phone: null, name: null, text: 'hello' })
+  assert.equal(chatInBody({ ...GOOD, phone: undefined, name: undefined }).phone, null)
+  assert.equal(chatInBody({ ...GOOD, name: '   ' }).name, null)
+})
+
+test('chatInBody id is 1-128 characters', () => {
+  assert.equal(chatInBody({ ...GOOD, id: '' }), null)
+  assert.equal(chatInBody({ ...GOOD, id: null }), null)
+  assert.equal(chatInBody({ ...GOOD, id: 42 }), null)
+  assert.equal(chatInBody({ ...GOOD, id: 'x'.repeat(128) }).id, 'x'.repeat(128))
+  assert.equal(chatInBody({ ...GOOD, id: 'x'.repeat(129) }), null)
+})
+
+test('chatInBody jid ends in @s.whatsapp.net or @lid', () => {
+  assert.equal(chatInBody({ ...GOOD, jid: '1203630@g.us' }), null)
+  assert.equal(chatInBody({ ...GOOD, jid: 'status@broadcast' }), null)
+  assert.equal(chatInBody({ ...GOOD, jid: '@lid' }), null)
+  assert.equal(chatInBody({ ...GOOD, jid: '' }), null)
+  assert.equal(chatInBody({ ...GOOD, jid: 'x'.repeat(200) + '@lid' }), null)
+})
+
+test('chatInBody text is 1-4000 characters after trim', () => {
+  assert.equal(chatInBody({ ...GOOD, text: '   ' }), null)
+  assert.equal(chatInBody({ ...GOOD, text: 7 }), null)
+  assert.equal(chatInBody({ ...GOOD, text: ' ' + 'a'.repeat(4000) + ' ' }).text.length, 4000)
+  assert.equal(chatInBody({ ...GOOD, text: 'a'.repeat(4001) }), null)
+})
+
+test('chatInBody name is at most 60 characters (a longer one is cut, not refused)', () => {
+  assert.equal(chatInBody({ ...GOOD, name: 'n'.repeat(80) }).name, 'n'.repeat(60))
+  assert.equal(chatInBody({ ...GOOD, name: 5 }), null)
+})
+
+test('chatInBody phone is 8-15 digits or null', () => {
+  assert.equal(chatInBody({ ...GOOD, phone: '12345678' }).phone, '12345678')
+  assert.equal(chatInBody({ ...GOOD, phone: '1'.repeat(15) }).phone, '1'.repeat(15))
+  assert.equal(chatInBody({ ...GOOD, phone: '1234567' }), null)
+  assert.equal(chatInBody({ ...GOOD, phone: '1'.repeat(16) }), null)
+  assert.equal(chatInBody({ ...GOOD, phone: '+9779812345678' }), null)
+  assert.equal(chatInBody({ ...GOOD, phone: 9779812345678 }), null)
+})
+
+test('chatInBody refuses what is not an object', () => {
+  assert.equal(chatInBody(null), null)
+  assert.equal(chatInBody('hi'), null)
+  assert.equal(chatInBody([]), null)
+})
+
+test('waIncomingAction: stop, start, and a chat that has opted out', () => {
+  assert.deepEqual(waIncomingAction('STOP', false), { noBot: true, optOut: 'set', reply: STOP_REPLY })
+  assert.deepEqual(waIncomingAction('stop', true), { noBot: true, optOut: 'set', reply: STOP_REPLY })
+  assert.deepEqual(waIncomingAction(' Start ', true), { noBot: true, optOut: 'clear', reply: START_REPLY })
+  assert.deepEqual(waIncomingAction('start', false), { noBot: true, optOut: 'clear', reply: START_REPLY })
+  assert.deepEqual(waIncomingAction('where is my order', true), { noBot: true, optOut: null, reply: null })
+  assert.deepEqual(waIncomingAction('where is my order', false), { noBot: false, optOut: null, reply: null })
 })

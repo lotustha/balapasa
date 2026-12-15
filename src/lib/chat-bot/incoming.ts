@@ -38,11 +38,16 @@ export async function findByClientId(conversationId: string, clientId: string | 
  * bot run, no staff alert. Two such writes at the same moment meet at the unique index on
  * (conversation_id, client_id): the second insert fails, its whole transaction (the unread bump and
  * the bot's waiting mark too) is rolled back, and the first one's row is returned.
+ *
+ * `opts.noBot` (optional): the bot stays out of this message whatever its switches say, and staff
+ * are pushed as before the bot (a WhatsApp STOP or START, or a chat that has opted out). A WhatsApp
+ * chat found opted out under the row lock is treated the same way.
  */
 export async function recordIncoming(
   conv: { id: string; platform: string; botState: string },
   m: { text: string; mediaUrl: string | null; clientId?: string | null },
   staffPush: PushPayload,
+  opts: { noBot?: boolean } = {},
 ): Promise<Message> {
   const clientId = m.clientId || null
   const already = await findByClientId(conv.id, clientId)
@@ -55,7 +60,7 @@ export async function recordIncoming(
   try {
     settings = await loadBotSettings()
     // With the bot off everywhere it cannot answer, so today's spend and the key are not needed.
-    if (settings.app || settings.web) {
+    if (settings.app || settings.web || settings.wa) {
       spent = await spentToday(new Date())
       keySet = Boolean(await getSetting('ANTHROPIC_API_KEY'))
     }
@@ -71,7 +76,8 @@ export async function recordIncoming(
         where: { id: conv.id },
         data: { staffUnread: { increment: 1 }, lastMessageAt: new Date() },
       })
-      const plan = planIncoming(fresh, settings, spent, new Date(), botMayAnswer, keySet)
+      const noBot = opts.noBot || (fresh.platform === 'WHATSAPP' && fresh.waOptOutAt !== null)
+      const plan = planIncoming(fresh, settings, spent, new Date(), noBot ? botStaysOut : botMayAnswer, keySet)
       if (plan.pendingAt) {
         await tx.conversation.update({ where: { id: conv.id }, data: { botPendingAt: plan.pendingAt } })
       }
@@ -110,6 +116,9 @@ export async function recordIncoming(
   if (plan.pushStaff) pushToStaff(staffPush).catch(() => {})
   return message
 }
+
+/** For a message the bot must not answer: as if its switch were off, so staff are pushed. */
+const botStaysOut: typeof botMayAnswer = () => ({ answer: false, why: 'off' })
 
 /**
  * The handover line, through the same guarded send a run's handover uses: in one transaction under
