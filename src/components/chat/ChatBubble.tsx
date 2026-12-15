@@ -54,6 +54,8 @@ export default function ChatBubble() {
   const [signedIn, setSignedIn] = useState(false)
   const [needsPhone, setNeedsPhone] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  /** The server says the bot is writing a reply: dots in the thread, quicker polls. */
+  const [botTyping, setBotTyping] = useState(false)
   const [pending, setPending] = useState<Pending[]>([])
   const [text, setText] = useState('')
   const [phone, setPhone] = useState('')
@@ -126,7 +128,7 @@ export default function ChatBubble() {
         cache: 'no-store', signal: limit.signal,
       })
       if (!res.ok || g !== pollGen.current) return null
-      const d = await res.json() as { enabled?: boolean; signedIn?: boolean; needsPhone?: boolean; messages?: ChatMessage[] }
+      const d = await res.json() as { enabled?: boolean; signedIn?: boolean; needsPhone?: boolean; messages?: ChatMessage[]; botTyping?: boolean }
       if (g !== pollGen.current) return null
       if (d.enabled === false) { setEnabled(false); return null }
       setEnabled(true)
@@ -159,6 +161,7 @@ export default function ChatBubble() {
       knownSignedIn.current = nowSignedIn
       setSignedIn(nowSignedIn)
       setNeedsPhone(!!d.needsPhone)
+      setBotTyping(d.botTyping === true)
       // The cookie is gone (expired, or cleared elsewhere): nothing to poll for while closed.
       if (d.needsPhone) store(THREAD_FLAG, null)
       if (full) setLoaded(true)
@@ -200,7 +203,7 @@ export default function ChatBubble() {
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const schedule = () => {
-      const delay = nextPollDelay({ open, hasThread: !!read(THREAD_FLAG), hidden, msSinceSend: Date.now() - lastSend.current })
+      const delay = nextPollDelay({ open, hasThread: !!read(THREAD_FLAG), hidden, msSinceSend: Date.now() - lastSend.current, botTyping })
       if (delay === null || stopped) return
       timer = setTimeout(async () => {
         await poll(open && !loaded)
@@ -209,7 +212,7 @@ export default function ChatBubble() {
     }
     schedule()
     return () => { stopped = true; clearTimeout(timer) }
-  }, [show, enabled, open, hidden, loaded, sendTick, poll])
+  }, [show, enabled, open, hidden, loaded, sendTick, poll, botTyping])
 
   // While open: everything shown is seen, and the newest stays in view.
   useEffect(() => {
@@ -447,6 +450,7 @@ export default function ChatBubble() {
               greeting={loaded && config.greeting ? config.greeting : null}
               onRetry={(p) => void send(p.text, p)}
               onCardTap={() => { if (narrow) close() }}
+              typing={botTyping}
             />
           </div>
 

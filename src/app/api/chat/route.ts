@@ -3,7 +3,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { findByClientId, recordIncoming } from '@/lib/chat-bot/incoming'
 import { loadBotSettings } from '@/lib/chat-bot/run'
-import { CHAT_PLATFORM, WEB_PLATFORM, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
+import { CHAT_PLATFORM, WEB_PLATFORM, botTyping, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
 import { WEBSITE_VISITOR_NAME } from '@/lib/chat-bot/admin-view'
 import { VISITOR_COOKIE_MAX_AGE, visitorCookieName, WEB_LIMITS, guestPhone, newVisitorId, visitorCustomerId } from '@/lib/web-chat'
@@ -37,11 +37,11 @@ async function guestThread() {
   if (!customerId) return null
   return prisma.conversation.findUnique({
     where: { platform_customerId: { platform: WEB_PLATFORM, customerId } },
-    select: { id: true, platform: true, botState: true, customerPhone: true },
+    select: { id: true, platform: true, botState: true, customerPhone: true, botPendingAt: true },
   })
 }
 
-// GET [?after=<ISO time>]: { enabled, signedIn, needsPhone, messages }. Never creates a thread or a cookie.
+// GET [?after=<ISO time>]: { enabled, signedIn, needsPhone, messages, botTyping }. Never creates a thread or a cookie.
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser()
@@ -51,13 +51,17 @@ export async function GET(req: Request) {
     if (user) {
       const conv = await prisma.conversation.findUnique({
         where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
-        select: { id: true },
+        select: { id: true, botState: true, botPendingAt: true },
       })
-      return json({ enabled: true, signedIn, needsPhone: false, messages: conv ? await threadMessages(conv.id, after) : [] })
+      return json({
+        enabled: true, signedIn, needsPhone: false,
+        messages: conv ? await threadMessages(conv.id, after) : [],
+        botTyping: conv ? botTyping(conv, new Date()) : false,
+      })
     }
     const conv = await guestThread()
     if (!conv) return json({ enabled: true, signedIn, needsPhone: true, messages: [] })
-    return json({ enabled: true, signedIn, needsPhone: false, messages: await threadMessages(conv.id, after) })
+    return json({ enabled: true, signedIn, needsPhone: false, messages: await threadMessages(conv.id, after), botTyping: botTyping(conv, new Date()) })
   } catch {
     return json({ error: 'Could not read your messages' }, 500)
   }
@@ -124,7 +128,7 @@ export async function POST(req: Request) {
           platform: WEB_PLATFORM, customerId: visitorCustomerId(visitorId)!, customerName: WEBSITE_VISITOR_NAME,
           customerPhone: phone, status: 'OPEN', lastMessageAt: new Date(),
         },
-        select: { id: true, platform: true, botState: true, customerPhone: true },
+        select: { id: true, platform: true, botState: true, customerPhone: true, botPendingAt: true },
       })
       recordAttempt(threadKey, HOUR)
       ;(await cookies()).set(COOKIE, visitorId, {

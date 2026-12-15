@@ -277,3 +277,11 @@ test('a client id is 22 url-safe characters from 16 random bytes, and the server
   assert.notEqual(a, b)
   for (const x of [id, a, b]) { assert.match(x, /^[A-Za-z0-9_-]{22}$/); assert.equal(chatClientId(x), x) }
 })
+
+test('while the bot writes, an open chat looks every 2 seconds', () => {
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 10_000, botTyping: true }), 2000)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: 10_000, botTyping: false }), 5000)
+  // Closed or hidden: typing changes nothing.
+  assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: false, msSinceSend: 10_000, botTyping: true }), 30_000)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: true, msSinceSend: 10_000, botTyping: true }), null)
+})

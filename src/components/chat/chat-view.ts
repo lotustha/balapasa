@@ -98,12 +98,13 @@ export function withDayChips(messages: ChatMessage[], now: Date): ListItem[] {
  * a send, when the reply usually lands. Closed: every 30s, only when this browser has a thread.
  * Never while the tab is hidden.
  */
-export function nextPollDelay(s: { open: boolean; hasThread: boolean; hidden: boolean; msSinceSend: number }): number | null {
+export function nextPollDelay(s: { open: boolean; hasThread: boolean; hidden: boolean; msSinceSend: number; botTyping?: boolean }): number | null {
   if (s.hidden) return null
   if (!s.open) return s.hasThread ? 30_000 : null
   if (s.msSinceSend < 1500) return 1500 - s.msSinceSend
   if (s.msSinceSend < 3000) return 3000 - s.msSinceSend
-  return 5000
+  // While the bot writes, look every 2 seconds so its reply shows soon after it is sent.
+  return s.botTyping ? 2000 : 5000
 }
 
 /** Server messages merged by id (a later copy wins), oldest first. */

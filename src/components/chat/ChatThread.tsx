@@ -9,12 +9,14 @@ import { formatPrice } from '@/lib/utils'
 import { allowedHref, cardImage, nepalTime, withPending, type Pending } from './chat-view'
 
 /** The messages, oldest first, with day chips; the greeting while the thread is empty. Text is always plain text. */
-export default function ChatThread({ messages, pending, greeting, onRetry, onCardTap }: {
+export default function ChatThread({ messages, pending, greeting, onRetry, onCardTap, typing = false }: {
   messages: ChatMessage[]
   pending: Pending[]
   greeting: string | null
   onRetry: (p: Pending) => void
   onCardTap: () => void
+  /** The bot is writing a reply: three dots after the last message. */
+  typing?: boolean
 }) {
   // Each message on its way sits before the replies that came after it was sent.
   const items = withPending(messages, pending, new Date())
@@ -31,6 +33,14 @@ export default function ChatThread({ messages, pending, greeting, onRetry, onCar
         : item.kind === 'pending'
         ? <PendingRow key={item.pending.localId} p={item.pending} onRetry={onRetry} />
         : <MessageRow key={item.message.id} m={item.message} onCardTap={onCardTap} />)}
+      {typing && (
+        <div className="bp-chat-row is-shop">
+          <span className="bp-chat-who">Assistant is typing</span>
+          <p className="bp-chat-text bp-chat-typing" aria-label="Assistant is typing">
+            <span /><span /><span />
+          </p>
+        </div>
+      )}
     </>
   )
 }

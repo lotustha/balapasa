@@ -274,3 +274,16 @@ a.bp-chat-card:hover { border-color: var(--clr-primary); }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
+
+/* The bot is writing: three dots that rise in turn (still, when motion is reduced). */
+.bp-chat-typing { display: inline-flex; gap: 0.3rem; align-items: center; padding-top: 0.7rem; padding-bottom: 0.7rem; }
+.bp-chat-typing span { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; opacity: 0.45; }
+@media (prefers-reduced-motion: no-preference) {
+  .bp-chat-typing span { animation: bp-chat-dot 1.2s ease-in-out infinite; }
+  .bp-chat-typing span:nth-child(2) { animation-delay: 0.18s; }
+  .bp-chat-typing span:nth-child(3) { animation-delay: 0.36s; }
+}
+@keyframes bp-chat-dot {
+  0%, 60%, 100% { transform: none; opacity: 0.35; }
+  30% { transform: translateY(-4px); opacity: 0.85; }
+}
