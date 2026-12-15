@@ -190,10 +190,10 @@ export function userJson(p: ResponseProfile) {
   }
 }
 
-/** `{ token, user }` plus the auth cookie, as /api/mobile/auth answers. */
-export async function signInResponse(p: ResponseProfile): Promise<NextResponse> {
+/** `{ token, user, ...extra }` plus the auth cookie, as /api/mobile/auth answers. */
+export async function signInResponse(p: ResponseProfile, extra: Record<string, unknown> = {}): Promise<NextResponse> {
   const token = await signToken({ sub: p.id, email: p.email, role: p.role, name: p.name ?? undefined })
-  const res = NextResponse.json({ token, user: userJson(p) })
+  const res = NextResponse.json({ token, user: userJson(p), ...extra })
   res.cookies.set(AUTH_COOKIE, token, cookieOptions(token))
   return res
 }

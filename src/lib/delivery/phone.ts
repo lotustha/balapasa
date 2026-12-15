@@ -11,3 +11,15 @@ export function normaliseNepalMobile(input: string): string | null {
   else if (d.length === 11 && d.startsWith('0')) d = d.slice(1)
   return /^9[78]\d{8}$/.test(d) ? d : null
 }
+
+/**
+ * Whether two stored phone values are the same number: Nepal mobiles compared normalised (so
+ * "+977 98..." equals "98..."), anything else compared trimmed; empty means no number.
+ */
+export function samePhone(a: string | null | undefined, b: string | null | undefined): boolean {
+  const key = (x: string | null | undefined) => {
+    const t = (x ?? '').trim()
+    return t ? normaliseNepalMobile(t) ?? t : null
+  }
+  return key(a) === key(b)
+}

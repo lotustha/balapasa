@@ -76,6 +76,20 @@ export function googleDecision(existing: { role: string } | null): GoogleDecisio
   return existing.role === 'CUSTOMER' ? 'sign-in' : 'refuse'
 }
 
+/**
+ * What signing in with Google changes on an existing account. Google has just proved the email, so
+ * an account whose email was never confirmed (perhaps registered first by someone else) gets the
+ * email confirmed and its password removed. `passwordCleared` says a password was actually removed,
+ * so the app can tell the person. Null when the email was already confirmed: nothing changes.
+ */
+export function googleClaim(
+  p: { emailVerifiedAt: Date | null; password: string | null },
+  now: Date,
+): { data: { emailVerifiedAt: Date; password: null }; passwordCleared: boolean } | null {
+  if (p.emailVerifiedAt !== null) return null
+  return { data: { emailVerifiedAt: now, password: null }, passwordCleared: p.password !== null }
+}
+
 export interface GoogleConfig {
   enabled: boolean
   audiences: string[]

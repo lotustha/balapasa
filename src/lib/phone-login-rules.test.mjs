@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   orderPhoneAccounts, pickPhoneAccount, pickResetAccount, signupTaken, linkTaken, googleDecision,
-  googleConfig, googleEmail, googleName, cleanName, cleanCode, MAX_LOGIN_CANDIDATES, codeSubject,
+  googleConfig, googleEmail, googleName, cleanName, cleanCode, MAX_LOGIN_CANDIDATES, codeSubject, googleClaim,
 } from './phone-login-rules.ts'
 import { isPlaceholderEmail, hashCode, checkCode } from './phone-auth.ts'
 
@@ -119,4 +119,13 @@ test('name and code cleaning', () => {
   assert.equal(cleanCode('abcdef'), null)
   assert.equal(cleanCode(123456), null, 'a number would lose leading zeros')
   assert.equal(cleanCode(undefined), null)
+})
+
+test('google on an unconfirmed email confirms it and removes any password', () => {
+  const now = new Date('2026-12-15T10:00:00Z')
+  assert.equal(googleClaim({ emailVerifiedAt: now, password: 'hash' }, now), null, 'confirmed email: untouched')
+  assert.deepEqual(googleClaim({ emailVerifiedAt: null, password: 'hash' }, now),
+    { data: { emailVerifiedAt: now, password: null }, passwordCleared: true })
+  assert.deepEqual(googleClaim({ emailVerifiedAt: null, password: null }, now),
+    { data: { emailVerifiedAt: now, password: null }, passwordCleared: false })
 })

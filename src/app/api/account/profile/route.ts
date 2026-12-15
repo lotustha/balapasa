@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { publicEmail } from '@/lib/phone-auth'
-import { normaliseNepalMobile } from '@/lib/delivery/phone'
+import { samePhone } from '@/lib/delivery/phone'
 
 export async function GET() {
   const user = await getCurrentUser()
@@ -38,8 +38,7 @@ export async function PATCH(req: NextRequest) {
     // A confirmed number stays confirmed only while it is the same number.
     if (typeof data.phone === 'string' || data.phone === null) {
       const before = await prisma.profile.findUnique({ where: { id: user.sub }, select: { phone: true } })
-      const same = (x: string | null | undefined) => (x ? normaliseNepalMobile(x) ?? x.trim() : null)
-      if (same(before?.phone) !== same(data.phone as string | null)) data.phoneVerifiedAt = null
+      if (!samePhone(before?.phone, data.phone as string | null)) data.phoneVerifiedAt = null
     }
 
     const updated = await prisma.profile.update({
