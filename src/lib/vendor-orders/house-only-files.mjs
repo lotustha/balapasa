@@ -44,6 +44,7 @@ export const HOUSE = [
   // Helpers that act on the platform's orders: the filter, or an early return.
   'src/lib/pickndrop-webhook.ts',
   'src/lib/delivery/read-carrier-cod.ts',    // raw SQL on shop_id IS NULL
+  'src/lib/chat-bot/order-updates.ts',       // WhatsApp status messages: raw SQL on shop_id IS NULL
   'src/lib/delivery/unbook-order.ts',        // Cancel delivery's write, shared with a re-book
   'src/lib/delivery/apply-status.ts',
   'src/app/api/webhooks/helloservice/[secret]/route.ts',

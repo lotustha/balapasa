@@ -88,3 +88,17 @@ the public site, because a call with a backlog can run past Nginx's 60 s proxy t
 ```
 * * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3002/api/cron/chat-bot >> /var/log/balapasa-chat-bot.log 2>&1
 ```
+
+## Other crons: WhatsApp order status messages
+
+`GET /api/cron/wa-order-updates` messages the customer of each house order on WhatsApp, from the
+linked number, when its status changes. It does nothing unless `WA_ORDER_UPDATES` is on,
+`WA_ORDER_UPDATES_SINCE` is set (only orders placed from then on count) and the WhatsApp helper is
+set up. At most 20 orders a call, oldest change first, none started after 45 s; a call made while
+one is still running returns at once. A message that fails (helper down, or 429 over the hourly
+cap, which ends the call) is tried again on a later call. Returns `{ ok, sent, recorded, waiting,
+failed }`. Like the chat-bot cron it runs every minute on the app's own port:
+
+```
+* * * * * curl -fsS -H "Authorization: Bearer <CRON_SECRET>" http://localhost:3002/api/cron/wa-order-updates >> /var/log/balapasa-wa-order-updates.log 2>&1
+```

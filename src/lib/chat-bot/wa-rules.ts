@@ -15,11 +15,16 @@ export function isStart(text: string): boolean {
   return text.trim().toLowerCase() === 'start'
 }
 
+/** Whole rupees (half up) with thousands grouped: `Rs 1,250`, `Rs 123,456`. */
+export function rupees(n: number): string {
+  return `Rs ${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
+}
+
 /** The text, then product cards, then quick replies, as one WhatsApp message of at most 3500 characters. */
 export function waReplyText(text: string, meta: MessageMeta | null, siteUrl: string): string {
   const parts: string[] = [text]
   if (meta?.products?.length) {
-    parts.push(meta.products.map((p) => `• ${p.name} - Rs ${p.price}\n${siteUrl}/products/${p.slug}`).join('\n'))
+    parts.push(meta.products.map((p) => `• ${p.name} - ${rupees(p.price)}\n${siteUrl}/products/${p.slug}`).join('\n'))
   }
   if (meta?.quickReplies?.length) parts.push(`Reply with: ${meta.quickReplies.join(' / ')}`)
   const out = parts.join('\n\n')
@@ -47,7 +52,7 @@ export function orderUpdateText(
   let body: string
   switch (o.status) {
     case 'PENDING':
-      body = `Bala Pasa: we received your order ${o.code} (Rs ${o.total}). We'll message you when it is confirmed.`
+      body = `Bala Pasa: we received your order ${o.code} (${rupees(o.total)}). We'll message you when it is confirmed.`
       break
     case 'CONFIRMED':
       body = `Bala Pasa: your order ${o.code} is confirmed. We're getting it ready.`
@@ -89,6 +94,69 @@ export function orderUpdateDue(
     if (o.paymentMethod !== 'COD' && o.paymentStatus === 'UNPAID') return 'skip'
   }
   return 'send'
+}
+
+/** At most this many orders a status-message run, oldest `updatedAt` first. */
+export const ORDER_UPDATE_BATCH = 20
+
+/** An order as the status sweep reads it. */
+export type OrderUpdateRow = {
+  id: string
+  orderCode: string | null
+  status: string
+  total: number
+  trackingUrl: string | null
+  waToldStatus: string | null
+  createdAt: Date
+  shopId: string | null
+  paymentMethod: string
+  paymentStatus: string
+}
+
+/** The code the customer knows the order by: the order code, else the start of the id, as the site shows it. */
+export function orderCode(o: { id: string; orderCode: string | null }): string {
+  return o.orderCode ?? o.id.slice(0, 8).toUpperCase()
+}
+
+/** WhatsApp number (country code and digits) for a 10-digit Nepal mobile, or null. */
+export function waNumber(mobile10: string | null): string | null {
+  return mobile10 ? `977${mobile10}` : null
+}
+
+/** A phone for logs: only its last 3 digits. */
+export function lastDigits(phone: string): string {
+  return `...${phone.replace(/\D/g, '').slice(-3)}`
+}
+
+/**
+ * What the sweep does with one order. `record` marks the status as told without sending: a repeat
+ * PENDING, an opted-out customer, no valid number, or a status with no message.
+ */
+export function orderUpdateAction(
+  o: OrderUpdateRow,
+  since: Date | null,
+  ctx: { optedOut: boolean; jid: string | null },
+  siteUrl: string,
+): { do: 'skip' } | { do: 'record'; why: 'repeat' | 'opted-out' | 'no-number' | 'no-text' } | { do: 'send'; text: string } {
+  const due = orderUpdateDue(o, since)
+  if (due === 'skip') return { do: 'skip' }
+  if (due === 'record') return { do: 'record', why: 'repeat' }
+  if (ctx.optedOut) return { do: 'record', why: 'opted-out' }
+  if (!ctx.jid) return { do: 'record', why: 'no-number' }
+  const text = orderUpdateText({ code: orderCode(o), status: o.status, trackingUrl: o.trackingUrl, total: o.total }, siteUrl)
+  if (text === null) return { do: 'record', why: 'no-text' }
+  return { do: 'send', text }
+}
+
+/**
+ * After a failed send: `stop` the run (429 hourly cap, or the helper down or not running), leaving the
+ * order untold; `record` it (400: the helper refused the chat id, so a retry would fail the same way);
+ * or `wait`, leaving it untold for the next run.
+ */
+export function sendFailureAction(status: number): 'stop' | 'record' | 'wait' {
+  if (status === 429 || status === 502 || status === 503) return 'stop'
+  if (status === 400) return 'record'
+  return 'wait'
 }
 
 /** A customer message as the WhatsApp helper forwards it to /api/internal/chat-in. */

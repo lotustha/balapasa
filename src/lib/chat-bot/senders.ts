@@ -14,7 +14,7 @@ import { waReplyText } from './wa-rules'
 const SITE_FALLBACK = 'https://balapasa.com.np'
 
 /** The shop's address for absolute links, as product emails use it. */
-async function siteUrl(): Promise<string> {
+export async function siteUrl(): Promise<string> {
   try {
     const url = (await getSiteSettings()).storeUrl.trim().replace(/\/+$/, '')
     return /^https?:\/\//i.test(url) ? url : SITE_FALLBACK

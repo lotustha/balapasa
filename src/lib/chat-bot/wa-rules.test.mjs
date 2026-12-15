@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isStop, isStart, waReplyText, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, chatInBody, waIncomingAction, lidRename } from './wa-rules.ts'
+import { isStop, isStart, waReplyText, rupees, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, chatInBody, waIncomingAction, lidRename } from './wa-rules.ts'
 
 const SITE = 'https://balapasa.com.np'
 
@@ -18,14 +18,14 @@ test('waReplyText adds cards and quick replies', () => {
   const meta = {
     products: [
       { slug: 'red-mug', name: 'Red Mug', price: 450, image: null, url: '/p/red-mug' },
-      { slug: 'blue-mug', name: 'Blue Mug', price: 500, image: null, url: '/p/blue-mug' },
+      { slug: 'blue-mug', name: 'Blue Mug', price: 12000, image: null, url: '/p/blue-mug' },
     ],
     quickReplies: ['Track my order', 'Talk to a person'],
   }
   const out = waReplyText('Here you go', meta, SITE)
   assert.ok(out.startsWith('Here you go'))
   assert.ok(out.includes('• Red Mug - Rs 450\nhttps://balapasa.com.np/products/red-mug'))
-  assert.ok(out.includes('• Blue Mug - Rs 500\nhttps://balapasa.com.np/products/blue-mug'))
+  assert.ok(out.includes('• Blue Mug - Rs 12,000\nhttps://balapasa.com.np/products/blue-mug'))
   assert.ok(out.endsWith('Reply with: Track my order / Talk to a person'))
   assert.equal(waReplyText('Hi', null, SITE), 'Hi')
 })
@@ -50,11 +50,22 @@ test('customerKey', () => {
   assert.equal(customerKey(null, '123456789012345@lid'), 'lid:123456789012345')
 })
 
+test('rupees: whole rupees, half up, thousands grouped', () => {
+  assert.equal(rupees(0), 'Rs 0')
+  assert.equal(rupees(450), 'Rs 450')
+  assert.equal(rupees(1250), 'Rs 1,250')
+  assert.equal(rupees(1249.5), 'Rs 1,250')
+  assert.equal(rupees(1249.49), 'Rs 1,249')
+  assert.equal(rupees(12000), 'Rs 12,000')
+  assert.equal(rupees(123456), 'Rs 123,456')
+  assert.equal(rupees(1234567.5), 'Rs 1,234,568')
+})
+
 test('orderUpdateText', () => {
-  const o = { code: 'DZ-1', status: 'PENDING', trackingUrl: null, total: 1200 }
+  const o = { code: 'DZ-1', status: 'PENDING', trackingUrl: null, total: 1249.5 }
   const F = '\nReply STOP to stop these messages.'
   const t = (status, extra = {}) => orderUpdateText({ ...o, status, ...extra }, SITE)
-  assert.equal(t('PENDING'), "Bala Pasa: we received your order DZ-1 (Rs 1200). We'll message you when it is confirmed." + F)
+  assert.equal(t('PENDING'), "Bala Pasa: we received your order DZ-1 (Rs 1,250). We'll message you when it is confirmed." + F)
   assert.equal(t('CONFIRMED'), "Bala Pasa: your order DZ-1 is confirmed. We're getting it ready." + F)
   assert.equal(t('PROCESSING'), 'Bala Pasa: your order DZ-1 is being packed.' + F)
   assert.equal(t('SHIPPED'), 'Bala Pasa: your order DZ-1 is on its way.' + F)
