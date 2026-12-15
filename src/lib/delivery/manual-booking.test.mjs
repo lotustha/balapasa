@@ -37,3 +37,11 @@ test('the Manual tab starts empty over a partner booking, so saving it unedited 
 test('the Manual tab is prefilled with the Manual booking it would replace', () => {
   assert.deepEqual(manualTabPrefill(manual(pndOld(placed))), { trackingNo: 'AR-123', trackingUrl: 'https://ar.example/x', charge: '150', partner: 'Aramex' })
 })
+
+test('an older Pick & Drop row (no pndOrderId yet, id in pathaoOrderId and pathaoHash) is not read as Manual', () => {
+  const older = { ...placed, shippingOption: 'Pick & Drop — STANDARD', pathaoOrderId: 'PND0', pathaoHash: 'PND0', pndOrderId: null, carrierTrackingId: null, trackingUrl: 'https://pnd.example/PND0' }
+  assert.equal(isManualBooking(older), false)
+  assert.deepEqual(manualTabPrefill(older), { trackingNo: '', trackingUrl: '', charge: '150', partner: '' })
+  // Any option naming a partner errs towards an empty tab.
+  for (const option of ['Pathao', 'pick & drop', 'Hello Service']) assert.equal(isManualBooking({ ...manual(placed), shippingOption: option }), false, option)
+})

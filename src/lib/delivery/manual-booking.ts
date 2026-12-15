@@ -10,6 +10,7 @@
 
 export interface ManualCheckRow {
   shippingProvider?: string | null
+  shippingOption?: string | null
   pathaoOrderId?: string | null
   pathaoHash?: string | null
   pndOrderId?: string | null
@@ -23,8 +24,10 @@ export function isManualBooking(o: ManualCheckRow): boolean {
   if (id === o.pndOrderId || id === o.carrierTrackingId) return false // Pick & Drop: every column the same
   // Hello Service (new format) does not touch pathaoOrderId: an older Manual number may still sit there.
   if (o.shippingProvider === 'HELLOSERVICE' && o.carrierTrackingId) return false
-  // A new-format Pathao booking writes carrierTrackingId = pathaoHash; a Manual one after it leaves
-  // the old hash in carrierTrackingId, which is no longer equal: handled above.
+  // Older Pick & Drop rows (before pndOrderId) hold the parcel id in pathaoOrderId and pathaoHash
+  // alone: an option naming a partner is never read as Manual (a Manual one typed as "Pathao" too,
+  // which only means the tab starts empty).
+  if (/pick|pathao|hello/i.test(o.shippingOption ?? '')) return false
   return true
 }
 
