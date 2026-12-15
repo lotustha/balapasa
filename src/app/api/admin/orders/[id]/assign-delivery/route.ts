@@ -18,7 +18,8 @@ import {
 import { chargeLogWrite, planChargeChange } from '@/lib/delivery/charge-change'
 import { getCurrentUser } from '@/lib/auth'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
-import { clearCarrierCod } from '@/lib/delivery/read-carrier-cod'
+import { writeUnbooked } from '@/lib/delivery/unbook-order'
+import { cancelThenBook, NOTHING_TO_CANCEL, type PriorCancel } from '@/lib/delivery/rebook'
 import type { BookingChoice } from '@/lib/delivery/types'
 import type { Order } from '@prisma/client'
 
@@ -179,67 +180,85 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       // Re-assign hygiene: if this order already has a PnD order, cancel it on
       // PnD's side before creating a new one — otherwise each re-assign leaves a
       // live duplicate on their dashboard. Best-effort; never blocks the new one.
+      // Once it is really cancelled the order is written as Cancel delivery writes it
+      // (rebook.ts), so a booking that then fails leaves no column on the cancelled parcel.
       const existingPndId = order.pndOrderId || order.pathaoOrderId
-      if ((order.shippingProvider === 'PICKNDROP' || order.shippingOption?.toLowerCase().includes('pick')) && existingPndId) {
-        let cancelled = false
-        try { await cancelPndOrder(existingPndId); cancelled = true } catch (e) { console.warn('[assign-delivery] prior PnD cancel failed (non-fatal):', String(e)) }
-        // The old parcel is gone: its cash amount must not outlive it if the booking below fails.
-        if (cancelled) await forgetCarrierCod(order.id)
-      }
-      // Resolve destination branch when admin didn't override: multi-atom match
-      // over the full address (same matcher checkout uses), falling back to the
-      // municipality→district map only as a last resort.
-      const resolved = destinationBranch
-        ?? (await resolveBranchForAddress(addressAtoms(order.address, order.city))).branch?.branch_name
-        ?? cityToDistrict(order.city)
+      const bookedWithPnd = (order.shippingProvider === 'PICKNDROP' || order.shippingOption?.toLowerCase().includes('pick')) && !!existingPndId
+      const outcome = await cancelThenBook(order, {
+        cancel: async (): Promise<PriorCancel> => {
+          if (!bookedWithPnd) return NOTHING_TO_CANCEL
+          try {
+            const r = await cancelPndOrder(existingPndId)
+            return { asked: 1, cancelled: r.ok ? ['Pick & Drop'] : [], warnings: [], manualSteps: [] }
+          } catch (e) {
+            console.warn('[assign-delivery] prior PnD cancel failed (non-fatal):', String(e))
+            return { asked: 1, cancelled: [], warnings: [String(e)], manualSteps: [] }
+          }
+        },
+        writeUnbooked,
+        onUnbookError: e => console.warn('[assign-delivery] could not write the order as unbooked (non-fatal):', String(e)),
+        book: async (row) => {
+          // Resolve destination branch when admin didn't override: multi-atom match
+          // over the full address (same matcher checkout uses), falling back to the
+          // municipality→district map only as a last resort.
+          const resolved = destinationBranch
+            ?? (await resolveBranchForAddress(addressAtoms(row.address, row.city))).branch?.branch_name
+            ?? cityToDistrict(row.city)
 
-      const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER } })
-      const itemSummary = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
+          const orderItems = await prisma.orderItem.findMany({ where: { orderId: row.id, order: HOUSE_ORDER } })
+          const itemSummary = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
 
-      // Aggregate package dimensions from item products. Admin body overrides
-      // win when provided.
-      const pkg = await aggregateOrderPackage(order.id)
-      const { weightKg: totalWeightKg, lengthCm: maxLen, widthCm: maxWid, heightCm: maxHgt } = pkg
+          // Aggregate package dimensions from item products. Admin body overrides
+          // win when provided.
+          const pkg = await aggregateOrderPackage(row.id)
+          const { weightKg: totalWeightKg, lengthCm: maxLen, widthCm: maxWid, heightCm: maxHgt } = pkg
 
-      // New delivery charge for this (re)assignment. The admin UI sends the
-      // selected estimate; if it's omitted, keep whatever was already on the
-      // order so a re-assign never silently zeroes the agreed price.
-      const newCharge = deliveryIsFree
-        ? 0
-        : (typeof deliveryCharge === 'number' ? deliveryCharge : order.deliveryCharge)
-      // Recompute total authoritatively (subtotal − discounts + charge) so it
-      // can't drift across cancel/re-assign cycles.
-      const newTotal = await computeOrderTotal(order, newCharge)
+          // New delivery charge for this (re)assignment. The admin UI sends the
+          // selected estimate; if it's omitted, keep whatever was already on the
+          // order so a re-assign never silently zeroes the agreed price.
+          const newCharge = deliveryIsFree
+            ? 0
+            : (typeof deliveryCharge === 'number' ? deliveryCharge : row.deliveryCharge)
+          // Recompute total authoritatively (subtotal − discounts + charge) so it
+          // can't drift across cancel/re-assign cycles.
+          const newTotal = await computeOrderTotal(row, newCharge)
 
-      // Unique vendor reference per dispatch attempt. PnD treats
-      // vendorTrackingNumber as a reference and can reject/duplicate a repeated
-      // one. pndAttempts increments on every dispatch (checkout + each
-      // re-assign): attempt 0 = bare id, attempt 1 = "<id>-1", etc.
-      const attempt   = order.pndAttempts ?? 0
-      const vendorRef = attempt > 0 ? `${order.id}-${attempt}` : order.id
+          // Unique vendor reference per dispatch attempt. PnD treats
+          // vendorTrackingNumber as a reference and can reject/duplicate a repeated
+          // one. pndAttempts increments on every dispatch (checkout + each
+          // re-assign): attempt 0 = bare id, attempt 1 = "<id>-1", etc.
+          const attempt   = row.pndAttempts ?? 0
+          const vendorRef = attempt > 0 ? `${row.id}-${attempt}` : row.id
 
-      const result = await createPndOrder({
-        customerName:        order.name,
-        primaryMobileNo:     order.phone.replace(/\D/g, '').slice(-10),
-        destinationBranch:   resolved,
-        destinationCityArea: order.city,
-        landmark:            [order.house, order.road, order.address].filter(Boolean).join(', ').slice(0, 200),
-        codAmount:           codToCollect(newTotal),   // remainder for partial, full for COD, 0 for prepaid
-        orderDescription:    itemSummary || `Order ${order.id}`,
-        weightKg:            weightKg ?? (totalWeightKg > 0 ? totalWeightKg : 1),
-        dimWeight: (lengthCm || widthCm || heightCm || maxLen || maxWid || maxHgt)
-          ? {
-              lengthCm: lengthCm ?? (maxLen || 1),
-              widthCm:  widthCm  ?? (maxWid || 1),
-              heightCm: heightCm ?? (maxHgt || 1),
-            }
-          : undefined,
-        instruction:         instruction,
-        customerLatitude:    order.lat ?? undefined,
-        customerLongitude:   order.lng ?? undefined,
-        vendorTrackingNumber: vendorRef,
-        expressDelivery:     order.expressDelivery,   // paid same-day → express_delivery:"1"
+          const result = await createPndOrder({
+            customerName:        row.name,
+            primaryMobileNo:     row.phone.replace(/\D/g, '').slice(-10),
+            destinationBranch:   resolved,
+            destinationCityArea: row.city,
+            landmark:            [row.house, row.road, row.address].filter(Boolean).join(', ').slice(0, 200),
+            codAmount:           codToCollect(newTotal),   // remainder for partial, full for COD, 0 for prepaid
+            orderDescription:    itemSummary || `Order ${row.id}`,
+            weightKg:            weightKg ?? (totalWeightKg > 0 ? totalWeightKg : 1),
+            dimWeight: (lengthCm || widthCm || heightCm || maxLen || maxWid || maxHgt)
+              ? {
+                  lengthCm: lengthCm ?? (maxLen || 1),
+                  widthCm:  widthCm  ?? (maxWid || 1),
+                  heightCm: heightCm ?? (maxHgt || 1),
+                }
+              : undefined,
+            instruction:         instruction,
+            customerLatitude:    row.lat ?? undefined,
+            customerLongitude:   row.lng ?? undefined,
+            vendorTrackingNumber: vendorRef,
+            expressDelivery:     row.expressDelivery,   // paid same-day → express_delivery:"1"
+          })
+          return { result, resolved, newCharge, newTotal, attempt }
+        },
       })
+      // The old parcel was cancelled and the new one was not booked: the order is left unbooked.
+      if (!outcome.ok) return Response.json({ error: outcome.error }, { status: 500 })
+      const { result, resolved, newCharge, newTotal, attempt } = outcome.booked
+      const current = outcome.row
 
       const updated = await prisma.order.update({
         where: { id, ...HOUSE_ORDER },
@@ -260,7 +279,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           codAmount:        isPartial ? codToCollect(newTotal) : order.codAmount,
           pndAttempts:      attempt + 1,
           shippingOption:   `Pick & Drop — ${resolved}`,
-          notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
+          // From the row after any unbooked write, so its "[Delivery cancelled]" note is kept.
+          notes: notes ? `${current.notes ?? ''}\n[Delivery] ${notes}`.trim() : current.notes,
         },
         include: { items: true },
       })
@@ -316,7 +336,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 // carries `customerCharge` (with `reason` when it differs): the new figures are planned in
 // memory, the partner is sent the cash of the new total, and only after it has booked are
 // the money, the booking columns and the charge's status-log row written in one transaction.
-// A refused booking writes nothing. Errors are thrown to POST's catch.
+// A refused booking writes no money; when the old parcel was really cancelled first, the order is
+// left unbooked (rebook.ts) and staff are told to book again. Other errors are thrown to POST's catch.
 async function bookThroughRegistry(order: Order, body: Record<string, unknown>) {
   // Checked before anything is cancelled or written.
   const customer = parseCustomerCharge(body, order.deliveryCharge ?? 0)
@@ -347,24 +368,36 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
 
   // Re-assign hygiene: whatever the order is booked with now (the same partner, as the
   // old Pick & Drop path did, or another one) is cancelled on the partner's side first,
-  // so no live parcel is left that nothing on the order points at. Best-effort.
-  const prior = await cancelBookings(order)
-  for (const w of [...prior.warnings, ...prior.manualSteps]) console.warn('[assign-delivery] prior booking cancel (non-fatal):', w)
-  // Every partner asked has cancelled (no failure, nothing left to do by hand): the old parcel's
-  // cash amount must not outlive it if the booking below fails.
-  if (prior.warnings.length === 0 && prior.manualSteps.length === 0) await forgetCarrierCod(order.id)
-
-  const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER } })
-  const description = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
-  const quantity = orderItems.reduce((n, i) => n + i.quantity, 0)
-  const pkg = await aggregateOrderPackage(order.id)
-
-  const booked = await provider.book(toOrderForBooking(withPlannedCharge(order, planned), { key: provider.key, description, quantity, pkg }), choice)
+  // so no live parcel is left that nothing on the order points at. Best-effort. Once every
+  // partner asked has really cancelled, the order is written as Cancel delivery writes it
+  // (rebook.ts), outside the money transaction below: the cancel really happened, so a booking
+  // that then fails leaves the order unbooked (no column on the cancelled parcel for the cron to
+  // poll, no courier amount) and changes no money. A booking that succeeds writes over it.
+  const outcome = await cancelThenBook(order, {
+    cancel: async () => {
+      const prior = await cancelBookings(order)
+      for (const w of [...prior.warnings, ...prior.manualSteps]) console.warn('[assign-delivery] prior booking cancel (non-fatal):', w)
+      return prior
+    },
+    writeUnbooked,
+    onUnbookError: e => console.warn('[assign-delivery] could not write the order as unbooked (non-fatal):', String(e)),
+    book: async (row) => {
+      const orderItems = await prisma.orderItem.findMany({ where: { orderId: row.id, order: HOUSE_ORDER } })
+      const description = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
+      const quantity = orderItems.reduce((n, i) => n + i.quantity, 0)
+      const pkg = await aggregateOrderPackage(row.id)
+      return provider.book(toOrderForBooking(withPlannedCharge(row, planned), { key: provider.key, description, quantity, pkg }), choice)
+    },
+  })
+  if (!outcome.ok) return Response.json({ error: outcome.error }, { status: 500 })
+  const booked = outcome.booked
+  // The row after any unbooked write: the booking's notes keep its "[Delivery cancelled]".
+  const current = outcome.row
 
   // Not run until awaited: alone, or in one transaction with the charge's status-log row.
   const orderUpdate = prisma.order.update({
     where:   { id: order.id, ...HOUSE_ORDER },
-    data:    bookingWrite(provider.key, booked, order, planned, notes),
+    data:    bookingWrite(provider.key, booked, current, planned, notes),
     include: { items: true },
   })
   let updated
@@ -400,12 +433,6 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
       carrierCharge: booked.charge,
     },
   })
-}
-
-// After a prior parcel was cancelled: forget its courier cash amount. Never throws (the
-// booking goes on either way, as with the cancel itself).
-async function forgetCarrierCod(orderId: string): Promise<void> {
-  try { await clearCarrierCod(orderId) } catch (e) { console.warn('[assign-delivery] could not clear the courier amount (non-fatal):', String(e)) }
 }
 
 // Who changes the charge, for the status-log payload (the middleware already checked the role).
