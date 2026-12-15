@@ -64,11 +64,37 @@ export function priorWasCancelled(p: PriorCancel): boolean {
   return p.asked > 0 && p.cancelled.length === p.asked && p.warnings.length === 0 && p.manualSteps.length === 0
 }
 
-/** What staff read when the old parcel was cancelled and the new booking then failed. */
-export function rebookFailedMessage(e: unknown): string {
+/**
+ * What staff read when the old parcel was cancelled and the new booking then failed. `unbooked`
+ * false: the unbooked write itself failed too, so the order still shows the cancelled parcel.
+ */
+export function rebookFailedMessage(e: unknown, unbooked = true): string {
   const raw = e instanceof Error ? e.message : String(e)
   const reason = raw.trim().replace(/[.\s]+$/, '') || 'no reason given'
-  return `The old parcel was cancelled. The new booking failed: ${reason}. Book again.`
+  const base = `The old parcel was cancelled. The new booking failed: ${reason}. Book again.`
+  return unbooked ? base : `${base} The order still shows the old parcel: use Cancel delivery before booking again.`
+}
+
+/**
+ * The partner booked the parcel but the order's final write failed. Starts exactly "The parcel was
+ * booked with <label> (tracking id <id>)" (the owner app matches that). `chargeStill`: the
+ * customer's charge the order still has when the booking was to change it, else null. `saved`:
+ * whether the fallback write of the booking columns alone went through.
+ */
+export function bookedNotSavedMessage(label: string, ref: string, chargeStill: number | null, saved: boolean): string {
+  const head = `The parcel was booked with ${label} (tracking id ${ref}), but the order could not be updated`
+  const charge = chargeStill === null ? '' : `, so its delivery charge is still Rs ${chargeStill}`
+  const what = saved
+    ? 'The tracking id is saved on the order: do not book again.'
+    : 'The order does not show this parcel: add the tracking id by hand and do not book again.'
+  return `${head}${charge}. ${what}`
+}
+
+/** A booking write without the customer's money columns: the fallback after a failed final write. */
+export function withoutMoney<T extends Record<string, unknown>>(data: T): Omit<T, 'deliveryCharge' | 'total' | 'codAmount'> {
+  const { deliveryCharge: _c, total: _t, codAmount: _a, ...rest } = data
+  void _c; void _t; void _a
+  return rest
 }
 
 export type RebookOutcome<O, R> =
@@ -106,7 +132,7 @@ export async function cancelThenBook<O, R>(row: O, steps: {
     booked = await steps.book(current)
   } catch (e) {
     if (!cancelled) throw e
-    return { ok: false, error: rebookFailedMessage(e), row: current, prior }
+    return { ok: false, error: rebookFailedMessage(e, unbooked), row: current, prior }
   }
   return { ok: true, booked, row: current, unbooked, prior }
 }

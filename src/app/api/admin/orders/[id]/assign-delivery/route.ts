@@ -19,9 +19,9 @@ import { chargeLogWrite, planChargeChange } from '@/lib/delivery/charge-change'
 import { getCurrentUser } from '@/lib/auth'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
 import { writeUnbooked } from '@/lib/delivery/unbook-order'
-import { cancelThenBook, NOTHING_TO_CANCEL, type PriorCancel } from '@/lib/delivery/rebook'
+import { bookedNotSavedMessage, cancelThenBook, NOTHING_TO_CANCEL, withoutMoney, type PriorCancel } from '@/lib/delivery/rebook'
 import type { BookingChoice } from '@/lib/delivery/types'
-import type { Order } from '@prisma/client'
+import type { Order, Prisma } from '@prisma/client'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -260,30 +260,35 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const { result, resolved, newCharge, newTotal, attempt } = outcome.booked
       const current = outcome.row
 
-      const updated = await prisma.order.update({
-        where: { id, ...HOUSE_ORDER },
-        data: {
-          status:           'CONFIRMED',
-          shippingProvider: 'PICKNDROP',
-          pathaoOrderId:    result.trackingId,                 // PnD orderID
-          pndOrderId:       result.trackingId,                 // keep both carrier id columns aligned
-          pathaoHash:       result.trackingId,                 // reuse for lookup
-          trackingUrl:      result.trackingUrl,
-          // See the Pathao branch: clear what an earlier new-format booking left.
-          carrierTrackingId: null,
-          carrierCharge:     null,
-          carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
-          carrierCodCheckedAt: null,
-          deliveryCharge:   newCharge,
-          total:            newTotal,
-          codAmount:        isPartial ? codToCollect(newTotal) : order.codAmount,
-          pndAttempts:      attempt + 1,
-          shippingOption:   `Pick & Drop — ${resolved}`,
-          // From the row after any unbooked write, so its "[Delivery cancelled]" note is kept.
-          notes: notes ? `${current.notes ?? ''}\n[Delivery] ${notes}`.trim() : current.notes,
-        },
-        include: { items: true },
-      })
+      const pndData = {
+        status:           'CONFIRMED' as const,
+        shippingProvider: 'PICKNDROP',
+        pathaoOrderId:    result.trackingId,                 // PnD orderID
+        pndOrderId:       result.trackingId,                 // keep both carrier id columns aligned
+        pathaoHash:       result.trackingId,                 // reuse for lookup
+        trackingUrl:      result.trackingUrl,
+        // See the Pathao branch: clear what an earlier new-format booking left.
+        carrierTrackingId: null,
+        carrierCharge:     null,
+        carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+        carrierCodCheckedAt: null,
+        deliveryCharge:   newCharge,
+        total:            newTotal,
+        codAmount:        isPartial ? codToCollect(newTotal) : order.codAmount,
+        pndAttempts:      attempt + 1,
+        shippingOption:   `Pick & Drop — ${resolved}`,
+        // From the row after any unbooked write, so its "[Delivery cancelled]" note is kept.
+        notes: notes ? `${current.notes ?? ''}\n[Delivery] ${notes}`.trim() : current.notes,
+      }
+      let updated
+      try {
+        updated = await prisma.order.update({ where: { id, ...HOUSE_ORDER }, data: pndData, include: { items: true } })
+      } catch (e) {
+        // Pick & Drop holds the new parcel: the order must point at it, or the cron skips it and a
+        // later re-book books a second one.
+        return bookedButNotSaved(id, 'Pick & Drop', result.trackingId, withoutMoney(pndData),
+          newCharge !== order.deliveryCharge ? order.deliveryCharge : null, e)
+      }
       // Confirmed: the order now counts for its shop's day. Never throws.
       await settleOrderCount(updated.id)
       notifyDeliveryDispatched({
@@ -401,19 +406,14 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
     include: { items: true },
   })
   let updated
-  if (!plan) {
-    updated = await orderUpdate
-  } else {
-    try {
-      [updated] = await prisma.$transaction([orderUpdate, chargeLogWrite(plan)])
-    } catch (e) {
-      // The courier holds the parcel but the order does not say so: staff must fix it by hand.
-      const ref = booked.displayId || booked.trackingId
-      console.error(`[assign-delivery] BOOKED BUT NOT SAVED: order ${order.id}, ${provider.label} tracking id ${ref}, intended delivery charge ${planned!.deliveryCharge}:`, String(e))
-      return Response.json({
-        error: `The parcel was booked with ${provider.label} (tracking id ${ref}), but the order could not be updated, so its delivery charge is still Rs ${order.deliveryCharge}`,
-      }, { status: 500 })
-    }
+  try {
+    updated = plan ? (await prisma.$transaction([orderUpdate, chargeLogWrite(plan)]))[0] : await orderUpdate
+  } catch (e) {
+    // The courier holds the parcel but the order does not say so. One more try with the booking
+    // columns alone (no money, no status-log row), so the order points at the live parcel.
+    if (plan) console.error(`[assign-delivery] intended delivery charge ${plan.fields.deliveryCharge} not saved for order ${order.id}`)
+    return bookedButNotSaved(order.id, provider.label, booked.displayId || booked.trackingId,
+      bookingWrite(provider.key, booked, current, null, notes), plan ? order.deliveryCharge : null, e)
   }
   // Confirmed: the order now counts for its shop's day. Never throws.
   await settleOrderCount(updated.id)
@@ -433,6 +433,26 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
       carrierCharge: booked.charge,
     },
   })
+}
+
+// The partner booked the parcel but the order's final write failed. One best-effort write of the
+// booking columns alone (house orders only; never the money or a status-log row), so the cron
+// follows the live parcel and a later re-book cancels it rather than booking a second one. Always a
+// 500 whose error starts "The parcel was booked with <label> (tracking id <id>)": the owner app
+// matches that and keeps Book off.
+async function bookedButNotSaved(
+  orderId: string, label: string, ref: string, bookingOnly: Prisma.OrderUpdateInput, chargeStill: number | null, e: unknown,
+): Promise<Response> {
+  console.error(`[assign-delivery] BOOKED BUT NOT SAVED: order ${orderId}, ${label} tracking id ${ref}:`, String(e))
+  let saved = false
+  try {
+    await prisma.order.update({ where: { id: orderId, ...HOUSE_ORDER }, data: bookingOnly })
+    saved = true
+    await settleOrderCount(orderId)   // never throws
+  } catch (e2) {
+    console.error(`[assign-delivery] the booking columns could not be saved either: order ${orderId}, ${label} tracking id ${ref}:`, String(e2))
+  }
+  return Response.json({ error: bookedNotSavedMessage(label, ref, chargeStill, saved) }, { status: 500 })
 }
 
 // Who changes the charge, for the status-log payload (the middleware already checked the role).

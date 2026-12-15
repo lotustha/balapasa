@@ -52,13 +52,15 @@ interface QuoteAnswer {
 const inputCls = 'w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all bg-white disabled:bg-slate-50 disabled:text-slate-500'
 const labelCls = 'block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1'
 
-export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBooked, onMessage }: {
+export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBooked, onBookFailed, onMessage }: {
   orderId: string
   order: PanelOrder
   /** The order after the address or the customer's charge changed. */
   onOrderChange: (order: unknown) => void
   /** The order after a booking. */
   onBooked: (order: unknown, message: string) => void
+  /** A booking answer that was not OK: the page reloads the order, so staff see its real state. */
+  onBookFailed?: () => void
   onMessage: (message: string) => void
 }) {
   const can = canCorrectAddress(order)
@@ -171,6 +173,7 @@ export default function OrderDeliveryPanel({ orderId, order, onOrderChange, onBo
         // other 400s (unknown or disabled partner) stay in the panel's error line.
         const plain = res.status === 400 ? plainChargeError(msg) : null
         if (plain) setChargeError(plain); else setError(msg)
+        onBookFailed?.()
         setBooking(false); return
       }
       setChargeText(null); setChargeReason(''); setChangedThisVisit(false)

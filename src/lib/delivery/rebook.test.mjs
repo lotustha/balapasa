@@ -109,3 +109,33 @@ test('the unbooked write itself fails: the booking still goes on, and a failure 
   assert.match(r.error, /^The old parcel was cancelled\./)
   assert.deepEqual(calls, ['cancel', 'unbook', 'unbook-error', ['book', 'PND-OLD', 'FAKE']])
 })
+
+test('the unbooked write failed and so did the booking: staff are told the order still shows the old parcel', async () => {
+  assert.equal(rebookFailedMessage(new Error('FAKE'), false),
+    'The old parcel was cancelled. The new booking failed: FAKE. Book again. The order still shows the old parcel: use Cancel delivery before booking again.')
+  assert.equal(rebookFailedMessage(new Error('FAKE'), true), 'The old parcel was cancelled. The new booking failed: FAKE. Book again.')
+  const { out } = run({ prior: prior(), unbookThrows: true, bookThrows: true })
+  assert.match((await out).error, /The order still shows the old parcel: use Cancel delivery before booking again\.$/)
+  const { out: ok } = run({ prior: prior(), bookThrows: true })
+  assert.doesNotMatch((await ok).error, /still shows/)
+})
+
+test('booked but not saved: the message starts with the label and tracking id, keeps the charge tail, and says what to do', async () => {
+  const { bookedNotSavedMessage } = await import('./rebook.ts')
+  const withCharge = bookedNotSavedMessage('Pick & Drop', 'PND-NEW', 150, true)
+  assert.ok(withCharge.startsWith('The parcel was booked with Pick & Drop (tracking id PND-NEW)'))
+  assert.equal(withCharge, 'The parcel was booked with Pick & Drop (tracking id PND-NEW), but the order could not be updated, so its delivery charge is still Rs 150. The tracking id is saved on the order: do not book again.')
+  assert.equal(bookedNotSavedMessage('Pathao', 'DISP1', null, false),
+    'The parcel was booked with Pathao (tracking id DISP1), but the order could not be updated. The order does not show this parcel: add the tracking id by hand and do not book again.')
+})
+
+test('the fallback write after a failed save carries the booking columns and never the money', async () => {
+  const { withoutMoney } = await import('./rebook.ts')
+  const { bookingWrite } = await import('./booking-rules.ts')
+  const data = { status: 'CONFIRMED', pndOrderId: 'P', deliveryCharge: 150, total: 750, codAmount: 600, notes: 'n' }
+  assert.deepEqual(withoutMoney(data), { status: 'CONFIRMED', pndOrderId: 'P', notes: 'n' })
+  assert.equal(data.total, 750) // not changed in place
+  const w = bookingWrite('PICKNDROP', { trackingId: 'P2', trackingUrl: null, charge: 90, label: 'Pick & Drop' }, { pndAttempts: 0, notes: null }, null, undefined)
+  for (const f of ['deliveryCharge', 'total', 'codAmount']) assert.equal(f in w, false, f)
+  assert.equal(w.pndOrderId, 'P2')
+})

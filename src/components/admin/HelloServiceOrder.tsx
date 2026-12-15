@@ -31,10 +31,12 @@ export interface HsnInfo {
 
 interface CityRow { id: number; name: string; nearbyLocations?: string | null; inValley: boolean }
 
-export function HelloServiceTab({ orderId, info, onBooked, onClose }: {
+export function HelloServiceTab({ orderId, info, onBooked, onBookFailed, onClose }: {
   orderId: string
   info: HsnInfo | null
   onBooked: (order: unknown, trackingId: string | undefined) => void
+  /** A booking answer that was not OK: the page reloads the order, so staff see its real state. */
+  onBookFailed?: () => void
   onClose: () => void
 }) {
   const [override, setOverride] = useState<CityRow | null>(null)
@@ -92,7 +94,7 @@ export function HelloServiceTab({ orderId, info, onBooked, onClose }: {
         }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) { setError(data.error ?? 'Booking failed'); setBooking(false); return }
+      if (!res.ok) { setError(data.error ?? 'Booking failed'); onBookFailed?.(); setBooking(false); return }
       onBooked(data.order, data.booking?.trackingId)
     } catch (e) { setError(String(e)) }
     setBooking(false)
