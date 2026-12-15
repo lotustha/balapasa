@@ -36,6 +36,26 @@ test('signed-in customer', () => {
   assert.deepEqual(orderScope(member('9800000001'), 'nonsense'), { kind: 'none' })
 })
 
+const wa = (phone) => ({ conversationId: 'c1', platform: 'WHATSAPP', userId: null, phone })
+
+test('a WhatsApp chat with a phone sees the orders of that phone', () => {
+  assert.deepEqual(orderScope(wa('9779800000001')), { kind: 'phone', phoneDigits: '9800000001' })
+  assert.deepEqual(orderScope(wa('9800000001'), 'BLP-0001'),
+    { kind: 'code', code: 'BLP-0001', userId: null, phoneDigits: '9800000001' })
+  assert.deepEqual(orderScope(wa('9800000001'), 'nonsense'), { kind: 'none' })
+})
+
+test('a privacy-id WhatsApp chat (no phone) sees no orders', () => {
+  assert.deepEqual(orderScope(wa(null)), { kind: 'none' })
+  assert.deepEqual(orderScope(wa(null), 'BLP-0001'), { kind: 'none' })
+})
+
+test('web guests are unchanged by the WhatsApp scope', () => {
+  assert.deepEqual(orderScope({ ...guest('9800000001'), platform: 'WEB' }), { kind: 'none' })
+  assert.deepEqual(orderScope({ ...guest('9800000001'), platform: 'WEB' }, 'BLP-0001'),
+    { kind: 'code', code: 'BLP-0001', userId: null, phoneDigits: '9800000001' })
+})
+
 test('order code format', () => {
   for (const c of ['BLP-0001', 'BLP-AIRP-123-0001', 'ORD-0042', 'BLP-WOOD-948-12345']) assert.equal(validOrderCode(c), true, c)
   for (const c of ['', 'BLP', '0001', 'BLP-1', 'blp 0001', 'BLP-0001; x', 'A'.repeat(200) + '-0001']) assert.equal(validOrderCode(c), false, c)
@@ -68,6 +88,12 @@ test('mayView', () => {
   assert.equal(mayView(code(null, '9800000009'), order), true)
   assert.equal(mayView(code(null, '9800000001'), { userId: 'u1', phone: '', buyerPhone: null }), false)
   assert.equal(mayView({ kind: 'none' }, order), false)
+  const ph = (phoneDigits) => ({ kind: 'phone', phoneDigits })
+  assert.equal(mayView(ph('9800000001'), order), true)
+  assert.equal(mayView(ph('9800000009'), order), true)
+  assert.equal(mayView(ph('9800000002'), order), false)
+  assert.equal(mayView(ph('9800000001'), { userId: null, phone: '+977-9800000001', buyerPhone: null }), true)
+  assert.equal(mayView(ph('9800000001'), { userId: null, phone: '', buyerPhone: null }), false)
 })
 
 test('a quote is trusted only for a place the courier or its table knows', () => {

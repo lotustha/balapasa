@@ -6,6 +6,7 @@ import type { ToolCtx } from './loop.ts'
 export type OrderScope =
   | { kind: 'mine'; userId: string }
   | { kind: 'code'; code: string; userId: string | null; phoneDigits: string | null }
+  | { kind: 'phone'; phoneDigits: string }
   | { kind: 'none' }
 
 // order-code.ts imports the database, so it is not loaded here. It makes codes as
@@ -35,7 +36,11 @@ export function samePhone(a: string | null, b: string | null): boolean {
 export function orderScope(ctx: ToolCtx, code?: string): OrderScope {
   const wanted = typeof code === 'string' ? code.trim().toUpperCase() : ''
   if (wanted === '') {
-    return ctx.userId ? { kind: 'mine', userId: ctx.userId } : { kind: 'none' }
+    if (ctx.userId) return { kind: 'mine', userId: ctx.userId }
+    // On WhatsApp the number is proven by WhatsApp itself, so its orders are the customer's.
+    // A privacy-id chat has no number and sees none.
+    const proven = ctx.platform === 'WHATSAPP' ? phoneDigits(ctx.phone) : null
+    return proven ? { kind: 'phone', phoneDigits: proven } : { kind: 'none' }
   }
   if (!validOrderCode(wanted)) return { kind: 'none' }
   const phone = phoneDigits(ctx.phone)
@@ -54,6 +59,9 @@ export function mayView(
   order: { userId: string | null; phone: string | null; buyerPhone: string | null },
 ): boolean {
   if (scope.kind === 'none') return false
+  if (scope.kind === 'phone') {
+    return samePhone(order.phone, scope.phoneDigits) || samePhone(order.buyerPhone, scope.phoneDigits)
+  }
   if (scope.userId !== null && order.userId !== null && order.userId === scope.userId) return true
   if (scope.kind !== 'code') return false
   return samePhone(order.phone, scope.phoneDigits) || samePhone(order.buyerPhone, scope.phoneDigits)

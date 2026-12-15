@@ -28,6 +28,16 @@ test('botMayAnswer on WhatsApp needs the switch and a jid', () => {
   assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: 'x@s.whatsapp.net' }, S, 0), { answer: false, why: 'off' })
 })
 
+test('an opted-out chat is never answered, whatever else holds', () => {
+  const W = { ...S, wa: true }
+  const jid = 'x@s.whatsapp.net'
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: jid, optedOut: true }, W, 0), { answer: false, why: 'off' })
+  // Before human and cap: a cap would otherwise send the hand-over line to someone who said stop.
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: jid, optedOut: true }, W, 9e9), { answer: false, why: 'off' })
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'HUMAN', waJid: jid, optedOut: true }, W, 0), { answer: false, why: 'off' })
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: jid, optedOut: false }, W, 0), { answer: true })
+})
+
 test('order of checks: off, human, cap', () => {
   assert.equal(botMayAnswer({ platform: 'APP', botState: 'HUMAN' }, { ...S, app: false }, 9e9).why, 'off')
   assert.equal(botMayAnswer({ platform: 'APP', botState: 'HUMAN' }, S, 9e9).why, 'human')

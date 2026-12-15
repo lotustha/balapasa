@@ -35,6 +35,8 @@ export async function GET(req: NextRequest) {
       where: {
         botState: 'BOT',
         botPendingAt: { lt: new Date(started - CRON_PENDING_MS) },
+        // A WhatsApp chat that sent STOP gets no automatic reply.
+        waOptOutAt: null,
         // Only free chats: one a live run holds is left to it, unless that run died.
         OR: [{ botRunAt: null }, { botRunAt: { lt: new Date(started - RUN_STALE_MS) } }],
       },

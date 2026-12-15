@@ -121,7 +121,8 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
   const before = conv.botPendingAt
   const s = await loadBotSettings()
   spend.model = s.model
-  const may = botMayAnswer(conv, s, await spentToday(claimedAt))
+  // A chat that sent STOP is never answered automatically (staff replies from the inbox still go).
+  const may = botMayAnswer({ ...conv, optedOut: conv.waOptOutAt !== null }, s, await spentToday(claimedAt))
   if (!may.answer && may.why !== 'cap') {
     await clearPending(id, before)
     return 'skipped'
@@ -190,11 +191,14 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
     try {
       const sent = await deliver(after, { sender: 'BOT', text: plan.text, meta: plan.meta }, {
         guard: async (tx) => (await tx.conversation.updateMany({
-          where: { id, botState: 'BOT', botPendingAt: before },
+          where: { id, botState: 'BOT', botPendingAt: before, waOptOutAt: null },
           data: { botPendingAt: null },
         })).count > 0,
       })
       if (!sent) return 'dropped'
+      // The linked number could not send it (over the hourly cap, disconnected): a person takes over,
+      // once. The hand-over line may fail the same way; it is stored and nothing retries it.
+      if (sent.status === 'FAILED') return handOverOnce(after, before, WHY.failed, true)
       spend.replied = true
       return 'replied'
     } catch (e) {
@@ -220,7 +224,8 @@ async function handOverOnce(conv: Conversation, before: Date, reason: string, af
       where: { id: conv.id, botState: 'BOT', ...pending },
       data: { botState: 'HUMAN', humanSince: new Date(), botPendingAt: null },
     })).count > 0
-    const won = say ? (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard })) !== null : await guard(prisma)
+    // Nothing automatic is said to a chat that sent STOP; staff are still told.
+    const won = say && !conv.waOptOutAt ? (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard })) !== null : await guard(prisma)
     if (!won) return 'dropped'
   } catch (e) {
     console.error('[chat-bot] handover failed', conv.id, e)

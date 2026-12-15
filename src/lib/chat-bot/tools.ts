@@ -169,12 +169,23 @@ async function orderView(o: OrderRow) {
 
 async function myOrders(ctx: ToolCtx) {
   const scope = orderScope(ctx)
-  if (scope.kind !== 'mine') return { signedIn: false }
-  const rows: OrderRow[] = await prisma.order.findMany({
-    where: { userId: scope.userId, ...HOUSE_ORDER },
-    select: ORDER_SELECT, orderBy: { createdAt: 'desc' }, take: MAX_ORDERS,
-  })
-  return Promise.all(rows.map(orderView))
+  if (scope.kind === 'mine') {
+    const rows: OrderRow[] = await prisma.order.findMany({
+      where: { userId: scope.userId, ...HOUSE_ORDER },
+      select: ORDER_SELECT, orderBy: { createdAt: 'desc' }, take: MAX_ORDERS,
+    })
+    return Promise.all(rows.map(orderView))
+  }
+  if (scope.kind === 'phone') {
+    // Stored phones vary in format: narrow by the digits in the database, then compare them properly.
+    const d = scope.phoneDigits
+    const rows: OrderRow[] = await prisma.order.findMany({
+      where: { ...HOUSE_ORDER, OR: [{ phone: { contains: d } }, { buyerPhone: { contains: d } }] },
+      select: ORDER_SELECT, orderBy: { createdAt: 'desc' }, take: MAX_ORDERS * 4,
+    })
+    return Promise.all(rows.filter(o => mayView(scope, o)).slice(0, MAX_ORDERS).map(orderView))
+  }
+  return { signedIn: false }
 }
 
 async function orderStatus(input: unknown, ctx: ToolCtx) {
@@ -238,7 +249,7 @@ export function botTools(): BotTool[] {
     },
     {
       name: 'my_orders', strict: true,
-      description: 'List the last 5 orders of the signed-in customer with status, total, date and delivery progress. Only works when the customer is signed in; otherwise ask them for an order code and use order_status.',
+      description: 'List the last 5 orders of the signed-in customer, or of the WhatsApp number this chat comes from, with status, total, date and delivery progress. If it says not signed in, ask them for an order code and use order_status.',
       input_schema: schema({}),
       run: (_input, ctx) => myOrders(ctx),
     },

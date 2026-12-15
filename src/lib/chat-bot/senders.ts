@@ -5,8 +5,42 @@ import { sendWhatsAppText, sendWhatsAppMedia } from '@/lib/whatsapp'
 import { sendMessengerText, sendMessengerMedia } from '@/lib/messenger'
 import { pushToUser } from '@/lib/push'
 import { getSetting } from '@/lib/appSettings'
+import { getSiteSettings } from '@/lib/site-settings'
+import { waSendLinked } from '@/lib/wa-bot'
 import { CHAT_PLATFORM, WEB_PLATFORM, replyPushBody, chatMeta, type MessageMeta } from '@/lib/app-chat'
 import { parseBotSettings } from './settings'
+import { waReplyText } from './wa-rules'
+
+const SITE_FALLBACK = 'https://balapasa.com.np'
+
+/** The shop's address for absolute links, as product emails use it. */
+async function siteUrl(): Promise<string> {
+  try {
+    const url = (await getSiteSettings()).storeUrl.trim().replace(/\/+$/, '')
+    return /^https?:\/\//i.test(url) ? url : SITE_FALLBACK
+  } catch {
+    return SITE_FALLBACK
+  }
+}
+
+/**
+ * A reply to a chat on the linked WhatsApp number: one paced text message. Cards and quick replies
+ * become lines of text, and media goes as a link under the text. Null when the helper did not send it.
+ */
+async function sendLinked(jid: string, out: Outgoing): Promise<{ id: string | null } | null> {
+  const site = await siteUrl()
+  let text = waReplyText(out.text, out.meta ?? null, site)
+  if (out.mediaUrl) {
+    const link = out.mediaUrl.startsWith('/') ? `${site}${out.mediaUrl}` : out.mediaUrl
+    text = `${text}\n${link}`.trim()
+  }
+  const sent = await waSendLinked(jid, text)
+  if (!sent.ok) {
+    console.warn('[deliver] WhatsApp reply not sent', sent.status, sent.error)
+    return null
+  }
+  return { id: sent.id }
+}
 
 export interface Outgoing {
   sender: 'STAFF' | 'BOT'
@@ -30,6 +64,8 @@ export async function deliver(
   const { text: trimmed, mediaUrl } = out
   const kind: 'image' | 'video' = out.mediaType === 'video' ? 'video' : 'image'
   let extId: string | null = null
+  // A send can succeed without an id (the linked helper may not report one).
+  let sentOk = false
   // App and web chats have no outside service: the reply is stored and the app/page reads the thread.
   const stored = conv.platform === CHAT_PLATFORM || conv.platform === WEB_PLATFORM
 
@@ -40,7 +76,7 @@ export async function deliver(
     mediaUrl:  mediaUrl || undefined,
     mediaType: mediaUrl ? kind : undefined,
     externalId: extId ?? undefined,
-    status: extId || stored ? 'SENT' : 'FAILED',
+    status: extId || sentOk || stored ? 'SENT' : 'FAILED',
     sender: out.sender,
     meta: (chatMeta(out.meta) as object | null) ?? undefined,
     createdAt,
@@ -61,6 +97,11 @@ export async function deliver(
     if (opts.guard && !(await opts.guard(prisma))) return null
     if (stored) {
       // Delivered by reading the thread; for APP the push only tells them it is there.
+    } else if (conv.platform === 'WHATSAPP' && conv.waJid) {
+      // The chat came in through the linked number, so the reply leaves through it (staff and bot alike).
+      const sent = await sendLinked(conv.waJid, out)
+      sentOk = sent !== null
+      extId = sent?.id ?? null
     } else if (conv.platform === 'WHATSAPP' && conv.customerPhone) {
       if (mediaUrl) extId = await sendWhatsAppMedia(conv.customerPhone, kind, mediaUrl, trimmed || undefined)
       else          extId = await sendWhatsAppText(conv.customerPhone, trimmed)
