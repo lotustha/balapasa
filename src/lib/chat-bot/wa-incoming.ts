@@ -44,7 +44,7 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
   const clientId = `wa:${body.id}`
   if (await findByClientId(conv.id, clientId)) return { forwarded: true }
 
-  const action = waIncomingAction(body.text, conv.waOptOutAt !== null)
+  const action = waIncomingAction(body.text, conv.waOptOutAt !== null, mode === 'bot')
   if (action.optOut === 'set') {
     // An answer already waiting (or being written) is dropped too: a run sends only while
     // botPendingAt is still the value it claimed, and the cron skips a chat with none.

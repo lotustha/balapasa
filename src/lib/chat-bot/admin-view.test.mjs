@@ -176,18 +176,32 @@ test('the saved note mentions a moved number only when one was typed and changed
 
 test('order updates: switching on with no start time starts it now', () => {
   const now = new Date('2026-12-15T10:00:00.000Z')
-  assert.equal(sinceOnSave(null, true, now), now)
+  assert.equal(sinceOnSave(null, false, true, now), now)
+  // On with no saved time (should not happen): starts now too.
+  assert.equal(sinceOnSave(null, true, true, now), now)
 })
 
-test('order updates: a saved start time is kept, on or off', () => {
+test('order updates: the start time is kept while it stays on', () => {
   const prev = new Date('2026-12-01T00:00:00.000Z')
   const now = new Date('2026-12-15T10:00:00.000Z')
-  assert.equal(sinceOnSave(prev, true, now), prev)
-  assert.equal(sinceOnSave(prev, false, now), prev)
+  assert.equal(sinceOnSave(prev, true, true, now), prev)
+})
+
+test('order updates: the start time is reset on off to on, so orders from the off period are not messaged', () => {
+  const prev = new Date('2026-12-01T00:00:00.000Z')
+  const now = new Date('2026-12-15T10:00:00.000Z')
+  assert.equal(sinceOnSave(prev, false, true, now), now)
+})
+
+test('order updates: the start time is kept when turned off, or while it stays off', () => {
+  const prev = new Date('2026-12-01T00:00:00.000Z')
+  const now = new Date('2026-12-15T10:00:00.000Z')
+  assert.equal(sinceOnSave(prev, true, false, now), prev)
+  assert.equal(sinceOnSave(prev, false, false, now), prev)
 })
 
 test('order updates: never switched on means no start time', () => {
-  assert.equal(sinceOnSave(null, false, new Date()), null)
+  assert.equal(sinceOnSave(null, false, false, new Date()), null)
 })
 
 test('the linked number line', () => {

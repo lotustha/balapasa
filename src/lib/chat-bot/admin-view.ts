@@ -142,12 +142,14 @@ export function bodyToRaw(body: unknown, current: BotSettings): Record<string, s
 }
 
 /**
- * WA_ORDER_UPDATES_SINCE after a save. Turning order updates on for the first time starts them now,
- * so older orders are never messaged; after that the saved time is kept, whether the switch is on or off.
+ * WA_ORDER_UPDATES_SINCE after a save. Turning order updates on (from off, or for the first time)
+ * starts them now, so orders placed before, including while the switch was off, are never messaged.
+ * While the switch stays on, and when it is turned off, the saved time is kept.
  */
-export function sinceOnSave(prev: Date | null, nextOn: boolean, now: Date): Date | null {
-  if (prev) return prev
-  return nextOn ? now : null
+export function sinceOnSave(prev: Date | null, prevOn: boolean, nextOn: boolean, now: Date): Date | null {
+  if (nextOn && !prevOn) return now
+  if (nextOn && !prev) return now
+  return prev
 }
 
 export type WaLink = { state: 'connected' | 'disconnected' | 'unset'; me: string | null }

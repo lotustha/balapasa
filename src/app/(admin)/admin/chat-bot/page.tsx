@@ -140,7 +140,10 @@ export default function ChatBotPage() {
             )}
           </div>
           <Switch id="bot-wa" label="Answer on WhatsApp" help="The assistant answers customers who message your linked WhatsApp number."
-            note="Replies come from that number." checked={form.wa} onChange={v => set({ wa: v })} />
+            note={[
+              'Replies come from that number.',
+              'Replies typed on the phone are not seen by the assistant. Take the chat over in Messaging first.',
+            ]} checked={form.wa} onChange={v => set({ wa: v })} />
           <Switch id="bot-wa-orders" label="Order updates on WhatsApp"
             help="Messages every customer on each status change of their order, from your linked WhatsApp number. Customers can reply STOP."
             note={[

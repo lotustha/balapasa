@@ -22,7 +22,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import pino from 'pino'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits } from './bot-logic.mjs'
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits } from './bot-logic.mjs'
 import * as baileysModule from '@whiskeysockets/baileys'
 
 // The package is CommonJS: depending on the Node version its exports arrive on the namespace or under `default`.
@@ -313,7 +313,8 @@ async function execute(command, arg, chat) {
 // A message from anyone who is not a commanding number goes to the store, which decides whether WhatsApp chat is on.
 // It never reaches the command code. A failure is logged and the message dropped (it stays on the phone).
 async function forwardCustomer(m, candidates, jid) {
-  const c = customerMessage(m)
+  // Baileys' own unwrapping when this version exports it; bot-logic's copy of it otherwise.
+  const c = typeof baileys.normalizeMessageContent === 'function' ? customerMessage(m, baileys.normalizeMessageContent) : customerMessage(m)
   if (!c) return
   try {
     const res = await fetch(`${SITE_URL}/api/internal/chat-in`, {
@@ -324,7 +325,8 @@ async function forwardCustomer(m, candidates, jid) {
     })
     if (!res.ok) { log(`chat-in answered ${res.status}, message dropped`); return }
     const data = await res.json().catch(() => ({}))
-    if (data.forwarded !== true) log(`ignored message from ${candidates.join('/') || jid} (not a commanding number)`)
+    // Customer numbers are not logged in full: the last 3 digits are enough to match a complaint.
+    if (data.forwarded !== true) log(`ignored message from ${(candidates.length ? candidates : [jid]).map(lastDigits).join('/')} (not a commanding number)`)
   } catch (err) {
     log(`chat-in failed (${err.message}), message dropped`)
   }

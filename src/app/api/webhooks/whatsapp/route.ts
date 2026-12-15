@@ -4,6 +4,7 @@ import { getSetting } from '@/lib/appSettings'
 import { markWhatsAppRead } from '@/lib/whatsapp'
 import { downloadAndSave, abs } from '@/lib/chatMedia'
 import { pushToStaff } from '@/lib/push'
+import { metaSignatureValid } from '@/lib/meta-webhook-signature'
 
 const WA_BASE = 'https://graph.facebook.com/v19.0'
 
@@ -48,11 +49,17 @@ async function fetchWhatsAppMedia(
 // POST: Receive incoming WhatsApp messages
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
+    // Read once as text: the signature is over the raw body.
+    const raw = await req.text()
+    const body = JSON.parse(raw)
     const entry = body?.entry?.[0]
     const change = entry?.changes?.[0]?.value
     const messages = change?.messages ?? []
     const contacts = change?.contacts ?? []
+    // Posts are accepted as before, signed or not. Only a post proven to come from Meta (a valid
+    // X-Hub-Signature-256 with WHATSAPP_APP_SECRET) may move the chat back to Meta by clearing waJid;
+    // otherwise anyone could post a fake message and divert replies away from the linked number.
+    const signed = messages.length > 0 && metaSignatureValid(raw, req.headers.get('x-hub-signature-256'), await getSetting('WHATSAPP_APP_SECRET'))
 
     // Lazily resolve the access token only when a media message arrives.
     let accessToken: string | null = null
@@ -101,8 +108,8 @@ export async function POST(req: NextRequest) {
       const conv = await prisma.conversation.upsert({
         where:  { platform_customerId: { platform: 'WHATSAPP', customerId: phone } },
         create: { platform: 'WHATSAPP', customerId: phone, customerName: name, customerPhone: phone, lastMessageAt: new Date(), staffUnread: 1 },
-        // waJid: null: the channel the customer last used wins, so replies go back through Meta.
-        update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN', staffUnread: { increment: 1 }, waJid: null },
+        // waJid: null (signed posts only): the channel the customer last used wins, so replies go back through Meta.
+        update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN', staffUnread: { increment: 1 }, ...(signed ? { waJid: null } : {}) },
       })
 
       // Save message

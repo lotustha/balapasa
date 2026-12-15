@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isStop, isStart, waReplyText, rupees, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, chatInBody, waIncomingAction, lidRename } from './wa-rules.ts'
+import { isStop, isStart, waReplyText, rupees, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, START_REPLY_STAFF, chatInBody, waIncomingAction, lidRename } from './wa-rules.ts'
 
 const SITE = 'https://balapasa.com.np'
 
@@ -12,6 +12,7 @@ test('stop and start', () => {
   assert.equal(isStart('start now'), false)
   assert.equal(STOP_REPLY, "You won't get automatic messages from Bala Pasa here any more. Send START to turn them back on.")
   assert.equal(START_REPLY, 'Messages from Bala Pasa are on again. How can we help?')
+  assert.equal(START_REPLY_STAFF, 'Messages from Bala Pasa are on again. Reply here and our team will help.')
 })
 
 test('waReplyText adds cards and quick replies', () => {
@@ -146,13 +147,19 @@ test('chatInBody refuses what is not an object', () => {
 })
 
 test('waIncomingAction: stop, start, and a chat that has opted out', () => {
-  assert.deepEqual(waIncomingAction('STOP', false), { noBot: true, optOut: 'set', reply: STOP_REPLY })
-  assert.deepEqual(waIncomingAction(' Start ', true), { noBot: true, optOut: 'clear', reply: START_REPLY })
+  assert.deepEqual(waIncomingAction('STOP', false, true), { noBot: true, optOut: 'set', reply: STOP_REPLY })
+  assert.deepEqual(waIncomingAction(' Start ', true, true), { noBot: true, optOut: 'clear', reply: START_REPLY })
   // Already in that state: the message is kept, and no second confirmation line.
-  assert.deepEqual(waIncomingAction('stop', true), { noBot: true, optOut: null, reply: null })
-  assert.deepEqual(waIncomingAction('start', false), { noBot: true, optOut: null, reply: null })
-  assert.deepEqual(waIncomingAction('where is my order', true), { noBot: true, optOut: null, reply: null })
-  assert.deepEqual(waIncomingAction('where is my order', false), { noBot: false, optOut: null, reply: null })
+  assert.deepEqual(waIncomingAction('stop', true, true), { noBot: true, optOut: null, reply: null })
+  assert.deepEqual(waIncomingAction('start', false, true), { noBot: true, optOut: null, reply: null })
+  assert.deepEqual(waIncomingAction('where is my order', true, true), { noBot: true, optOut: null, reply: null })
+  assert.deepEqual(waIncomingAction('where is my order', false, true), { noBot: false, optOut: null, reply: null })
+})
+
+test('waIncomingAction: with the bot off (order updates only) START promises the team, not the assistant', () => {
+  assert.deepEqual(waIncomingAction('start', true, false), { noBot: true, optOut: 'clear', reply: START_REPLY_STAFF })
+  assert.deepEqual(waIncomingAction('STOP', false, false), { noBot: true, optOut: 'set', reply: STOP_REPLY })
+  assert.deepEqual(waIncomingAction('start', false, false), { noBot: true, optOut: null, reply: null })
 })
 
 test('lidRename: a privacy-id thread moves to the phone once the phone is known', () => {

@@ -33,15 +33,34 @@ export async function waBot<T>(path: string, init: { method?: string; body?: unk
   }
 }
 
+const OLD_HELPER_ERROR = /no valid recipient/i
+let warnedOldHelper = false
+
 /**
  * Sends `text` to a customer's WhatsApp chat from the linked number, paced like a person (typing
  * first) and counted against the helper's hourly caps. `id` is WhatsApp's id for the sent message.
  * Failures come back as the helper gave them: 400 a bad chat id, 429 over the hourly cap, 503 not
- * connected, 502 helper not running.
+ * connected, 502 helper not running. An out-of-date helper comes back as 503 (see below).
  */
 export async function waSendLinked(jid: string, text: string): Promise<{ ok: true; id: string | null } | { ok: false; status: number; error: string }> {
-  const r = await waBot<{ sent?: number; ids?: unknown[] }>('/send', { method: 'POST', body: { jid, text, paced: true } })
-  if (!r.ok) return r
+  // `to: '-'` is for a helper still running the code from before customer chat (not restarted
+  // after a deploy). That helper reads only `{ text, to }`, and with no `to` it sends to every
+  // commanding (staff) number and answers 200. Given '-', its normalizeNumber returns null, so it
+  // answers 400 "No valid recipient" and sends nothing. The current helper reads `jid` first and
+  // never looks at `to` when `jid` is given.
+  const r = await waBot<{ sent?: number; ids?: unknown[] }>('/send', { method: 'POST', body: { jid, to: '-', text, paced: true } })
+  if (!r.ok) {
+    // Only the old helper says "No valid recipient" here. Callers treat a 400 as a bad chat id (an
+    // order would be marked told without a message), so this goes back as 503: not sent, try later.
+    if (r.status === 400 && OLD_HELPER_ERROR.test(r.error)) {
+      if (!warnedOldHelper) {
+        warnedOldHelper = true
+        console.warn('[wa-bot] WhatsApp helper is out of date: restart balapasa-wa (pm2 restart balapasa-wa --update-env)')
+      }
+      return { ok: false, status: 503, error: 'WhatsApp helper is out of date: restart balapasa-wa' }
+    }
+    return r
+  }
   const id = Array.isArray(r.data.ids) && typeof r.data.ids[0] === 'string' ? r.data.ids[0] : null
   return { ok: true, id }
 }

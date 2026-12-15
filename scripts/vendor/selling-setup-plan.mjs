@@ -112,6 +112,7 @@ export const REQUIRED_SCHEMA = [
   { table: 'conversations', column: 'wa_jid' },
   { table: 'conversations', column: 'wa_opt_out_at' },
   { table: 'orders', column: 'wa_told_status' },
+  { table: 'orders', column: 'wa_told_at' },
   { table: 'newsletter_subscribers' },
   // The margin over Daraz (product-daraz-margin plan, Task 2): the daily sync reads and writes them.
   { table: 'products', column: 'daraz_price' },

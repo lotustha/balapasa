@@ -27,7 +27,9 @@ export async function POST(req: NextRequest) {
   try {
     return Response.json(await handleWaIncoming(body))
   } catch (err) {
-    console.error('[chat-in] message not stored:', err)
+    // A short line, not the raw error: a Prisma error carries the query and the customer's message.
+    const code = typeof (err as { code?: unknown })?.code === 'string' ? (err as { code: string }).code : null
+    console.error('[chat-in] message not stored:', code ?? (err instanceof Error ? err.message : String(err)).slice(0, 200))
     return Response.json({ error: 'Could not store the message' }, { status: 500 })
   }
 }

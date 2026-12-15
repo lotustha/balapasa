@@ -56,14 +56,46 @@ const digitsOf = j => String(j ?? '').split('@')[0].split(':')[0].replace(/\D/g,
 const PLACEHOLDER = { image: '[photo]', video: '[video]', audio: '[voice message]', document: '[file]', sticker: '[sticker]', other: '[message]' }
 
 /**
- * A WhatsApp message from a customer, reduced to what the store needs, or null when it is not a
- * one-to-one chat message from someone else. `phone` is null when WhatsApp gave only a privacy id.
+ * The same unwrapping as Baileys' normalizeMessageContent (6.7.x): disappearing, view-once and
+ * captioned-document wrappers, and edits, at most 5 levels. The server passes Baileys' own; this
+ * copy keeps the module free of the Baileys import so the tests run without it.
  */
-export function customerMessage(m) {
+export function unwrapMessage(content) {
+  if (!content) return undefined
+  for (let i = 0; i < 5; i++) {
+    const inner = content?.ephemeralMessage || content?.viewOnceMessage || content?.documentWithCaptionMessage ||
+      content?.viewOnceMessageV2 || content?.viewOnceMessageV2Extension || content?.editedMessage
+    if (!inner) break
+    content = inner.message
+  }
+  return content
+}
+
+// Parts of a message that carry nothing the customer wrote: delivery and encryption bookkeeping.
+const BOOKKEEPING = new Set(['messageContextInfo', 'senderKeyDistributionMessage'])
+// Messages that are not something to answer: reactions, edits and deletes, poll votes.
+const NOT_A_MESSAGE = ['reactionMessage', 'encReactionMessage', 'protocolMessage', 'pollUpdateMessage']
+
+/**
+ * A WhatsApp message from a customer, reduced to what the store needs, or null when it is not a
+ * one-to-one chat message from someone else, or carries nothing the customer wrote. `phone` is null
+ * when WhatsApp gave only a privacy id.
+ *
+ * A message that could not be decrypted arrives as a stub (messageStubType CIPHERTEXT) with the
+ * real message's id; Baileys asks the phone again and the real message comes later with the same
+ * id. The stub is dropped here, so the store's duplicate check (by id) does not swallow the real one.
+ * `normalize` unwraps the content (Baileys' normalizeMessageContent in the server).
+ */
+export function customerMessage(m, normalize = unwrapMessage) {
   if (!m?.key || m.key.fromMe) return null
+  if (m.messageStubType) return null
   const jid = m.key.remoteJid ?? ''
   if (!jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid.startsWith('status@')) return null
-  const body = m.message ?? {}
+  const body = normalize(m.message)
+  if (!body || typeof body !== 'object') return null
+  const parts = Object.keys(body).filter(k => body[k] != null && !BOOKKEEPING.has(k))
+  if (parts.length === 0) return null
+  if (NOT_A_MESSAGE.some(k => body[k] != null)) return null
   let kind = 'other'
   let caption = ''
   if (typeof body.conversation === 'string' || body.extendedTextMessage) { kind = 'text'; caption = body.conversation ?? body.extendedTextMessage?.text ?? '' }
@@ -77,6 +109,9 @@ export function customerMessage(m) {
   const phone = numberJid ? digitsOf(numberJid) || null : null
   return { id: m.key.id ?? null, jid, phone, name: m.pushName || null, text, kind }
 }
+
+/** The last 3 digits of a customer number or chat id, for logs: never the whole number. */
+export const lastDigits = v => { const d = String(v ?? '').split('@')[0].split(':')[0].replace(/\D/g, ''); return d ? `...${d.slice(-3)}` : '?' }
 
 /** How long to show "typing" before a reply of this text goes out. */
 export const typingDelayMs = text => Math.min(8000, 1200 + 25 * String(text ?? '').length)

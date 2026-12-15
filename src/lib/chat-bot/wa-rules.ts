@@ -3,6 +3,8 @@ import type { MessageMeta } from '../app-chat.ts'
 
 export const STOP_REPLY = "You won't get automatic messages from Bala Pasa here any more. Send START to turn them back on."
 export const START_REPLY = 'Messages from Bala Pasa are on again. How can we help?'
+/** START while the bot is off (order updates only): staff, not the assistant, answer the chat. */
+export const START_REPLY_STAFF = 'Messages from Bala Pasa are on again. Reply here and our team will help.'
 
 const WA_MAX = 3500
 
@@ -205,11 +207,11 @@ export function chatInBody(raw: unknown): ChatInBody | null {
  * What a WhatsApp customer message does besides being stored. STOP turns automatic messages off
  * and START turns them on, each with one confirmation line (none when the chat is already in that
  * state); neither is answered by the bot, and nor is anything else from a chat that has opted out
- * (staff still see it).
+ * (staff still see it). `botOn` (CHATBOT_WA) picks the START line: with the bot off, staff answer.
  */
-export function waIncomingAction(text: string, optedOut: boolean): { noBot: boolean; optOut: 'set' | 'clear' | null; reply: string | null } {
+export function waIncomingAction(text: string, optedOut: boolean, botOn: boolean): { noBot: boolean; optOut: 'set' | 'clear' | null; reply: string | null } {
   if (isStop(text)) return optedOut ? { noBot: true, optOut: null, reply: null } : { noBot: true, optOut: 'set', reply: STOP_REPLY }
-  if (isStart(text)) return optedOut ? { noBot: true, optOut: 'clear', reply: START_REPLY } : { noBot: true, optOut: null, reply: null }
+  if (isStart(text)) return optedOut ? { noBot: true, optOut: 'clear', reply: botOn ? START_REPLY : START_REPLY_STAFF } : { noBot: true, optOut: null, reply: null }
   return { noBot: optedOut, optOut: null, reply: null }
 }
 

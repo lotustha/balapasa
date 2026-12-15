@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits } from "./bot-logic.mjs"
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, unwrapMessage, lastDigits } from "./bot-logic.mjs"
 
 test('a message splits into a lower-case command and the rest', () => {
   assert.deepEqual(parseMessage('  Order   DZ-12-0001 '), { command: 'order', arg: 'DZ-12-0001' })
@@ -98,6 +98,77 @@ test('customerMessage names non-text messages', () => {
   assert.equal(customerMessage(msg({}, { documentMessage: {} })).text, '[file]')
   assert.equal(customerMessage(msg({}, { stickerMessage: {} })).text, '[sticker]')
   assert.deepEqual(customerMessage(msg({}, { locationMessage: {} })), { id: 'ID1', jid: '9779812345678@s.whatsapp.net', phone: '9779812345678', name: null, text: '[message]', kind: 'other' })
+})
+
+test('customerMessage unwraps disappearing, view-once and captioned-document messages', () => {
+  assert.equal(customerMessage(msg({}, { ephemeralMessage: { message: { extendedTextMessage: { text: 'hi there' } } } })).text, 'hi there')
+  const once = customerMessage(msg({}, { viewOnceMessage: { message: { imageMessage: { caption: 'this one' } } } }))
+  assert.equal(once.kind, 'image'); assert.equal(once.text, 'this one')
+  assert.equal(customerMessage(msg({}, { viewOnceMessageV2: { message: { videoMessage: {} } } })).text, '[video]')
+  assert.equal(customerMessage(msg({}, { viewOnceMessageV2Extension: { message: { audioMessage: {} } } })).kind, 'audio')
+  const doc = customerMessage(msg({}, { documentWithCaptionMessage: { message: { documentMessage: { caption: 'bill' } } } }))
+  assert.equal(doc.kind, 'document'); assert.equal(doc.text, 'bill')
+  // Nested wrappers (a view-once photo in a disappearing chat).
+  assert.equal(customerMessage(msg({}, { ephemeralMessage: { message: { viewOnceMessageV2: { message: { imageMessage: {} } } } } })).text, '[photo]')
+  // Bookkeeping next to the content does not get in the way.
+  assert.equal(customerMessage(msg({}, { conversation: 'hello', messageContextInfo: { deviceListMetadata: {} } })).text, 'hello')
+})
+
+test('customerMessage uses the unwrapper it is given', () => {
+  let seen = null
+  const c = customerMessage(msg({}, { wrapped: true }), m => { seen = m; return { conversation: 'inner' } })
+  assert.deepEqual(seen, { wrapped: true })
+  assert.equal(c.text, 'inner')
+  assert.equal(unwrapMessage(undefined), undefined)
+  assert.deepEqual(unwrapMessage({ ephemeralMessage: { message: { conversation: 'x' } } }), { conversation: 'x' })
+})
+
+test('customerMessage drops a message with no content', () => {
+  assert.equal(customerMessage(msg({}, undefined)), null)
+  assert.equal(customerMessage(msg({}, null)), null)
+  assert.equal(customerMessage(msg({}, {})), null)
+  // Fields Baileys leaves null are not content.
+  assert.equal(customerMessage(msg({}, { conversation: null, imageMessage: null })), null)
+  assert.equal(customerMessage(msg({}, { ephemeralMessage: { message: null } })), null)
+})
+
+test('customerMessage drops a stub, even one that carries content', () => {
+  // CIPHERTEXT (2): Baileys could not decrypt it, asks the phone again, and the real message comes
+  // later with the same id. Forwarding the stub would make the store treat the real one as a repeat.
+  assert.equal(customerMessage({ ...msg({}, { conversation: 'hi' }), messageStubType: 2, messageStubParameters: ['No session'] }), null)
+  assert.equal(customerMessage({ ...msg({}, undefined), messageStubType: 2 }), null)
+  assert.equal(customerMessage({ ...msg({}, { senderKeyDistributionMessage: { groupId: 'x' } }), messageStubType: 2 }), null)
+  // Any other stub (calls, chat events) too.
+  assert.equal(customerMessage({ ...msg({}, undefined), messageStubType: 40 }), null)
+  // Baileys leaves an unset stub type null.
+  assert.equal(customerMessage({ ...msg({}, { conversation: 'hi' }), messageStubType: null }).text, 'hi')
+})
+
+test('customerMessage drops reactions, edits, deletes and poll votes', () => {
+  assert.equal(customerMessage(msg({}, { reactionMessage: { text: '\u{1F44D}', key: { id: 'X' } } })), null)
+  assert.equal(customerMessage(msg({}, { encReactionMessage: { targetMessageKey: { id: 'X' } } })), null)
+  // A delete.
+  assert.equal(customerMessage(msg({}, { protocolMessage: { type: 0, key: { id: 'X' } } })), null)
+  // An edit, bare and as Baileys wraps it.
+  assert.equal(customerMessage(msg({}, { protocolMessage: { type: 14, editedMessage: { conversation: 'new text' } } })), null)
+  assert.equal(customerMessage(msg({}, { editedMessage: { message: { protocolMessage: { type: 14, editedMessage: { conversation: 'new text' } } } } })), null)
+  assert.equal(customerMessage(msg({}, { pollUpdateMessage: { vote: {} } })), null)
+})
+
+test('customerMessage drops encryption bookkeeping with nothing written', () => {
+  assert.equal(customerMessage(msg({}, { senderKeyDistributionMessage: { groupId: 'x' } })), null)
+  assert.equal(customerMessage(msg({}, { senderKeyDistributionMessage: { groupId: 'x' }, messageContextInfo: {} })), null)
+  assert.equal(customerMessage(msg({}, { messageContextInfo: {} })), null)
+  // With real content beside it, the message goes through.
+  assert.equal(customerMessage(msg({}, { senderKeyDistributionMessage: { groupId: 'x' }, conversation: 'hi' })).text, 'hi')
+})
+
+test('lastDigits shows only the end of a number or chat id', () => {
+  assert.equal(lastDigits('9779812345678'), '...678')
+  assert.equal(lastDigits('9779812345678@s.whatsapp.net'), '...678')
+  assert.equal(lastDigits('123456789:12@lid'), '...789')
+  assert.equal(lastDigits(''), '?')
+  assert.equal(lastDigits(null), '?')
 })
 
 test('typingDelayMs grows with length and is capped', () => {

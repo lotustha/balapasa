@@ -78,3 +78,23 @@ More detail on both in `src/lib/billing-cron.md`.
   longer).
 - A customer who replies STOP gets no more automatic messages (no bot replies, no order updates)
   until they reply START.
+
+## Owner notes
+
+- Replies typed on the phone are not seen by the assistant. Take the chat over in Messaging first.
+- A STOP sent while both switches (Answer on WhatsApp and Order updates on WhatsApp) are off is not
+  recorded: the site keeps nothing then. The customer can send STOP again once either switch is on.
+- Turning order updates off and on again starts them from that moment: only orders placed after it
+  are messaged. Orders placed while the switch was off get nothing, and so do orders from before
+  that are still in progress.
+- The site must run as a single pm2 process in fork mode, because the order-update sweep guards
+  against overlapping runs inside the process. Check with `pm2 describe balapasa`: exec mode `fork`,
+  instances `1`. Cluster mode or more than one instance could message a customer twice.
+- After a deploy that changes the helper, `balapasa-wa` must restart (the deploy does it). A helper
+  still running older code refuses customer sends; the site then logs "WhatsApp helper is out of
+  date: restart balapasa-wa" and sends nothing until it is restarted
+  (`pm2 restart balapasa-wa --update-env`).
+- Meta's WhatsApp webhook (the Cloud API number, not the linked number) moves a chat back to Meta
+  only when the post carries a valid `X-Hub-Signature-256`. Set `WHATSAPP_APP_SECRET` (the Meta app
+  secret, in the site's `.env.local` or app settings) for that; without it, messages are still
+  received as before but a chat answered from the linked number stays on the linked number.

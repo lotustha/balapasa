@@ -15,8 +15,14 @@ export const dynamic = 'force-dynamic'
 const WA_STATUS_WAIT_MS = 4000
 async function waLink(): Promise<WaLink> {
   if (!waBotConfigured()) return { state: 'unset', me: null }
-  const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), WA_STATUS_WAIT_MS))
-  const r = await Promise.race([waBot<WaBotStatus>('/status').catch(() => null), timeout])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), WA_STATUS_WAIT_MS) })
+  let r
+  try {
+    r = await Promise.race([waBot<WaBotStatus>('/status').catch(() => null), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
   return r?.ok && r.data.connected ? { state: 'connected', me: r.data.me ?? null } : { state: 'disconnected', me: null }
 }
 
@@ -50,8 +56,8 @@ export async function GET() {
 
 // PUT: the BotSettings fields in the body, laid over what is saved, cleaned by parseBotSettings;
 // exactly the bot's keys are stored, as the parser returned them. Nothing else is ever written.
-// WA_ORDER_UPDATES_SINCE is never taken from the body: it is set to now when order updates are first
-// turned on, and kept after that.
+// WA_ORDER_UPDATES_SINCE is never taken from the body: it is set to now whenever order updates are
+// turned on (first time, or off -> on), and kept while they stay on or are turned off.
 export async function PUT(req: NextRequest) {
   const auth = await requireRole('MANAGER')
   if ('error' in auth) return auth.error
@@ -61,7 +67,7 @@ export async function PUT(req: NextRequest) {
     const raw = bodyToRaw(body, current)
     if (!raw) return Response.json({ error: 'Nothing to save.' }, { status: 400 })
     const next = parseBotSettings(raw)
-    const stored = rawFromSettings({ ...next, orderUpdatesSince: sinceOnSave(current.orderUpdatesSince, next.orderUpdates, new Date()) })
+    const stored = rawFromSettings({ ...next, orderUpdatesSince: sinceOnSave(current.orderUpdatesSince, current.orderUpdates, next.orderUpdates, new Date()) })
     await setSettings(BOT_KEYS.map(key => [key, stored[key]]))
     return Response.json({ ...(await state()), canSaveKey: auth.user.role === 'ADMIN' })
   } catch {
