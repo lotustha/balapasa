@@ -116,7 +116,8 @@ test('the required schema names the product video columns, and nothing else was 
   // Then 3 for sponsored positions (sponsored_slots, sponsored_bookings, sponsored_booking_days).
   // Then 3 for the chat bot (conversations.bot_state, messages.sender, bot_usage).
   // Then 1 for the chat bubble's message id (messages.client_id).
-  assert.equal(REQUIRED_SCHEMA.length, 68)
+  // Then 3 for chat bot stage 2 (conversations.wa_jid, conversations.wa_opt_out_at, orders.wa_told_status).
+  assert.equal(REQUIRED_SCHEMA.length, 71)
 })
 
 test('the required schema names the chat bot columns and table', () => {

@@ -108,6 +108,10 @@ export const REQUIRED_SCHEMA = [
   // (logistics_settings.extra is pushed with it; it has no @map, which the schema test asks of every name here.)
   { table: 'logistics_settings', column: 'require_signed_webhook' },
   { table: 'hsn_cities' },
+  // Chat bot stage 2 (WhatsApp chat and order updates).
+  { table: 'conversations', column: 'wa_jid' },
+  { table: 'conversations', column: 'wa_opt_out_at' },
+  { table: 'orders', column: 'wa_told_status' },
   { table: 'newsletter_subscribers' },
   // The margin over Daraz (product-daraz-margin plan, Task 2): the daily sync reads and writes them.
   { table: 'products', column: 'daraz_price' },

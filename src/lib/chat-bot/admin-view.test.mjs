@@ -10,6 +10,7 @@ import { pricePerMillion, botOn } from './rules.ts'
 const CURRENT = {
   app: true, web: false, name: 'Asha', greeting: 'Hello', facts: 'Open 10-6',
   dailyCapUsd: 2, idleHours: 8, model: 'claude-sonnet-5-5',
+  wa: true, orderUpdates: false, orderUpdatesSince: new Date('2026-12-15T00:00:00.000Z'),
 }
 
 test('bubble labels: bot rows are the assistant, staff and old rows are the team, customer rows none', () => {

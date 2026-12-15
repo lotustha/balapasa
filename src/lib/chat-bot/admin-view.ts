@@ -110,12 +110,16 @@ const FIELDS: [keyof BotSettings, string, 'bool' | 'text' | 'num'][] = [
   ['dailyCapUsd', 'CHATBOT_DAILY_CAP_USD', 'num'],
   ['idleHours', 'CHATBOT_IDLE_HOURS', 'num'],
   ['model', 'CHATBOT_MODEL', 'text'],
+  ['wa', 'CHATBOT_WA', 'bool'],
+  ['orderUpdates', 'WA_ORDER_UPDATES', 'bool'],
 ]
 
 /** Settings as the stored strings. */
 export function rawFromSettings(s: BotSettings): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [field, key] of FIELDS) out[key] = String(s[field])
+  // The switch-on time is never a form field; it is carried along as it was saved.
+  out.WA_ORDER_UPDATES_SINCE = s.orderUpdatesSince ? s.orderUpdatesSince.toISOString() : ''
   return out
 }
 

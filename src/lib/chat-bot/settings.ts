@@ -9,6 +9,9 @@ export interface BotSettings {
   dailyCapUsd: number
   idleHours: number
   model: string
+  wa: boolean
+  orderUpdates: boolean
+  orderUpdatesSince: Date | null
 }
 
 export const BOT_KEYS: readonly string[] = [
@@ -20,6 +23,9 @@ export const BOT_KEYS: readonly string[] = [
   'CHATBOT_DAILY_CAP_USD',
   'CHATBOT_IDLE_HOURS',
   'CHATBOT_MODEL',
+  'CHATBOT_WA',
+  'WA_ORDER_UPDATES',
+  'WA_ORDER_UPDATES_SINCE',
 ]
 
 export const BOT_MODELS: readonly string[] = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
@@ -43,6 +49,13 @@ function text(v: string | null | undefined, fallback: string, max: number): stri
   return t === '' ? fallback : t.slice(0, max)
 }
 
+function date(v: string | null | undefined): Date | null {
+  const t = (v ?? '').trim()
+  if (t === '') return null
+  const d = new Date(t)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 export function parseBotSettings(raw: Record<string, string | null | undefined>): BotSettings {
   const model = (raw.CHATBOT_MODEL ?? '').trim()
   return {
@@ -55,5 +68,8 @@ export function parseBotSettings(raw: Record<string, string | null | undefined>)
     // Whole hours: the page offers whole numbers, and a stored 2.5 reads as 3.
     idleHours: Math.round(num(raw.CHATBOT_IDLE_HOURS, 6, 1, 72)),
     model: BOT_MODELS.includes(model) ? model : DEFAULT_MODEL,
+    wa: on(raw.CHATBOT_WA),
+    orderUpdates: on(raw.WA_ORDER_UPDATES),
+    orderUpdatesSince: date(raw.WA_ORDER_UPDATES_SINCE),
   }
 }

@@ -61,11 +61,12 @@ export function retryAfterMs(h: { ms: string | null; after: string | null }, now
 export type Skip = 'off' | 'human' | 'cap'
 
 export function botMayAnswer(
-  c: { platform: string; botState: string },
+  c: { platform: string; botState: string; waJid?: string | null },
   s: BotSettings,
   spentMicros: number,
 ): { answer: true } | { answer: false; why: Skip } {
-  const enabled = (c.platform === 'APP' && s.app) || (c.platform === 'WEB' && s.web)
+  const enabled = (c.platform === 'APP' && s.app) || (c.platform === 'WEB' && s.web) ||
+    (c.platform === 'WHATSAPP' && s.wa && !!c.waJid)
   if (!enabled) return { answer: false, why: 'off' }
   if (c.botState === 'HUMAN') return { answer: false, why: 'human' }
   if (spentMicros >= s.dailyCapUsd * 1e6) return { answer: false, why: 'cap' }

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { botMayAnswer, wantsPerson, handBackDue, claimable, nepalDay, costMicros, HANDOVER_LINE, RUN_STALE_MS, CRON_PENDING_MS, RUN_BUDGET_MS, requestTimeout } from './rules.ts'
 
-const S = { app: true, web: true, name: 'x', greeting: 'x', facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-opus-5-5' }
+const S = { app: true, web: true, name: 'x', greeting: 'x', facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-opus-5-5', wa: false, orderUpdates: false, orderUpdatesSince: null }
 
 test('constants', () => {
   assert.equal(HANDOVER_LINE, 'Thanks for your message. A person from Bala Pasa will reply here soon.')
@@ -19,6 +19,13 @@ test('botMayAnswer', () => {
   assert.deepEqual(botMayAnswer({ platform: 'MESSENGER', botState: 'BOT' }, S, 0), { answer: false, why: 'off' })
   assert.deepEqual(botMayAnswer({ platform: 'APP', botState: 'BOT' }, S, 999_999), { answer: true })
   assert.deepEqual(botMayAnswer({ platform: 'WEB', botState: 'BOT' }, S, 0), { answer: true })
+})
+
+test('botMayAnswer on WhatsApp needs the switch and a jid', () => {
+  const W = { ...S, wa: true }
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: 'x@s.whatsapp.net' }, W, 0), { answer: true })
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: null }, W, 0), { answer: false, why: 'off' })
+  assert.deepEqual(botMayAnswer({ platform: 'WHATSAPP', botState: 'BOT', waJid: 'x@s.whatsapp.net' }, S, 0), { answer: false, why: 'off' })
 })
 
 test('order of checks: off, human, cap', () => {

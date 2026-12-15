@@ -7,11 +7,12 @@ test('defaults when nothing is set', () => {
     app: false, web: false, name: 'Bala Pasa Assistant',
     greeting: 'Hi! Ask me about products, delivery or your order.',
     facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-haiku-5-5',
+    wa: false, orderUpdates: false, orderUpdatesSince: null,
   })
 })
 
 test('keys list', () => {
-  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_FACTS', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_WEB'])
+  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_FACTS', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_WA', 'CHATBOT_WEB', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
 })
 
 test('on/off values', () => {
@@ -57,4 +58,16 @@ test('model must be one of the three', () => {
   assert.equal(parseBotSettings({ CHATBOT_MODEL: 'claude-sonnet-5-5' }).model, 'claude-sonnet-5-5')
   assert.equal(parseBotSettings({ CHATBOT_MODEL: 'claude-haiku-5-5' }).model, 'claude-haiku-5-5')
   assert.equal(parseBotSettings({ CHATBOT_MODEL: 'gpt-4' }).model, 'claude-haiku-5-5')
+})
+
+test('WhatsApp switches and the order-update start time', () => {
+  const d = parseBotSettings({ CHATBOT_WA: '1', WA_ORDER_UPDATES: 'true', WA_ORDER_UPDATES_SINCE: '2026-12-15T00:00:00Z' })
+  assert.equal(d.wa, true)
+  assert.equal(d.orderUpdates, true)
+  assert.equal(d.orderUpdatesSince.toISOString(), '2026-12-15T00:00:00.000Z')
+  assert.equal(parseBotSettings({ WA_ORDER_UPDATES_SINCE: 'nonsense' }).orderUpdatesSince, null)
+  const off = parseBotSettings({})
+  assert.equal(off.wa, false)
+  assert.equal(off.orderUpdates, false)
+  assert.equal(off.orderUpdatesSince, null)
 })
