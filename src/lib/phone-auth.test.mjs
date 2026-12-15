@@ -5,7 +5,7 @@ import {
   placeholderEmail, isPlaceholderEmail, publicEmail, codeMessage, checkCode,
 } from './phone-auth.ts'
 
-const SECRET = 'test-secret'
+const SECRET = 'test-secret-0123456789'
 const PHONE = '9812345678'
 
 test('constants', () => {
@@ -32,7 +32,7 @@ test('hashCode is HMAC-SHA256 hex, bound to code, phone, purpose and secret', ()
   assert.notEqual(h, hashCode('123457', PHONE, 'signup', SECRET))
   assert.notEqual(h, hashCode('123456', '9812345679', 'signup', SECRET))
   assert.notEqual(h, hashCode('123456', PHONE, 'reset', SECRET))
-  assert.notEqual(h, hashCode('123456', PHONE, 'signup', 'other'))
+  assert.notEqual(h, hashCode('123456', PHONE, 'signup', 'other-secret-0123456789'))
   assert.ok(!h.includes('123456'))
 })
 
@@ -69,4 +69,9 @@ test('checkCode outcomes', () => {
   assert.equal(checkCode(row(), hashCode('123456', PHONE, 'reset', SECRET), now), 'wrong')
   // malformed stored hash must not throw
   assert.equal(checkCode(row({ codeHash: 'zz' }), hash, now), 'wrong')
+})
+
+test('hashCode refuses a missing or short secret', () => {
+  assert.throws(() => hashCode('123456', '9800000000', 'signup', ''))
+  assert.throws(() => hashCode('123456', '9800000000', 'signup', 'short'))
 })

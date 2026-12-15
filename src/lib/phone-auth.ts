@@ -21,10 +21,12 @@ export function newCode(rand?: () => number): string {
 
 /** HMAC-SHA256 hex over `purpose:phone:code`, so a code only works for its own phone and purpose. */
 export function hashCode(code: string, phone: string, purpose: CodePurpose, secret: string): string {
+  // An empty or short key would leave the 10^6 codes trivially recoverable from a leaked row.
+  if (!secret || secret.length < 16) throw new Error('hashCode needs a secret of 16+ characters')
   return createHmac('sha256', secret).update(`${purpose}:${phone}:${code}`).digest('hex')
 }
 
-const PLACEHOLDER = /^p\d+@phone\.invalid$/i
+const PLACEHOLDER = /^p\d{10}@phone\.invalid$/i
 
 export function placeholderEmail(phone: string): string {
   return `p${phone}@phone.invalid`
