@@ -148,15 +148,29 @@ export function orderUpdateAction(
   return { do: 'send', text }
 }
 
+/** An order is messaged only once its status has been still this long, so a burst of changes gives one message. */
+export const ORDER_UPDATE_SETTLE_MS = 60_000
+
 /**
- * After a failed send: `stop` the run (429 hourly cap, or the helper down or not running), leaving the
- * order untold; `record` it (400: the helper refused the chat id, so a retry would fail the same way);
- * or `wait`, leaving it untold for the next run.
+ * After a failed send, the order is left untold unless recorded:
+ * - `wait`: the first 429 (hourly cap, maybe only this number's) in a run skips this order and goes on;
+ * - `stop`: a second 429, or any other helper failure (down, not running, erroring), ends the run;
+ * - `record`: 400, the helper refused the chat id, so a retry would fail the same way.
  */
-export function sendFailureAction(status: number): 'stop' | 'record' | 'wait' {
-  if (status === 429 || status === 502 || status === 503) return 'stop'
+export function sendFailureAction(status: number, earlier429s: number): 'stop' | 'record' | 'wait' {
+  if (status === 429) return earlier429s > 0 ? 'stop' : 'wait'
   if (status === 400) return 'record'
-  return 'wait'
+  return 'stop'
+}
+
+/**
+ * What a customer message from the linked number does: `off` (not stored) when both the WhatsApp bot
+ * and order updates are off; `bot` when CHATBOT_WA is on; `inbox` when only order updates are on, so
+ * STOP and START work and staff see the chat, but the bot never answers.
+ */
+export function waChatInMode(s: { wa: boolean; orderUpdates: boolean }): 'off' | 'bot' | 'inbox' {
+  if (s.wa) return 'bot'
+  return s.orderUpdates ? 'inbox' : 'off'
 }
 
 /** A customer message as the WhatsApp helper forwards it to /api/internal/chat-in. */

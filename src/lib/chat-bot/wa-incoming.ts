@@ -1,23 +1,25 @@
 // A customer message from the linked WhatsApp number (forwarded by tools/wa-notifier): it lands in
-// the inbox as a WHATSAPP chat, and the bot answers it when CHATBOT_WA is on.
+// the inbox as a WHATSAPP chat, and the bot answers it when CHATBOT_WA is on. With only order
+// updates on, it is stored for staff and STOP/START work, but the bot stays out.
 import { after } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { waSendLinked } from '@/lib/wa-bot'
 import { isUniqueConflict } from '@/lib/app-chat'
-import { customerKey, lidRename, waIncomingAction, type ChatInBody } from './wa-rules'
+import { customerKey, lidRename, waChatInMode, waIncomingAction, type ChatInBody } from './wa-rules'
 import { findByClientId, recordIncomingResult } from './incoming'
 import { loadBotSettings } from './run'
 
 /**
  * Stores the message once (the helper's message id is the client id, so a repeat is a no-op) and
- * answers `{ forwarded: true }`. With CHATBOT_WA off nothing is stored: `{ forwarded: false, reason: 'off' }`.
+ * answers `{ forwarded: true }`. With CHATBOT_WA and order updates both off nothing is stored:
+ * `{ forwarded: false, reason: 'off' }`.
  *
  * The thread is keyed by the phone digits when WhatsApp gives them, the same key the Meta webhook
  * uses, so a customer from there keeps one thread; otherwise by `lid:<privacy id>`.
  */
 export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: boolean; reason?: string }> {
-  const settings = await loadBotSettings()
-  if (!settings.wa) return { forwarded: false, reason: 'off' }
+  const mode = waChatInMode(await loadBotSettings())
+  if (mode === 'off') return { forwarded: false, reason: 'off' }
 
   await moveLidThread(body.phone, body.jid)
   const customerId = customerKey(body.phone, body.jid)
@@ -55,7 +57,7 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
     title: `WhatsApp · ${body.name || body.phone || conv.customerName || 'customer'}`,
     body: body.text,
     data: { type: 'chat', conversationId: conv.id, platform: 'WHATSAPP' },
-  }, { noBot: action.noBot })
+  }, { noBot: action.noBot || mode === 'inbox' })
 
   // Two deliveries of one STOP at the same moment store it once, and only that one confirms.
   if (action.reply && created) {

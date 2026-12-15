@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderUpdateAction, sendFailureAction, waNumber, lastDigits, orderCode, ORDER_UPDATE_BATCH } from './wa-rules.ts'
+import { orderUpdateAction, sendFailureAction, waNumber, lastDigits, orderCode, ORDER_UPDATE_BATCH, ORDER_UPDATE_SETTLE_MS, waChatInMode } from './wa-rules.ts'
 
 const SITE = 'https://balapasa.com.np'
 const since = new Date('2026-12-15T00:00:00Z')
@@ -49,11 +49,28 @@ test('orderUpdateAction: record without sending', () => {
 })
 
 test('sendFailureAction', () => {
-  assert.equal(sendFailureAction(429), 'stop')
-  assert.equal(sendFailureAction(503), 'stop')
-  assert.equal(sendFailureAction(502), 'stop')
-  assert.equal(sendFailureAction(400), 'record')
-  assert.equal(sendFailureAction(500), 'wait')
+  // The first 429 skips that order; the second in a run ends the run.
+  assert.equal(sendFailureAction(429, 0), 'wait')
+  assert.equal(sendFailureAction(429, 1), 'stop')
+  // Helper down, not running or failing: end the run, order untold.
+  assert.equal(sendFailureAction(503, 0), 'stop')
+  assert.equal(sendFailureAction(502, 0), 'stop')
+  assert.equal(sendFailureAction(500, 0), 'stop')
+  assert.equal(sendFailureAction(401, 0), 'stop')
+  // The helper refused the chat id: a retry fails the same way.
+  assert.equal(sendFailureAction(400, 0), 'record')
+})
+
+test('waChatInMode', () => {
+  assert.equal(waChatInMode({ wa: false, orderUpdates: false }), 'off')
+  assert.equal(waChatInMode({ wa: true, orderUpdates: false }), 'bot')
+  assert.equal(waChatInMode({ wa: true, orderUpdates: true }), 'bot')
+  // Order updates alone: STOP/START must work, messages reach the inbox, the bot stays out.
+  assert.equal(waChatInMode({ wa: false, orderUpdates: true }), 'inbox')
+})
+
+test('ORDER_UPDATE_SETTLE_MS', () => {
+  assert.equal(ORDER_UPDATE_SETTLE_MS, 60_000)
 })
 
 test('waNumber: 977 and the 10 digits, else null', () => {

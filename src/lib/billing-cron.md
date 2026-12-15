@@ -94,9 +94,13 @@ the public site, because a call with a backlog can run past Nginx's 60 s proxy t
 `GET /api/cron/wa-order-updates` messages the customer of each house order on WhatsApp, from the
 linked number, when its status changes. It does nothing unless `WA_ORDER_UPDATES` is on,
 `WA_ORDER_UPDATES_SINCE` is set (only orders placed from then on count) and the WhatsApp helper is
-set up. At most 20 orders a call, oldest change first, none started after 45 s; a call made while
-one is still running returns at once. A message that fails (helper down, or 429 over the hourly
-cap, which ends the call) is tried again on a later call. Returns `{ ok, sent, recorded, waiting,
+set up (the helper check comes first, so an unset helper costs no database read). At most 20
+orders a call, oldest change first, none started after 45 s; a call made while one is still
+running returns at once. Settle delay: an order is picked only once its status has been still for
+60 seconds (`updated_at` at least a minute old), so a burst such as PENDING -> CONFIRMED -> SHIPPED
+gives one message. A message that fails is tried again on a later call: a first 429 (hourly cap)
+skips that order and the call goes on, a second 429 or any helper error (down, 500) ends the call;
+a 400 (chat id refused) is marked told and not retried. Returns `{ ok, sent, recorded, waiting,
 failed }`. Like the chat-bot cron it runs every minute on the app's own port:
 
 ```

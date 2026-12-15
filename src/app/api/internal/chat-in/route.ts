@@ -17,7 +17,7 @@ function authorized(req: NextRequest): boolean {
 }
 
 // POST { id, jid, phone, name, text, kind } → { forwarded: true } once stored (a repeat of the same
-// id too), or { forwarded: false, reason: 'off' } while CHATBOT_WA is off.
+// id too), or { forwarded: false, reason: 'off' } while CHATBOT_WA and WA_ORDER_UPDATES are both off.
 export async function POST(req: NextRequest) {
   if (!authorized(req)) return Response.json({ error: 'Not authorized' }, { status: 401 })
 

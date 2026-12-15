@@ -6,7 +6,7 @@ import { waBotConfigured, waSendLinked } from '@/lib/wa-bot'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { BOT_KEYS, parseBotSettings } from './settings'
 import { siteUrl } from './senders'
-import { ORDER_UPDATE_BATCH, orderUpdateAction, sendFailureAction, waNumber, lastDigits, type OrderUpdateRow } from './wa-rules'
+import { ORDER_UPDATE_BATCH, ORDER_UPDATE_SETTLE_MS, orderUpdateAction, sendFailureAction, waNumber, lastDigits, type OrderUpdateRow } from './wa-rules'
 
 /** Only orders whose status changed this recently are looked at. */
 const RECENT_MS = 7 * 24 * 3600_000
@@ -43,13 +43,16 @@ export async function sendOrderUpdates(now: Date = new Date()): Promise<OrderUpd
 }
 
 async function sweep(now: Date): Promise<OrderUpdateCounts> {
+  // Helper not set up: nothing to send with, so not even the settings are read.
+  if (!waBotConfigured()) return { ...ZERO }
   const s = parseBotSettings(await getSettings(BOT_KEYS))
   const since = s.orderUpdatesSince
-  if (!s.orderUpdates || !since || !waBotConfigured()) return { ...ZERO }
+  if (!s.orderUpdates || !since) return { ...ZERO }
   const started = Date.now()
 
   // The unpaid online-payment PENDING orders orderUpdateDue waits on are left out here, so a pile of
-  // abandoned payments cannot fill every batch.
+  // abandoned payments cannot fill every batch. An order changed in the last minute waits for the
+  // next run, so PENDING -> CONFIRMED -> SHIPPED in quick succession gives one message.
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT id, order_code AS "orderCode", status::text AS status, total, tracking_url AS "trackingUrl",
            phone, buyer_phone AS "buyerPhone", wa_told_status AS "waToldStatus", created_at AS "createdAt",
@@ -58,6 +61,7 @@ async function sweep(now: Date): Promise<OrderUpdateCounts> {
     WHERE shop_id IS NULL
       AND created_at >= ${since}
       AND updated_at >= ${new Date(now.getTime() - RECENT_MS)}
+      AND updated_at <= ${new Date(now.getTime() - ORDER_UPDATE_SETTLE_MS)}
       AND status::text IS DISTINCT FROM wa_told_status
       AND NOT (status = 'PENDING' AND wa_told_status IS NULL AND payment_method <> 'COD' AND payment_status = 'UNPAID')
     ORDER BY updated_at ASC
@@ -72,6 +76,7 @@ async function sweep(now: Date): Promise<OrderUpdateCounts> {
 
   const c: OrderUpdateCounts = { ...ZERO }
   let stopped = false
+  let got429 = 0
   for (const o of rows) {
     if (stopped || Date.now() - started >= START_BUDGET_MS) {
       stopped = true
@@ -90,11 +95,11 @@ async function sweep(now: Date): Promise<OrderUpdateCounts> {
         const r = await waSendLinked(`${number}@s.whatsapp.net`, a.text)
         if (r.ok) {
           c.sent++
-          // Only when the status is still the one sent: a change meanwhile goes out on the next run.
-          if (!(await markTold(o, new Date()))) console.warn('[wa-order-updates] status changed while sending', o.id)
+          await markSent(o)
         } else {
           c.failed++
-          const next = sendFailureAction(r.status)
+          const next = sendFailureAction(r.status, got429)
+          if (r.status === 429) got429++
           console.warn('[wa-order-updates] not sent', o.id, 'to', lastDigits(number ?? ''), r.status, next)
           if (next === 'record') await markTold(o, now)
           if (next === 'stop') stopped = true
@@ -110,7 +115,29 @@ async function sweep(now: Date): Promise<OrderUpdateCounts> {
 }
 
 /**
- * Sets the order's status as told, only while the status and the told status are still as read.
+ * After a send: the status SENT is told, whatever the status is now, as long as no one else marked
+ * the order meanwhile. A later different status then goes out next run, and a return to PENDING is
+ * recorded, never "received" again. A failed write is tried once more; the order counts as sent either way.
+ */
+async function markSent(o: Row): Promise<void> {
+  const write = () => prisma.$executeRaw`
+    UPDATE orders SET wa_told_status = ${o.status}, wa_told_at = ${new Date()}
+    WHERE id = ${o.id} AND shop_id IS NULL AND wa_told_status IS NOT DISTINCT FROM ${o.waToldStatus}::text
+  `
+  try {
+    await write()
+  } catch (e) {
+    console.warn('[wa-order-updates] told not saved, trying again', o.id, e instanceof Error ? e.message : e)
+    try {
+      await write()
+    } catch (e2) {
+      console.error('[wa-order-updates] told not saved: the order may be messaged again', o.id, e2 instanceof Error ? e2.message : e2)
+    }
+  }
+}
+
+/**
+ * Sets the order's status as told without a message, only while the status and the told status are still as read.
  * Raw SQL so updated_at is not touched. False when the row changed meanwhile.
  */
 async function markTold(o: Row, at: Date): Promise<boolean> {
