@@ -49,9 +49,22 @@ export async function recordIncoming(
   staffPush: PushPayload,
   opts: { noBot?: boolean } = {},
 ): Promise<Message> {
+  return (await recordIncomingResult(conv, m, staffPush, opts)).message
+}
+
+/**
+ * `recordIncoming`, also telling whether this call stored the message (`created: false` when the
+ * client id was already in the thread, including when another request stored it at the same moment).
+ */
+export async function recordIncomingResult(
+  conv: { id: string; platform: string; botState: string },
+  m: { text: string; mediaUrl: string | null; clientId?: string | null },
+  staffPush: PushPayload,
+  opts: { noBot?: boolean } = {},
+): Promise<{ message: Message; created: boolean }> {
   const clientId = m.clientId || null
   const already = await findByClientId(conv.id, clientId)
-  if (already) return already
+  if (already) return { message: already, created: false }
 
   // Slow reads happen before the lock. If they fail, the bot stays out and staff are told.
   let settings = parseBotSettings({})
@@ -99,7 +112,7 @@ export async function recordIncoming(
   } catch (e) {
     // The same client id was stored at the same moment by another request: that one is the message.
     const winner = clientId && isUniqueConflict(e) ? await findByClientId(conv.id, clientId) : null
-    if (winner) return winner
+    if (winner) return { message: winner, created: false }
     throw e
   }
   const { message, plan, fresh } = stored
@@ -114,7 +127,7 @@ export async function recordIncoming(
   }
   if (plan.handover) await handOverNow(fresh, WHY[plan.handover], staffPush)
   if (plan.pushStaff) pushToStaff(staffPush).catch(() => {})
-  return message
+  return { message, created: true }
 }
 
 /** For a message the bot must not answer: as if its switch were off, so staff are pushed. */

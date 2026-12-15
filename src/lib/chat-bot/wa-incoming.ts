@@ -3,8 +3,9 @@
 import { after } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { waSendLinked } from '@/lib/wa-bot'
-import { customerKey, waIncomingAction, type ChatInBody } from './wa-rules'
-import { findByClientId, recordIncoming } from './incoming'
+import { isUniqueConflict } from '@/lib/app-chat'
+import { customerKey, lidRename, waIncomingAction, type ChatInBody } from './wa-rules'
+import { findByClientId, recordIncomingResult } from './incoming'
 import { loadBotSettings } from './run'
 
 /**
@@ -18,6 +19,7 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
   const settings = await loadBotSettings()
   if (!settings.wa) return { forwarded: false, reason: 'off' }
 
+  await moveLidThread(body.phone, body.jid)
   const customerId = customerKey(body.phone, body.jid)
   const conv = await prisma.conversation.upsert({
     where: { platform_customerId: { platform: 'WHATSAPP', customerId } },
@@ -41,20 +43,22 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
   if (await findByClientId(conv.id, clientId)) return { forwarded: true }
 
   const action = waIncomingAction(body.text, conv.waOptOutAt !== null)
-  if (action.optOut) {
-    await prisma.conversation.update({
-      where: { id: conv.id },
-      data: { waOptOutAt: action.optOut === 'set' ? new Date() : null },
-    })
+  if (action.optOut === 'set') {
+    // An answer already waiting (or being written) is dropped too: a run sends only while
+    // botPendingAt is still the value it claimed, and the cron skips a chat with none.
+    await prisma.conversation.update({ where: { id: conv.id }, data: { waOptOutAt: new Date(), botPendingAt: null } })
+  } else if (action.optOut === 'clear') {
+    await prisma.conversation.update({ where: { id: conv.id }, data: { waOptOutAt: null } })
   }
 
-  await recordIncoming(conv, { text: body.text, mediaUrl: null, clientId }, {
+  const { created } = await recordIncomingResult(conv, { text: body.text, mediaUrl: null, clientId }, {
     title: `WhatsApp · ${body.name || body.phone || conv.customerName || 'customer'}`,
     body: body.text,
     data: { type: 'chat', conversationId: conv.id, platform: 'WHATSAPP' },
   }, { noBot: action.noBot })
 
-  if (action.reply) {
+  // Two deliveries of one STOP at the same moment store it once, and only that one confirms.
+  if (action.reply && created) {
     const reply = action.reply
     // Paced sends take seconds; the helper is waiting on this response, so the line goes out after it.
     try {
@@ -64,6 +68,31 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
     }
   }
   return { forwarded: true }
+}
+
+/**
+ * A thread first opened by privacy id is renamed to the phone key once the phone is known. If a
+ * phone thread already exists (the unique key refuses the rename), the privacy-id thread stays as
+ * it is and its opt-out is carried over, so a STOP is never lost.
+ */
+async function moveLidThread(phone: string | null, jid: string): Promise<void> {
+  const move = lidRename(phone, jid)
+  if (!move) return
+  try {
+    await prisma.conversation.updateMany({ where: { platform: 'WHATSAPP', customerId: move.from }, data: { customerId: move.to } })
+  } catch (e) {
+    if (!isUniqueConflict(e)) throw e
+    const lid = await prisma.conversation.findUnique({
+      where: { platform_customerId: { platform: 'WHATSAPP', customerId: move.from } },
+      select: { waOptOutAt: true },
+    })
+    if (lid?.waOptOutAt) {
+      await prisma.conversation.updateMany({
+        where: { platform: 'WHATSAPP', customerId: move.to, waOptOutAt: null },
+        data: { waOptOutAt: lid.waOptOutAt, botPendingAt: null },
+      })
+    }
+  }
 }
 
 /** The STOP or START line, sent from the linked number and kept in the thread for staff to see. */

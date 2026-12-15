@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isStop, isStart, waReplyText, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, chatInBody, waIncomingAction } from './wa-rules.ts'
+import { isStop, isStart, waReplyText, customerKey, orderUpdateText, orderUpdateDue, STOP_REPLY, START_REPLY, chatInBody, waIncomingAction, lidRename } from './wa-rules.ts'
 
 const SITE = 'https://balapasa.com.np'
 
@@ -98,11 +98,12 @@ test('chatInBody jid ends in @s.whatsapp.net or @lid', () => {
   assert.equal(chatInBody({ ...GOOD, jid: 'x'.repeat(200) + '@lid' }), null)
 })
 
-test('chatInBody text is 1-4000 characters after trim', () => {
+test('chatInBody text is 1-4000 characters after trim (a longer one is cut, not refused)', () => {
   assert.equal(chatInBody({ ...GOOD, text: '   ' }), null)
   assert.equal(chatInBody({ ...GOOD, text: 7 }), null)
   assert.equal(chatInBody({ ...GOOD, text: ' ' + 'a'.repeat(4000) + ' ' }).text.length, 4000)
-  assert.equal(chatInBody({ ...GOOD, text: 'a'.repeat(4001) }), null)
+  assert.equal(chatInBody({ ...GOOD, text: 'a'.repeat(4001) }).text, 'a'.repeat(4000))
+  assert.equal(chatInBody({ ...GOOD, text: 'b'.repeat(9000) }).text.length, 4000)
 })
 
 test('chatInBody name is at most 60 characters (a longer one is cut, not refused)', () => {
@@ -110,13 +111,14 @@ test('chatInBody name is at most 60 characters (a longer one is cut, not refused
   assert.equal(chatInBody({ ...GOOD, name: 5 }), null)
 })
 
-test('chatInBody phone is 8-15 digits or null', () => {
+test('chatInBody phone is 8-15 digits, otherwise null (the message is kept)', () => {
   assert.equal(chatInBody({ ...GOOD, phone: '12345678' }).phone, '12345678')
   assert.equal(chatInBody({ ...GOOD, phone: '1'.repeat(15) }).phone, '1'.repeat(15))
-  assert.equal(chatInBody({ ...GOOD, phone: '1234567' }), null)
-  assert.equal(chatInBody({ ...GOOD, phone: '1'.repeat(16) }), null)
-  assert.equal(chatInBody({ ...GOOD, phone: '+9779812345678' }), null)
-  assert.equal(chatInBody({ ...GOOD, phone: 9779812345678 }), null)
+  assert.equal(chatInBody({ ...GOOD, phone: '1234567' }).phone, null)
+  assert.equal(chatInBody({ ...GOOD, phone: '1'.repeat(16) }).phone, null)
+  assert.equal(chatInBody({ ...GOOD, phone: '+9779812345678' }).phone, null)
+  assert.equal(chatInBody({ ...GOOD, phone: 9779812345678 }).phone, null)
+  assert.equal(chatInBody({ ...GOOD, phone: '1234567' }).text, 'hello')
 })
 
 test('chatInBody refuses what is not an object', () => {
@@ -127,9 +129,16 @@ test('chatInBody refuses what is not an object', () => {
 
 test('waIncomingAction: stop, start, and a chat that has opted out', () => {
   assert.deepEqual(waIncomingAction('STOP', false), { noBot: true, optOut: 'set', reply: STOP_REPLY })
-  assert.deepEqual(waIncomingAction('stop', true), { noBot: true, optOut: 'set', reply: STOP_REPLY })
   assert.deepEqual(waIncomingAction(' Start ', true), { noBot: true, optOut: 'clear', reply: START_REPLY })
-  assert.deepEqual(waIncomingAction('start', false), { noBot: true, optOut: 'clear', reply: START_REPLY })
+  // Already in that state: the message is kept, and no second confirmation line.
+  assert.deepEqual(waIncomingAction('stop', true), { noBot: true, optOut: null, reply: null })
+  assert.deepEqual(waIncomingAction('start', false), { noBot: true, optOut: null, reply: null })
   assert.deepEqual(waIncomingAction('where is my order', true), { noBot: true, optOut: null, reply: null })
   assert.deepEqual(waIncomingAction('where is my order', false), { noBot: false, optOut: null, reply: null })
+})
+
+test('lidRename: a privacy-id thread moves to the phone once the phone is known', () => {
+  assert.deepEqual(lidRename('9779812345678', '123456789@lid'), { from: 'lid:123456789', to: '9779812345678' })
+  assert.equal(lidRename(null, '123456789@lid'), null)
+  assert.equal(lidRename('9779812345678', '9779812345678@s.whatsapp.net'), null)
 })
