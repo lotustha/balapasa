@@ -15,3 +15,10 @@ export function withoutShopOnlyFields<T extends Record<string, unknown>>(order: 
   for (const f of SHOP_ONLY_ORDER_FIELDS) delete out[f]
   return out as Omit<T, typeof SHOP_ONLY_ORDER_FIELDS[number]>
 }
+
+/**
+ * The same columns as a Prisma `omit`, for a query whose rows go to the customer as they are
+ * (GET /api/orders, the signed-in order list of the website and the apps). No customer screen
+ * reads any of them.
+ */
+export const SHOP_ONLY_OMIT = Object.fromEntries(SHOP_ONLY_ORDER_FIELDS.map(f => [f, true])) as { [K in typeof SHOP_ONLY_ORDER_FIELDS[number]]: true }
