@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   codToCollect, isNewFormatBody, asDestination, pndBookingBranch, pndVendorRef, pndParcelFields,
   pickPathaoOption, positiveCharge, bookedWith, bookingTrackingId, bookingColumns, toOrderForBooking,
-  parseChargeChange,
+  parseChargeChange, parseCustomerCharge, pathaoKnownCharge, chargeFields, withPlannedCharge, bookingWrite,
 } from './booking-rules.ts'
 
 // An order row as Prisma returns it, with only the fields the rules read.
@@ -20,6 +20,7 @@ const row = (over = {}) => ({
 test('cash to collect: whole total for COD, the remainder for part-paid, nothing for prepaid', () => {
   assert.equal(codToCollect({ paymentMethod: 'COD', advancePaid: null }, 750), 750)
   assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 200 }, 750), 550)
+  assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 300 }, 1000), 700)
   assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 900 }, 750), 0)
   assert.equal(codToCollect({ paymentMethod: 'ESEWA', advancePaid: null }, 750), 0)
 })
@@ -168,4 +169,95 @@ test('a second Hello Service booking of an order gets the -2 suffix', async () =
   // Other partners keep their own counters.
   assert.equal(toOrderForBooking(row({ hsnAttempts: 2 }), { key: 'PATHAO', description: '', quantity: 1, pkg }).attempt, 0)
   assert.ok(!('hsnAttempts' in bookingColumns('PATHAO', { trackingId: 'h', trackingUrl: null, charge: null, raw: {} }, row())))
+})
+
+test("a customer charge sent with a booking: absent or unchanged is no change; a new one needs a reason", () => {
+  assert.deepEqual(parseCustomerCharge({ provider: 'PICKNDROP' }, 150), { change: null })
+  assert.deepEqual(parseCustomerCharge({ provider: 'PICKNDROP', customerCharge: null }, 150), { change: null })
+  assert.deepEqual(parseCustomerCharge({ customerCharge: 150 }, 150), { change: null })
+  assert.deepEqual(parseCustomerCharge({ customerCharge: 101, reason: ' Customer asked ' }, 150), { change: { deliveryCharge: 101, reason: 'Customer asked' } })
+  assert.deepEqual(parseCustomerCharge({ customerCharge: 101 }, 150), { error: 'A reason is required' })
+  assert.deepEqual(parseCustomerCharge({ customerCharge: 101, reason: '  ' }, 150), { error: 'A reason is required' })
+  // Free delivery stays free unless staff send a positive charge with a reason.
+  assert.deepEqual(parseCustomerCharge({}, 0), { change: null })
+  assert.deepEqual(parseCustomerCharge({ customerCharge: 0 }, 0), { change: null })
+  assert.deepEqual(parseCustomerCharge({ customerCharge: 80, reason: 'Outside the valley' }, 0), { change: { deliveryCharge: 80, reason: 'Outside the valley' } })
+  for (const bad of [-1, '101', Number.NaN, Infinity, true]) {
+    const r = parseCustomerCharge({ customerCharge: bad, reason: 'x' }, 150)
+    assert.ok('error' in r && r.error !== 'A reason is required', String(bad))
+  }
+})
+
+test('old-format Pathao: the charge known before the parcel is created, so the cash matches the total written', () => {
+  // Free delivery is written as 0 whatever is sent.
+  assert.equal(pathaoKnownCharge(0, 101), 0)
+  assert.equal(pathaoKnownCharge(null, undefined), 0)
+  // The request's charge is the one written afterwards.
+  assert.equal(pathaoKnownCharge(150, 101), 101)
+  assert.equal(pathaoKnownCharge(150, 0), 0)
+  // No usable charge in the request: it comes from Pathao's answer, unknown before the call.
+  assert.equal(pathaoKnownCharge(150, undefined), null)
+  assert.equal(pathaoKnownCharge(150, null), null)
+  assert.equal(pathaoKnownCharge(150, '101'), null)
+  // The cash for a COD order of subtotal 1000, charge 150 → 101: from the new total, not the old one.
+  const order = { paymentMethod: 'COD', advancePaid: null }
+  const before = codToCollect(order, 1150)
+  const after = codToCollect(order, 1000 + pathaoKnownCharge(150, 101))
+  assert.equal(before, 1150)
+  assert.equal(after, 1101)
+})
+
+test('a booking with a new customer charge: the partner gets the planned cash, the write carries the money and the booking', () => {
+  const pkg = { weightKg: 1, lengthCm: 0, widthCm: 0, heightCm: 0 }
+  const booked = { trackingId: 'FAKE-PND-9', trackingUrl: 'x/9', charge: 120, raw: {}, label: 'Pick & Drop — FAKE HUB' }
+  const hand = o => toOrderForBooking(o, { key: 'PICKNDROP', description: '', quantity: 1, pkg })
+  const stored = row({ total: 749, deliveryCharge: 150, notes: null })
+
+  // COD, 150 → 101 (total 700 from computeOrderTotal): cash is the new total.
+  const planned = chargeFields(stored, 101, 700)
+  assert.deepEqual(planned, { deliveryCharge: 101, total: 700, codAmount: null })
+  const handed = hand(withPlannedCharge(stored, planned))
+  assert.equal(handed.codAmount, 700)
+  assert.equal(handed.parcel.codAmount, 700)
+  assert.equal(handed.declaredValue, 700)
+  const write = bookingWrite('PICKNDROP', booked, stored, planned, 'FAKE note')
+  assert.deepEqual(write, {
+    deliveryCharge: 101, total: 700, codAmount: null,
+    ...bookingColumns('PICKNDROP', booked, stored),
+    carrierCod: null, carrierCodCheckedAt: null,
+    notes: '[Delivery] FAKE note',
+  })
+
+  // No change: the stored row is handed over unchanged and the write has no money field.
+  assert.equal(withPlannedCharge(stored, null), stored)
+  assert.equal(hand(withPlannedCharge(stored, null)).codAmount, 749)
+  const plain = bookingWrite('PICKNDROP', booked, stored, null, undefined)
+  for (const k of ['deliveryCharge', 'total', 'codAmount']) assert.ok(!(k in plain), k)
+  assert.equal(plain.notes, null)
+  assert.equal(plain.carrierCod, null)
+
+  // Part-paid, advance 200: codAmount follows the new total, the partner collects the remainder.
+  const partial = row({ paymentMethod: 'PARTIAL_COD', advancePaid: 200, codAmount: 549, total: 749 })
+  const pp = chargeFields(partial, 101, 700)
+  assert.deepEqual(pp, { deliveryCharge: 101, total: 700, codAmount: 500 })
+  assert.equal(hand(withPlannedCharge(partial, pp)).codAmount, 500)
+
+  // Prepaid: the total changes in the books, the partner collects nothing.
+  const prepaid = row({ paymentMethod: 'KHALTI', codAmount: null, total: 749 })
+  const kp = chargeFields(prepaid, 101, 700)
+  assert.deepEqual(kp, { deliveryCharge: 101, total: 700, codAmount: null })
+  const handedPrepaid = hand(withPlannedCharge(prepaid, kp))
+  assert.equal(handedPrepaid.codAmount, 0)
+  assert.equal(handedPrepaid.declaredValue, 700)
+})
+
+test('old-format Pathao: the cash sent and the total written come from one figure', () => {
+  // The route computes knownTotal once from pathaoKnownCharge and uses it for both.
+  const order = { paymentMethod: 'PARTIAL_COD', advancePaid: 200 }
+  const subtotal = 1000
+  const knownTotal = subtotal + pathaoKnownCharge(150, 101)
+  const cashSent = codToCollect(order, knownTotal)
+  const totalWritten = knownTotal
+  assert.equal(cashSent, codToCollect(order, totalWritten))
+  assert.equal(cashSent, 901)
 })

@@ -31,6 +31,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         carrierTrackingId: null,
         carrierCharge:     null,
         trackingUrl:       null,
+        // The old parcel's cash amount goes with the parcel.
+        carrierCod:          null,
+        carrierCodCheckedAt: null,
         shippingOption:    null,
         status:            'PENDING',
         notes: order.notes

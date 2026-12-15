@@ -1,10 +1,11 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireRole } from '@/lib/auth'
-import { computeOrderTotal } from '@/lib/order-total'
-import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
-import { codToCollect, parseChargeChange } from '@/lib/delivery/booking-rules'
-import { CHARGE_CHANGED_COMMENT } from '@/lib/delivery/status-log-text'
+import { vendorOrderRefusal } from '@/lib/vendor-orders/house'
+import { parseChargeChange } from '@/lib/delivery/booking-rules'
+import { applyChargeChange } from '@/lib/delivery/charge-change'
+import { isBooked } from '@/lib/delivery/cod-match'
+import { refreshCarrierCod } from '@/lib/delivery/read-carrier-cod'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -28,31 +29,25 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const refused = vendorOrderRefusal(order)
     if (refused) return refused
 
-    const total = await computeOrderTotal(order, parsed.deliveryCharge)
-    const codAmount = order.paymentMethod === 'PARTIAL_COD' ? codToCollect(order, total) : order.codAmount
+    const updated = await applyChargeChange(order, parsed, auth.user.name ?? auth.user.email ?? null)
 
-    const [updated] = await prisma.$transaction([
-      prisma.order.update({
-        where: { id, ...HOUSE_ORDER },
-        data:  { deliveryCharge: parsed.deliveryCharge, total, codAmount },
-        include: { items: true },
-      }),
-      // any-order: the order was refused above when it has a shop (status logs have no relation)
-      prisma.orderStatusLog.create({
-        data: {
-          orderId:   id,
-          source:    'ADMIN',
-          rawStatus: 'delivery_charge_changed',
-          // Fixed wording: the customer and the public track page read this. The reason and who stay in the payload.
-          comment:   CHARGE_CHANGED_COMMENT,
-          payload:   { by: auth.user.name ?? auth.user.email ?? null, from: order.deliveryCharge, to: parsed.deliveryCharge, reason: parsed.reason, totalFrom: order.total, totalTo: total },
-        },
-      }),
-    ])
+    // Booked parcel: ask the courier what cash it will collect now. A failed read never blocks the save.
+    let codCheck: { carrierCod: number | null; expected: number; state: string } | undefined
+    let shown = updated
+    if (isBooked(updated)) {
+      try {
+        const { carrierCod, expected, state, checkedAt } = await refreshCarrierCod(updated)
+        codCheck = { carrierCod, expected, state }
+        shown = { ...updated, carrierCod, carrierCodCheckedAt: checkedAt }
+      } catch (e) {
+        console.warn('[delivery-charge] courier cash check failed:', String(e))
+      }
+    }
 
     return Response.json({
       ok: true,
-      order: { ...updated, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
+      order: { ...shown, createdAt: updated.createdAt.toISOString(), updatedAt: updated.updatedAt.toISOString() },
+      ...(codCheck ? { codCheck } : {}),
     })
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 })

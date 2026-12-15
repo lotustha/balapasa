@@ -818,6 +818,17 @@ export default function ReferencePage() {
             delivery after the order is placed: recalculates total and cash to collect and writes a status-log line.
           </p>
         </EndpointCard>
+
+        <EndpointCard method="POST" path="/api/admin/orders/[id]/courier-cod" auth="STAFF" title="Check the courier's cash amount">
+          <p>
+            No body. Asks the courier what cash it will collect for this order (Pick &amp; Drop only today), stores the amount
+            when one comes back, and compares it with what the order needs collected. Answers
+            <code>{'{ ok, carrierCod, expected, state, checkedAt }'}</code>; <code>state</code> is <code>match</code>,
+            <code>mismatch</code>, <code>unknown</code> (not read; the stored amount is kept) or <code>not_needed</code>
+            (prepaid, or no parcel yet). Seller orders are refused. The delivery-charge answer also carries
+            <code>codCheck</code> when a parcel is booked.
+          </p>
+        </EndpointCard>
       </section>
 
       {/* ════════════════════════════ ADMIN ════════════════════════════ */}

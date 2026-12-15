@@ -196,7 +196,11 @@ export function bookingColumns(key: ProviderKey, booked: BookingResult, order: P
   return base
 }
 
-/** The order as a partner adapter sees it. The cash to collect comes from the unchanged total. */
+/**
+ * The order as a partner adapter sees it. The cash to collect comes from the row's total: the
+ * order's own total, or the planned total when it is handed withPlannedCharge(order, planned)
+ * for a booking that changes the customer's charge.
+ */
 export function toOrderForBooking(
   o: BookingOrderRow,
   extra: { key: ProviderKey; description: string; quantity: number; pkg: { weightKg: number; lengthCm: number; widthCm: number; heightCm: number } },
@@ -246,6 +250,81 @@ export function parseChargeChange(body: unknown): { deliveryCharge: number; reas
   const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
   if (!reason) return { error: 'A reason is required' }
   return { deliveryCharge: charge, reason }
+}
+
+/**
+ * The customer's charge sent with a new-format booking (`customerCharge`, `reason`). Absent, null
+ * or equal to the order's current charge: no change, so a free-delivery order stays free unless
+ * staff send a positive charge. A different charge needs a reason, as the delivery-charge route does.
+ */
+export function parseCustomerCharge(body: unknown, current: number): { change: null } | { change: { deliveryCharge: number; reason: string } } | { error: string } {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
+  const charge = b.customerCharge
+  if (charge === undefined || charge === null) return { change: null }
+  if (typeof charge !== 'number' || !Number.isFinite(charge) || charge < 0) {
+    return { error: 'customerCharge must be a number of 0 or more' }
+  }
+  if (charge === current) return { change: null }
+  const reason = typeof b.reason === 'string' ? b.reason.trim() : ''
+  if (!reason) return { error: 'A reason is required' }
+  return { change: { deliveryCharge: charge, reason } }
+}
+
+/** The customer's money fields after a charge change. */
+export interface ChargeFields { deliveryCharge: number; total: number; codAmount: number | null }
+
+/**
+ * The money fields for a new customer charge, given the total the caller computed for it
+ * (computeOrderTotal). codAmount is kept in step only for PARTIAL_COD, as the delivery-charge
+ * route has always done; other orders keep theirs.
+ */
+export function chargeFields(
+  order: { paymentMethod: string; advancePaid: number | null; codAmount: number | null },
+  deliveryCharge: number,
+  total: number,
+): ChargeFields {
+  return { deliveryCharge, total, codAmount: order.paymentMethod === 'PARTIAL_COD' ? codToCollect(order, total) : order.codAmount }
+}
+
+/**
+ * The order handed to the partner: the stored row, or, when the booking carries a new
+ * customer charge, the row with the planned money in memory, so the partner is sent the cash
+ * of the new total. Nothing is written before the partner has booked.
+ */
+export function withPlannedCharge<T extends { deliveryCharge: number; total: number; codAmount: number | null }>(order: T, planned: ChargeFields | null): T {
+  return planned ? { ...order, ...planned } : order
+}
+
+/**
+ * What a successful new-format booking writes on the order: the planned money fields when the
+ * customer's charge changes (none otherwise), the booking columns, the courier cash amount
+ * cleared (a new parcel), and the staff note appended.
+ */
+export function bookingWrite(
+  key: ProviderKey,
+  booked: BookingResult,
+  order: Pick<BookingOrderRow, 'pndAttempts' | 'hsnAttempts'> & { notes?: string | null },
+  planned: ChargeFields | null,
+  notes: string | undefined,
+): Partial<ChargeFields> & BookingColumns & { carrierCod: null; carrierCodCheckedAt: null; notes: string | null } {
+  return {
+    ...(planned ?? {}),
+    ...bookingColumns(key, booked, order),
+    carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+    carrierCodCheckedAt: null,
+    notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : (order.notes ?? null),
+  }
+}
+
+/**
+ * Old-format Pathao booking: the customer charge the order will be written with, when it is known
+ * before the parcel is created. Free delivery (current charge 0 or less) is written as 0; otherwise
+ * the request's number. Null when the request has no number: the route then writes Pathao's own
+ * charge from its answer, which is not known before the call.
+ */
+export function pathaoKnownCharge(current: number | null, requested: unknown): number | null {
+  if ((current ?? 0) <= 0) return 0
+  return typeof requested === 'number' && Number.isFinite(requested) ? requested : null
 }
 
 // The status-log line for a charge change is a fixed sentence (CHARGE_CHANGED_COMMENT in

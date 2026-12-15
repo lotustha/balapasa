@@ -13,9 +13,12 @@ import { resolveAddress } from '@/lib/delivery/resolve-address-server'
 import { buildParcel } from '@/lib/delivery/parcel'
 import { customerChoiceId } from '@/lib/delivery/admin-panel'
 import {
-  asDestination, bookingColumns, codToCollect as cashToCollect, isNewFormatBody, toOrderForBooking,
+  asDestination, bookingWrite, codToCollect as cashToCollect, isNewFormatBody, parseCustomerCharge, pathaoKnownCharge, toOrderForBooking, withPlannedCharge,
 } from '@/lib/delivery/booking-rules'
+import { chargeLogWrite, planChargeChange } from '@/lib/delivery/charge-change'
+import { getCurrentUser } from '@/lib/auth'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
+import { clearCarrierCod } from '@/lib/delivery/read-carrier-cod'
 import type { BookingChoice } from '@/lib/delivery/types'
 import type { Order } from '@prisma/client'
 
@@ -87,8 +90,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const refused = vendorOrderRefusal(order)
     if (refused) return refused
 
-    // New format `{ provider, optionId?, dest?, charge?, notes? }`: booked through the
-    // delivery registry, and the customer's charge is left alone (spec section 8).
+    // New format `{ provider, optionId?, dest?, charge?, notes?, customerCharge?, reason? }`:
+    // booked through the delivery registry. The customer's charge changes only when
+    // `customerCharge` is sent, and only once the partner has booked (spec section 8).
     // Any body with `type` is the old format below and behaves as it always has.
     if (isNewFormatBody(body)) return await bookThroughRegistry(order, body)
 
@@ -111,6 +115,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       !isCodOrder ? 0 : Math.max(0, total - (isPartial ? advance : 0))
 
     if (type === 'PATHAO') {
+      // The charge written below, when it is known before the parcel is created (free delivery, or
+      // the request's charge): the cash Pathao collects comes from that total, the same one written.
+      // Without a charge in the request it comes from Pathao's answer, so the order's total is used.
+      const knownCharge = pathaoKnownCharge(order.deliveryCharge, deliveryCharge)
+      const knownTotal  = knownCharge === null ? null : await computeOrderTotal(order, knownCharge)
       const parcel = await createParcel({
         sid, serviceOptionId,
         receiverName:    order.name,
@@ -122,7 +131,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         receiverLng:     PATHAO_RX_LNG,
         // For COD/partial, total_value is what Pathao collects → pass the
         // amount actually owed (remainder for partial). Prepaid: declared value.
-        totalValue:      isCodOrder ? codToCollect(order.total) : order.total,
+        totalValue:      isCodOrder ? codToCollect(knownTotal ?? order.total) : order.total,
         externalRefId:   order.id,
         isCod:           isCodOrder,
       })
@@ -130,7 +139,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       // Pathao response: data.order_id (display), data.hashed_id (cancel ref), data.tracking_url
       const d = parcel.data ?? {}
       const pathaoCharge = deliveryIsFree ? 0 : (deliveryCharge ?? d.charge ?? 0)
-      const pathaoTotal  = await computeOrderTotal(order, pathaoCharge)
+      const pathaoTotal  = knownTotal ?? await computeOrderTotal(order, pathaoCharge)
       const updated = await prisma.order.update({
         where: { id, ...HOUSE_ORDER },
         data: {
@@ -142,6 +151,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           // left over from an earlier new-format booking (cancel reads that column first).
           carrierTrackingId: null,
           carrierCharge:     null,
+          carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+          carrierCodCheckedAt: null,
           deliveryCharge: pathaoCharge,
           total:          pathaoTotal,
           // Keep the partial-COD remainder in sync with the recomputed total so
@@ -170,7 +181,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       // live duplicate on their dashboard. Best-effort; never blocks the new one.
       const existingPndId = order.pndOrderId || order.pathaoOrderId
       if ((order.shippingProvider === 'PICKNDROP' || order.shippingOption?.toLowerCase().includes('pick')) && existingPndId) {
-        try { await cancelPndOrder(existingPndId) } catch (e) { console.warn('[assign-delivery] prior PnD cancel failed (non-fatal):', String(e)) }
+        let cancelled = false
+        try { await cancelPndOrder(existingPndId); cancelled = true } catch (e) { console.warn('[assign-delivery] prior PnD cancel failed (non-fatal):', String(e)) }
+        // The old parcel is gone: its cash amount must not outlive it if the booking below fails.
+        if (cancelled) await forgetCarrierCod(order.id)
       }
       // Resolve destination branch when admin didn't override: multi-atom match
       // over the full address (same matcher checkout uses), falling back to the
@@ -239,6 +253,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
           // See the Pathao branch: clear what an earlier new-format booking left.
           carrierTrackingId: null,
           carrierCharge:     null,
+          carrierCod:          null,   // a new parcel: the old parcel's cash amount is not its own
+          carrierCodCheckedAt: null,
           deliveryCharge:   newCharge,
           total:            newTotal,
           codAmount:        isPartial ? codToCollect(newTotal) : order.codAmount,
@@ -266,6 +282,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         data: {
           status:         'CONFIRMED',
           pathaoOrderId:  trackingNumber ?? null,
+          carrierCod:          null,
+          carrierCodCheckedAt: null,
           pathaoHash:     trackingNumber ?? null,
           trackingUrl:    trackingUrl    ?? null,
           deliveryCharge: manualCharge,
@@ -294,9 +312,16 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
 // Books a house order with a partner from the delivery registry. Writes the tracking
 // columns as the old route did, plus carrierTrackingId and carrierCharge (what the
-// partner charges the shop). deliveryCharge, total and codAmount are not touched: the
-// customer's charge was fixed when the order was placed. Errors are thrown to POST's catch.
+// partner charges the shop). deliveryCharge, total and codAmount change only when the body
+// carries `customerCharge` (with `reason` when it differs): the new figures are planned in
+// memory, the partner is sent the cash of the new total, and only after it has booked are
+// the money, the booking columns and the charge's status-log row written in one transaction.
+// A refused booking writes nothing. Errors are thrown to POST's catch.
 async function bookThroughRegistry(order: Order, body: Record<string, unknown>) {
+  // Checked before anything is cancelled or written.
+  const customer = parseCustomerCharge(body, order.deliveryCharge ?? 0)
+  if ('error' in customer) return Response.json({ error: customer.error }, { status: 400 })
+
   const provider = providers.find(p => p.key === body.provider)
   if (!provider) {
     return Response.json({ error: `Unknown provider. Use one of: ${providers.map(p => p.key).join(', ')}` }, { status: 400 })
@@ -313,27 +338,50 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
     notes,
   }
 
+  // A new customer charge is planned, not written: the partner books with it in memory.
+  // Planned before anything is cancelled, so a plan that throws leaves the parcel alone.
+  const plan = customer.change
+    ? await planChargeChange(order, customer.change, await currentStaffName())
+    : null
+  const planned = plan?.fields ?? null
+
   // Re-assign hygiene: whatever the order is booked with now (the same partner, as the
   // old Pick & Drop path did, or another one) is cancelled on the partner's side first,
   // so no live parcel is left that nothing on the order points at. Best-effort.
   const prior = await cancelBookings(order)
   for (const w of [...prior.warnings, ...prior.manualSteps]) console.warn('[assign-delivery] prior booking cancel (non-fatal):', w)
+  // Every partner asked has cancelled (no failure, nothing left to do by hand): the old parcel's
+  // cash amount must not outlive it if the booking below fails.
+  if (prior.warnings.length === 0 && prior.manualSteps.length === 0) await forgetCarrierCod(order.id)
 
   const orderItems = await prisma.orderItem.findMany({ where: { orderId: order.id, order: HOUSE_ORDER } })
   const description = orderItems.map(i => `${i.quantity}× ${i.name}`).join(', ')
   const quantity = orderItems.reduce((n, i) => n + i.quantity, 0)
   const pkg = await aggregateOrderPackage(order.id)
 
-  const booked = await provider.book(toOrderForBooking(order, { key: provider.key, description, quantity, pkg }), choice)
+  const booked = await provider.book(toOrderForBooking(withPlannedCharge(order, planned), { key: provider.key, description, quantity, pkg }), choice)
 
-  const updated = await prisma.order.update({
-    where: { id: order.id, ...HOUSE_ORDER },
-    data: {
-      ...bookingColumns(provider.key, booked, order),
-      notes: notes ? `${order.notes ?? ''}\n[Delivery] ${notes}`.trim() : order.notes,
-    },
+  // Not run until awaited: alone, or in one transaction with the charge's status-log row.
+  const orderUpdate = prisma.order.update({
+    where:   { id: order.id, ...HOUSE_ORDER },
+    data:    bookingWrite(provider.key, booked, order, planned, notes),
     include: { items: true },
   })
+  let updated
+  if (!plan) {
+    updated = await orderUpdate
+  } else {
+    try {
+      [updated] = await prisma.$transaction([orderUpdate, chargeLogWrite(plan)])
+    } catch (e) {
+      // The courier holds the parcel but the order does not say so: staff must fix it by hand.
+      const ref = booked.displayId || booked.trackingId
+      console.error(`[assign-delivery] BOOKED BUT NOT SAVED: order ${order.id}, ${provider.label} tracking id ${ref}, intended delivery charge ${planned!.deliveryCharge}:`, String(e))
+      return Response.json({
+        error: `The parcel was booked with ${provider.label} (tracking id ${ref}), but the order could not be updated, so its delivery charge is still Rs ${order.deliveryCharge}`,
+      }, { status: 500 })
+    }
+  }
   // Confirmed: the order now counts for its shop's day. Never throws.
   await settleOrderCount(updated.id)
   notifyDeliveryDispatched({
@@ -352,6 +400,18 @@ async function bookThroughRegistry(order: Order, body: Record<string, unknown>) 
       carrierCharge: booked.charge,
     },
   })
+}
+
+// After a prior parcel was cancelled: forget its courier cash amount. Never throws (the
+// booking goes on either way, as with the cancel itself).
+async function forgetCarrierCod(orderId: string): Promise<void> {
+  try { await clearCarrierCod(orderId) } catch (e) { console.warn('[assign-delivery] could not clear the courier amount (non-fatal):', String(e)) }
+}
+
+// Who changes the charge, for the status-log payload (the middleware already checked the role).
+async function currentStaffName(): Promise<string | null> {
+  const user = await getCurrentUser()
+  return user?.name ?? user?.email ?? null
 }
 
 // The delivery options for a house order's own destination and real parcel. The destination is the
