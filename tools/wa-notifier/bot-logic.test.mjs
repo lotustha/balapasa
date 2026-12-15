@@ -82,6 +82,12 @@ test('customerMessage reads the phone from a number chat or from the alternates 
   assert.equal(customerMessage(msg({ remoteJid: '555@lid' }, { conversation: 'hi' })).phone, null)
 })
 
+test('customerMessage never takes a privacy id as the phone', () => {
+  const c = customerMessage(msg({ remoteJid: '9779812345678@s.whatsapp.net', remoteJidAlt: '555@lid' }, { conversation: 'hi' }))
+  assert.equal(c.phone, '9779812345678')
+  assert.equal(customerMessage(msg({ remoteJid: '555@lid', remoteJidAlt: '777@lid' }, { conversation: 'hi' })).phone, null)
+})
+
 test('customerMessage names non-text messages', () => {
   const img = customerMessage(msg({}, { imageMessage: { caption: 'price?' } }))
   assert.equal(img.kind, 'image'); assert.equal(img.text, 'price?')

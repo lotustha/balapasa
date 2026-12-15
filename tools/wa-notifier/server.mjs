@@ -74,8 +74,18 @@ try { if (existsSync(SENT_FILE)) sentBefore = JSON.parse(readFileSync(SENT_FILE,
 const sent = createSentStore(200, { initial: sentBefore, onChange: saveSent })
 const send = async (s, jid, text) => sent.remember(await s.sendMessage(jid, { text }))
 const limits = createSendLimits()
-let lastLidRefresh = 0
+const chains = new Map() // jid -> tail of the send queue
+function serialised(jid, task) {
+  const run = (chains.get(jid) ?? Promise.resolve()).catch(() => {}).then(task)
+  const tail = run.catch(() => {})
+  chains.set(jid, tail)
+  tail.then(() => { if (chains.get(jid) === tail) chains.delete(jid) })
+  return run
+}
+const lidRefreshedAt = new Map() // unknown privacy id -> last forced refresh
+let lastForcedRefresh = 0
 const LID_REFRESH_MS = 10 * 60 * 1000
+const FORCED_REFRESH_FLOOR_MS = 30 * 1000
 let connected = false
 let generation = 0
 let pairing = null // { number, code, requestedAt }
@@ -164,15 +174,15 @@ async function connect({ pairNumber = null, linked = false } = {}) {
 
 // WhatsApp often delivers a chat under a privacy id ("lid") instead of the sender's phone number.
 // Ask WhatsApp for the id behind each commanding number so their messages can still be recognised.
-async function resolveLids() {
+async function resolveLids({ force = false } = {}) {
   if (!connected || !sock) return
   let changed = false
   for (const number of config.commanders) {
-    if (config.lids[number]) continue
+    if (config.lids[number] && !force) continue
     try {
       const [found] = await sock.onWhatsApp(number)
       const lid = String(found?.lid ?? '').split('@')[0].split(':')[0].replace(/\D/g, '')
-      if (lid) { config.lids[number] = lid; changed = true; log(`resolved privacy id for ${number}`) }
+      if (lid) { if (config.lids[number] !== lid) changed = true; config.lids[number] = lid; log(`resolved privacy id for ${number}`) }
       else log(`no privacy id returned for ${number}${found ? '' : ' (number is not on WhatsApp?)'}`)
     } catch (err) {
       log(`could not resolve privacy id for ${number}: ${err.message}`)
@@ -329,11 +339,15 @@ async function handleIncoming(s, m) {
   // WhatsApp may address a chat by a privacy id instead of the phone number; the number then arrives separately.
   const candidates = [jid, m.key.senderPn, m.key.participantPn, m.key.remoteJidAlt].filter(Boolean).map(j => String(j).split('@')[0].split(':')[0].replace(/\D/g, ''))
   let commander = isCommander(candidates)
-  if (!commander && Date.now() - lastLidRefresh > LID_REFRESH_MS) {
-    // The id may belong to a commanding number we have not looked up yet (or whose id changed). Not for every customer message.
-    lastLidRefresh = Date.now()
-    config.lids = {}
-    await resolveLids()
+  const unknownLid = jid.endsWith('@lid') ? candidates[0] : null
+  const now = Date.now()
+  if (!commander && unknownLid && now - (lidRefreshedAt.get(unknownLid) ?? 0) > LID_REFRESH_MS && now - lastForcedRefresh > FORCED_REFRESH_FLOOR_MS) {
+    // An unknown privacy id may belong to a commanding number we have not looked up yet (or whose id changed).
+    // Look up again before deciding, keeping every id already known; limited per id and overall.
+    lidRefreshedAt.set(unknownLid, now)
+    lastForcedRefresh = now
+    for (const [k, t] of lidRefreshedAt) if (now - t > LID_REFRESH_MS) lidRefreshedAt.delete(k)
+    await resolveLids({ force: true }).catch(err => log(`privacy id lookup failed: ${err.message}`))
     commander = isCommander(candidates)
   }
   if (!commander) {
@@ -418,7 +432,8 @@ async function route(req, res) {
     if (typeof text !== 'string' || !text.trim()) return reply(res, 400, { error: 'text is required' })
     const body = text.slice(0, MAX_TEXT)
     let targets // [{ jid, number }]
-    if (typeof jid === 'string' && /^\d+(:\d+)?@(s\.whatsapp\.net|lid)$/.test(jid)) {
+    if (jid !== undefined && jid !== null) {
+      if (typeof jid !== 'string' || !/^\d+(:\d+)?@(s\.whatsapp\.net|lid)$/.test(jid)) return reply(res, 400, { error: 'invalid jid' })
       targets = [{ jid, number: jid.split('@')[0].split(':')[0] }]
     } else if (to) {
       const number = normalizeNumber(to)
@@ -434,16 +449,24 @@ async function route(req, res) {
     }
     const ids = []
     for (const t of targets) {
-      if (paced) {
+      // One send at a time per chat, so paced replies go out in order and typing indicators do not overlap.
+      const result = await serialised(t.jid, async () => {
+        if (paced) {
+          try {
+            await sock?.presenceSubscribe(t.jid)
+            await sock?.sendPresenceUpdate('composing', t.jid)
+          } catch (err) { log(`typing indicator failed: ${err.message}`) }
+          await new Promise(r => setTimeout(r, typingDelayMs(body)))
+        }
         try {
-          await sock.presenceSubscribe(t.jid)
-          await sock.sendPresenceUpdate('composing', t.jid)
-        } catch (err) { log(`typing indicator failed: ${err.message}`) }
-        await new Promise(r => setTimeout(r, typingDelayMs(body)))
-      }
-      const out = await send(sock, t.jid, body)
-      if (out?.key?.id) ids.push(out.key.id)
-      if (paced) await sock.sendPresenceUpdate('paused', t.jid).catch(() => {})
+          if (!connected || !sock) return null
+          return await send(sock, t.jid, body)
+        } finally {
+          if (paced) await sock?.sendPresenceUpdate('paused', t.jid).catch(() => {})
+        }
+      })
+      if (!result) return reply(res, 503, { error: 'WhatsApp is not connected' })
+      if (result.key?.id) ids.push(result.key.id)
     }
     return reply(res, 200, { sent: targets.length, ids })
   }

@@ -73,7 +73,7 @@ export function customerMessage(m) {
   else if (body.documentMessage) { kind = 'document'; caption = body.documentMessage.caption ?? '' }
   else if (body.stickerMessage) kind = 'sticker'
   const text = String(caption).trim() || PLACEHOLDER[kind === 'text' ? 'other' : kind]
-  const numberJid = [m.key.senderPn, m.key.participantPn, m.key.remoteJidAlt, jid.endsWith('@s.whatsapp.net') ? jid : null].find(Boolean)
+  const numberJid = [m.key.senderPn, m.key.participantPn, m.key.remoteJidAlt, jid].find(j => typeof j === 'string' && j.endsWith('@s.whatsapp.net'))
   const phone = numberJid ? digitsOf(numberJid) || null : null
   return { id: m.key.id ?? null, jid, phone, name: m.pushName || null, text, kind }
 }
