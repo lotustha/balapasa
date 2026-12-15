@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMessage, createPending, summaryDue, createSentStore } from './bot-logic.mjs'
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits } from "./bot-logic.mjs"
 
 test('a message splits into a lower-case command and the rest', () => {
   assert.deepEqual(parseMessage('  Order   DZ-12-0001 '), { command: 'order', arg: 'DZ-12-0001' })
@@ -62,4 +62,50 @@ test('the sent store can be rebuilt from its entries after a restart and reports
   assert.deepEqual(second.get('a'), { conversation: 'one' })
   assert.deepEqual(second.get('b'), { conversation: 'two' })
   assert.equal(createSentStore(2, { initial: 'broken' }).get('a'), undefined)
+})
+
+const msg = (key, message, pushName) => ({ key: { remoteJid: '9779812345678@s.whatsapp.net', id: 'ID1', ...key }, message, pushName })
+
+test('customerMessage ignores own messages, groups, broadcasts and status', () => {
+  assert.equal(customerMessage(msg({ fromMe: true }, { conversation: 'hi' })), null)
+  assert.equal(customerMessage(msg({ remoteJid: '123@g.us' }, { conversation: 'hi' })), null)
+  assert.equal(customerMessage(msg({ remoteJid: 'status@broadcast' }, { conversation: 'hi' })), null)
+  assert.equal(customerMessage(msg({ remoteJid: '1@newsletter' }, { conversation: 'hi' })), null)
+})
+
+test('customerMessage reads the phone from a number chat or from the alternates of a lid chat', () => {
+  const direct = customerMessage(msg({}, { conversation: 'hello' }, 'Sita'))
+  assert.deepEqual(direct, { id: 'ID1', jid: '9779812345678@s.whatsapp.net', phone: '9779812345678', name: 'Sita', text: 'hello', kind: 'text' })
+  const lid = customerMessage(msg({ remoteJid: '555@lid', senderPn: '9779812345678@s.whatsapp.net' }, { extendedTextMessage: { text: 'hi' } }))
+  assert.equal(lid.phone, '9779812345678')
+  assert.equal(lid.jid, '555@lid')
+  assert.equal(customerMessage(msg({ remoteJid: '555@lid' }, { conversation: 'hi' })).phone, null)
+})
+
+test('customerMessage names non-text messages', () => {
+  const img = customerMessage(msg({}, { imageMessage: { caption: 'price?' } }))
+  assert.equal(img.kind, 'image'); assert.equal(img.text, 'price?')
+  assert.equal(customerMessage(msg({}, { imageMessage: {} })).text, '[photo]')
+  assert.deepEqual(customerMessage(msg({}, { audioMessage: {} })).text, '[voice message]')
+  assert.equal(customerMessage(msg({}, { audioMessage: {} })).kind, 'audio')
+  assert.equal(customerMessage(msg({}, { videoMessage: {} })).text, '[video]')
+  assert.equal(customerMessage(msg({}, { documentMessage: {} })).text, '[file]')
+  assert.equal(customerMessage(msg({}, { stickerMessage: {} })).text, '[sticker]')
+  assert.deepEqual(customerMessage(msg({}, { locationMessage: {} })), { id: 'ID1', jid: '9779812345678@s.whatsapp.net', phone: '9779812345678', name: null, text: '[message]', kind: 'other' })
+})
+
+test('typingDelayMs grows with length and is capped', () => {
+  assert.equal(typingDelayMs(''), 1200)
+  assert.equal(typingDelayMs('x'.repeat(10)), 1450)
+  assert.equal(typingDelayMs('x'.repeat(1000)), 8000)
+})
+
+test('send limits are a sliding hour per number and in total', () => {
+  const l = createSendLimits({ perNumberHour: 2, totalHour: 3 })
+  assert.equal(l.take('A', 0), true)
+  assert.equal(l.take('A', 0), true)
+  assert.equal(l.take('A', 0), false)
+  assert.equal(l.take('B', 0), true)
+  assert.equal(l.take('C', 0), false)
+  assert.equal(l.take('A', 3600001), true)
 })

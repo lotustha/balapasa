@@ -8,7 +8,8 @@
  *   POST /pair        { number }       link an account by number: returns { code } to enter on the phone
  *   POST /logout                       unlink the account and forget the session
  *   PUT  /commanders  { numbers: [] }  replace the commanding numbers
- *   POST /send        { text, to? }    send to `to`, or to every commanding number
+ *   POST /send        { text, to?, jid?, paced? }  send to `jid` (full address) or `to`, or to every commanding number.
+ *                                      Customer sends are capped per hour (429); `paced` shows typing first. Answers { sent, ids }
  *
  * Environment:
  *   WA_NOTIFY_TOKEN  required
@@ -21,7 +22,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import pino from 'pino'
-import { parseMessage, createPending, summaryDue, createSentStore } from './bot-logic.mjs'
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits } from './bot-logic.mjs'
 import * as baileysModule from '@whiskeysockets/baileys'
 
 // The package is CommonJS: depending on the Node version its exports arrive on the namespace or under `default`.
@@ -72,6 +73,9 @@ let sentBefore = []
 try { if (existsSync(SENT_FILE)) sentBefore = JSON.parse(readFileSync(SENT_FILE, 'utf8')) } catch { sentBefore = [] }
 const sent = createSentStore(200, { initial: sentBefore, onChange: saveSent })
 const send = async (s, jid, text) => sent.remember(await s.sendMessage(jid, { text }))
+const limits = createSendLimits()
+let lastLidRefresh = 0
+const LID_REFRESH_MS = 10 * 60 * 1000
 let connected = false
 let generation = 0
 let pairing = null // { number, code, requestedAt }
@@ -296,24 +300,47 @@ async function execute(command, arg, chat) {
   }
 }
 
+// A message from anyone who is not a commanding number goes to the store, which decides whether WhatsApp chat is on.
+// It never reaches the command code. A failure is logged and the message dropped (it stays on the phone).
+async function forwardCustomer(m, candidates, jid) {
+  const c = customerMessage(m)
+  if (!c) return
+  try {
+    const res = await fetch(`${SITE_URL}/api/internal/chat-in`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(c),
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!res.ok) { log(`chat-in answered ${res.status}, message dropped`); return }
+    const data = await res.json().catch(() => ({}))
+    if (data.forwarded !== true) log(`ignored message from ${candidates.join('/') || jid} (not a commanding number)`)
+  } catch (err) {
+    log(`chat-in failed (${err.message}), message dropped`)
+  }
+}
+
 async function handleIncoming(s, m) {
   if (m.key.fromMe) return
   const jid = m.key.remoteJid ?? ''
   if (jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return
   const text = (m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? '').trim()
-  if (!text) return
 
   // WhatsApp may address a chat by a privacy id instead of the phone number; the number then arrives separately.
   const candidates = [jid, m.key.senderPn, m.key.participantPn, m.key.remoteJidAlt].filter(Boolean).map(j => String(j).split('@')[0].split(':')[0].replace(/\D/g, ''))
-  if (!isCommander(candidates)) {
-    // The id may belong to a commanding number we have not looked up yet (or whose id changed).
+  let commander = isCommander(candidates)
+  if (!commander && Date.now() - lastLidRefresh > LID_REFRESH_MS) {
+    // The id may belong to a commanding number we have not looked up yet (or whose id changed). Not for every customer message.
+    lastLidRefresh = Date.now()
     config.lids = {}
     await resolveLids()
-    if (!isCommander(candidates)) {
-      log(`ignored message from ${candidates.join('/') || jid} (not a commanding number)`)
-      return
-    }
+    commander = isCommander(candidates)
   }
+  if (!commander) {
+    await forwardCustomer(m, candidates, jid)
+    return
+  }
+  if (!text) return
 
   const { command, arg } = parseMessage(text)
   const slow = ['status', 'sync', 'held', 'approve'].includes(command)
@@ -387,12 +414,38 @@ async function route(req, res) {
 
   if (key === 'POST /send') {
     if (!connected) return reply(res, 503, { error: 'WhatsApp is not connected' })
-    const { text, to } = await readBody(req)
+    const { text, to, jid, paced } = await readBody(req)
     if (typeof text !== 'string' || !text.trim()) return reply(res, 400, { error: 'text is required' })
-    const recipients = to ? [normalizeNumber(to)] : config.commanders
-    if (recipients.length === 0 || recipients.includes(null)) return reply(res, 400, { error: 'No valid recipient: add a commanding number first' })
-    for (const number of recipients) await send(sock, `${number}@s.whatsapp.net`, text.slice(0, MAX_TEXT))
-    return reply(res, 200, { sent: recipients.length })
+    const body = text.slice(0, MAX_TEXT)
+    let targets // [{ jid, number }]
+    if (typeof jid === 'string' && /^\d+(:\d+)?@(s\.whatsapp\.net|lid)$/.test(jid)) {
+      targets = [{ jid, number: jid.split('@')[0].split(':')[0] }]
+    } else if (to) {
+      const number = normalizeNumber(to)
+      targets = number ? [{ jid: `${number}@s.whatsapp.net`, number }] : [null]
+    } else {
+      targets = config.commanders.map(number => ({ jid: `${number}@s.whatsapp.net`, number, staff: true }))
+    }
+    if (targets.length === 0 || targets.includes(null)) return reply(res, 400, { error: 'No valid recipient: add a commanding number first' })
+    // Commanding numbers (staff alerts) are never counted; every other recipient is.
+    for (const t of targets) if (!t.staff && !isCommander([t.number])) t.counted = true
+    for (const t of targets) {
+      if (t.counted && !limits.take(t.number)) return reply(res, 429, { error: 'hourly limit reached', retryAfterSec: limits.retryAfterSec(t.number) })
+    }
+    const ids = []
+    for (const t of targets) {
+      if (paced) {
+        try {
+          await sock.presenceSubscribe(t.jid)
+          await sock.sendPresenceUpdate('composing', t.jid)
+        } catch (err) { log(`typing indicator failed: ${err.message}`) }
+        await new Promise(r => setTimeout(r, typingDelayMs(body)))
+      }
+      const out = await send(sock, t.jid, body)
+      if (out?.key?.id) ids.push(out.key.id)
+      if (paced) await sock.sendPresenceUpdate('paused', t.jid).catch(() => {})
+    }
+    return reply(res, 200, { sent: targets.length, ids })
   }
 
   return reply(res, 404, { error: 'not found' })

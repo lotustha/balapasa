@@ -50,3 +50,60 @@ export function createSentStore(limit = 500, { initial = [], onChange = () => {}
     entries: () => [...byId],
   }
 }
+
+const digitsOf = j => String(j ?? '').split('@')[0].split(':')[0].replace(/\D/g, '')
+
+const PLACEHOLDER = { image: '[photo]', video: '[video]', audio: '[voice message]', document: '[file]', sticker: '[sticker]', other: '[message]' }
+
+/**
+ * A WhatsApp message from a customer, reduced to what the store needs, or null when it is not a
+ * one-to-one chat message from someone else. `phone` is null when WhatsApp gave only a privacy id.
+ */
+export function customerMessage(m) {
+  if (!m?.key || m.key.fromMe) return null
+  const jid = m.key.remoteJid ?? ''
+  if (!jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid.startsWith('status@')) return null
+  const body = m.message ?? {}
+  let kind = 'other'
+  let caption = ''
+  if (typeof body.conversation === 'string' || body.extendedTextMessage) { kind = 'text'; caption = body.conversation ?? body.extendedTextMessage?.text ?? '' }
+  else if (body.imageMessage) { kind = 'image'; caption = body.imageMessage.caption ?? '' }
+  else if (body.videoMessage) { kind = 'video'; caption = body.videoMessage.caption ?? '' }
+  else if (body.audioMessage) kind = 'audio'
+  else if (body.documentMessage) { kind = 'document'; caption = body.documentMessage.caption ?? '' }
+  else if (body.stickerMessage) kind = 'sticker'
+  const text = String(caption).trim() || PLACEHOLDER[kind === 'text' ? 'other' : kind]
+  const numberJid = [m.key.senderPn, m.key.participantPn, m.key.remoteJidAlt, jid.endsWith('@s.whatsapp.net') ? jid : null].find(Boolean)
+  const phone = numberJid ? digitsOf(numberJid) || null : null
+  return { id: m.key.id ?? null, jid, phone, name: m.pushName || null, text, kind }
+}
+
+/** How long to show "typing" before a reply of this text goes out. */
+export const typingDelayMs = text => Math.min(8000, 1200 + 25 * String(text ?? '').length)
+
+/** Sliding one-hour caps on customer sends, per number and in total. `take` records only an allowed send. */
+export function createSendLimits({ perNumberHour = 30, totalHour = 120 } = {}) {
+  const HOUR = 3_600_000
+  const byNumber = new Map()
+  let all = []
+  const fresh = (list, now) => list.filter(t => now - t <= HOUR)
+  return {
+    take(number, now = Date.now()) {
+      all = fresh(all, now)
+      const mine = fresh(byNumber.get(number) ?? [], now)
+      if (mine.length >= perNumberHour || all.length >= totalHour) { byNumber.set(number, mine); return false }
+      mine.push(now); all.push(now)
+      byNumber.set(number, mine)
+      return true
+    },
+    /** Seconds until a send for this number could be allowed again. */
+    retryAfterSec(number, now = Date.now()) {
+      const mine = fresh(byNumber.get(number) ?? [], now)
+      const all2 = fresh(all, now)
+      const waits = []
+      if (mine.length >= perNumberHour) waits.push(mine[0] + HOUR - now)
+      if (all2.length >= totalHour) waits.push(all2[0] + HOUR - now)
+      return Math.max(1, Math.ceil(Math.max(...waits, 0) / 1000))
+    },
+  }
+}
