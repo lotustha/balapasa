@@ -65,6 +65,16 @@ export async function waSendLinked(jid: string, text: string): Promise<{ ok: tru
   return { ok: true, id }
 }
 
+/**
+ * Asks WhatsApp whether a Nepal mobile number (10 digits) has an account. Failures come back as
+ * the helper gave them: 503 not connected, 502 helper not running, 400 invalid number.
+ */
+export async function waOnWhatsApp(phone10: string): Promise<{ ok: true; onWhatsApp: boolean } | { ok: false; status: number; error: string }> {
+  const r = await waBot<{ onWhatsApp?: boolean }>('/check-number', { method: 'POST', body: { number: '977' + phone10 } })
+  if (!r.ok) return r
+  return { ok: true, onWhatsApp: r.data.onWhatsApp === true }
+}
+
 export function waBotResponse<T>(result: WaBotResult<T>): Response {
   return result.ok ? Response.json(result.data) : Response.json({ error: result.error }, { status: result.status })
 }

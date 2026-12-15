@@ -15,6 +15,7 @@ model Profile {
   avatar          String?
   role            Role      @default(CUSTOMER)
   emailVerifiedAt DateTime? @map("email_verified_at")
+  phoneVerifiedAt DateTime? @map("phone_verified_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
@@ -22,6 +23,20 @@ model Profile {
   addresses Address[]
 
   @@map("profiles")
+}
+
+model PhoneCode {
+  id        String    @id @default(cuid())
+  phone     String                       // 10 digits
+  purpose   String                       // signup | reset | link
+  codeHash  String    @map("code_hash")
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([phone, purpose])
+  @@map("phone_codes")
 }
 
 model MediaAsset {

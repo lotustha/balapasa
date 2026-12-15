@@ -428,6 +428,21 @@ async function route(req, res) {
     return reply(res, 200, statusBody())
   }
 
+  if (key === 'POST /check-number') {
+    if (!connected || !sock) return reply(res, 503, { error: 'WhatsApp is not connected' })
+    const { number } = await readBody(req)
+    const digits = typeof number === 'string' ? number.replace(/\D/g, '') : ''
+    if (!/^\d{8,15}$/.test(digits)) return reply(res, 400, { error: 'invalid number' })
+    try {
+      const [found] = await sock.onWhatsApp(digits)
+      log(`check-number ***${digits.slice(-3)}: ${found?.exists === true}`)
+      return reply(res, 200, { onWhatsApp: found?.exists === true })
+    } catch (err) {
+      log(`check-number ***${digits.slice(-3)} failed: ${err.message}`)
+      return reply(res, 503, { error: 'Could not check the number right now' })
+    }
+  }
+
   if (key === 'POST /send') {
     if (!connected) return reply(res, 503, { error: 'WhatsApp is not connected' })
     const { text, to, jid, paced } = await readBody(req)
