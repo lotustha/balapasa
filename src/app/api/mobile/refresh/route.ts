@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { getCurrentUser, signToken, AUTH_COOKIE, cookieOptions } from '@/lib/auth'
+import { getCurrentUser } from '@/lib/auth'
+import { signInResponse } from '@/lib/phone-auth-server'
 
 // POST /api/mobile/refresh
 // Exchanges a STILL-VALID bearer token (or cookie) for a fresh 7-day token —
@@ -21,17 +22,6 @@ export async function POST() {
     return NextResponse.json({ error: 'Account not found' }, { status: 401 })
   }
 
-  const token = await signToken({
-    sub:   profile.id,
-    email: profile.email,
-    role:  profile.role,
-    name:  profile.name ?? undefined,
-  })
-
-  const res = NextResponse.json({
-    token,
-    user: { id: profile.id, email: profile.email, name: profile.name, role: profile.role, phone: profile.phone },
-  })
-  res.cookies.set(AUTH_COOKIE, token, cookieOptions(token))
-  return res
+  // Same shape as sign-in: a placeholder email shows as null, plus phoneVerified.
+  return signInResponse(profile)
 }

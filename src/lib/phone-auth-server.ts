@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { signToken, AUTH_COOKIE, cookieOptions } from '@/lib/auth'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
-import { CODE_TTL_MS, checkCode, hashCode, newCode, publicEmail, type CodePurpose } from '@/lib/phone-auth'
+import { CODE_MAX_TRIES, CODE_TTL_MS, checkCode, hashCode, newCode, publicEmail, type CodePurpose } from '@/lib/phone-auth'
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
 import { isUniqueConflict } from '@/lib/app-chat'
 
@@ -134,13 +134,22 @@ export async function consumeCode(req: Request, phone: string, purpose: CodePurp
     select: { id: true, codeHash: true, attempts: true, expiresAt: true, usedAt: true },
   })
   const now = new Date()
-  const result = checkCode(row, hashCode(code, phone, purpose, codeSecret()), now)
+  const hash = hashCode(code, phone, purpose, codeSecret())
+  const result = checkCode(row, hash, now)
 
-  if (result === 'ok' && row) {
-    const used = await prisma.phoneCode.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } })
-    if (used.count === 1) return null
-  } else if (result === 'wrong' && row) {
-    await prisma.phoneCode.updateMany({ where: { id: row.id, attempts: row.attempts }, data: { attempts: { increment: 1 } } })
+  // Every try is reserved before the code is compared, right or wrong: parallel guesses each take
+  // a try and the 6th finds none left, so at most CODE_MAX_TRIES comparisons happen per code
+  // however the requests are timed. (A compare-and-set on the attempts just read would lose
+  // counts when guesses arrive together.)
+  if ((result === 'ok' || result === 'wrong') && row) {
+    const reserved = await prisma.phoneCode.updateMany({
+      where: { id: row.id, usedAt: null, attempts: { lt: CODE_MAX_TRIES } },
+      data: { attempts: { increment: 1 } },
+    })
+    if (reserved.count === 1 && result === 'ok') {
+      const used = await prisma.phoneCode.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } })
+      if (used.count === 1) return null
+    }
   }
   recordAttempt(ipKey, VERIFY.window)
   return fail(MSG.badCode, 400)
