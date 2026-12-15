@@ -22,10 +22,18 @@ export function firstBranchForArea<T extends PndBranchLite & { name?: string; st
 ): T | null {
   if (!cityOrArea) return null
   const needle = normPnd(cityOrArea)
-  for (const b of branches) {
-    if (b.status !== 'Active') continue
+  const active = branches.filter(b => b.status === 'Active')
+  // Exact first, across every branch: "Pokhara" is the POKHARA branch, not an earlier branch
+  // whose area merely contains the word (ARYA BHANJYANG covers "POKHARATHOK", Rs 245 vs 150).
+  for (const b of active) {
     if (normPnd(b.branch_name) === needle || (b.name !== undefined && normPnd(b.name) === needle)) return b
-    if (b.area.some(a => normPnd(a) === needle || normPnd(a).includes(needle) || needle.includes(normPnd(a)))) return b
+  }
+  for (const b of active) {
+    if (b.area.some(a => normPnd(a) === needle)) return b
+  }
+  // Then the loose match it always used, in list order.
+  for (const b of active) {
+    if (b.area.some(a => normPnd(a).includes(needle) || needle.includes(normPnd(a)))) return b
   }
   return null
 }

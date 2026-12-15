@@ -67,3 +67,21 @@ test('firstBranchForArea skips inactive branches and matches on name too', () =>
   assert.equal(firstBranchForArea(list, 'lalit pur')?.branch_name, 'FAKE TWO')
   assert.equal(firstBranchForArea(list, ''), null)
 })
+
+test('a city named exactly by a branch wins over an earlier branch whose area only contains the name', () => {
+  // Invented, after the live list: an earlier branch covers "...POKHARATHOK", the city's own branch comes later.
+  const list = [
+    { name: 'FAKE ARYA', branch_name: 'FAKE ARYA BHANJYANG', area: ['FAKE POKHARATHOK', 'FAKE BHANJYANG'], status: 'Active' },
+    { name: 'FAKE CITY', branch_name: 'FAKECITY', area: ['FAKE LAKESIDE'], status: 'Active' },
+  ]
+  list[0].area.push('FAKECITYTHOK')
+  assert.equal(firstBranchForArea(list, 'Fakecity')?.branch_name, 'FAKECITY')
+  // An exact area entry also beats a partial one listed earlier.
+  const areas = [
+    { name: 'A', branch_name: 'FAKE A', area: ['FAKE TOWNSIDE'], status: 'Active' },
+    { name: 'B', branch_name: 'FAKE B', area: ['FAKE TOWN'], status: 'Active' },
+  ]
+  assert.equal(firstBranchForArea(areas, 'Fake Town')?.branch_name, 'FAKE B')
+  // Inactive branches are still skipped.
+  assert.equal(firstBranchForArea([{ ...list[1], status: 'Inactive' }, list[0]], 'Fakecity')?.branch_name, 'FAKE ARYA BHANJYANG')
+})
