@@ -1,0 +1,101 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  orderPhoneAccounts, pickPhoneAccount, pickResetAccount, signupTaken, linkTaken, googleDecision,
+  googleConfig, googleEmail, googleName, cleanName, cleanCode, MAX_LOGIN_CANDIDATES,
+} from './phone-login-rules.ts'
+import { isPlaceholderEmail } from './phone-auth.ts'
+
+const day = (d) => new Date(`2026-12-${String(d).padStart(2, '0')}T00:00:00Z`)
+const acct = (id, { role = 'CUSTOMER', verified = null, created = 1, email = `${id}@example.com` } = {}) =>
+  ({ id, email, role, phoneVerifiedAt: verified ? day(verified) : null, createdAt: day(created) })
+
+test('accounts order: confirmed first, then newest', () => {
+  const rows = [acct('old', { created: 1 }), acct('new', { created: 9 }), acct('ver', { verified: 2, created: 2 })]
+  assert.deepEqual(orderPhoneAccounts(rows).map(r => r.id), ['ver', 'new', 'old'])
+  assert.deepEqual(rows.map(r => r.id), ['old', 'new', 'ver'], 'input is not reordered')
+})
+
+test('phone login signs into the first account whose password matches', async () => {
+  const rows = [acct('a', { created: 1 }), acct('b', { created: 5 }), acct('v', { verified: 3 })]
+  const asked = []
+  const pick = await pickPhoneAccount(rows, async (r) => { asked.push(r.id); return r.id === 'a' })
+  assert.equal(pick?.id, 'a')
+  assert.deepEqual(asked, ['v', 'b', 'a'])
+})
+
+test('phone login: unverified duplicate with a different password does not hijack', async () => {
+  const rows = [acct('mine', { verified: 1 }), acct('dup', { created: 9 })]
+  const pick = await pickPhoneAccount(rows, async (r) => r.id === 'dup')
+  assert.equal(pick?.id, 'dup', 'each account still needs its own password')
+  assert.equal(await pickPhoneAccount(rows, async () => false), null)
+  assert.equal(await pickPhoneAccount([], async () => true), null)
+})
+
+test('phone login asks at most MAX_LOGIN_CANDIDATES accounts', async () => {
+  const rows = Array.from({ length: 9 }, (_, i) => acct(`r${i}`, { created: i + 1 }))
+  let n = 0
+  assert.equal(await pickPhoneAccount(rows, async () => { n++; return false }), null)
+  assert.equal(n, MAX_LOGIN_CANDIDATES)
+})
+
+test('reset: customers only, confirmed first, else newest', () => {
+  assert.equal(pickResetAccount([acct('adm', { role: 'ADMIN', verified: 1 })]), null)
+  assert.equal(pickResetAccount([acct('st', { role: 'STAFF' })]), null)
+  assert.equal(pickResetAccount([]), null)
+  assert.equal(pickResetAccount([acct('adm', { role: 'ADMIN', verified: 1 }), acct('c', {})])?.id, 'c')
+  assert.equal(pickResetAccount([acct('a', { created: 1 }), acct('b', { created: 4 })])?.id, 'b')
+  assert.equal(pickResetAccount([acct('a', { verified: 1, created: 1 }), acct('b', { created: 4 })])?.id, 'a')
+})
+
+test('sign-up is refused for a confirmed number or an earlier phone-only sign-up', () => {
+  assert.equal(signupTaken([], isPlaceholderEmail), false)
+  assert.equal(signupTaken([acct('a')], isPlaceholderEmail), false, 'an old unconfirmed email account does not block')
+  assert.equal(signupTaken([acct('a', { verified: 1 })], isPlaceholderEmail), true)
+  assert.equal(signupTaken([acct('p', { email: 'p9800000001@phone.invalid' })], isPlaceholderEmail), true)
+})
+
+test('link is refused only when another account has the number confirmed', () => {
+  assert.equal(linkTaken([acct('me', { verified: 1 })], 'me'), false)
+  assert.equal(linkTaken([acct('other')], 'me'), false)
+  assert.equal(linkTaken([acct('other', { verified: 1 })], 'me'), true)
+})
+
+test('google: create, sign in a customer, refuse staff', () => {
+  assert.equal(googleDecision(null), 'create')
+  assert.equal(googleDecision({ role: 'CUSTOMER' }), 'sign-in')
+  assert.equal(googleDecision({ role: 'ADMIN' }), 'refuse')
+  assert.equal(googleDecision({ role: 'STAFF' }), 'refuse')
+  assert.equal(googleDecision({ role: 'MANAGER' }), 'refuse')
+})
+
+test('google is enabled only when both settings are set', () => {
+  assert.deepEqual(googleConfig({}), { enabled: false, audiences: [], serverClientId: null })
+  assert.equal(googleConfig({ GOOGLE_OAUTH_CLIENT_IDS: 'a' }).enabled, false)
+  assert.equal(googleConfig({ GOOGLE_OAUTH_SERVER_CLIENT_ID: 's' }).enabled, false)
+  assert.equal(googleConfig({ GOOGLE_OAUTH_CLIENT_IDS: ' , ', GOOGLE_OAUTH_SERVER_CLIENT_ID: 's' }).enabled, false)
+  assert.deepEqual(googleConfig({ GOOGLE_OAUTH_CLIENT_IDS: ' a, b ,', GOOGLE_OAUTH_SERVER_CLIENT_ID: ' s ' }),
+    { enabled: true, audiences: ['a', 'b'], serverClientId: 's' })
+})
+
+test('google email must be verified (boolean true)', () => {
+  assert.equal(googleEmail({ email: 'x@gmail.com', email_verified: true }), 'x@gmail.com')
+  assert.equal(googleEmail({ email: 'x@gmail.com', email_verified: 'true' }), null)
+  assert.equal(googleEmail({ email: 'x@gmail.com' }), null)
+  assert.equal(googleEmail({ email_verified: true }), null)
+  assert.equal(googleName({ name: '  Ram  ' }), 'Ram')
+  assert.equal(googleName({}), null)
+  assert.equal(googleName({ name: 'x'.repeat(100) }).length, 80)
+})
+
+test('name and code cleaning', () => {
+  assert.equal(cleanName('  Sita '), 'Sita')
+  assert.equal(cleanName('   '), null)
+  assert.equal(cleanName('x'.repeat(81)), null)
+  assert.equal(cleanName(5), null)
+  assert.equal(cleanCode('012 345'), '012345')
+  assert.equal(cleanCode('12345'), null)
+  assert.equal(cleanCode('abcdef'), null)
+  assert.equal(cleanCode(123456), null, 'a number would lose leading zeros')
+  assert.equal(cleanCode(undefined), null)
+})
