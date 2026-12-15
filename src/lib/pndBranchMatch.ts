@@ -12,10 +12,12 @@ export function normPnd(s: string): string {
   return s.toLowerCase().replace(/\s+/g, '')
 }
 
-// The single-string lookup behind resolveBranchForArea() in pickndrop.ts:
-// in list order, the first Active branch whose branch_name or name equals the
-// city/area, or one of whose area[] entries equals, contains or is contained
-// in it. Unlike matchBranchForAddress there is no scoring, so list order wins.
+// The fallback of branchForCity below: an Active branch whose branch_name or name equals the
+// city/area, else one with an area[] entry equal to it, else (in list order) one whose area entry
+// contains it or is contained in it. Exact matches are looked for across every branch first, so
+// an earlier branch whose area merely contains the word loses ("Pokhara": POKHARA, not ARYA
+// BHANJYANG via "POKHARATHOK"). In the loose step an entry under 4 characters ("B", "A", "2")
+// never matches by being contained, or it would capture every city with that letter.
 export function firstBranchForArea<T extends PndBranchLite & { name?: string; status?: string }>(
   branches: T[],
   cityOrArea: string,
@@ -23,19 +25,33 @@ export function firstBranchForArea<T extends PndBranchLite & { name?: string; st
   if (!cityOrArea) return null
   const needle = normPnd(cityOrArea)
   const active = branches.filter(b => b.status === 'Active')
-  // Exact first, across every branch: "Pokhara" is the POKHARA branch, not an earlier branch
-  // whose area merely contains the word (ARYA BHANJYANG covers "POKHARATHOK", Rs 245 vs 150).
   for (const b of active) {
     if (normPnd(b.branch_name) === needle || (b.name !== undefined && normPnd(b.name) === needle)) return b
   }
   for (const b of active) {
     if (b.area.some(a => normPnd(a) === needle)) return b
   }
-  // Then the loose match it always used, in list order.
   for (const b of active) {
-    if (b.area.some(a => normPnd(a).includes(needle) || needle.includes(normPnd(a)))) return b
+    if (b.area.some(a => { const t = normPnd(a); return (t.includes(needle) && needle.length >= 4) || (needle.includes(t) && t.length >= 4) })) return b
   }
   return null
+}
+
+/**
+ * The branch a city alone (a quote from the app checkout or the chat bot) is priced at: the one
+ * booking would choose for it (matchBranchForAddress, score 3 or more, so a branch whose area
+ * covers the place beats a branch that only shares its name), else firstBranchForArea. Keeping
+ * the quote on the booking branch means the customer pays what the parcel will cost.
+ */
+export function branchForCity<T extends PndBranchLite & { name?: string; status?: string }>(
+  branches: T[],
+  city: string,
+): T | null {
+  if (!city || !city.trim()) return null
+  const active = branches.filter(b => b.status === 'Active')
+  const m = matchBranchForAddress(active, [city])
+  if (m && m.score >= 3) return m.branch
+  return firstBranchForArea(active, city)
 }
 
 // Tokenise a free-text address string ("Sitapaila marga, Nagarjun, Kathmandu")

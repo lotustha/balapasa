@@ -11,7 +11,7 @@
 // are never served to another.
 
 import { getPicknDropConfig } from '@/lib/logistics-config'
-import { matchBranchForAddress, rankBranches, normPnd, firstBranchForArea, addressAtoms } from '@/lib/pndBranchMatch'
+import { matchBranchForAddress, rankBranches, normPnd, branchForCity, addressAtoms } from '@/lib/pndBranchMatch'
 import {
   DEFAULT_PKG, pndRateCacheKey, pndBranchCacheKey, livePndOption, fallbackPndOption, type PndServiceOption,
 } from '@/lib/pickndrop-rates'
@@ -78,7 +78,7 @@ export function invalidatePndBranchCache() { branchCache.clear() }
 // We match against the branch.name AND every entry in area[].
 export async function resolveBranchForArea(cityOrArea: string, shopId?: string | null): Promise<PndBranch | null> {
   if (!cityOrArea) return null
-  return firstBranchForArea(await getBranches(false, shopId), cityOrArea)
+  return branchForCity(await getBranches(false, shopId), cityOrArea)
 }
 
 function norm(s: string) { return s.toLowerCase().replace(/\s+/g, '') }

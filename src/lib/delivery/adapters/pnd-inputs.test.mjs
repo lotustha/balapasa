@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { pndQuoteInputs } from './pnd-inputs.ts'
-import { addressAtoms, firstBranchForArea, matchBranchForAddress } from '../../pndBranchMatch.ts'
+import { addressAtoms, branchForCity, firstBranchForArea, matchBranchForAddress } from '../../pndBranchMatch.ts'
 
 // Invented branches. A is listed first and its area merely contains the city
 // name; B lists the city as an exact area token.
@@ -84,4 +84,30 @@ test('a city named exactly by a branch wins over an earlier branch whose area on
   assert.equal(firstBranchForArea(areas, 'Fake Town')?.branch_name, 'FAKE B')
   // Inactive branches are still skipped.
   assert.equal(firstBranchForArea([{ ...list[1], status: 'Inactive' }, list[0]], 'Fakecity')?.branch_name, 'FAKE ARYA BHANJYANG')
+})
+
+test('a city is priced at the branch booking would choose for it', () => {
+  // A branch whose area covers the place beats a branch that only shares its name (booking's rule).
+  const list = [
+    { name: 'FAKE HUB', branch_name: 'FAKE HANUMAN', area: ['FAKEINARU', 'FAKE OTHER'], status: 'Active' },
+    { name: 'FAKEINARU', branch_name: 'FAKEINARU', area: ['FAKE SOMEWHERE'], status: 'Active' },
+  ]
+  assert.equal(branchForCity(list, 'Fakeinaru')?.branch_name, matchBranchForAddress(list, ['Fakeinaru'])?.branch.branch_name)
+  // The Pokhara case: the city's own branch, not an earlier one whose area contains the name.
+  const pok = [
+    { name: 'FAKE ARYA', branch_name: 'FAKE ARYA BHANJYANG', area: ['FAKECITYTHOK'], status: 'Active' },
+    { name: 'FAKECITY', branch_name: 'FAKECITY', area: ['FAKE LAKESIDE'], status: 'Active' },
+  ]
+  assert.equal(branchForCity(pok, 'Fakecity')?.branch_name, 'FAKECITY')
+  assert.equal(branchForCity(pok, '  '), null)
+  assert.equal(branchForCity([{ ...pok[1], status: 'Inactive' }], 'Fakecity'), null)
+})
+
+test('a one-to-three letter area entry never captures a city by being inside its name', () => {
+  const list = [
+    { name: 'FAKE BELTAR', branch_name: 'FAKE BELTAR', area: ['B', 'A', '2'], status: 'Active' },
+    { name: 'FAKE TOWN', branch_name: 'FAKE TOWN', area: ['FAKE BANESHWORPUR'], status: 'Active' },
+  ]
+  assert.equal(firstBranchForArea(list, 'Fake Baneshwor')?.branch_name, 'FAKE TOWN')
+  assert.equal(firstBranchForArea(list, 'Nowhereville'), null)
 })
