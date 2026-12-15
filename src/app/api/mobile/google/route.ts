@@ -33,6 +33,14 @@ export async function POST(req: Request) {
   let profile = await find()
   const decision = googleDecision(profile)
   if (decision === 'refuse') return fail('This account cannot use Google sign-in. Sign in with your password.', 403)
+  if (decision === 'sign-in' && profile && profile.emailVerifiedAt === null) {
+    // Google just proved this email. An unconfirmed account under it may have been registered by
+    // someone else first: their password must not survive alongside the real owner.
+    profile = await prisma.profile.update({
+      where: { id: profile.id },
+      data: { emailVerifiedAt: new Date(), password: null },
+    })
+  }
   if (decision === 'create') {
     try {
       profile = await prisma.profile.create({

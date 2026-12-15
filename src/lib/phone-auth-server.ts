@@ -7,6 +7,7 @@ import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { CODE_MAX_TRIES, CODE_TTL_MS, checkCode, hashCode, newCode, publicEmail, type CodePurpose } from '@/lib/phone-auth'
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
 import { isUniqueConflict } from '@/lib/app-chat'
+import { codeSubject } from '@/lib/phone-login-rules'
 
 export { isUniqueConflict }
 
@@ -97,12 +98,28 @@ export function chargeLookup(req: Request, bucket: string, phone: string): Respo
   return null
 }
 
+// Every register, reset and link request, per address: 20 an hour. Counted before any profile
+// lookup, so "number taken" and "no account" answers cannot be probed without limit.
+const REQUESTS = { ip: 20, window: 60 * MIN }
+
+/** Counts this request against `bucket` for its address, or returns the 429 to answer. */
+export function chargeRequest(req: Request, bucket: string): Response | null {
+  const ipKey = `phone-${bucket}-req-ip:${clientIp(req)}`
+  const wait = blockedFor(ipKey, REQUESTS.ip)
+  if (wait > 0) return tooManyAttempts(wait)
+  recordAttempt(ipKey, REQUESTS.window)
+  return null
+}
+
 // ── Codes ────────────────────────────────────────────────────────────────────
 
-/** Replaces any code for this number and purpose with a new one. The plain code goes only to WhatsApp. */
-export async function issueCode(phone: string, purpose: CodePurpose): Promise<{ id: string; code: string }> {
+/**
+ * Replaces any code for this number and purpose with a new one. The plain code goes only to
+ * WhatsApp. A 'link' code is bound to `userId`, the account that asked for it.
+ */
+export async function issueCode(phone: string, purpose: CodePurpose, userId?: string): Promise<{ id: string; code: string }> {
   const code = newCode()
-  const codeHash = hashCode(code, phone, purpose, codeSecret())
+  const codeHash = hashCode(code, codeSubject(phone, purpose, userId), purpose, codeSecret())
   const row = await prisma.$transaction(async (tx) => {
     await tx.phoneCode.deleteMany({ where: { phone, purpose } })
     return tx.phoneCode.create({
@@ -119,10 +136,12 @@ export async function dropCode(id: string): Promise<void> {
 
 /**
  * Checks `code` for this number and purpose and, when right, marks it used (once: a second use in
- * a race fails). A wrong code counts a try on the code (the 5th wrong try kills it) and against
+ * a race fails). A 'link' code must be checked with the `userId` it was issued for. A wrong code counts a try on the code (the 5th wrong try kills it) and against
  * the address. Returns null on success, else the response to send.
  */
-export async function consumeCode(req: Request, phone: string, purpose: CodePurpose, code: string | null): Promise<Response | null> {
+export async function consumeCode(
+  req: Request, phone: string, purpose: CodePurpose, code: string | null, userId?: string,
+): Promise<Response | null> {
   const ipKey = `phone-verify-ip:${clientIp(req)}`
   const wait = blockedFor(ipKey, VERIFY.ip)
   if (wait > 0) return tooManyAttempts(wait)
@@ -134,7 +153,7 @@ export async function consumeCode(req: Request, phone: string, purpose: CodePurp
     select: { id: true, codeHash: true, attempts: true, expiresAt: true, usedAt: true },
   })
   const now = new Date()
-  const hash = hashCode(code, phone, purpose, codeSecret())
+  const hash = hashCode(code, codeSubject(phone, purpose, userId), purpose, codeSecret())
   const result = checkCode(row, hash, now)
 
   // Every try is reserved before the code is compared, right or wrong: parallel guesses each take

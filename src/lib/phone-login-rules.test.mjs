@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   orderPhoneAccounts, pickPhoneAccount, pickResetAccount, signupTaken, linkTaken, googleDecision,
-  googleConfig, googleEmail, googleName, cleanName, cleanCode, MAX_LOGIN_CANDIDATES,
+  googleConfig, googleEmail, googleName, cleanName, cleanCode, MAX_LOGIN_CANDIDATES, codeSubject,
 } from './phone-login-rules.ts'
-import { isPlaceholderEmail } from './phone-auth.ts'
+import { isPlaceholderEmail, hashCode, checkCode } from './phone-auth.ts'
 
 const day = (d) => new Date(`2026-12-${String(d).padStart(2, '0')}T00:00:00Z`)
 const acct = (id, { role = 'CUSTOMER', verified = null, created = 1, email = `${id}@example.com` } = {}) =>
@@ -40,12 +40,33 @@ test('phone login asks at most MAX_LOGIN_CANDIDATES accounts', async () => {
 })
 
 test('reset: customers only, confirmed first, else newest', () => {
-  assert.equal(pickResetAccount([acct('adm', { role: 'ADMIN', verified: 1 })]), null)
-  assert.equal(pickResetAccount([acct('st', { role: 'STAFF' })]), null)
-  assert.equal(pickResetAccount([]), null)
-  assert.equal(pickResetAccount([acct('adm', { role: 'ADMIN', verified: 1 }), acct('c', {})])?.id, 'c')
-  assert.equal(pickResetAccount([acct('a', { created: 1 }), acct('b', { created: 4 })])?.id, 'b')
-  assert.equal(pickResetAccount([acct('a', { verified: 1, created: 1 }), acct('b', { created: 4 })])?.id, 'a')
+  const pick = (rows) => pickResetAccount(rows, isPlaceholderEmail)?.id ?? null
+  assert.equal(pick([acct('adm', { role: 'ADMIN', verified: 1 })]), null)
+  assert.equal(pick([acct('st', { role: 'STAFF', verified: 1 })]), null)
+  assert.equal(pick([]), null)
+  assert.equal(pick([acct('adm', { role: 'ADMIN', verified: 1 }), acct('c', { verified: 2 })]), 'c')
+  assert.equal(pick([acct('a', { verified: 1, created: 1 }), acct('b', { verified: 2, created: 4 })]), 'b')
+})
+
+test('reset never takes over an unverified email account that only has the number typed in', () => {
+  const pick = (rows) => pickResetAccount(rows, isPlaceholderEmail)?.id ?? null
+  assert.equal(pick([acct('mail')]), null, 'unverified email account alone')
+  assert.equal(pick([acct('mail', { created: 9 }), acct('ver', { verified: 1, created: 1 })]), 'ver', 'verified beats newer unverified')
+  assert.equal(pick([acct('mail', { created: 9 }), acct('ph', { created: 1, email: 'p9800000001@phone.invalid' })]), 'ph', 'phone-only unverified is allowed')
+  assert.equal(pick([acct('ph', { role: 'ADMIN', email: 'p9800000001@phone.invalid' })]), null)
+})
+
+test('a link code is bound to the account that asked for it', () => {
+  const secret = 'x'.repeat(32)
+  const now = new Date('2026-12-15T10:00:00Z')
+  const row = (hash) => ({ codeHash: hash, attempts: 0, expiresAt: new Date(now.getTime() + 60_000), usedAt: null })
+  const forA = hashCode('123456', codeSubject('9800000001', 'link', 'user-a'), 'link', secret)
+  assert.equal(checkCode(row(forA), hashCode('123456', codeSubject('9800000001', 'link', 'user-a'), 'link', secret), now), 'ok')
+  assert.equal(checkCode(row(forA), hashCode('123456', codeSubject('9800000001', 'link', 'user-b'), 'link', secret), now), 'wrong')
+  assert.equal(codeSubject('9800000001', 'signup', 'user-a'), '9800000001')
+  assert.equal(codeSubject('9800000001', 'reset'), '9800000001')
+  assert.throws(() => codeSubject('9800000001', 'link'))
+  assert.throws(() => codeSubject('9800000001', 'link', ''))
 })
 
 test('sign-up is refused for a confirmed number or an earlier phone-only sign-up', () => {

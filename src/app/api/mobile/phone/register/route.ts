@@ -4,7 +4,7 @@ import { attributeReferral } from '@/lib/referral'
 import { isPlaceholderEmail, placeholderEmail } from '@/lib/phone-auth'
 import { cleanCode, cleanName, signupTaken } from '@/lib/phone-login-rules'
 import {
-  MSG, chargeLookup, consumeCode, fail, isUniqueConflict, phoneOf, profilesWithPhone, readBody, signInResponse,
+  MSG, chargeLookup, chargeRequest, consumeCode, fail, isUniqueConflict, phoneOf, profilesWithPhone, readBody, signInResponse,
 } from '@/lib/phone-auth-server'
 import { waOnWhatsApp } from '@/lib/wa-bot'
 
@@ -13,6 +13,8 @@ import { waOnWhatsApp } from '@/lib/wa-bot'
 // saved confirmed; a number not on WhatsApp is saved unconfirmed. 200 { token, user } signed in.
 export async function POST(req: Request) {
   const body = await readBody(req)
+  const limitedIp = chargeRequest(req, 'register')
+  if (limitedIp) return limitedIp
   const phone = phoneOf(body.phone)
   if (!phone) return fail(MSG.badPhone, 400)
   const name = cleanName(body.name)

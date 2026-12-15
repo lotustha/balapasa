@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
 import { cleanCode, linkTaken } from '@/lib/phone-login-rules'
 import {
-  MSG, chargeLookup, consumeCode, fail, findProfile, phoneOf, profilesWithPhone, readBody, userJson,
+  MSG, chargeLookup, chargeRequest, consumeCode, fail, findProfile, phoneOf, profilesWithPhone, readBody, userJson,
 } from '@/lib/phone-auth-server'
 import { waOnWhatsApp } from '@/lib/wa-bot'
 
@@ -16,6 +16,8 @@ export async function POST(req: Request) {
   if (!current) return fail(MSG.signInFirst, 401)
 
   const body = await readBody(req)
+  const limitedIp = chargeRequest(req, 'link')
+  if (limitedIp) return limitedIp
   const phone = phoneOf(body.phone)
   if (!phone) return fail(MSG.badPhone, 400)
 
@@ -23,7 +25,7 @@ export async function POST(req: Request) {
 
   let verified: boolean
   if (body.code !== undefined && body.code !== null && body.code !== '') {
-    const bad = await consumeCode(req, phone, 'link', cleanCode(body.code))
+    const bad = await consumeCode(req, phone, 'link', cleanCode(body.code), current.id)
     if (bad) return bad
     verified = true
   } else {

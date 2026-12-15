@@ -1,5 +1,6 @@
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { publicEmail } from '@/lib/phone-auth'
 
 export async function GET() {
   // Bearer (mobile) or cookie (web). Returns id/email too so a mobile app can
@@ -23,5 +24,6 @@ export async function GET() {
     }
   } catch { /* DB unavailable — fall back to token values */ }
 
-  return Response.json({ id: payload.sub, email: payload.email, role, name })
+  // A phone-only account's placeholder email never leaves the server.
+  return Response.json({ id: payload.sub, email: publicEmail(payload.email), role, name })
 }

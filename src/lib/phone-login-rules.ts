@@ -37,10 +37,22 @@ export async function pickPhoneAccount<T extends PhoneAccount>(
 
 /**
  * The account a password reset by phone changes: customer accounts only (a staff or admin password
- * is never reset this way), confirmed first, else the newest. Null means "No account uses this number."
+ * is never reset this way), and only one that this number really belongs to: its number confirmed,
+ * or a phone-only account (placeholder email). An email account that merely has the number typed
+ * in is never taken over. Confirmed first, else the newest. Null means "No account uses this number."
  */
-export function pickResetAccount<T extends PhoneAccount>(rows: readonly T[]): T | null {
-  return orderPhoneAccounts(rows.filter(r => r.role === 'CUSTOMER'))[0] ?? null
+export function pickResetAccount<T extends PhoneAccount>(rows: readonly T[], isPlaceholder: (email: string) => boolean): T | null {
+  return orderPhoneAccounts(rows.filter(r => r.role === 'CUSTOMER' && (r.phoneVerifiedAt !== null || isPlaceholder(r.email))))[0] ?? null
+}
+
+/**
+ * What a code is bound to besides its purpose: the number, and for 'link' also the account that
+ * asked, so a link code sent for one account cannot be used to link the number to another.
+ */
+export function codeSubject(phone: string, purpose: string, userId?: string | null): string {
+  if (purpose !== 'link') return phone
+  if (!userId) throw new Error('a link code needs the account id')
+  return `${phone}:${userId}`
 }
 
 /**
