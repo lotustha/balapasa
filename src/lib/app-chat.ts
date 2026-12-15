@@ -110,3 +110,17 @@ export function chatMessageJson(m: ChatRow): ChatMessage {
 export function replyPushBody(text: string): string {
   return text ? text.slice(0, 140) : 'Sent you a photo'
 }
+
+/** How long after a customer's message the app keeps showing "typing" if no reply has come. */
+export const BOT_TYPING_MS = 90_000
+
+/**
+ * Whether the bot is writing a reply now: the chat is the bot's, a reply is owed (botPendingAt),
+ * and that was recent. A run that failed leaves botPendingAt set for the cron to retry, so an old
+ * mark must not keep the dots on forever.
+ */
+export function botTyping(c: { botState: string; botPendingAt: Date | null }, now: Date): boolean {
+  if (c.botState !== 'BOT' || !c.botPendingAt) return false
+  const age = now.getTime() - c.botPendingAt.getTime()
+  return age >= -5_000 && age < BOT_TYPING_MS
+}

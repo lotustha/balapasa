@@ -1,7 +1,7 @@
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { findByClientId, recordIncoming } from '@/lib/chat-bot/incoming'
-import { CHAT_PLATFORM, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
+import { CHAT_PLATFORM, botTyping, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
 
 const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
@@ -11,7 +11,8 @@ const SIGNED_OUT = () => Response.json({ error: 'Not authenticated' }, { status:
 const PER_MINUTE = 20
 
 // The signed-in customer's chat with Bala Pasa (cookie or the app's Bearer token).
-// GET: the latest 100 messages, or with ?after=<ISO time> only the newer ones (the app polls).
+// GET: the latest 100 messages, or with ?after=<ISO time> only the newer ones (the app polls),
+// and botTyping: whether the bot is writing a reply right now.
 export async function GET(req: Request) {
   const user = await getCurrentUser()
   if (!user) return SIGNED_OUT()
@@ -19,10 +20,15 @@ export async function GET(req: Request) {
   try {
     const conv = await prisma.conversation.findUnique({
       where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
-      select: { id: true, status: true },
+      select: { id: true, status: true, botState: true, botPendingAt: true },
     })
-    if (!conv) return Response.json({ conversation: null, messages: [] }, noStore)
-    return Response.json({ conversation: conv, messages: await threadMessages(conv.id, after) }, noStore)
+    if (!conv) return Response.json({ conversation: null, messages: [], botTyping: false }, noStore)
+    return Response.json({
+      conversation: { id: conv.id, status: conv.status },
+      messages: await threadMessages(conv.id, after),
+      // The app shows "typing" dots while this is true.
+      botTyping: botTyping(conv, new Date()),
+    }, noStore)
   } catch {
     return Response.json({ error: 'Could not read your messages' }, { status: 500 })
   }

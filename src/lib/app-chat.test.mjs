@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chatText, chatMediaUrl, chatAfter, chatMessageJson, CHAT_MAX_CHARS, replyPushBody, chatMeta, WEB_PLATFORM } from './app-chat.ts'
+import { chatText, chatMediaUrl, chatAfter, chatMessageJson, CHAT_MAX_CHARS, replyPushBody, chatMeta, WEB_PLATFORM, botTyping, BOT_TYPING_MS } from './app-chat.ts'
 
 test('text is trimmed and capped', () => {
   assert.equal(chatText('  hi  '), 'hi')
@@ -94,4 +94,16 @@ test('a unique-index conflict is told from other errors', async () => {
   assert.equal(isUniqueConflict({ code: 'P2002' }), true)
   assert.equal(isUniqueConflict(Object.assign(new Error('x'), { code: 'P2002' })), true)
   for (const other of [{ code: 'P2025' }, new Error('P2002'), null, undefined, 'P2002']) assert.equal(isUniqueConflict(other), false)
+})
+
+test('the bot shows as typing only while a recent reply is owed in a bot chat', () => {
+  const now = new Date('2026-12-15T12:00:00Z')
+  const ago = ms => new Date(now.getTime() - ms)
+  assert.equal(botTyping({ botState: 'BOT', botPendingAt: ago(3_000) }, now), true)
+  assert.equal(botTyping({ botState: 'BOT', botPendingAt: null }, now), false)
+  assert.equal(botTyping({ botState: 'HUMAN', botPendingAt: ago(3_000) }, now), false)
+  // A failed run leaves the mark for the cron: no dots forever.
+  assert.equal(botTyping({ botState: 'BOT', botPendingAt: ago(BOT_TYPING_MS) }, now), false)
+  // A server clock a little ahead still counts.
+  assert.equal(botTyping({ botState: 'BOT', botPendingAt: ago(-2_000) }, now), true)
 })
