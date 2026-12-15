@@ -120,6 +120,14 @@ function areaTokens(area: string[]): string[] {
 //   • Tier 2 (name fallback): only when NO branch exactly covers any atom do we
 //     fall back to the original name+area scoring — keeping legit hub-by-name
 //     routing (deep-south address → CHAPAGAUN hub) intact.
+//   • Except: a branch NAMED exactly like an atom beats a covering branch whose total
+//     is lower. Far branches list toles named after big towns (SUKKHAD in Kailali lists
+//     JANAKPUR, CHANAULI lists SIMARA), so a bare "Janakpur" must go to JANAKPUR; an
+//     address that also names the far place ("Janakpur, Sukkhad") still goes there.
+//     Chapagaun keeps the rule above (COVERAGE_OVER_NAME).
+//   • Covering branches tied on area overlap are split by total score, so "Kirtipur,
+//     Kathmandu" goes to KATHMANDU VALLEY, not whichever far branch listing a KIRTIPUR
+//     tole comes first in the list.
 //
 // Atom-agnostic by design: district names ("lalitpur") don't appear in area[]
 // lists (those hold localities), so feeding all atoms is harmless and lets the
@@ -134,6 +142,7 @@ export function matchBranchForAddress<T extends PndBranchLite>(
 
   let bestCoverage: { branch: T; score: number; area: number } | null = null
   let bestOverall:  { branch: T; score: number } | null = null
+  let bestNamed:    { branch: T; score: number } | null = null
 
   for (const b of branches) {
     const bn = normPnd(b.branch_name)
@@ -162,18 +171,25 @@ export function matchBranchForAddress<T extends PndBranchLite>(
 
     // Tier 1 candidate: exact locality coverage. Rank covering branches by their
     // area overlap (not total) so a hub that also name-matches can't jump ahead.
-    if (areaExact && (!bestCoverage || areaScore > bestCoverage.area)) {
+    if (areaExact && (!bestCoverage || areaScore > bestCoverage.area || (areaScore === bestCoverage.area && total > bestCoverage.score))) {
       bestCoverage = { branch: b, score: total, area: areaScore }
+    }
+    if (needles.includes(bn) && !COVERAGE_OVER_NAME.has(bn) && (!bestNamed || total > bestNamed.score)) {
+      bestNamed = { branch: b, score: total }
     }
     if (total > 0 && (!bestOverall || total > bestOverall.score)) {
       bestOverall = { branch: b, score: total }
     }
   }
 
+  if (bestCoverage && bestNamed && bestNamed.score > bestCoverage.score) return bestNamed
   return bestCoverage
     ? { branch: bestCoverage.branch, score: bestCoverage.score }
     : bestOverall
 }
+
+/** Branch names (normalised) that keep losing to a branch covering the place: SATDOBATO delivers Chapagaun at Rs 100, the CHAPAGAUN hub charges Rs 150. */
+const COVERAGE_OVER_NAME = new Set(['chapagaun'])
 
 // Score-based ranking for typeahead. Higher = better match.
 // 100 = exact branch-name hit; 80 = exact area hit; 60 = area contains

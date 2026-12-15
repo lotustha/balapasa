@@ -117,3 +117,29 @@ test('a one-to-three letter area entry never captures a city by being inside its
   assert.equal(firstBranchForArea(list, 'Fake Baneshwor')?.branch_name, 'FAKE TOWN')
   assert.equal(firstBranchForArea(list, 'Nowhereville'), null)
 })
+
+test('booking: a town\'s own branch beats a far branch that lists a tole with its name', () => {
+  const list = [
+    { name: 'FAKE SUKKHAD', branch_name: 'FAKE SUKKHAD', area: ['FAKEJANAK', 'FAKE BAZAR'], status: 'Active' },
+    { name: 'FAKEJANAK', branch_name: 'FAKEJANAK', area: ['FAKE MILL'], status: 'Active' },
+  ]
+  assert.equal(matchBranchForAddress(list, ['Fakejanak'])?.branch.branch_name, 'FAKEJANAK')
+  // The address names the far place too: it is that tole.
+  assert.equal(matchBranchForAddress(list, ['Fakejanak', 'Fake Sukkhad'])?.branch.branch_name, 'FAKE SUKKHAD')
+})
+
+test('booking: Chapagaun still goes to the branch that covers it, not the CHAPAGAUN hub', () => {
+  const list = [
+    { name: 'CHAPAGAUN', branch_name: 'CHAPAGAUN', area: ['LELE'], status: 'Active' },
+    { name: 'SATDOBATO', branch_name: 'SATDOBATO', area: ['CHAPAGAUN', 'IMADOL'], status: 'Active' },
+  ]
+  assert.equal(matchBranchForAddress(list, ['Chapagaun'])?.branch.branch_name, 'SATDOBATO')
+})
+
+test('booking: covering branches tied on area are split by the rest of the address', () => {
+  const list = [
+    { name: 'FAKE AMAR', branch_name: 'FAKE AMARGADHI', area: ['FAKEKIRTI'], status: 'Active' },
+    { name: 'FAKE VALLEY', branch_name: 'FAKEDISTRICT VALLEY', area: ['FAKEDISTRICT'], status: 'Active' },
+  ]
+  assert.equal(matchBranchForAddress(list, ['Fakekirti', 'Fakedistrict'])?.branch.branch_name, 'FAKEDISTRICT VALLEY')
+})
