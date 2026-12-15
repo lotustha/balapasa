@@ -193,7 +193,7 @@ export function matchBranchForAddress<T extends PndBranchLite>(
 }
 
 /** Branch names (normalised) that keep losing to a branch covering the place: SATDOBATO delivers Chapagaun at Rs 100, the CHAPAGAUN hub charges Rs 150. */
-const COVERAGE_OVER_NAME = new Set(['chapagaun'])
+const COVERAGE_OVER_NAME = new Set(['chapagaun', 'changunarayan'])
 
 // Score-based ranking for typeahead. Higher = better match.
 // 100 = exact branch-name hit; 80 = exact area hit; 60 = area contains
