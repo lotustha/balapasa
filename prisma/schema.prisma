@@ -720,9 +720,14 @@ model Message {
   status         String       @default("SENT") // SENT | DELIVERED | READ | FAILED
   sender         String? // CUSTOMER | STAFF | BOT
   meta           Json?
+  // The sender's own id for a customer message (the website bubble), kept across its retries: a POST
+  // that repeats one already stored in the conversation gets the stored message back. Null otherwise.
+  clientId       String?      @map("client_id")
   createdAt      DateTime     @default(now()) @map("created_at")
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
+  // Postgres allows many NULLs here, so messages without a client id are not affected.
+  @@unique([conversationId, clientId], map: "messages_conversation_id_client_id_key")
   @@map("messages")
 }
 

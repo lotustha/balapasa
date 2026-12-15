@@ -11,7 +11,7 @@ import type { ChatMessage } from '@/lib/app-chat'
 import ChatThread from './ChatThread'
 import ChatComposer from './ChatComposer'
 import {
-  floatBottom, hasUnreadReply, mergeMessages, newestQuickReplies, nextPollDelay, pollCursor,
+  floatBottom, hasUnreadReply, mergeMessages, newClientId, newestQuickReplies, nextPollDelay, pollCursor,
   settleArrived, settleSent, showChat, timeoutSignal, type Pending,
 } from './chat-view'
 
@@ -71,7 +71,7 @@ export default function ChatBubble() {
   // Saved messages that already settled a send (its POST answered, or a failed send was matched
   // to it): never used to settle another one, so two identical sends are told apart.
   const claimed = useRef(new Set<string>())
-  const retrying = useRef(new Set<string>()) // Retry does its own check for these
+  const retrying = useRef(new Set<string>()) // Retry of a message without a client id does its own check for these
   const openRef = useRef(false)
   const gen = useRef(0)          // bumped by "Start a new chat": older responses are dropped
   const pollGen = useRef(0)      // bumped on close as well: a load still on its way is dropped
@@ -274,12 +274,18 @@ export default function ChatBubble() {
       return
     }
     const localId = retry?.localId ?? `local-${++seq.current}`
+    // One id per message, the same on every retry: the server stores it once, and answers a repeat
+    // with the message it already has, so a retry after a lost answer never doubles or loses it.
+    const clientId = retry ? retry.clientId : newClientId(crypto.getRandomValues(new Uint8Array(16)))
     const g = gen.current
     const drop = () => setPending((p) => p.filter((x) => x.localId !== localId))
     const restore = () => setText((cur) => cur || t)
     if (retry) {
       setPending((p) => p.map((x) => x.localId === localId ? { ...x, status: 'sending' } : x))
-      // The first try may have reached us with only its answer lost: look before sending again.
+    }
+    if (retry && !retry.clientId) {
+      // No client id (the old way): the first try may have reached us with only its answer lost,
+      // so look before sending again.
       retrying.current.add(localId)
       const got = await poll(false, true)
       retrying.current.delete(localId)
@@ -287,8 +293,8 @@ export default function ChatBubble() {
       const hit = settleArrived(pendingRef.current, [...messagesRef.current, ...(got ?? [])], [...claimed.current],
         (p) => p.localId === localId)
       if (hit.length) { claimed.current.add(hit[0].messageId); drop(); return }
-    } else {
-      setPending((p) => [...p, { localId, text: t, status: 'sending', cursorAtSend: pollCursor(messagesRef.current) }])
+    } else if (!retry) {
+      setPending((p) => [...p, { localId, text: t, status: 'sending', cursorAtSend: pollCursor(messagesRef.current), clientId }])
       if (fromComposer) setText('')
     }
     setNotice(null)
@@ -299,7 +305,7 @@ export default function ChatBubble() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(askPhone ? { text: t, phone: phone.trim() } : { text: t }),
+        body: JSON.stringify(askPhone ? { text: t, phone: phone.trim(), clientId } : { text: t, clientId }),
         signal: limit.signal,
       })
       if (g !== gen.current) return

@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers'
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { recordIncoming } from '@/lib/chat-bot/incoming'
+import { findByClientId, recordIncoming } from '@/lib/chat-bot/incoming'
 import { loadBotSettings } from '@/lib/chat-bot/run'
-import { CHAT_PLATFORM, WEB_PLATFORM, chatAfter, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
+import { CHAT_PLATFORM, WEB_PLATFORM, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
 import { WEBSITE_VISITOR_NAME } from '@/lib/chat-bot/admin-view'
 import { VISITOR_COOKIE_MAX_AGE, visitorCookieName, WEB_LIMITS, guestPhone, newVisitorId, visitorCustomerId } from '@/lib/web-chat'
@@ -63,8 +63,11 @@ export async function GET(req: Request) {
   }
 }
 
-// POST { text, phone?, mediaUrl? }: sends a message. A signed-out visitor's first message must
-// carry a mobile number, which is kept on the thread from then on; photos need signing in.
+// POST { text, phone?, mediaUrl?, clientId? }: sends a message. A signed-out visitor's first message
+// must carry a mobile number, which is kept on the thread from then on; photos need signing in.
+// `clientId` is the bubble's own id for the message, the same on each retry: when the thread
+// already holds a message with it, that message is answered and nothing else happens (no second
+// row, no bot run, no staff alert, no rate count), so a retry never loses or doubles a message.
 export async function POST(req: Request) {
   if (!(await webChatOn())) return json({ error: 'Chat is not available right now' }, 503)
 
@@ -74,8 +77,10 @@ export async function POST(req: Request) {
   if (wait) return withNoStore(tooManyAttempts(wait))
   recordAttempt(ipKey, TEN_MINUTES)
 
-  const body = await req.json().catch(() => ({})) as { text?: unknown; phone?: unknown; mediaUrl?: unknown }
+  const body = await req.json().catch(() => ({})) as { text?: unknown; phone?: unknown; mediaUrl?: unknown; clientId?: unknown }
   const text = chatText(body.text)
+  const clientId = chatClientId(body.clientId)
+  if (clientId === 'invalid') return json({ error: 'That message could not be sent' }, 400)
   const mediaUrl = chatMediaUrl(body.mediaUrl)
   const sentMedia = body.mediaUrl !== undefined && body.mediaUrl !== null
 
@@ -85,8 +90,10 @@ export async function POST(req: Request) {
       if (sentMedia && !mediaUrl) return json({ error: 'That attachment cannot be sent' }, 400)
       if (!text && !mediaUrl) return json({ error: 'Write a message first' }, 400)
       const { conv, name } = await openAppChat(user)
+      const again = await findByClientId(conv.id, clientId)
+      if (again) return json({ message: chatMessageJson(again) })
       if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
-      const message = await recordIncoming(conv, { text, mediaUrl }, {
+      const message = await recordIncoming(conv, { text, mediaUrl, clientId }, {
         title: `Website · ${name}`,
         body: text || '📷 Photo',
         data: { type: 'chat', conversationId: conv.id, platform: conv.platform },
@@ -99,6 +106,8 @@ export async function POST(req: Request) {
 
     let conv = await guestThread()
     if (conv) {
+      const again = await findByClientId(conv.id, clientId)
+      if (again) return json({ message: chatMessageJson(again) })
       if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
       // The phone given when the thread was opened stays: a later `phone` is ignored.
       await prisma.conversation.update({ where: { id: conv.id }, data: { status: 'OPEN', lastMessageAt: new Date() } })
@@ -124,7 +133,7 @@ export async function POST(req: Request) {
     }
 
     // A new thread has no messages yet, so only a reopened one is counted (above, before its write).
-    const message = await recordIncoming(conv, { text, mediaUrl: null }, {
+    const message = await recordIncoming(conv, { text, mediaUrl: null, clientId }, {
       title: `Website · ${conv.customerPhone ?? 'Visitor'}`,
       body: text,
       data: { type: 'chat', conversationId: conv.id, platform: conv.platform },

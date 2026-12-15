@@ -115,12 +115,22 @@ test('the required schema names the product video columns, and nothing else was 
   // maintenance_note) and the tables shop_holidays and shop_maintenances.
   // Then 3 for sponsored positions (sponsored_slots, sponsored_bookings, sponsored_booking_days).
   // Then 3 for the chat bot (conversations.bot_state, messages.sender, bot_usage).
-  assert.equal(REQUIRED_SCHEMA.length, 67)
+  // Then 1 for the chat bubble's message id (messages.client_id).
+  assert.equal(REQUIRED_SCHEMA.length, 68)
 })
 
 test('the required schema names the chat bot columns and table', () => {
   const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
   for (const name of ['conversations.bot_state', 'messages.sender', 'bot_usage']) assert.ok(names.includes(name), name)
+})
+
+test('the required schema names the chat message client id, nullable with no default and unique per conversation', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  assert.ok(names.includes('messages.client_id'))
+  const text = fs.readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8')
+  const line = text.split(/\r?\n/).find(l => l.includes('@map("client_id")')) ?? ''
+  assert.match(line, /^ {2}clientId +String\? +@map\("client_id"\)$/)
+  assert.match(text, /@@unique\(\[conversationId, clientId\], map: "messages_conversation_id_client_id_key"\)/)
 })
 
 test('the required schema names the shop mode columns and tables, every column nullable with no default', () => {

@@ -239,3 +239,41 @@ test('withPending puts a pending message before server messages newer than its s
   assert.deepEqual(show(withPending([reply], [local('l1', 'q', 'failed', null)], now)), ['day:Today', 'p:l1', 'r'])
   assert.deepEqual(show(withPending([], [local('l1', 'q')], now)), ['p:l1'])
 })
+
+// A pending message with the bubble's client id, and the saved message that carries it back.
+const withId = (localId, clientId, status = 'failed', cursorAtSend = C0, text = 'ok') => ({ ...local(localId, text, status, cursorAtSend), clientId })
+const mineWithId = (id, at, clientId, text = 'ok') => ({ ...mine(id, at, text), clientId })
+
+test('settleArrived by client id: two identical texts, one saved, the other failed: only its own settles', () => {
+  const pending = [withId('l1', 'cid-AAAAAAAA'), withId('l2', 'cid-BBBBBBBB')]
+  const saved = [mineWithId('m2', '2026-12-14T10:00:03Z', 'cid-BBBBBBBB')]
+  // The text rule would have given m2 to l1 (the oldest pending); the id gives it to l2.
+  assert.deepEqual(settleArrived(pending, saved, []), [{ localId: 'l2', messageId: 'm2' }])
+})
+
+test('settleArrived by client id: no cursor needed, never a message of another id or one without an id', () => {
+  assert.deepEqual(settleArrived([withId('l1', 'cid-AAAAAAAA', 'failed', null)], [mineWithId('m1', '2026-12-14T09:00:00Z', 'cid-AAAAAAAA')], []), [{ localId: 'l1', messageId: 'm1' }])
+  assert.deepEqual(settleArrived([withId('l1', 'cid-AAAAAAAA')], [mineWithId('m1', '2026-12-14T10:00:02Z', 'cid-OTHER000')], []), [])
+  assert.deepEqual(settleArrived([withId('l1', 'cid-AAAAAAAA')], [mine('m1', '2026-12-14T10:00:02Z')], []), [])
+  // Still only failed ones by default: a send on its way is answered by its own POST.
+  assert.deepEqual(settleArrived([withId('l1', 'cid-AAAAAAAA', 'sending')], [mineWithId('m1', '2026-12-14T10:00:02Z', 'cid-AAAAAAAA')], []), [])
+})
+
+test('settleArrived: a pending item without an id never takes a message that carries one', () => {
+  assert.deepEqual(settleArrived([local('l1', 'ok', 'failed', C0)], [mineWithId('m1', '2026-12-14T10:00:02Z', 'cid-AAAAAAAA')], []), [])
+  // Mixed: the id'd one settles by id, the old one by text on the message without an id.
+  const pending = [local('l0', 'ok', 'failed', C0), withId('l1', 'cid-AAAAAAAA')]
+  const saved = [mineWithId('m1', '2026-12-14T10:00:02Z', 'cid-AAAAAAAA'), mine('m2', '2026-12-14T10:00:03Z')]
+  assert.deepEqual(settleArrived(pending, saved, []), [{ localId: 'l0', messageId: 'm2' }, { localId: 'l1', messageId: 'm1' }])
+})
+
+test('a client id is 22 url-safe characters from 16 random bytes, and the server would take it', async () => {
+  const { newClientId } = await import('./chat-view.ts')
+  const { chatClientId } = await import('../../lib/app-chat.ts')
+  const id = newClientId(new Uint8Array(16).fill(255))
+  assert.equal(id, '_____________________w')
+  const a = newClientId(crypto.getRandomValues(new Uint8Array(16)))
+  const b = newClientId(crypto.getRandomValues(new Uint8Array(16)))
+  assert.notEqual(a, b)
+  for (const x of [id, a, b]) { assert.match(x, /^[A-Za-z0-9_-]{22}$/); assert.equal(chatClientId(x), x) }
+})
