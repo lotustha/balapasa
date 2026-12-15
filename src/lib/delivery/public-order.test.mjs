@@ -14,3 +14,12 @@ test('the public order lookup never carries the buyer, the destination, the part
   for (const f of SHOP_ONLY_ORDER_FIELDS) assert.equal(f in out, false, f)
   assert.equal(order.buyerPhone, '9800000001') // the row itself is not changed
 })
+
+test('the signed-in order list omits exactly the same shop-only columns', async () => {
+  const { SHOP_ONLY_OMIT } = await import('./public-order.ts')
+  assert.deepEqual(Object.keys(SHOP_ONLY_OMIT).sort(), [...SHOP_ONLY_ORDER_FIELDS].sort())
+  for (const v of Object.values(SHOP_ONLY_OMIT)) assert.equal(v, true)
+  for (const f of ['buyerName', 'buyerPhone', 'deliveryDest', 'quotedCharge', 'carrierPolledAt', 'hsnAttempts', 'carrierCharge', 'carrierCod', 'carrierCodCheckedAt']) {
+    assert.equal(SHOP_ONLY_OMIT[f], true, f)
+  }
+})

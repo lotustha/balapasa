@@ -11,6 +11,16 @@ import { runBot, loadBotSettings, WHY } from './run'
 import { planIncoming } from './incoming-plan'
 import { deliver } from './senders'
 import { alertStaff } from './handover'
+import { isUniqueConflict } from '@/lib/app-chat'
+
+/**
+ * The message already stored in this conversation under the sender's client id, or null. A POST
+ * that repeats a client id gets this back and nothing else happens.
+ */
+export async function findByClientId(conversationId: string, clientId: string | null | undefined): Promise<Message | null> {
+  if (!clientId) return null
+  return prisma.message.findFirst({ where: { conversationId, clientId } })
+}
 
 /**
  * Stores the customer's message. When the bot is to answer, the conversation is marked as
@@ -22,12 +32,22 @@ import { alertStaff } from './handover'
  * reply being stored at the same moment is either fully before or fully after us), and only
  * then is the message inserted, with a time taken after the lock rather than the database
  * default (the transaction's start time, which could sort it before that bot reply).
+ *
+ * `clientId` (optional): the sender's own id for the message. One already stored in this
+ * conversation is returned as it is, and nothing else happens: no second row, no unread bump, no
+ * bot run, no staff alert. Two such writes at the same moment meet at the unique index on
+ * (conversation_id, client_id): the second insert fails, its whole transaction (the unread bump and
+ * the bot's waiting mark too) is rolled back, and the first one's row is returned.
  */
 export async function recordIncoming(
   conv: { id: string; platform: string; botState: string },
-  m: { text: string; mediaUrl: string | null },
+  m: { text: string; mediaUrl: string | null; clientId?: string | null },
   staffPush: PushPayload,
 ): Promise<Message> {
+  const clientId = m.clientId || null
+  const already = await findByClientId(conv.id, clientId)
+  if (already) return already
+
   // Slow reads happen before the lock. If they fail, the bot stays out and staff are told.
   let settings = parseBotSettings({})
   let spent = 0
@@ -44,29 +64,39 @@ export async function recordIncoming(
     settings = parseBotSettings({})
   }
 
-  const { message, plan, fresh } = await prisma.$transaction(async (tx) => {
-    const fresh = await tx.conversation.update({
-      where: { id: conv.id },
-      data: { staffUnread: { increment: 1 }, lastMessageAt: new Date() },
+  let stored
+  try {
+    stored = await prisma.$transaction(async (tx) => {
+      const fresh = await tx.conversation.update({
+        where: { id: conv.id },
+        data: { staffUnread: { increment: 1 }, lastMessageAt: new Date() },
+      })
+      const plan = planIncoming(fresh, settings, spent, new Date(), botMayAnswer, keySet)
+      if (plan.pendingAt) {
+        await tx.conversation.update({ where: { id: conv.id }, data: { botPendingAt: plan.pendingAt } })
+      }
+      const message = await tx.message.create({
+        data: {
+          conversationId: conv.id,
+          direction: 'IN',
+          sender: 'CUSTOMER',
+          content: m.text,
+          mediaUrl: m.mediaUrl,
+          mediaType: m.mediaUrl ? 'image' : null,
+          status: 'SENT',
+          clientId,
+          createdAt: new Date(),
+        },
+      })
+      return { message, plan, fresh }
     })
-    const plan = planIncoming(fresh, settings, spent, new Date(), botMayAnswer, keySet)
-    if (plan.pendingAt) {
-      await tx.conversation.update({ where: { id: conv.id }, data: { botPendingAt: plan.pendingAt } })
-    }
-    const message = await tx.message.create({
-      data: {
-        conversationId: conv.id,
-        direction: 'IN',
-        sender: 'CUSTOMER',
-        content: m.text,
-        mediaUrl: m.mediaUrl,
-        mediaType: m.mediaUrl ? 'image' : null,
-        status: 'SENT',
-        createdAt: new Date(),
-      },
-    })
-    return { message, plan, fresh }
-  })
+  } catch (e) {
+    // The same client id was stored at the same moment by another request: that one is the message.
+    const winner = clientId && isUniqueConflict(e) ? await findByClientId(conv.id, clientId) : null
+    if (winner) return winner
+    throw e
+  }
+  const { message, plan, fresh } = stored
 
   if (plan.trigger) {
     try {

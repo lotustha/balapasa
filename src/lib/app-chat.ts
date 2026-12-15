@@ -20,6 +20,20 @@ export function chatMediaUrl(raw: unknown): string | null {
   return /^\/uploads\/[A-Za-z0-9._\/-]+\.(webp|jpe?g|png|gif)$/i.test(raw) && !raw.includes('..') && !raw.startsWith('//') ? raw : null
 }
 
+/**
+ * The sender's own id for a message (the website bubble makes one per message and keeps it across
+ * retries): absent is null; 8 to 64 letters, digits, `_` or `-` is the id; anything else 'invalid'.
+ */
+export function chatClientId(raw: unknown): string | null | 'invalid' {
+  if (raw === undefined || raw === null) return null
+  return typeof raw === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(raw) ? raw : 'invalid'
+}
+
+/** A Prisma unique-index conflict (P2002): two writes of the same client id met. */
+export function isUniqueConflict(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as { code?: unknown }).code === 'P2002'
+}
+
 export function chatAfter(raw: string | null): Date | null {
   if (!raw) return null
   const d = new Date(raw)
@@ -45,6 +59,8 @@ export interface ChatMessage {
   createdAt: string
   sender: 'me' | 'bot' | 'staff'
   meta: MessageMeta | null
+  /** The sender's own id, only on a message sent with one. */
+  clientId?: string
 }
 
 export interface MessageMeta {
@@ -86,6 +102,7 @@ export function chatMessageJson(m: ChatRow): ChatMessage {
     createdAt: m.createdAt.toISOString(),
     sender: m.direction === 'IN' ? 'me' : m.sender === 'BOT' ? 'bot' : 'staff',
     meta: chatMeta(m.meta),
+    ...(typeof m.clientId === 'string' ? { clientId: m.clientId } : {}),
   }
 }
 

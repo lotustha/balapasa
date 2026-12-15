@@ -69,3 +69,29 @@ test('meta keeps only well-formed products and quick replies', () => {
   assert.deepEqual(chatMeta({ products: [{ slug: 's', name: 'n', price: Infinity, url: '/u' }, { slug: 's', name: 'n', price: 1 }, p(9)] }).products, [p(9)])
   for (const bad of ['x', [], null, undefined, {}, { other: 1 }, { products: [], quickReplies: [] }]) assert.equal(chatMeta(bad), null)
 })
+
+test('a message client id is optional, short and url-safe; anything else is refused', async () => {
+  const { chatClientId } = await import('./app-chat.ts')
+  assert.equal(chatClientId(undefined), null)
+  assert.equal(chatClientId(null), null)
+  assert.equal(chatClientId('Ab3_-xYz9QwErTyUiOpAsD'), 'Ab3_-xYz9QwErTyUiOpAsD')
+  assert.equal(chatClientId('a'.repeat(64)), 'a'.repeat(64))
+  for (const bad of ['', 'short', 'a'.repeat(65), 'has space here', 'slash/es/are/out', 'dots.are.out.too', 42, {}, ['abcdefgh']]) {
+    assert.equal(chatClientId(bad), 'invalid', JSON.stringify(bad))
+  }
+})
+
+test('the client id is echoed on a message that has one, and the shape is unchanged without', () => {
+  const at = new Date('2026-12-10T10:00:00Z')
+  const row = { id: 'm1', direction: 'IN', content: 'hi', mediaUrl: null, mediaType: null, createdAt: at }
+  assert.equal(chatMessageJson({ ...row, clientId: 'FAKEclient01' }).clientId, 'FAKEclient01')
+  assert.equal('clientId' in chatMessageJson(row), false)
+  assert.equal('clientId' in chatMessageJson({ ...row, clientId: null }), false)
+})
+
+test('a unique-index conflict is told from other errors', async () => {
+  const { isUniqueConflict } = await import('./app-chat.ts')
+  assert.equal(isUniqueConflict({ code: 'P2002' }), true)
+  assert.equal(isUniqueConflict(Object.assign(new Error('x'), { code: 'P2002' })), true)
+  for (const other of [{ code: 'P2025' }, new Error('P2002'), null, undefined, 'P2002']) assert.equal(isUniqueConflict(other), false)
+})

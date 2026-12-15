@@ -13,6 +13,7 @@ import {
 import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
+import { manualTabPrefill } from '@/lib/delivery/manual-booking'
 import { HelloServiceTab, HelloServiceBooked, type HsnInfo } from '@/components/admin/HelloServiceOrder'
 import OrderDeliveryPanel from '@/components/admin/OrderDeliveryPanel'
 
@@ -156,6 +157,15 @@ export default function OrderDetailPage() {
     throw new Error(updated.error ?? 'Failed')
   }, [id])
 
+  // After a refused or failed booking: the order as it really is now (a cancel may have gone
+  // through, or the parcel may be booked although its save failed). Errors are left to the message shown.
+  const reloadOrder = useCallback(async () => {
+    try {
+      const r = await fetch(`/api/admin/orders/${id}`, { cache: 'no-store' })
+      if (r.ok) setOrder(await r.json())
+    } catch {}
+  }, [id])
+
   useEffect(() => {
     Promise.all([
       fetch(`/api/admin/orders/${id}`).then(r => r.json()),
@@ -166,7 +176,9 @@ export default function OrderDetailPage() {
       setNotesDraft(o.notes ?? '')
       setCustomerDraft({ name: o.name, phone: o.phone, email: o.email ?? '' })
       setAddressDraft(parseAddressToNepal(o))
-      setManualTracking({ trackingNo: o.pathaoOrderId ?? '', trackingUrl: o.trackingUrl ?? '', charge: String(o.deliveryCharge || ''), partner: o.shippingOption ?? '' })
+      // Prefilled only over a Manual booking: over a partner's parcel the tab starts empty, so
+      // saving it unedited never keeps that parcel's id as the Manual number.
+      setManualTracking(manualTabPrefill(o))
       setRiders(rd.riders ?? [])
       if (pv && pv.PATHAO && pv.PICKNDROP) setProviders(pv)
     })
@@ -278,7 +290,7 @@ export default function OrderDetailPage() {
       body: JSON.stringify({ type:'PICKNDROP', destinationBranch: pndToBranch || undefined, serviceType:pndSelected.type, deliveryCharge: finalCharge, notes:delivNotes }),
     })
     const data = await res.json()
-    if (!res.ok) { setError(data.error); setAssigning(false); return }
+    if (!res.ok) { setError(data.error); setAssigning(false); void reloadOrder(); return }
     setOrder(data.order); setDeliveryTab('view'); showToast(`Pick & Drop assigned — Tracking: ${data.order?.pathaoOrderId} ✓`)
     setAssigning(false)
   }
@@ -1056,6 +1068,7 @@ export default function OrderDetailPage() {
               order={order}
               onOrderChange={o => setOrder(prev => (prev ? { ...prev, ...(o as Order) } : (o as Order)))}
               onBooked={(o, msg) => { setOrder(o as Order); setDeliveryTab('view'); setShowModifyDelivery(false); showToast(msg) }}
+              onBookFailed={() => void reloadOrder()}
               onMessage={showToast}
             />
 
@@ -1276,7 +1289,8 @@ export default function OrderDetailPage() {
             {deliveryTab === 'helloservice' && (
               <HelloServiceTab orderId={id} info={providers?.HELLOSERVICE ?? null}
                 onClose={() => setDeliveryTab('view')}
-                onBooked={(o, trackingId) => { setOrder(o as Order); setDeliveryTab('view'); setShowModifyDelivery(false); showToast(`Hello Service booked — Tracking: ${trackingId ?? ''} ✓`) }} />
+                onBooked={(o, trackingId) => { setOrder(o as Order); setDeliveryTab('view'); setShowModifyDelivery(false); showToast(`Hello Service booked — Tracking: ${trackingId ?? ''} ✓`) }}
+                onBookFailed={() => void reloadOrder()} />
             )}
 
             {/* Store Rider */}

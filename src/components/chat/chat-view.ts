@@ -114,8 +114,20 @@ export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): 
   return [...byId.values()].sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)
 }
 
-/** A message on its way. `cursorAtSend`: the newest server message's time when it was sent. */
-export interface Pending { localId: string; text: string; status: 'sending' | 'failed'; cursorAtSend: string | null }
+/**
+ * A message on its way. `cursorAtSend`: the newest server message's time when it was sent.
+ * `clientId`: the bubble's own id for it, sent with every try, so the server stores it once and
+ * a saved message is known to be this one by the id it carries back (optional: an item without
+ * one is matched by its words, as before).
+ */
+export interface Pending { localId: string; text: string; status: 'sending' | 'failed'; cursorAtSend: string | null; clientId?: string }
+
+/** A message's client id: 16 random bytes as 22 url-safe base64 characters (what /api/chat accepts). */
+export function newClientId(bytes: Uint8Array): string {
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
 
 /** A send that went through: its pending copy leaves and the server's message joins (once). */
 export function settleSent(
@@ -151,11 +163,13 @@ export function hasUnreadReply(messages: ChatMessage[], lastSeen: string | null)
 
 /**
  * Which pending messages reached the server after all, each with the saved message that is its.
- * In send order every pending item takes the oldest unclaimed message of mine with its words that
- * is newer than its cursor, so two identical sends never share one saved message. Only the items
- * `settleable` picks (failed ones, by default) are settled; the rest just hold their match, since
- * their own POST will answer. An item with no cursor (sent before the history loaded) cannot be
- * told from an older identical message: it is never settled, and it holds the oldest identical one.
+ * An item with a client id is the saved message carrying that id, and nothing else. An item
+ * without one (the old way) is matched by its words: in send order it takes the oldest unclaimed
+ * message of mine with its words that is newer than its cursor and carries no client id, so two
+ * identical sends never share one saved message. Only the items `settleable` picks (failed ones,
+ * by default) are settled; the rest just hold their match, since their own POST will answer. An
+ * item with neither an id nor a cursor (sent before the history loaded) cannot be told from an
+ * older identical message: it is never settled, and it holds the oldest identical one.
  * `claimed`: ids already settled (returned by a successful POST, or used for another item).
  */
 export function settleArrived(
@@ -168,7 +182,14 @@ export function settleArrived(
   const mine = messages.filter((m) => m.sender === 'me').sort((a, b) => a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)
   const out: { localId: string; messageId: string }[] = []
   for (const p of pending) {
-    const match = mine.find((m) => !taken.has(m.id) && m.text === p.text && (p.cursorAtSend === null || m.createdAt > p.cursorAtSend))
+    if (p.clientId) {
+      const own = mine.find((m) => !taken.has(m.id) && m.clientId === p.clientId)
+      if (!own) continue
+      taken.add(own.id)
+      if (settleable(p)) out.push({ localId: p.localId, messageId: own.id })
+      continue
+    }
+    const match = mine.find((m) => !taken.has(m.id) && !m.clientId && m.text === p.text && (p.cursorAtSend === null || m.createdAt > p.cursorAtSend))
     if (!match) continue
     taken.add(match.id)
     if (p.cursorAtSend !== null && settleable(p)) out.push({ localId: p.localId, messageId: match.id })

@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { cancelBookings } from '@/lib/delivery/cancel-booking'
-import { settleOrderCount } from '@/lib/catalog/shop-day'
-import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
+import { writeUnbooked } from '@/lib/delivery/unbook-order'
+import { vendorOrderRefusal } from '@/lib/vendor-orders/house'
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params
@@ -18,32 +18,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // state is still cleared and the warning tells staff to cancel by hand.
     const { warnings, manualSteps } = await cancelBookings(order)
 
-    // Clear the booking, revert status to PENDING. The customer's delivery charge,
-    // total and cash to collect are left as they are (spec section 8): the charge was
-    // fixed when the order was placed, and a later booking must not treat the order as
-    // free delivery.
-    const updated = await prisma.order.update({
-      where: { id, ...HOUSE_ORDER },
-      data: {
-        pathaoOrderId:     null,
-        pndOrderId:        null,
-        pathaoHash:        null,
-        carrierTrackingId: null,
-        carrierCharge:     null,
-        trackingUrl:       null,
-        // The old parcel's cash amount goes with the parcel.
-        carrierCod:          null,
-        carrierCodCheckedAt: null,
-        shippingOption:    null,
-        status:            'PENDING',
-        notes: order.notes
-          ? `${order.notes}\n[Delivery cancelled]`.trim()
-          : '[Delivery cancelled]',
-      },
-      include: { items: true },
-    })
-    // Back to PENDING: unless it is paid, the order no longer counts for its shop's day.
-    await settleOrderCount(updated.id)
+    // Clear the booking, revert status to PENDING (writeUnbooked, shared with a re-book whose
+    // old parcel was cancelled). The customer's delivery charge, total and cash to collect are left
+    // as they are (spec section 8): the charge was fixed when the order was placed, and a later
+    // booking must not treat the order as free delivery. Only house orders are written.
+    const updated = await writeUnbooked(order)
 
     const manualStep = manualSteps.length ? manualSteps.join(' ') : undefined
     const shown = [...warnings, ...manualSteps]

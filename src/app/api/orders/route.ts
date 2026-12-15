@@ -28,6 +28,7 @@ import { normaliseEmail } from '@/lib/normalise-email'
 import { subscribeToNews } from '@/lib/newsletter'
 import { getShopScope, platformSql } from '@/lib/catalog/scope'
 import { settleOrderCount } from '@/lib/catalog/shop-day'
+import { SHOP_ONLY_OMIT } from '@/lib/delivery/public-order'
 import { splitRefusal, houseTotalChanged } from '@/lib/vendor-orders/split'
 import {
   replayBeforePricing, splitLines, prepareVendorPackages, placeVendorOnly, lockCheckout, writeVendorPackages,
@@ -934,8 +935,10 @@ export async function GET() {
     const orders = await prisma.order.findMany({
       where: { userId: me.sub },
       include: { items: true },
-      // What the courier charges the shop, and the cash it says it will collect, are for the shop only (see public-order.ts).
-      omit: { carrierCharge: true, carrierCod: true, carrierCodCheckedAt: true },
+      // The columns for the shop only (public-order.ts): the buyer of a "someone else" order, the
+      // resolved destination, the quoted and courier charges, the courier's cash amount and the
+      // cron's bookkeeping. No customer screen (website or app) reads them.
+      omit: SHOP_ONLY_OMIT,
       orderBy: { createdAt: 'desc' },
     })
     // A package of a checkout with seller orders (packageNo set) gains its seller's name, for the

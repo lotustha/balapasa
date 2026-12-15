@@ -149,6 +149,8 @@ export const REQUIRED_SCHEMA = [
   { table: 'conversations', column: 'bot_state' },
   { table: 'messages', column: 'sender' },
   { table: 'bot_usage' },
+  // The website chat bubble's own message id: every customer message write reads and writes it.
+  { table: 'messages', column: 'client_id' },
 ]
 
 /**
