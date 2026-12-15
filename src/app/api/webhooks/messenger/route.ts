@@ -59,8 +59,8 @@ export async function POST(req: NextRequest) {
 
         const conv = await prisma.conversation.upsert({
           where:  { platform_customerId: { platform: 'MESSENGER', customerId: psid } },
-          create: { platform: 'MESSENGER', customerId: psid, customerName: name, lastMessageAt: new Date() },
-          update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN' },
+          create: { platform: 'MESSENGER', customerId: psid, customerName: name, lastMessageAt: new Date(), staffUnread: 1 },
+          update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN', staffUnread: { increment: 1 } },
         })
 
         await prisma.message.create({

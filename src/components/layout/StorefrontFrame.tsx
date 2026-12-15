@@ -12,6 +12,7 @@ import GoogleAnalytics from '@/components/layout/GoogleAnalytics'
 import CustomHeadCode from '@/components/layout/CustomHeadCode'
 import PageViewTracker from '@/components/layout/PageViewTracker'
 import WhatsAppButton from '@/components/layout/WhatsAppButton'
+import ChatBubble from '@/components/chat/ChatBubble'
 import StoreBanner from '@/components/layout/StoreBanner'
 import StorePopup from '@/components/layout/StorePopup'
 import { ProductContextProvider } from '@/context/ProductContext'
@@ -111,6 +112,8 @@ export default async function StorefrontFrame({ children }: { children: React.Re
       </div>
       <BottomNav {...marketChrome} />
       <WhatsAppButton />
+      {/* The website chat; draws nothing unless the chat switch is on. */}
+      <ChatBubble />
     </ToastFrame>
     </ProductContextProvider>
     </ThemeProvider>

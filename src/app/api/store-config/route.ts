@@ -10,6 +10,7 @@ import { getShopScope } from '@/lib/catalog/scope'
 import { toCard } from '@/lib/catalog/public-product'
 import { dealOfDay, homeSpotlight } from '@/lib/catalog/home-market'
 import { appSpotlightSlides, type AppSpotlightSlide } from '@/lib/catalog/app-spotlight'
+import { parseBotSettings } from '@/lib/chat-bot/settings'
 
 /** The home banner's slides for the app, as the web home shows them; none when they cannot be read. */
 type Scope = Awaited<ReturnType<typeof getShopScope>> | null
@@ -52,7 +53,14 @@ const PUBLIC_KEYS = [
   // Read by the mobile app: it has no storefront page to show the maintenance screen or banner on.
   'MAINTENANCE_JSON',
   'STORE_BANNER_JSON',
+  // The website chat bubble: on or off, and what it is called and says first. No other bot setting.
+  'CHATBOT_WEB',
+  'CHATBOT_NAME',
+  'CHATBOT_GREETING',
 ]
+
+/** The chat bubble's values when nothing can be read: off, with the default name and greeting. */
+const CHAT_OFF = parseBotSettings({})
 
 export async function GET() {
   // Cached pages catch up at a mode's start or end; after the response, never in its way.
@@ -72,6 +80,7 @@ export async function GET() {
     for (const s of settings) config[s.key] = s.value
     const maintenance = parseMaintenance(config.MAINTENANCE_JSON)
     const banner = parseBanner(config.STORE_BANNER_JSON)
+    const bot = parseBotSettings({ CHATBOT_WEB: config.CHATBOT_WEB, CHATBOT_NAME: config.CHATBOT_NAME, CHATBOT_GREETING: config.CHATBOT_GREETING })
     return Response.json({
       FREE_DELIVERY_THRESHOLD: parseInt(config.FREE_DELIVERY_THRESHOLD ?? '5000', 10),
       enabledPaymentMethods,
@@ -89,6 +98,9 @@ export async function GET() {
       CONTACT_YOUTUBE:     config.CONTACT_YOUTUBE     ?? '',
       DELIVERY_MODE:    (config.DELIVERY_MODE === 'FREE' ? 'FREE' : 'PAID') as 'FREE' | 'PAID',
       DELIVERY_ENABLED: config.DELIVERY_ENABLED !== 'false',
+      CHATBOT_WEB:      bot.web,
+      CHATBOT_NAME:     bot.name,
+      CHATBOT_GREETING: bot.greeting,
       // The old object the apps in the stores read. Its keys and meaning stay; its values are what
       // is in effect now, so a paused holiday pauses those apps and a closing set for next week
       // does not close them today.
@@ -103,6 +115,6 @@ export async function GET() {
       platformShopIds: scope?.platformShopIds ?? [],
     }, { headers: { 'Cache-Control': 'public, max-age=60' } })
   } catch {
-    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null, spotlight: [] })
+    return Response.json({ FREE_DELIVERY_THRESHOLD: 5000, STORE_NAME: process.env.NEXT_PUBLIC_STORE_NAME ?? 'Balapasa', STORE_PHONE: '', STORE_EMAIL: '', STORE_ADDRESS: '', STORE_LOGO_URL: '', WHATSAPP_NUMBER: '', CHATBOT_WEB: CHAT_OFF.web, CHATBOT_NAME: CHAT_OFF.name, CHATBOT_GREETING: CHAT_OFF.greeting, DELIVERY_MODE: 'PAID' as const, DELIVERY_ENABLED: true, enabledPaymentMethods: ['COD', 'ESEWA', 'KHALTI'], maintenance: { closed: false, ordersPaused: false, title: MAINTENANCE_FALLBACK_TITLE, message: '', backBy: null }, mode: null, spotlight: [] })
   }
 }

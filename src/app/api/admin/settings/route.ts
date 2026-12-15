@@ -55,6 +55,8 @@ const PUBLIC_SITE_KEYS = new Set([
   CHECKOUT_KEY,
   // Sellers may connect Daraz from their panel (staff always can)
   'DARAZ_SELLER_CONNECT',
+  // The website chat bubble's switch, name and greeting
+  'CHATBOT_WEB', 'CHATBOT_NAME', 'CHATBOT_GREETING',
 ])
 
 const MAINTENANCE_KEY = 'MAINTENANCE_JSON'

@@ -100,8 +100,8 @@ export async function POST(req: NextRequest) {
       // Upsert conversation
       const conv = await prisma.conversation.upsert({
         where:  { platform_customerId: { platform: 'WHATSAPP', customerId: phone } },
-        create: { platform: 'WHATSAPP', customerId: phone, customerName: name, customerPhone: phone, lastMessageAt: new Date() },
-        update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN' },
+        create: { platform: 'WHATSAPP', customerId: phone, customerName: name, customerPhone: phone, lastMessageAt: new Date(), staffUnread: 1 },
+        update: { customerName: name, lastMessageAt: new Date(), status: 'OPEN', staffUnread: { increment: 1 } },
       })
 
       // Save message

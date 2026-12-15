@@ -75,3 +75,16 @@ Other options considered:
   is purchased — for now, admin manually creates subscriptions.
 - Proration on plan change.
 - Dunning emails / retry ladders.
+
+## Other crons: chat bot
+
+`GET /api/cron/chat-bot` answers chats the bot has left waiting for over a minute (10 at
+most a call, none started after 50 s) and gives a chat back to the bot once a person's turn
+has been idle for the `CHATBOT_IDLE_HOURS` setting. Returns `{ ok, ran, handedBack }`. It
+needs to run every minute, which GitHub Actions cannot do, so it goes in the server's
+crontab with the same `CRON_SECRET` as the other crons. It calls the app's own port, not
+the public site, because a call with a backlog can run past Nginx's 60 s proxy timeout:
+
+```
+* * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3002/api/cron/chat-bot >> /var/log/balapasa-chat-bot.log 2>&1
+```

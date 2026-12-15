@@ -72,6 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       item('/admin/logistics',    Truck,         'Logistics',    'shipping delivery pathao couriers'),
       item('/admin/messaging',    MessageCircle, 'Messaging',    'chat inbox whatsapp messenger customers'),
+      item('/admin/chat-bot',     Bot,           'Chat bot',     'assistant ai auto reply answers website app chat claude'),
       item('/admin/whatsapp-bot', Bot,           'WhatsApp Bot', 'alerts notifications commands link qr'),
       item('/admin/daraz',        RefreshCw,     'Daraz',        'sync orders prices held approve trendwave marketplace'),
       item('/admin/emails',       Mail,          'Emails',       'templates smtp resend'),

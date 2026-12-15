@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import { useCart } from '@/context/CartContext'
 import { useProductContext } from '@/context/ProductContext'
 import { useTheme } from '@/components/theme/ThemeProvider'
+import { floatBottom, showChat } from '@/components/chat/chat-view'
 
 export default function WhatsAppButton() {
   const [phone, setPhone]     = useState<string | null>(null)
@@ -16,12 +17,15 @@ export default function WhatsAppButton() {
   const { items, subtotal }   = useCart()
   const { product, stickyBarVisible } = useProductContext()
   const market = useTheme().shell === 'marketplace'
+  // The store config, for whether the chat bubble shows under this button.
+  const [chatConfig, setChatConfig] = useState<Parameters<typeof showChat>[0]>(null)
 
   // Load WhatsApp number from store config
   useEffect(() => {
     getStoreConfig().then(d => {
       const raw = String(d.WHATSAPP_NUMBER ?? '').replace(/\D/g, '')
       if (raw.length >= 8) setPhone(raw)
+      setChatConfig(d)
     }).catch(() => {})
   }, [])
 
@@ -41,7 +45,7 @@ export default function WhatsAppButton() {
     return () => mq.removeEventListener('change', update)
   }, [])
 
-  // Resting offset: just above the bottom-right corner.
+  // Resting offset: just above the bottom-right corner (chat-view's floatBottom).
   //   mobile  → clear 64px BottomNav + small gap (safe-area aware)
   //   desktop → 1.5rem from the bottom edge (no BottomNav)
   // When the product-page sticky add-to-cart bar (~72px) is visible, lift the
@@ -50,11 +54,8 @@ export default function WhatsAppButton() {
   // (the bottom navigation or a page's action bar; 0 from 1024px), so the button clears it at
   // every width. The product page's older sticky bar, until that page has its action bar, sits
   // above it, and the button lifts over that too.
-  const buttonBottom = market
-    ? `max(1.5rem, calc(var(--mk-bottom) + env(safe-area-inset-bottom) + ${stickyBarVisible ? '5.5rem' : '0.75rem'}))`
-    : isMd
-    ? (stickyBarVisible ? '6rem' : '1.5rem')
-    : `calc(env(safe-area-inset-bottom) + ${stickyBarVisible ? '9rem' : '4.5rem'})`
+  // With the website chat bubble showing, the button stacks above it.
+  const buttonBottom = floatBottom(market, isMd, stickyBarVisible, showChat(chatConfig, pathname))
 
   // Don't render the button on admin routes or if number isn't configured
   if (!phone || pathname?.startsWith('/admin')) return null

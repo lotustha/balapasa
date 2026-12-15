@@ -4,15 +4,17 @@ import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import {
   MessageCircle, Search, Loader2, RefreshCw,
-  ChevronRight, Phone, Users, CheckCircle2, AlertCircle, Zap,
-  Smartphone,
+  ChevronRight, Phone, Users, Zap,
+  Smartphone, Globe,
 } from 'lucide-react'
+import { botChip, unreadBadge, conversationTitle, previewPrefix } from '@/lib/chat-bot/admin-view'
 
 interface Conversation {
   id: string; platform: string; customerId: string
   customerName: string | null; customerPhone: string | null
   status: string; lastMessageAt: string | null
-  messages: { content: string; direction: string; createdAt: string; mediaType?: string | null }[]
+  staffUnread?: number; botState?: string; botOn?: boolean
+  messages: { content: string; direction: string; createdAt: string; mediaType?: string | null; sender?: string | null }[]
 }
 
 function WaIcon() {
@@ -21,24 +23,6 @@ function WaIcon() {
       <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/>
       <path d="M12 0C5.374 0 0 5.373 0 12c0 2.117.554 4.147 1.602 5.927L0 24l6.273-1.641A11.947 11.947 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.8 9.8 0 01-5.003-1.366l-.356-.213-3.726.976.994-3.62-.232-.372A9.785 9.785 0 012.182 12C2.182 6.57 6.57 2.182 12 2.182S21.818 6.57 21.818 12 17.43 21.818 12 21.818z"/>
     </svg>
-  )
-}
-
-function PlatformChip({ platform }: { platform: string }) {
-  if (platform === 'APP') return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-violet-100 text-violet-700 text-[10px] font-bold rounded-full">
-      <Smartphone size={9} /> APP
-    </span>
-  )
-  if (platform === 'WHATSAPP') return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-[10px] font-bold rounded-full">
-      <WaIcon /> WA
-    </span>
-  )
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold rounded-full">
-      <MessageCircle size={9} /> MSG
-    </span>
   )
 }
 
@@ -67,10 +51,11 @@ export default function MessagingPage() {
     setLoading(false)
   }, [platform, status])
 
-  useEffect(() => { load() }, [load])
+  // The first load runs from a timer, like the polls after it.
   useEffect(() => {
+    const first = setTimeout(load, 0)
     const id = setInterval(load, 5000)
-    return () => clearInterval(id)
+    return () => { clearTimeout(first); clearInterval(id) }
   }, [load])
 
   const filtered = convs.filter(c => {
@@ -81,7 +66,6 @@ export default function MessagingPage() {
   })
 
   const waCount  = convs.filter(c => c.platform === 'WHATSAPP').length
-  const msgCount = convs.filter(c => c.platform === 'MESSENGER').length
   const openCount = convs.filter(c => c.status === 'OPEN').length
 
   return (
@@ -132,7 +116,7 @@ export default function MessagingPage() {
             className="w-full pl-9 pr-4 py-2.5 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all" />
         </div>
         <div className="flex gap-1 bg-white border border-slate-100 rounded-xl p-1">
-          {[['', 'All'], ['WHATSAPP', 'WhatsApp'], ['MESSENGER', 'Messenger'], ['APP', 'App']].map(([v, l]) => (
+          {[['', 'All'], ['WHATSAPP', 'WhatsApp'], ['MESSENGER', 'Messenger'], ['APP', 'App'], ['WEB', 'Website']].map(([v, l]) => (
             <button key={v} onClick={() => setPlatform(v)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${platform === v ? 'bg-primary text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
               {l}
@@ -198,8 +182,11 @@ export default function MessagingPage() {
           <div className="divide-y divide-slate-50">
             {filtered.map(c => {
               const lastMsg = c.messages[0]
-              const initials = (c.customerName ?? c.customerId)[0]?.toUpperCase() ?? '?'
+              const title = conversationTitle(c)
+              const initials = title[0]?.toUpperCase() ?? '?'
               const isOpen = c.status === 'OPEN'
+              const chip = botChip(c.platform, c.botState, c.botOn === true)
+              const badge = unreadBadge(c.staffUnread)
               return (
                 <Link key={c.id} href={`/admin/messaging/${c.id}`}
                   className="flex items-center gap-4 px-5 py-4 hover:bg-slate-50/60 transition-colors cursor-pointer group">
@@ -208,30 +195,38 @@ export default function MessagingPage() {
                     <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center">
                       <span className="text-sm font-extrabold text-primary">{initials}</span>
                     </div>
-                    <div className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center ${c.platform === 'WHATSAPP' ? 'bg-green-500' : c.platform === 'APP' ? 'bg-violet-500' : 'bg-blue-500'}`}>
+                    <div className={`absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center ${c.platform === 'WHATSAPP' ? 'bg-green-500' : c.platform === 'APP' ? 'bg-violet-500' : c.platform === 'WEB' ? 'bg-sky-500' : 'bg-blue-500'}`}>
                       {c.platform === 'WHATSAPP'
                         ? <WaIcon />
                         : c.platform === 'APP'
                           ? <Smartphone size={8} className="text-white" />
-                          : <MessageCircle size={8} className="text-white" />}
+                          : c.platform === 'WEB'
+                            ? <Globe size={8} className="text-white" />
+                            : <MessageCircle size={8} className="text-white" />}
                     </div>
                   </div>
 
                   {/* Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
-                      <span className="font-bold text-slate-800 text-sm">{c.customerName ?? c.customerId}</span>
+                      <span className="font-bold text-slate-800 text-sm truncate">{title}</span>
+                      {chip && (
+                        <span className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full shrink-0 ${chip === 'Bot' ? 'bg-sky-100 text-sky-700' : 'bg-amber-100 text-amber-800'}`}
+                          title={chip === 'Bot' ? 'The bot is answering this chat' : 'You are answering this chat'}>
+                          {chip}
+                        </span>
+                      )}
                       {!isOpen && <span className="px-1.5 py-0.5 bg-slate-100 text-slate-400 text-[10px] font-bold rounded-full">Closed</span>}
                     </div>
                     <div className="flex items-center gap-2">
-                      {c.customerPhone && (
+                      {c.customerPhone && c.customerPhone !== title && (
                         <span className="flex items-center gap-1 text-[10px] text-slate-400 shrink-0">
                           <Phone size={9} /> {c.customerPhone}
                         </span>
                       )}
                       {lastMsg && (
                         <p className="text-xs text-slate-400 truncate">
-                          {lastMsg.direction === 'OUT' ? <span className="text-primary font-semibold">You: </span> : null}
+                          {lastMsg.direction === 'OUT' ? <span className="text-primary font-semibold">{previewPrefix(lastMsg.direction, lastMsg.sender)}</span> : null}
                           {lastMsg.content || (lastMsg.mediaType === 'video' ? '🎬 Video' : lastMsg.mediaType === 'image' ? '📷 Photo' : '')}
                         </p>
                       )}
@@ -243,6 +238,12 @@ export default function MessagingPage() {
                     <span className="text-[11px] text-slate-400">
                       {c.lastMessageAt ? timeAgo(c.lastMessageAt) : '—'}
                     </span>
+                    {badge && (
+                      <span className="min-w-5 h-5 px-1.5 rounded-full bg-primary text-white text-[10px] font-extrabold flex items-center justify-center"
+                        aria-label={`${badge} unread`}>
+                        {badge}
+                      </span>
+                    )}
                     <ChevronRight size={14} className="text-slate-200 group-hover:text-slate-400 transition-colors" />
                   </div>
                 </Link>
