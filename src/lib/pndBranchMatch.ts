@@ -38,10 +38,12 @@ export function firstBranchForArea<T extends PndBranchLite & { name?: string; st
 }
 
 /**
- * The branch a city alone (a quote from the app checkout or the chat bot) is priced at: the one
- * booking would choose for it (matchBranchForAddress, score 3 or more, so a branch whose area
- * covers the place beats a branch that only shares its name), else firstBranchForArea. Keeping
- * the quote on the booking branch means the customer pays what the parcel will cost.
+ * The branch a city alone (a quote from the app checkout or the chat bot) is priced at:
+ *  1. the branch named exactly that city ("Janakpur" is JANAKPUR, not SUKKHAD in Kailali, whose
+ *     area list happens to hold a tole called JANAKPUR);
+ *  2. else the one booking would choose (matchBranchForAddress, score 3 or more), so the customer
+ *     pays what the parcel will cost;
+ *  3. else firstBranchForArea.
  */
 export function branchForCity<T extends PndBranchLite & { name?: string; status?: string }>(
   branches: T[],
@@ -49,6 +51,9 @@ export function branchForCity<T extends PndBranchLite & { name?: string; status?
 ): T | null {
   if (!city || !city.trim()) return null
   const active = branches.filter(b => b.status === 'Active')
+  const needle = normPnd(city)
+  const named = active.find(b => normPnd(b.branch_name) === needle || (b.name !== undefined && normPnd(b.name) === needle))
+  if (named) return named
   const m = matchBranchForAddress(active, [city])
   if (m && m.score >= 3) return m.branch
   return firstBranchForArea(active, city)

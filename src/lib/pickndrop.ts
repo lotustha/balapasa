@@ -73,12 +73,12 @@ export async function getBranches(force = false, shopId?: string | null): Promis
 // Bust branch cache when admin changes baseUrl/credentials (any account)
 export function invalidatePndBranchCache() { branchCache.clear() }
 
-// Reverse-lookup: customer's city/area → which branch covers it.
-// PnD branches list a coverage `area[]` (e.g. ["Lalitpur Valley", "Kupantool"]).
-// We match against the branch.name AND every entry in area[].
+// Reverse-lookup for a city alone (estimate, chat bot): which branch prices it. See branchForCity.
 export async function resolveBranchForArea(cityOrArea: string, shopId?: string | null): Promise<PndBranch | null> {
   if (!cityOrArea) return null
-  return branchForCity(await getBranches(false, shopId), cityOrArea)
+  // A valley municipality is priced as its district (Kirtipur as Kathmandu): some far branches list
+  // a tole named after a valley town (AMARGADHI in Dadeldhura lists KIRTIPUR).
+  return branchForCity(await getBranches(false, shopId), cityToDistrict(cityOrArea.trim()))
 }
 
 function norm(s: string) { return s.toLowerCase().replace(/\s+/g, '') }
