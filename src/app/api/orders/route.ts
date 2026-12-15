@@ -934,8 +934,8 @@ export async function GET() {
     const orders = await prisma.order.findMany({
       where: { userId: me.sub },
       include: { items: true },
-      // The cash the courier says it will collect is for the shop only (see public-order.ts).
-      omit: { carrierCod: true, carrierCodCheckedAt: true },
+      // What the courier charges the shop, and the cash it says it will collect, are for the shop only (see public-order.ts).
+      omit: { carrierCharge: true, carrierCod: true, carrierCodCheckedAt: true },
       orderBy: { createdAt: 'desc' },
     })
     // A package of a checkout with seller orders (packageNo set) gains its seller's name, for the
