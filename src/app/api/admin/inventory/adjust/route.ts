@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getShopScope } from '@/lib/catalog/scope'
 import { isPlatformProduct, SELLER_PRODUCT_READ_ONLY } from '@/lib/catalog/shop-state'
-import { planAdjustment, STOCK_BELOW_ZERO } from '@/lib/inventory-adjust'
+import { planAdjustment } from '@/lib/inventory-adjust'
 
 export async function POST(req: NextRequest) {
   const { productId, type, quantity, note } = await req.json() as {
@@ -29,31 +29,28 @@ export async function POST(req: NextRequest) {
 
   // PURCHASE/RETURN add, DAMAGE removes (floored at 0); a manual ADJUSTMENT honours the sign and is
   // refused when it would take stock below 0 (src/lib/inventory-adjust.ts).
-  const plan = planAdjustment(type, quantity, product.stock)
-  if (!plan.ok) return Response.json({ error: plan.error }, { status: 400 })
-  const { delta } = plan
+  // Checked once on the read above for a quick answer, then again inside the transaction on the
+  // locked row: stock is only ever moved by an increment from the locked value, never overwritten
+  // with a figure read earlier, so a sale at the same moment is never undone.
+  const early = planAdjustment(type, quantity, product.stock)
+  if (!early.ok) return Response.json({ error: early.error }, { status: 400 })
 
-  let newStock = plan.newStock
-  if (type === 'ADJUSTMENT' && delta < 0) {
-    // A decrease only applies while enough stock is left (a sale may have taken some since the read).
-    const done = await prisma.$transaction(async tx => {
-      const hit = await tx.product.updateMany({ where: { id: productId, stock: { gte: -delta } }, data: { stock: { increment: delta } } })
-      if (hit.count === 0) return null
-      const after = await tx.product.findUnique({ where: { id: productId }, select: { stock: true } })
-      const stockAfter = after?.stock ?? 0
-      await tx.inventoryLog.create({ data: { productId, type, quantity: delta, stockAfter, note: note || null } })
-      return stockAfter
+  const done = await prisma.$transaction(async tx => {
+    const [row] = await tx.$queryRaw<{ stock: number }[]>`SELECT stock FROM products WHERE id = ${productId} FOR UPDATE`
+    if (!row) return { error: 'Product not found', status: 404 }
+    const plan = planAdjustment(type, quantity, row.stock)
+    if (!plan.ok) return { error: plan.error, status: 400 }
+    const updated = await tx.product.update({
+      where: { id: productId },
+      data: { stock: { increment: plan.newStock - row.stock } },
+      select: { stock: true },
     })
-    if (done == null) return Response.json({ error: STOCK_BELOW_ZERO }, { status: 400 })
-    newStock = done
-  } else {
-    await prisma.$transaction([
-      prisma.product.update({ where: { id: productId }, data: { stock: newStock } }),
-      prisma.inventoryLog.create({
-        data: { productId, type, quantity: delta, stockAfter: newStock, note: note || null },
-      }),
-    ])
-  }
+    // The log keeps the asked change, as it always has (a DAMAGE larger than the stock logs the whole amount).
+    await tx.inventoryLog.create({ data: { productId, type, quantity: plan.delta, stockAfter: updated.stock, note: note || null } })
+    return { stock: updated.stock }
+  })
+  if ('error' in done) return Response.json({ error: done.error }, { status: done.status })
+  const newStock = done.stock
 
   return Response.json({ success: true, stock: newStock, product: product.name })
 }

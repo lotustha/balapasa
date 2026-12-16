@@ -35,7 +35,10 @@ export interface TillLine { id: string; name: string; quantity: number; unitPais
 
 export type TillResult =
   | { ok: true; lines: TillLine[]; subtotalPaisa: number; discountPaisa: number; totalPaisa: number }
-  | { ok: false; status: 400 | 409; error: string }
+  | { ok: false; status: 400 | 409; error: string; lines?: ServerPrice[] }
+
+/** The server's unit price of each product asked for, sent with "Prices changed" so callers can re-price. */
+export interface ServerPrice { productId: string; unitPrice: number }
 
 /** Rupees as sent (a number, maybe with float noise) to integer paisa; null when it is not a finite number. */
 export function toPaisa(x: unknown): number | null {
@@ -81,12 +84,16 @@ export function priceTill(input: TillInput): TillResult {
     }
   }
 
+  const changed = (): TillResult => ({
+    ok: false, status: 409, error: PRICES_CHANGED,
+    lines: [...asked.keys()].map(id => ({ productId: id, unitPrice: paisaToRupees(byId.get(id)!.unitPaisa) })),
+  })
   const lines: TillLine[] = []
   for (const i of items) {
     const p = byId.get(i.id as string)!
     const quantity = i.quantity as number
     if (i.price !== undefined && i.price !== null && toPaisa(i.price) !== p.unitPaisa) {
-      return { ok: false, status: 409, error: PRICES_CHANGED }
+      return changed()
     }
     lines.push({ id: p.id, name: p.name, quantity, unitPaisa: p.unitPaisa, linePaisa: p.unitPaisa * quantity })
   }
@@ -95,12 +102,8 @@ export function priceTill(input: TillInput): TillResult {
   const discountPaisa = clampDiscount(input.discount, subtotalPaisa)
   const totalPaisa = subtotalPaisa - discountPaisa
 
-  if (input.subtotal !== undefined && input.subtotal !== null && toPaisa(input.subtotal) !== subtotalPaisa) {
-    return { ok: false, status: 409, error: PRICES_CHANGED }
-  }
-  if (input.total !== undefined && input.total !== null && toPaisa(input.total) !== totalPaisa) {
-    return { ok: false, status: 409, error: PRICES_CHANGED }
-  }
+  if (input.subtotal !== undefined && input.subtotal !== null && toPaisa(input.subtotal) !== subtotalPaisa) return changed()
+  if (input.total !== undefined && input.total !== null && toPaisa(input.total) !== totalPaisa) return changed()
 
   return { ok: true, lines, subtotalPaisa, discountPaisa, totalPaisa }
 }

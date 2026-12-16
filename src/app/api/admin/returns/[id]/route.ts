@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { restoreStockForReturn } from '@/lib/restore-stock'
 import { notifyReturnState } from '@/lib/notify-return-state'
 import { HOUSE_ORDER, vendorOrderRefusal } from '@/lib/vendor-orders/house'
+import { adjustCreditTx } from '@/lib/store-credit'
 
 // Allowed FSM transitions for admin. Skipping states (REQUESTED → REFUNDED)
 // is rejected so the inventory + refund side-effects fire in the right order.
@@ -104,19 +105,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       })
       // Issue the refund as store credit, atomically with the refund itself.
       if (creditRefund && creditUserId) {
-        const credit = await tx.storeCredit.findUnique({ where: { userId: creditUserId } })
-          ?? await tx.storeCredit.create({ data: { userId: creditUserId, balance: 0 } })
-        const newBalance = Math.round((credit.balance + rr.refundAmount) * 100) / 100
-        await tx.storeCredit.update({ where: { id: credit.id }, data: { balance: newBalance } })
-        await tx.storeCreditTransaction.create({
-          data: {
-            creditId:     credit.id,
-            amount:       rr.refundAmount,
-            balanceAfter: newBalance,
-            type:         'REFUND',
-            reason:       `Refund for return ${rr.id.slice(0, 8).toUpperCase()}`,
-            orderId:      rr.orderId,
-          },
+        // The wallet row is locked while it changes (adjustCreditTx), so a refund never overwrites
+        // another change made at the same moment.
+        await adjustCreditTx(tx, {
+          userId:  creditUserId,
+          amount:  rr.refundAmount,
+          type:    'REFUND',
+          reason:  `Refund for return ${rr.id.slice(0, 8).toUpperCase()}`,
+          orderId: rr.orderId,
         })
       }
     }

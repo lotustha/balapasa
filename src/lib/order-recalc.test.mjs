@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { recalcOrder, orderClosed, ORDER_CLOSED } from './order-recalc.ts'
+import { recalcOrder, orderClosed, ORDER_CLOSED, parseItemEdit, ITEM_QTY, ITEM_PRICE } from './order-recalc.ts'
+import { codToCollect } from './delivery/booking-rules.ts'
 
 const base = { subtotalPaisa: 0, deliveryPaisa: 0, couponPaisa: 0, autoPaisa: 0, giftCardPaisa: 0, creditUsedPaisa: 0 }
 
@@ -68,4 +69,32 @@ test('delivered, cancelled and refunded orders are closed', () => {
   assert.equal(orderClosed({ status: 'SHIPPED', paymentStatus: 'REFUNDED' }), true)
   for (const s of ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED']) assert.equal(orderClosed({ status: s, paymentStatus: 'PAID' }), false)
   assert.equal(ORDER_CLOSED, 'This order is already delivered or cancelled.')
+})
+
+test('item edits: quantities are whole numbers of at least 1', () => {
+  assert.deepEqual(parseItemEdit({ action: 'add', productId: 'p', quantity: 0 }), { error: ITEM_QTY })
+  assert.deepEqual(parseItemEdit({ action: 'add', productId: 'p', quantity: 1.5 }), { error: ITEM_QTY })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', quantity: 0 }), { error: ITEM_QTY })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', quantity: -2 }), { error: ITEM_QTY })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', quantity: '3' }), { error: ITEM_QTY })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', quantity: 3 }), { action: 'update', itemId: 'i', quantity: 3, pricePaisa: null })
+})
+
+test('item edits: add ignores a client price; update keeps the stored price unless one is sent, and it must be > 0', () => {
+  assert.deepEqual(parseItemEdit({ action: 'add', productId: 'p', name: 'x', price: 1, quantity: 2, image: '/a.webp' }),
+    { action: 'add', productId: 'p', quantity: 2, image: '/a.webp' })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', price: 199.99 }), { action: 'update', itemId: 'i', quantity: null, pricePaisa: 19999 })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', quantity: 1, price: 0 }), { error: ITEM_PRICE })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i', price: -5 }), { error: ITEM_PRICE })
+  assert.deepEqual(parseItemEdit({ action: 'update', itemId: 'i' }), { error: 'Send a quantity or a price' })
+  assert.deepEqual(parseItemEdit({ action: 'remove', itemId: 'i' }), { action: 'remove', itemId: 'i' })
+  assert.deepEqual(parseItemEdit({ action: 'remove' }), { error: 'itemId required' })
+  assert.deepEqual(parseItemEdit({ action: 'nope' }), { error: 'Invalid action' })
+})
+
+test('cash to collect before and after an edit (COD, PARTIAL_COD, prepaid)', () => {
+  assert.equal(codToCollect({ paymentMethod: 'COD', advancePaid: null }, 1600), 1600)
+  assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 500 }, 1600), 1100)
+  assert.equal(codToCollect({ paymentMethod: 'PARTIAL_COD', advancePaid: 500 }, 300), 0)
+  assert.equal(codToCollect({ paymentMethod: 'ESEWA', advancePaid: null }, 1600), 0)
 })

@@ -13,6 +13,7 @@ import {
 import NepalAddressSelector, { type NepalAddress } from '@/components/checkout/NepalAddressSelector'
 import { friendlyStatusLabel } from '@/lib/pnd-status-labels'
 import { formatPrice } from '@/lib/utils'
+import { effectiveUnitPrice } from '@/lib/sale-status'
 import { manualTabPrefill } from '@/lib/delivery/manual-booking'
 import { HelloServiceTab, HelloServiceBooked, type HsnInfo } from '@/components/admin/HelloServiceOrder'
 import OrderDeliveryPanel from '@/components/admin/OrderDeliveryPanel'
@@ -127,9 +128,11 @@ export default function OrderDetailPage() {
   // Order item editing
   const [editItems,    setEditItems]    = useState(false)
   const [itemSaving,   setItemSaving]   = useState<string | null>(null)
+  // Set when an item edit changed the cash to collect on a parcel already booked with a courier.
+  const [courierCash,  setCourierCash]  = useState<{ before: number; after: number } | null>(null)
   const [addItemOpen,  setAddItemOpen]  = useState(false)
   const [productSearch,setProductSearch]= useState('')
-  const [searchResults,setSearchResults]= useState<{ id:string; name:string; price:number; salePrice:number|null; images:string[] }[]>([])
+  const [searchResults,setSearchResults]= useState<{ id:string; name:string; price:number; salePrice:number|null; salePriceStartsAt:string|null; salePriceExpiresAt:string|null; images:string[] }[]>([])
   const [searching,    setSearching]    = useState(false)
 
   // Delivery
@@ -308,6 +311,11 @@ export default function OrderDetailPage() {
       const r = await fetch(`/api/admin/orders/${id}`)
       const updated = await r.json()
       setOrder(updated)
+      // The courier still holds the old cash figure: staff are told to update it with the courier.
+      if (result.courierBooked && typeof result.codBefore === 'number' && typeof result.codAfter === 'number'
+        && Math.round(result.codBefore * 100) !== Math.round(result.codAfter * 100)) {
+        setCourierCash({ before: result.codBefore, after: result.codAfter })
+      }
       showToast(action === 'remove' ? 'Item removed' : action === 'add' ? 'Item added' : 'Quantity updated')
     } else {
       setError(result.error)
@@ -655,6 +663,13 @@ export default function OrderDetailPage() {
       </div>
 
       {/* Error banner */}
+      {courierCash && (
+        <div className="mb-5 flex items-center gap-2.5 p-4 bg-amber-50 border border-amber-300 rounded-2xl text-sm font-semibold text-amber-800">
+          <AlertCircle size={16} className="shrink-0" />
+          This parcel is already booked. Update the cash to collect with the courier: Rs {courierCash.before.toLocaleString('en-IN')} → Rs {courierCash.after.toLocaleString('en-IN')}.
+          <button onClick={() => setCourierCash(null)} className="ml-auto cursor-pointer"><X size={14} /></button>
+        </div>
+      )}
       {error && (
         <div className="mb-5 flex items-center gap-2.5 p-4 bg-red-50 border border-red-200 rounded-2xl text-sm text-red-700">
           <AlertCircle size={16} className="shrink-0" /> {error}
@@ -874,7 +889,7 @@ export default function OrderDetailPage() {
                   {editItems ? (
                     /* Edit mode: qty controls + remove */
                     <div className="flex items-center gap-2 shrink-0">
-                      <button onClick={() => itemAction('update', { itemId: item.id, quantity: item.quantity - 1 })}
+                      <button onClick={() => item.quantity <= 1 ? itemAction('remove', { itemId: item.id }) : itemAction('update', { itemId: item.id, quantity: item.quantity - 1 })}
                         disabled={itemSaving === item.id}
                         className="w-7 h-7 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer transition-colors disabled:opacity-40">
                         <Minus size={12} />
@@ -929,7 +944,7 @@ export default function OrderDetailPage() {
                     {searchResults.map(p => (
                       <button key={p.id} type="button"
                         onClick={() => {
-                          itemAction('add', { productId: p.id, name: p.name, price: p.salePrice ?? p.price, quantity: 1, image: p.images[0] ?? null })
+                          itemAction('add', { productId: p.id, quantity: 1, image: p.images[0] ?? null })
                           setAddItemOpen(false); setProductSearch(''); setSearchResults([])
                         }}
                         className="w-full flex items-center gap-3 p-2.5 hover:bg-slate-50 rounded-lg cursor-pointer transition-colors text-left border border-transparent hover:border-slate-100">
@@ -941,7 +956,7 @@ export default function OrderDetailPage() {
                         )}
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-slate-800 truncate">{p.name}</p>
-                          <p className="text-xs text-slate-400">{formatPrice(p.salePrice ?? p.price)}</p>
+                          <p className="text-xs text-slate-400">{formatPrice(effectiveUnitPrice(p))}</p>
                         </div>
                         <Plus size={14} className="text-primary shrink-0" />
                       </button>

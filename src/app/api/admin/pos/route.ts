@@ -58,7 +58,8 @@ export async function POST(req: NextRequest) {
       })),
       discount: body.discount, subtotal: body.subtotal, total: body.total,
     })
-    if (!till.ok) return Response.json({ error: till.error }, { status: till.status })
+    // "Prices changed" carries the server's unit prices ({ productId, unitPrice }) so the caller can re-price.
+    if (!till.ok) return Response.json(till.lines ? { error: till.error, lines: till.lines } : { error: till.error }, { status: till.status })
 
     const byId = new Map(rows.map(p => [p.id, p]))
     const imageOf = (i: POSItem, id: string) =>

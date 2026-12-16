@@ -15,11 +15,13 @@ interface Product {
   salePriceStartsAt: string | null; salePriceExpiresAt: string | null
   images: string[]; stock: number; sku: string | null; brand: string | null
 }
-interface CartItem extends Product { quantity: number }
+// pricePaisa: the server's unit price, set when the till answered "Prices changed" with its prices.
+interface CartItem extends Product { quantity: number; pricePaisa?: number }
 
 // What the till charges for one unit now, in paisa: the storefront's rule (the sale price only while the
 // sale is live and below the price), the same the server applies in POST /api/admin/pos.
-const unitPaisa = (p: Product) => Math.round(effectiveUnitPrice(p) * 100)
+const unitPaisa = (p: Product | CartItem) =>
+  ('pricePaisa' in p && typeof p.pricePaisa === 'number') ? p.pricePaisa : Math.round(effectiveUnitPrice(p) * 100)
 const rs = (paisa: number) => paisa / 100
 
 const PAYMENT_METHODS = [
@@ -144,7 +146,15 @@ export default function POSPage() {
     } else {
       // A price that changed since the cart was filled (409) is not charged: the cart's products are read
       // again so the new prices show, and staff confirm the sale again.
-      if (res.status === 409) await refreshCart()
+      if (res.status === 409) {
+        await refreshCart()
+        // "Prices changed" carries the server's unit prices: the cart takes them, so the next try matches.
+        const lines: { productId: string; unitPrice: number }[] = Array.isArray(data.lines) ? data.lines : []
+        if (lines.length) {
+          const server = new Map(lines.map(l => [l.productId, Math.round(l.unitPrice * 100)]))
+          setCart(prev => prev.map(i => server.has(i.id) ? { ...i, pricePaisa: server.get(i.id) } : i))
+        }
+      }
       alert(data.error ?? 'Order failed')
     }
     setPlacing(false)

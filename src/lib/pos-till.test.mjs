@@ -32,14 +32,17 @@ test("the app's paisa-exact figures and the website's float sums are both accept
 
 test('a line price that differs from the server is refused with 409', () => {
   const r = priceTill({ items: [{ id: 'a', quantity: 1, price: 1500 }], products: [p()], total: 1500 })
-  assert.deepEqual(r, { ok: false, status: 409, error: PRICES_CHANGED })
+  assert.deepEqual(r, { ok: false, status: 409, error: PRICES_CHANGED, lines: [{ productId: 'a', unitPrice: 1999.99 }] })
 })
 
 test('a total that differs from the server is refused even when line prices are not sent', () => {
   const r = priceTill({ items: [{ id: 'a', quantity: 1 }], products: [p()], total: 1999 })
-  assert.deepEqual(r, { ok: false, status: 409, error: PRICES_CHANGED })
-  const s = priceTill({ items: [{ id: 'a', quantity: 1 }], products: [p()], subtotal: 1999 })
-  assert.deepEqual(s, { ok: false, status: 409, error: PRICES_CHANGED })
+  assert.deepEqual(r, { ok: false, status: 409, error: PRICES_CHANGED, lines: [{ productId: 'a', unitPrice: 1999.99 }] })
+  const s = priceTill({
+    items: [{ id: 'a', quantity: 1 }, { id: 'b', quantity: 1 }, { id: 'a', quantity: 1 }],
+    products: [p(), p({ id: 'b', unitPaisa: 50 })], subtotal: 1999,
+  })
+  assert.deepEqual(s, { ok: false, status: 409, error: PRICES_CHANGED, lines: [{ productId: 'a', unitPrice: 1999.99 }, { productId: 'b', unitPrice: 0.5 }] })
 })
 
 test('without a total, the server figures are used', () => {
