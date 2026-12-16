@@ -460,6 +460,8 @@ function checkCounts(report, allowed, what) {
 
 // Each file here reads products without the blacklist on purpose. The count is exact.
 const ALLOWED = {
+  'src/lib/admin-analytics.ts': { unfiltered: 3, reason: 'staff analytics (page and app route) count and rank every product, blocked or not' },
+  'src/lib/admin-suppliers.ts': { unfiltered: 1, reason: 'staff supplier board lists low stock of every product' },
   // Orders already placed, or lines the order gate (priceOrderLines) has already passed.
   'src/lib/coupons.ts': { unfiltered: 1, reason: 'reads only the category of each cart line for a coupon; priceOrderLines refuses a blocked line' },
   'src/lib/order-code.ts': { unfiltered: 1, reason: 'reads a product of an order already placed' },
@@ -514,6 +516,7 @@ test('every product query in src and scripts is filtered or counted', () => {
 
 // Reads of product data reached from another model. The count is exact.
 const ALLOWED_RELATIONS = {
+  'src/lib/admin-suppliers.ts': { unfiltered: 1, reason: 'staff supplier board counts every product of a supplier' },
   'src/lib/catalog/blacklist-store.ts': { unfiltered: 2, reason: 'admin blacklist reads: review requests and the list page read the blocked product on purpose' },
 }
 

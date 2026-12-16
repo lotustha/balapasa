@@ -2,8 +2,7 @@ import Link from 'next/link'
 import { Mail, ArrowRight, CheckCircle2, Users, Building2 } from 'lucide-react'
 import { requireRole } from '@/lib/auth'
 import { redirect } from 'next/navigation'
-import { getEmailConfig } from '@/lib/email'
-import { listEventSummaries, getActiveVariantId, getEvent, type EventId } from '@/lib/emails/registry'
+import { getEmailsOverview } from '@/lib/admin-emails'
 import EmailConnectionForm from './EmailConnectionForm'
 
 export const dynamic = 'force-dynamic'
@@ -12,25 +11,11 @@ export default async function AdminEmailsPage() {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) redirect('/login?next=/admin/emails')
 
-  const config   = await getEmailConfig()
-  const events   = listEventSummaries()
-  const enriched = await Promise.all(events.map(async (e) => {
-    const activeId      = await getActiveVariantId(e.id as EventId)
-    const eventDef      = getEvent(e.id as EventId)
-    const activeVariant = eventDef.variants.find(v => v.id === activeId)
-    return {
-      ...e,
-      activeId,
-      activeName:   activeVariant?.name   ?? activeId,
-      activeAccent: activeVariant?.accent ?? '#16A34A',
-    }
-  }))
+  const { events: enriched, config } = await getEmailsOverview()
 
   // We never ship the raw key to the page — surface only "configured / not".
-  const apiKeyConfigured = !!config.apiKey
-  const maskedKey        = config.apiKey
-    ? '••••' + config.apiKey.slice(-4)
-    : ''
+  const apiKeyConfigured = config.apiKeyConfigured
+  const maskedKey        = config.apiKeyMasked
 
   return (
     <div className="max-w-6xl mx-auto p-6 md:p-8 space-y-8">
@@ -58,7 +43,7 @@ export default async function AdminEmailsPage() {
           apiKeyConfigured,
           apiKeyMasked: maskedKey,
           from:         config.from,
-          replyTo:      config.replyTo ?? '',
+          replyTo:      config.replyTo,
         }}
         events={enriched.map(e => ({ id: e.id, label: e.label }))}
       />

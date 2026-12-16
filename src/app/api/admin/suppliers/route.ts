@@ -1,7 +1,20 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireRole } from '@/lib/auth'
+import { getSupplierBoard } from '@/lib/admin-suppliers'
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // ?withStats=1: every supplier (inactive too) with productCount and lowStock[], as the
+  // /admin/suppliers page shows them. MANAGER, like the page. Without it the response is unchanged.
+  if (req.nextUrl.searchParams.get('withStats') === '1') {
+    const guard = await requireRole('MANAGER')
+    if ('error' in guard) return guard.error
+    try {
+      return Response.json({ suppliers: await getSupplierBoard() })
+    } catch {
+      return Response.json({ suppliers: [] })
+    }
+  }
   try {
     const suppliers = await prisma.supplier.findMany({
       where: { isActive: true }, orderBy: { name: 'asc' },

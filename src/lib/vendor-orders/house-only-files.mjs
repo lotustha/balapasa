@@ -18,7 +18,7 @@ export const HOUSE = [
   'src/app/api/admin/finance/cashbook/route.ts',
   'src/app/api/admin/finance/sales-register/route.ts',
   'src/app/api/admin/customers/route.ts',
-  'src/app/(admin)/admin/analytics/page.tsx',
+  'src/lib/admin-analytics.ts',
   'src/lib/bot-commands.ts',
   'src/lib/catalog/home-market.ts',          // trending, best-selling categories (api/products/trending, api/categories)
   'src/app/api/admin/pos/route.ts',          // its lists; the orders it creates are house orders
