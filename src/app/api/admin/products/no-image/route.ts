@@ -24,10 +24,17 @@ export async function DELETE() {
     const ids = targets.map(p => p.id)
     if (ids.length === 0) return Response.json({ success: true, deleted: 0 })
 
-    await prisma.inventoryLog.deleteMany({ where: { productId: { in: ids } } })
-    await prisma.productVariant.deleteMany({ where: { productId: { in: ids } } })
-    await prisma.productOption.deleteMany({ where: { productId: { in: ids } } })
-    await prisma.product.deleteMany({ where: { id: { in: ids }, AND: own } })
+    const where = { productId: { in: ids } }
+    // As products/bulk-delete does: child rows with RESTRICT FKs (Review, InventoryLog) and wishlist
+    // orphans (no FK) go first, all in one transaction, so a product with reviews no longer fails half way.
+    await prisma.$transaction([
+      prisma.review.deleteMany({         where }),
+      prisma.wishlistItem.deleteMany({   where }),
+      prisma.inventoryLog.deleteMany({   where }),
+      prisma.productVariant.deleteMany({ where }),
+      prisma.productOption.deleteMany({  where }),
+      prisma.product.deleteMany({ where: { id: { in: ids }, AND: own } }),
+    ])
 
     return Response.json({ success: true, deleted: ids.length })
   } catch (e) {

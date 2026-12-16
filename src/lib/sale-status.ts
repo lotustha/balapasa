@@ -28,6 +28,11 @@ export function isSaleLive(p: SaleInput, now: Date = new Date()): boolean {
   return getSaleStatus(p, now) === 'live'
 }
 
+/** What one unit costs now, in rupees: the sale price only while the sale is live (the storefront rule). */
+export function effectiveUnitPrice(p: SaleInput, now: Date = new Date()): number {
+  return isSaleLive(p, now) ? (p.salePrice as number) : p.price
+}
+
 /**
  * "% claimed" since the sale activated. Returns null when there's no baseline
  * (legacy products without saleInitialStock) so callers can fall back to a

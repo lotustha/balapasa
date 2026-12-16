@@ -77,7 +77,12 @@ test('settling an order applies the three rules', () => {
 test('changing an order\'s items settles its day counts, whatever the action', () => {
   const text = src('src/app/api/admin/orders/[id]/items/route.ts')
   assert.match(text, /import \{ settleOrderCount \} from '@\/lib\/catalog\/shop-day'/)
-  // remove, update and add each answer after the totals: one settle beside each.
-  assert.equal([...text.matchAll(/await recalcTotals\(id\)/g)].length, 3)
-  assert.equal([...text.matchAll(/await settleOrderCount\(id\)/g)].length, 3)
+  // remove, update and add all run in one transaction that ends with the totals; the one settle
+  // comes after that transaction, so every action is settled once it has committed.
+  assert.equal([...text.matchAll(/return recalcTotals\(tx, id\)/g)].length, 1)
+  assert.equal([...text.matchAll(/await settleOrderCount\(id\)/g)].length, 1)
+  const tx = text.indexOf('await prisma.$transaction(async tx =>')
+  const settle = text.indexOf('await settleOrderCount(id)')
+  assert.ok(tx > 0 && settle > text.indexOf('return recalcTotals(tx, id)') && settle > tx)
+  for (const a of ["action === 'remove'", "action === 'update'"]) assert.ok(text.indexOf(a, tx) > tx, a)
 })

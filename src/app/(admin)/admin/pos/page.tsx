@@ -7,9 +7,20 @@ import {
   Loader2, CheckCircle2, X, Printer, User,
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
+import { effectiveUnitPrice, isSaleLive } from '@/lib/sale-status'
+import { clampDiscount } from '@/lib/pos-till'
 
-interface Product { id: string; name: string; price: number; salePrice: number | null; images: string[]; stock: number; sku: string | null; brand: string | null }
+interface Product {
+  id: string; name: string; price: number; salePrice: number | null
+  salePriceStartsAt: string | null; salePriceExpiresAt: string | null
+  images: string[]; stock: number; sku: string | null; brand: string | null
+}
 interface CartItem extends Product { quantity: number }
+
+// What the till charges for one unit now, in paisa: the storefront's rule (the sale price only while the
+// sale is live and below the price), the same the server applies in POST /api/admin/pos.
+const unitPaisa = (p: Product) => Math.round(effectiveUnitPrice(p) * 100)
+const rs = (paisa: number) => paisa / 100
 
 const PAYMENT_METHODS = [
   { value: 'CASH',   label: 'Cash' },
@@ -39,7 +50,7 @@ function ReceiptModal({ orderId, items, total, payment, customer, onClose }: {
             {items.map(i => (
               <div key={i.id} className="flex justify-between text-xs">
                 <span className="flex-1 truncate">{i.name} × {i.quantity}</span>
-                <span className="font-bold ml-2">{formatPrice((i.salePrice ?? i.price) * i.quantity)}</span>
+                <span className="font-bold ml-2">{formatPrice(rs(unitPaisa(i) * i.quantity))}</span>
               </div>
             ))}
           </div>
@@ -77,7 +88,7 @@ export default function POSPage() {
   const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const fetchProducts = useCallback(async (q: string) => {
-    const res = await fetch(`/api/products?search=${encodeURIComponent(q)}&limit=20&admin=true`)
+    const res = await fetch(`/api/products?search=${encodeURIComponent(q)}&limit=20&admin=true&status=active`)
     if (res.ok) setProducts((await res.json()).products ?? [])
   }, [])
 
@@ -87,6 +98,7 @@ export default function POSPage() {
     return () => { if (searchRef.current) clearTimeout(searchRef.current) }
   }, [search, fetchProducts])
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read of the list
   useEffect(() => { fetchProducts('') }, [fetchProducts])
 
   function addToCart(p: Product) {
@@ -105,9 +117,12 @@ export default function POSPage() {
 
   function removeItem(id: string) { setCart(prev => prev.filter(i => i.id !== id)) }
 
-  const subtotal      = cart.reduce((s, i) => s + (i.salePrice ?? i.price) * i.quantity, 0)
-  const discountAmt   = discount ? Math.min(Number(discount), subtotal) : 0
-  const total         = subtotal - discountAmt
+  // Sums in paisa, so what is shown and sent is exactly what the server works out.
+  const subtotalPaisa = cart.reduce((s, i) => s + unitPaisa(i) * i.quantity, 0)
+  const discountPaisa = clampDiscount(Number(discount), subtotalPaisa)
+  const subtotal      = rs(subtotalPaisa)
+  const discountAmt   = rs(discountPaisa)
+  const total         = rs(subtotalPaisa - discountPaisa)
 
   async function placeOrder() {
     if (!cart.length) return
@@ -115,7 +130,7 @@ export default function POSPage() {
     const res = await fetch('/api/admin/pos', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        items: cart.map(i => ({ id: i.id, name: i.name, price: i.salePrice ?? i.price, quantity: i.quantity, image: i.images[0] })),
+        items: cart.map(i => ({ id: i.id, name: i.name, price: rs(unitPaisa(i)), quantity: i.quantity, image: i.images[0] })),
         subtotal, total, deliveryCharge: 0,
         paymentMethod: payment,
         customerName: customer || undefined,
@@ -127,9 +142,26 @@ export default function POSPage() {
     if (res.ok) {
       setReceipt({ orderId: data.orderId })
     } else {
+      // A price that changed since the cart was filled (409) is not charged: the cart's products are read
+      // again so the new prices show, and staff confirm the sale again.
+      if (res.status === 409) await refreshCart()
       alert(data.error ?? 'Order failed')
     }
     setPlacing(false)
+  }
+
+  async function refreshCart() {
+    const ids = cart.map(i => i.id).join(',')
+    if (!ids) return
+    const r = await fetch(`/api/products?ids=${encodeURIComponent(ids)}&admin=true&limit=50`)
+    if (!r.ok) return
+    const fresh: Product[] = (await r.json()).products ?? []
+    const byId = new Map(fresh.map(p => [p.id, p]))
+    setCart(prev => prev.map(i => {
+      const p = byId.get(i.id)
+      return p ? { ...i, ...p, quantity: Math.min(i.quantity, Math.max(p.stock, 0)) } : i
+    }).filter(i => i.quantity > 0))
+    fetchProducts(search)
   }
 
   function clearAll() {
@@ -151,7 +183,7 @@ export default function POSPage() {
         <div className="flex-1 overflow-y-auto p-4">
           <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
             {products.map(p => {
-              const ep = p.salePrice ?? p.price
+              const ep = rs(unitPaisa(p))
               const inCart = cart.find(i => i.id === p.id)
               return (
                 <button key={p.id} onClick={() => addToCart(p)} disabled={p.stock === 0}
@@ -175,7 +207,7 @@ export default function POSPage() {
                   {p.brand && <p className="text-[10px] text-slate-400 mb-1">{p.brand}</p>}
                   <div className="flex items-center justify-between">
                     <span className="font-extrabold text-primary text-sm">{formatPrice(ep)}</span>
-                    {p.salePrice && <span className="text-[10px] text-slate-400 line-through">{formatPrice(p.price)}</span>}
+                    {isSaleLive(p) && <span className="text-[10px] text-slate-400 line-through">{formatPrice(p.price)}</span>}
                   </div>
                 </button>
               )
@@ -217,7 +249,7 @@ export default function POSPage() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-bold text-slate-800 truncate">{item.name}</p>
-                <p className="text-[10px] text-primary font-bold">{formatPrice(item.salePrice ?? item.price)}</p>
+                <p className="text-[10px] text-primary font-bold">{formatPrice(rs(unitPaisa(item)))}</p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button onClick={() => updateQty(item.id, -1)} className="w-6 h-6 rounded-lg bg-white border border-slate-200 flex items-center justify-center cursor-pointer hover:bg-slate-100 transition-colors">

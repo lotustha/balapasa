@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import type { StoreCreditTxnType } from '@prisma/client'
+import type { Prisma, StoreCreditTxnType } from '@prisma/client'
 
 export interface StoreCreditTxnView {
   id: string
@@ -39,25 +39,31 @@ export async function getStoreCreditSummary(userId: string, take = 50): Promise<
 // `amount` and `balanceAfter` always stay internally consistent even when an
 // adjustment is clamped. Checkout REDEMPTION does NOT use this — it runs a
 // race-safe decrement inside the order transaction instead.
-export async function adjustCredit(opts: {
+type CreditOpts = {
   userId: string
   amount: number
   type: StoreCreditTxnType
   reason: string
   orderId?: string | null
-}): Promise<{ balance: number; applied: number }> {
+}
+
+export async function adjustCredit(opts: CreditOpts): Promise<{ balance: number; applied: number }> {
+  return prisma.$transaction(tx => adjustCreditTx(tx, opts))
+}
+
+// The same, inside a transaction the caller already holds (e.g. an order edit returning unused credit),
+// so the wallet, its ledger row and the caller's own writes commit or roll back together.
+export async function adjustCreditTx(tx: Prisma.TransactionClient, opts: CreditOpts): Promise<{ balance: number; applied: number }> {
   const { userId, amount, type, reason, orderId = null } = opts
-  return prisma.$transaction(async tx => {
-    const existing = await tx.storeCredit.findUnique({ where: { userId } })
-    const credit = existing ?? await tx.storeCredit.create({ data: { userId, balance: 0 } })
+  const existing = await tx.storeCredit.findUnique({ where: { userId } })
+  const credit = existing ?? await tx.storeCredit.create({ data: { userId, balance: 0 } })
 
-    const newBalance = Math.max(0, Math.round((credit.balance + amount) * 100) / 100)
-    const applied = Math.round((newBalance - credit.balance) * 100) / 100
+  const newBalance = Math.max(0, Math.round((credit.balance + amount) * 100) / 100)
+  const applied = Math.round((newBalance - credit.balance) * 100) / 100
 
-    await tx.storeCredit.update({ where: { id: credit.id }, data: { balance: newBalance } })
-    await tx.storeCreditTransaction.create({
-      data: { creditId: credit.id, amount: applied, balanceAfter: newBalance, type, reason, orderId },
-    })
-    return { balance: newBalance, applied }
+  await tx.storeCredit.update({ where: { id: credit.id }, data: { balance: newBalance } })
+  await tx.storeCreditTransaction.create({
+    data: { creditId: credit.id, amount: applied, balanceAfter: newBalance, type, reason, orderId },
   })
+  return { balance: newBalance, applied }
 }

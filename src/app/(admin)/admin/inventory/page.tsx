@@ -57,10 +57,13 @@ export default function InventoryPage() {
     setLoading(false)
   }
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read of the list
   useEffect(() => { load() }, [])
 
   async function submitAdjustment() {
     if (!modal || !adjQty) return
+    // Only a manual adjustment may lower stock by a minus number; the other types add or remove by kind.
+    if (adjType !== 'ADJUSTMENT' && Number(adjQty) < 0) { setAdjError('Use a positive quantity, or pick the manual adjustment to lower stock.'); return }
     setSaving(true)
     setAdjError(null)
     try {
@@ -278,12 +281,13 @@ export default function InventoryPage() {
             {/* Quantity */}
             <div className="mb-3">
               <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Quantity</label>
+              {adjType === 'ADJUSTMENT' && <p className="text-[11px] text-slate-400 mb-1.5">Use a minus number to lower stock (for example -3). Stock cannot go below 0.</p>}
               <div className="flex items-center gap-2">
-                <button onClick={() => setAdjQty(q => String(Math.max(0, Number(q) - 1)))}
+                <button onClick={() => setAdjQty(q => String(adjType === 'ADJUSTMENT' ? Number(q) - 1 : Math.max(0, Number(q) - 1)))}
                   className="w-9 h-9 rounded-xl border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 cursor-pointer">
                   <Minus size={14} />
                 </button>
-                <input type="number" min="0" value={adjQty} onChange={e => setAdjQty(e.target.value)}
+                <input type="number" min={adjType === 'ADJUSTMENT' ? undefined : 0} value={adjQty} onChange={e => setAdjQty(e.target.value)}
                   className="flex-1 text-center py-2 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:border-primary" />
                 <button onClick={() => setAdjQty(q => String(Number(q) + 1))}
                   className="w-9 h-9 rounded-xl border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 cursor-pointer">

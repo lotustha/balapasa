@@ -1,11 +1,15 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireRole } from '@/lib/auth'
 
 function slugify(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-')
 }
 
 export async function GET() {
+  // The middleware gates /api/admin/ too; the route checks for itself so it never depends on that alone.
+  const guard = await requireRole('STAFF')
+  if ('error' in guard) return guard.error
   try {
     const categories = await prisma.category.findMany({ orderBy: { name: 'asc' } })
     return Response.json({ categories })
@@ -15,6 +19,8 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
+  const guard = await requireRole('STAFF')
+  if ('error' in guard) return guard.error
   try {
     const { id, name, color, icon, image, seoIntro } = await req.json() as {
       id: string; name?: string; color?: string; icon?: string; image?: string; seoIntro?: string | null
@@ -34,6 +40,8 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await requireRole('STAFF')
+  if ('error' in guard) return guard.error
   try {
     const { name, color, icon, image } = await req.json() as { name: string; color?: string; icon?: string; image?: string }
     if (!name?.trim()) return Response.json({ error: 'Name is required' }, { status: 400 })
