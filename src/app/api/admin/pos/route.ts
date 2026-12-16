@@ -97,7 +97,10 @@ export async function POST(req: NextRequest) {
       })
 
       // Deduct stock. The decrement only matches while enough is left, so two sales at once cannot oversell.
-      for (const l of till.lines) {
+      // Rows are taken in product id order, so two sales of the same products lock them in the same order
+      // and cannot deadlock each other.
+      const byProduct = [...till.lines].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      for (const l of byProduct) {
         const p = byId.get(l.id)!
         if (!p.trackInventory) continue
         const hit = await tx.product.updateMany({
