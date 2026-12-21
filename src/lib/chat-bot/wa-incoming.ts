@@ -7,7 +7,9 @@ import { waSendLinked } from '@/lib/wa-bot'
 import { isUniqueConflict } from '@/lib/app-chat'
 import { customerKey, lidRename, waChatInMode, waIncomingAction, type ChatInBody } from './wa-rules'
 import { findByClientId, recordIncomingResult } from './incoming'
-import { loadBotSettings } from './run'
+import { loadBotSettings, runBot } from './run'
+import { parseVerify } from '@/lib/chat-link'
+import { linkFromWhatsApp } from '@/lib/chat-link-server'
 
 /**
  * Stores the message once (the helper's message id is the client id, so a repeat is a no-op) and
@@ -43,6 +45,43 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
 
   const clientId = `wa:${body.id}`
   if (await findByClientId(conv.id, clientId)) return { forwarded: true }
+
+  // "Verify BP-XXXXXX" links a website or app chat to this thread. It is never a question for the bot.
+  const code = parseVerify(body.text)
+  if (code) {
+    const { created } = await recordIncomingResult(conv, { text: body.text, mediaUrl: null, clientId }, {
+      title: `WhatsApp · ${body.name || body.phone || conv.customerName || 'customer'}`,
+      body: body.text,
+      data: { type: 'chat', conversationId: conv.id, platform: 'WHATSAPP' },
+    }, { noBot: true })
+    // A repeat delivery of the same message links (or refuses) once.
+    if (!created) return { forwarded: true }
+    let linked: Awaited<ReturnType<typeof linkFromWhatsApp>>
+    try {
+      linked = await linkFromWhatsApp(conv.id, code, body.phone, { botOn: mode === 'bot' })
+    } catch (e) {
+      // The Verify message is stored for staff; nothing was linked.
+      console.error('[chat-in] link failed', conv.id, e instanceof Error ? e.message : 'error')
+      return { forwarded: true }
+    }
+    if (linked.answer) {
+      try {
+        after(() => runBot(conv.id).catch((e) => console.error('[chat-in] run after link failed', conv.id, e)))
+      } catch (e) {
+        // The waiting mark is set; the cron answers it.
+        console.error('[chat-in] run after link not scheduled', conv.id, e)
+      }
+    }
+    if (linked.reply) {
+      const reply = linked.reply
+      try {
+        after(() => sendConfirmation(conv.id, body.jid, reply).catch((e) => console.error('[chat-in] link reply failed', conv.id, e)))
+      } catch (e) {
+        console.error('[chat-in] link reply not scheduled', conv.id, e)
+      }
+    }
+    return { forwarded: true }
+  }
 
   const action = waIncomingAction(body.text, conv.waOptOutAt !== null, mode === 'bot')
   if (action.optOut === 'set') {

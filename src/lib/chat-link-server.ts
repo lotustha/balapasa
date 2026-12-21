@@ -7,7 +7,10 @@ import { waBot, type WaBotStatus } from '@/lib/wa-bot'
 import { waLookup } from '@/lib/phone-auth-server'
 import { HourlyCap } from '@/lib/hourly-cap'
 import { blockedFor, recordAttempt } from '@/lib/rate-limit'
-import { LINK_CODE_TTL_MS, LookupMemo, codeUsable, linkFresh, newLinkCode, offerAllowed, waMeUrl } from '@/lib/chat-link'
+import { WEB_PLATFORM } from '@/lib/app-chat'
+import {
+  LINKED_REPLY, LINK_CODE_TTL_MS, LookupMemo, NO_MATCH_REPLY, codeUsable, linkDecision, linkFresh, newLinkCode, offerAllowed, waMeUrl,
+} from '@/lib/chat-link'
 
 /** Helper calls made while a customer waits give up after this long (waBot itself waits 40 s). */
 const HELPER_WAIT_MS = 4000
@@ -145,4 +148,79 @@ export function threadRow(id: string) {
     where: { id },
     select: { id: true, platform: true, botState: true, botPendingAt: true, status: true },
   })
+}
+
+/**
+ * A `Verify BP-XXXXXX` message on the WhatsApp thread `waConvId`. The code is looked up and checked
+ * with `linkDecision` against the sender's phone (null for a privacy id only, which never links).
+ *
+ * On a match, in one transaction: the website or app thread points at the WhatsApp thread and its
+ * code is used up; a website (WEB) thread's messages move into the WhatsApp thread (an APP thread's
+ * stay where they are, so staff keep that history); the name and address are copied over when the
+ * WhatsApp thread has none; and that thread is reopened with its opt-out cleared (Verify counts as START).
+ *
+ * The reply is null on a HUMAN thread (staff have it), and null when the moved messages end with a
+ * customer message still unanswered: then `answer` is true and the bot answers that question
+ * (only when `botOn`). Otherwise the reply is the linked confirmation. A refused code answers the
+ * no-match line and is not used up, so its owner can still send it.
+ */
+export async function linkFromWhatsApp(
+  waConvId: string,
+  code: string,
+  senderPhone: string | null,
+  opts: { botOn?: boolean } = {},
+): Promise<{ linked: boolean; reply: string | null; answer: boolean }> {
+  const botOn = opts.botOn ?? true
+  const refused = { linked: false, reply: NO_MATCH_REPLY, answer: false }
+  const now = new Date()
+  const row = await prisma.conversation.findUnique({
+    where: { linkCode: code },
+    select: { id: true, platform: true, customerPhone: true, customerName: true, customerAddress: true, linkCodeExpiresAt: true },
+  })
+  const own = row && (row.platform === WEB_PLATFORM || row.platform === 'APP') && row.id !== waConvId ? row : null
+  if (linkDecision({ code, row: own, senderPhone, now }) !== 'link' || !own) return refused
+
+  const moveMessages = own.platform === WEB_PLATFORM
+  const done = await prisma.$transaction(async (tx) => {
+    // Uses the code only if it is still unused and unexpired, so two Verify messages at once link once.
+    const used = await tx.conversation.updateMany({
+      where: { id: own.id, linkCode: code, linkCodeExpiresAt: { gt: now } },
+      data: { linkedToId: waConvId, linkCode: null, linkCodeExpiresAt: null },
+    })
+    if (used.count !== 1) return null
+    let lastMovedIn = false
+    if (moveMessages) {
+      const last = await tx.message.findFirst({
+        where: { conversationId: own.id },
+        orderBy: { createdAt: 'desc' },
+        select: { direction: true },
+      })
+      lastMovedIn = last?.direction === 'IN'
+      await tx.message.updateMany({ where: { conversationId: own.id }, data: { conversationId: waConvId } })
+    }
+    const wa = await tx.conversation.findUnique({
+      where: { id: waConvId },
+      select: { customerName: true, customerAddress: true },
+    })
+    const shared = await tx.conversation.update({
+      where: { id: waConvId },
+      data: {
+        status: 'OPEN',
+        waOptOutAt: null,
+        ...(!wa?.customerName && own.customerName ? { customerName: own.customerName } : {}),
+        ...(!wa?.customerAddress && own.customerAddress ? { customerAddress: own.customerAddress } : {}),
+      },
+      select: { botState: true },
+    })
+    return { botState: shared.botState, lastMovedIn }
+  })
+  if (!done) return refused
+  if (done.botState === 'HUMAN') return { linked: true, reply: null, answer: false }
+
+  // A website question still waiting for an answer: the bot answers it on WhatsApp instead of the confirmation.
+  if (done.lastMovedIn && botOn) {
+    await prisma.conversation.updateMany({ where: { id: waConvId, botState: 'BOT' }, data: { botPendingAt: new Date() } })
+    return { linked: true, reply: null, answer: true }
+  }
+  return { linked: true, reply: LINKED_REPLY, answer: false }
 }

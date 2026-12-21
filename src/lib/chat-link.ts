@@ -135,3 +135,24 @@ export class LookupMemo {
     this.entries.set(key, { onWhatsApp, until: now + this.ttlMs })
   }
 }
+
+export const LINKED_REPLY = 'Linked. Your website chat now continues here. How can we help?'
+export const NO_MATCH_REPLY = "That code didn't work. Please carry on chatting on the website."
+
+/**
+ * What a WhatsApp message does to a link code. `'none'` when it is not a Verify message; `'link'`
+ * only for a known, unexpired code sent from the same mobile the website form gave; anything else
+ * (unknown, used or expired code, another number, no sender phone) is `'refuse'`, which says
+ * nothing about whose chat the code belonged to.
+ */
+export function linkDecision(input: {
+  code: string | null
+  row: { customerPhone: string | null; linkCodeExpiresAt: Date | null } | null
+  senderPhone: string | null
+  now: Date
+}): 'link' | 'refuse' | 'none' {
+  if (!input.code) return 'none'
+  if (!input.row) return 'refuse'
+  if (!codeUsable(input.row.linkCodeExpiresAt, input.now)) return 'refuse'
+  return sameMobile(input.row.customerPhone, input.senderPhone) ? 'link' : 'refuse'
+}

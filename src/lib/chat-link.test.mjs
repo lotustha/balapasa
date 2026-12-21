@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile, bubbleState, offerAllowed, offerPhone, LookupMemo } from './chat-link.ts'
+import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile, bubbleState, offerAllowed, offerPhone, LookupMemo, linkDecision } from './chat-link.ts'
 const norm = (s) => (/^9[78]\d{8}$/.test(s) ? s : null)
 
 test('newLinkCode makes BP- plus 6 safe characters', () => {
@@ -91,4 +91,32 @@ test('LookupMemo drops the oldest when full', () => {
   assert.equal(m.get('a', 3), null)
   assert.equal(m.get('b', 3), true)
   assert.equal(m.get('c', 3), true)
+})
+
+const linkNow = new Date('2026-12-21T10:00:00Z')
+const freshRow = { customerPhone: '9843742374', linkCodeExpiresAt: new Date('2026-12-21T10:10:00Z') }
+test('links a fresh code from the same number', () => {
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row: freshRow, senderPhone: '9779843742374', now: linkNow }), 'link')
+})
+test('refuses a code from another number', () => {
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row: freshRow, senderPhone: '9779843742375', now: linkNow }), 'refuse')
+})
+test('no phone means no link', () => {
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row: freshRow, senderPhone: null, now: linkNow }), 'refuse')
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row: { ...freshRow, customerPhone: null }, senderPhone: '9779843742374', now: linkNow }), 'refuse')
+})
+test('unknown code refuses', () => {
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row: null, senderPhone: '9779843742374', now: linkNow }), 'refuse')
+})
+test('expired code refuses', () => {
+  const row = { ...freshRow, linkCodeExpiresAt: new Date('2026-12-21T10:00:00Z') }
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row, senderPhone: '9779843742374', now: linkNow }), 'refuse')
+})
+test('plain text is none', () => {
+  assert.equal(linkDecision({ code: null, row: freshRow, senderPhone: '9779843742374', now: linkNow }), 'none')
+  assert.equal(linkDecision({ code: null, row: null, senderPhone: null, now: linkNow }), 'none')
+})
+test('code is single use', () => {
+  const used = { ...freshRow, linkCodeExpiresAt: null }
+  assert.equal(linkDecision({ code: 'BP-AB9A9E', row: used, senderPhone: '9779843742374', now: linkNow }), 'refuse')
 })
