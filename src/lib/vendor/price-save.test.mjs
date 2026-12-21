@@ -6,8 +6,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  HOUSE_SHOP_RULE, NOT_DARAZ, PLATFORM_SHOP_RULE, RULE_SOURCE, SAVE_TOO_SLOW, TYPED_SOURCE,
-  chunks, isTimeout, ownProductWhere, planProductSave, readProductInput, shopRuleBatch, shopRuleGate, startColumns,
+  HOUSE_SHOP_RULE, NOT_DARAZ, PLATFORM_SHOP_RULE, RULE_SOURCE, SAVE_TOO_SLOW, SITE_PRODUCT_PRICE, TYPED_SOURCE,
+  chunks, isTimeout, ownProductWhere, planProductSave, readProductInput, shopRuleBatch, shopRuleGate, siteProductRefusal, startColumns,
 } from './price-save.mjs'
 import { MANUAL_PRICE_ERROR, NEW_OPTION_NOTE, newOptionIds } from './manual-price.mjs'
 import { vendorPricing } from '../../../scripts/daraz/catalog-rules.mjs'
@@ -88,6 +88,21 @@ test('setProductPrice: the body is read before anything is written', () => {
   for (const bad of [{ mode: 'PERCENT', value: 150 }, { mode: 'AMOUNT', value: 1.5 }, { mode: 'NOPE' }, {}]) assert.ok(readProductInput(row(), bad).error, JSON.stringify(bad))
   // A product made by hand has no Daraz price to follow.
   for (const sku of [null, '', 'HAND-1', 'DZ-12-A']) assert.deepEqual(readProductInput(row({ sku }), { mode: 'SAME' }), { error: NOT_DARAZ })
+})
+
+test('setProductPrice: a product made on the website is priced in its editor, 409 before the body is read', () => {
+  assert.equal(SITE_PRODUCT_PRICE, "Set this product's price in its editor.")
+  assert.deepEqual(siteProductRefusal({ master: 'SITE' }), { error: SITE_PRODUCT_PRICE, status: 409 })
+  assert.equal(siteProductRefusal({ master: 'DARAZ' }), null)
+  assert.equal(siteProductRefusal({}), null)
+
+  const code = src('src/lib/vendor/product-price.ts')
+  assert.match(code, /const PRODUCT_SELECT = \{[^}]*\bmaster: true\b/)
+  const set = body(code, 'setProductPrice')
+  const refusal = set.indexOf('siteProductRefusal(product)')
+  assert.ok(refusal > set.indexOf('await ownProduct(access, productId)'), 'after the product is found')
+  assert.ok(refusal < set.indexOf('readProductInput('), 'before the body is read')
+  assert.ok(refusal < set.indexOf('prisma.$transaction'), 'before anything is written')
 })
 
 test('setProductPrice: a rule is applied at once from the stored Daraz figures, as a rule move', () => {

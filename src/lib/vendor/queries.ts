@@ -29,6 +29,7 @@ import { parseShopRule, ruleWords, shopRuleColumns, shopRuleOfRow } from '../../
 import { SHOP_BUSY, SHOP_RULE_TIMEOUT_MS, ShopBusy, applyShopRule, lockShop, newShopColumns, type Repriced, type ShopRule } from '@/lib/vendor/product-price'
 import { HOUSE_SHOP_RULE, PLATFORM_SHOP_RULE, SAVE_TOO_SLOW, isTimeout, shopRuleGate } from '@/lib/vendor/price-save.mjs'
 import { newOptionIds } from '@/lib/vendor/manual-price.mjs'
+import { hasPendingEdit, sellerProductState } from '@/lib/vendor/product-edit'
 import { cancelBookingsFor } from '@/lib/vendor-orders/sponsored'
 import {
   DONE_WORDS, ageText, copyLine, markColumn, pageWithin, printKind, printState, sayStale, unprintedWhere,
@@ -621,6 +622,14 @@ export interface VendorProduct {
   video: { state: 'none' | 'processing' | 'failed' | 'queued' | 'ready'; url: string | null; poster: string | null }
   /** The active block that hides this product, found as the reconcile finds it. Never the private note. */
   blocked: VendorProductBlock | null
+  /** Who owns the row: DARAZ (the Daraz copy) or SITE (made here; the seller edits it when products.edit is on). */
+  master: string
+  /** The one word for it in the seller's list (sellerProductState): blocked, rejected, pending, visible or hidden. */
+  state: 'pending' | 'rejected' | 'blocked' | 'visible' | 'hidden'
+  /** The reviewer's note on a product that was not approved. */
+  reviewNote: string | null
+  /** A change to its name, pictures, description, video or category waits for review; the approved version is on sale. */
+  hasPendingEdit: boolean
 }
 /** A product row's own rule in words, or null when it follows its shop's. */
 function ownRuleWords(priceRule: string | null, priceRuleValue: number | null): string | null {
@@ -640,6 +649,7 @@ const vendorProductSelect = {
   trackInventory: true, isActive: true, updatedAt: true, shopId: true, blockedAt: true, soldOutHereAt: true, priceRule: true, priceRuleValue: true, priceRuleAt: true,
   _count: { select: { variants: true } },
   videoUrl: true, videoPending: true, videoPoster: true, videoStatus: true,
+  master: true, reviewState: true, reviewNote: true, pendingEdit: true,
 } satisfies Prisma.ProductSelect
 
 /**
@@ -658,8 +668,9 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
   const listed = {
     shopId: { in: shopIds },
     // A blocked row is only under "Blocked": visible and hidden leave it out.
-    ...(filters.state === 'visible' ? { isActive: true, blockedAt: null }
-      : filters.state === 'hidden' ? { isActive: false, blockedAt: null }
+    // So is one waiting for review or not approved: it is on sale under neither.
+    ...(filters.state === 'visible' ? { isActive: true, blockedAt: null, reviewState: null }
+      : filters.state === 'hidden' ? { isActive: false, blockedAt: null, reviewState: null }
       : filters.state === 'soldout' ? { trackInventory: true, stock: { lte: 0 } }
       : filters.state === 'blocked' ? { blockedAt: { not: null } }
       : {}),
@@ -693,8 +704,10 @@ export async function listProducts(access: VendorAccess, filters: ProductFilters
   const options = typedIds.length ? await prisma.productVariant.findMany({
     where: { productId: { in: typedIds }, isActive: true }, select: { id: true, productId: true, isActive: true, createdAt: true, attachedAt: true },
   }) : []
-  const products = rows.map(({ images, _count, shopId, blockedAt, priceRule, priceRuleValue, priceRuleAt, videoUrl, videoPending, videoPoster, videoStatus, ...p }) => ({
+  const products = rows.map(({ images, _count, shopId, blockedAt, priceRule, priceRuleValue, priceRuleAt, videoUrl, videoPending, videoPoster, videoStatus, reviewState, pendingEdit, ...p }) => ({
     ...p, image: images.find(Boolean) ?? null, variants: _count.variants, shopId: shopId ?? '',
+    state: sellerProductState({ isActive: p.isActive, blockedAt, reviewState, pendingEdit }),
+    hasPendingEdit: hasPendingEdit({ pendingEdit }),
     ownRule: ownRuleWords(priceRule, priceRuleValue),
     newOption: newOptionIds({ priceRule, priceRuleAt }, options.filter(o => o.productId === p.id)).length > 0,
     video: videoSummary({ videoUrl, videoPending, videoPoster, videoStatus }) as VendorProduct['video'],

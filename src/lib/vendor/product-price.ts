@@ -9,7 +9,7 @@ import { SHOP_BANNED_VENDOR } from '@/lib/catalog/blacklist'
 import { writePlan } from '@/lib/daraz-price'
 import { buildState, planReprice } from '@/lib/daraz-price-rules.mjs'
 import { newOptionIds, pricedVariants } from '@/lib/vendor/manual-price.mjs'
-import { RULE_SOURCE, chunks, ownProductWhere, planProductSave, readProductInput, shopRuleBatch, startColumns } from '@/lib/vendor/price-save.mjs'
+import { RULE_SOURCE, chunks, ownProductWhere, planProductSave, readProductInput, shopRuleBatch, siteProductRefusal, startColumns } from '@/lib/vendor/price-save.mjs'
 import {
   EXAMPLE_PRICES, SELLER_DEFAULT_KEY, asDefault, newShopRule, parseDefaultPercent, parseSellerDefault, ruleWords, shopRuleOfRow, workedExample,
 } from '../../../scripts/daraz/shop-rule.mjs'
@@ -47,7 +47,7 @@ export async function lockShop(tx: Tx, shopId: string): Promise<boolean> {
 }
 
 const PRODUCT_SELECT = {
-  id: true, name: true, sku: true, shopId: true,
+  id: true, name: true, sku: true, shopId: true, master: true,
   price: true, salePrice: true, salePriceStartsAt: true, salePriceExpiresAt: true,
   darazPrice: true, darazSalePrice: true, darazPriceAt: true, priceRule: true, priceRuleValue: true, priceRuleAt: true,
   variants: {
@@ -244,6 +244,8 @@ export async function setProductPrice(access: VendorAccess, productId: string, i
   const product = await ownProduct(access, productId)
   if (!product) return null
   if (access.bannedShopIds.includes(product.shopId)) return SHOP_BANNED
+  const site = siteProductRefusal(product)
+  if (site) return site
   const read = readProductInput(product, input) as { rule: { mode: string; value: number } | null } | { error: string }
   if ('error' in read) return { error: read.error, status: 400 }
   const rule = read.rule

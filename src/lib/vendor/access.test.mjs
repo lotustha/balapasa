@@ -13,10 +13,10 @@ const PLATFORM = { id: 'vP', name: 'Bala Pasa', status: 'ACTIVE', isPlatform: tr
 const resolve = (memberships, vendors, extra = {}) =>
   resolveAccess({ profileId: 'u1', platformRole: 'CUSTOMER', memberships, vendors, ...extra })
 
-test('abilities: an owner has all fifteen, a manager seven, a packer two', () => {
-  assert.equal(abilitiesFor('OWNER').size, 15)
+test('abilities: an owner has all sixteen, a manager eight, a packer two', () => {
+  assert.equal(abilitiesFor('OWNER').size, 16)
   assert.deepEqual([...abilitiesFor('MANAGER')].sort(), [
-    'catalog.view', 'money.view', 'orders.view', 'shop.edit', 'siteorders.fulfil', 'siteorders.manage', 'synclog.view',
+    'catalog.edit', 'catalog.view', 'money.view', 'orders.view', 'shop.edit', 'siteorders.fulfil', 'siteorders.manage', 'synclog.view',
   ])
   assert.deepEqual([...abilitiesFor('PACKER')].sort(), ['orders.view', 'siteorders.fulfil'])
   for (const a of ['siteorders.fulfil', 'siteorders.manage', 'money.view', 'courier.manage', 'credit.view', 'credit.topup', 'promo.manage']) {
@@ -298,6 +298,29 @@ test('a SUSPENDED and banned vendor gets view abilities only; a SUSPENDED unbann
   for (const status of ['PENDING', 'REJECTED']) {
     assert.equal(resolve(OWNER_A, [withShops(A, { status, bannedAt: BANNED_AT })]).can('orders.view', 'a1'), false, status)
   }
+})
+
+test('catalog.edit: owner and manager of the shop, never a packer, never on a banned shop', () => {
+  assert.ok(abilitiesFor('OWNER').has('catalog.edit'))
+  assert.equal(abilitiesFor('PACKER').has('catalog.edit'), false)
+  assert.equal(VIEW_ABILITIES.has('catalog.edit'), false)
+  const owner = resolve(OWNER_A, [A])
+  assert.equal(owner.can('catalog.edit', 'a1'), true)
+  assert.equal(owner.can('catalog.edit', 'b1'), false)
+  const manager = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: 'a1', role: 'MANAGER' }] }], [A, B])
+  assert.equal(manager.can('catalog.edit', 'a1'), true)
+  assert.equal(manager.can('catalog.edit', 'a2'), false) // per shop
+  const packer = resolve([{ vendorId: 'vA', isOwner: false, shopRoles: [{ shopId: null, role: 'PACKER' }] }], [A])
+  assert.equal(packer.can('catalog.edit', 'a1'), false)
+  assert.equal(packer.can('catalog.edit'), false)
+  // A banned shop loses it; the other shop keeps it. A banned seller loses it everywhere.
+  const shopBan = resolve(OWNER_A, [withShops(A, {}, { a1: { bannedAt: BANNED_AT } })])
+  assert.equal(shopBan.can('catalog.edit', 'a1'), false)
+  assert.equal(shopBan.can('catalog.edit', 'a2'), true)
+  const sellerBan = resolve(OWNER_A, [withShops(A, { bannedAt: BANNED_AT })])
+  assert.deepEqual(sellerBan.shopsWith('catalog.edit'), [])
+  // Not active: nothing.
+  assert.equal(resolve(OWNER_A, [{ ...A, status: 'SUSPENDED' }]).can('catalog.edit', 'a1'), false)
 })
 
 test('the view abilities are the three the spec names', () => {

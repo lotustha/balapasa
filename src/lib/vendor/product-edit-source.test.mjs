@@ -1,0 +1,154 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+
+// The seller's product routes and their store, read as source (like features-source.test.mjs): the
+// gates come first, the body is never spread into a write, and the store keeps the rules the
+// routes cannot see from outside.
+
+const root = fileURLToPath(new URL('../../../', import.meta.url))
+const src = path => readFileSync(root + path, 'utf8').replace(/\r\n/g, '\n')
+/** Source with comments removed, so a comment never satisfies a check. */
+const code = path => src(path).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+function filesUnder(dir) {
+  const out = []
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name)
+    if (statSync(full).isDirectory()) out.push(...filesUnder(full))
+    else out.push(full)
+  }
+  return out
+}
+
+/** The body of an exported function: from its declaration to the next export, or the end. */
+function fn(text, name) {
+  const start = text.search(new RegExp(`^export (?:async )?function ${name}\\(`, 'm'))
+  assert.notEqual(start, -1, `${name} is exported`)
+  const next = text.indexOf('\nexport ', start + 1)
+  return text.slice(start, next === -1 ? undefined : next)
+}
+
+const LIST_ROUTE = 'src/app/api/vendor/products/route.ts'
+const ONE_ROUTE = 'src/app/api/vendor/products/[id]/route.ts'
+const CATEGORIES_ROUTE = 'src/app/api/vendor/categories/route.ts'
+const STORE = 'src/lib/vendor/product-edit-store.ts'
+const STORE_CALLS = /\b(createSellerProduct|updateSellerProduct|deleteSellerProduct|getSellerProduct)\(/
+
+const WRITES = [[LIST_ROUTE, 'POST'], [ONE_ROUTE, 'PATCH'], [ONE_ROUTE, 'DELETE']]
+
+for (const [route, verb] of WRITES) {
+  test(`${route} ${verb}: requireVendor('catalog.edit', shopId), then requireShopFeature(products.edit), then the store`, () => {
+    const body = fn(code(route), verb)
+    const vendor = body.indexOf("requireVendor('catalog.edit', shopId)")
+    const feature = body.indexOf("requireShopFeature(gate.access, shopId, 'products.edit')")
+    const store = body.search(STORE_CALLS)
+    assert.notEqual(vendor, -1, 'the vendor gate names catalog.edit and the shop')
+    assert.notEqual(feature, -1, 'the feature gate names products.edit')
+    assert.notEqual(store, -1, 'the handler writes through the store')
+    assert.ok(vendor < feature && feature < store, 'vendor gate, then feature gate, then the store')
+    assert.match(body.slice(vendor, feature), /if \('error' in gate\) return gate\.error/)
+    assert.match(body.slice(feature, store), /if \('error' in feature\) return feature\.error/)
+  })
+}
+
+test(`${ONE_ROUTE} GET: requireVendor('catalog.view', shopId), then requireShopFeature(products.edit), then the store`, () => {
+  const body = fn(code(ONE_ROUTE), 'GET')
+  const vendor = body.indexOf("requireVendor('catalog.view', shopId)")
+  const feature = body.indexOf("requireShopFeature(gate.access, shopId, 'products.edit')")
+  const store = body.indexOf('getSellerProduct(')
+  assert.ok(vendor !== -1 && vendor < feature && feature < store)
+})
+
+test('the product routes take the shop from the body or the query, never a product\'s own column, and pass the actor', () => {
+  assert.match(fn(code(LIST_ROUTE), 'POST'), /createSellerProduct\(shopId, [^)]*, gate\.user\.sub\)/)
+  assert.match(fn(code(ONE_ROUTE), 'PATCH'), /updateSellerProduct\(shopId, id, [^)]*, gate\.user\.sub\)/)
+  assert.match(fn(code(ONE_ROUTE), 'DELETE'), /deleteSellerProduct\(shopId, id\)/)
+})
+
+test('no route under src/app/api/vendor/products spreads the request body into a Prisma call', () => {
+  for (const file of filesUnder(root + 'src/app/api/vendor/products')) {
+    if (!/\.(ts|tsx|mjs|js)$/.test(file)) continue
+    const text = readFileSync(file, 'utf8')
+    assert.equal(/\bprisma\./.test(text), false, `${file} calls Prisma itself`)
+    assert.equal(/\.\.\.\s*(body|input|raw|json|req|payload|data)\b/.test(text), false, `${file} spreads a request object`)
+  }
+})
+
+test('the categories route is a read for catalog.view: every category as { id, name, parentId }', () => {
+  const get = fn(code(CATEGORIES_ROUTE), 'GET')
+  assert.match(get, /requireVendor\('catalog\.view'\)/)
+  // categories has no parent column: the list is flat, so every parentId is null.
+  assert.match(code(CATEGORIES_ROUTE), /select: \{ id: true, name: true \}/)
+  assert.match(code(CATEGORIES_ROUTE), /parentId: null/)
+  assert.equal(/export async function (POST|PATCH|PUT|DELETE)\b/.test(code(CATEGORIES_ROUTE)), false)
+})
+
+test('the store\'s create runs inside prisma.$transaction and calls applyBlocks there', () => {
+  const create = fn(code(STORE), 'createSellerProduct')
+  const tx = create.indexOf('prisma.$transaction(')
+  assert.notEqual(tx, -1)
+  const inside = create.slice(tx)
+  assert.match(inside, /tx\.product\.create\(/)
+  assert.ok(inside.indexOf('applyBlocks(tx, ') > inside.indexOf('tx.product.create('), 'applyBlocks after the insert, in the same transaction')
+})
+
+test('every write of the store locks the shop row first, as features-store does', () => {
+  const store = code(STORE)
+  assert.match(store, /FROM shops WHERE id = \$\{shopId\} FOR NO KEY UPDATE/)
+  for (const name of ['createSellerProduct', 'updateSellerProduct', 'deleteSellerProduct']) {
+    const body = fn(store, name)
+    assert.match(body, /prisma\.\$transaction\(/, name)
+    assert.match(body, /lockShopRow\(tx, shopId\)/, name)
+  }
+})
+
+/** A property's value: the text up to the first comma, semicolon or closing brace outside parentheses. */
+function valueOf(rest) {
+  let depth = 0
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest[i]
+    if (c === '(') depth++
+    else if (c === ')') depth--
+    else if ((c === ',' || c === '}' || c === ';') && depth === 0) return rest.slice(0, i).trim()
+  }
+  return rest.trim()
+}
+
+test('the store never writes a SKU from input: SP- codes it makes itself', () => {
+  const store = code(STORE)
+  // Every `sku:` in the store: a select (true), a type, the saved row read back, or a code it made.
+  for (const m of store.matchAll(/\bsku:\s*([^\n]+)/g)) {
+    assert.match(valueOf(m[1]), /^(true|sku|variantSku\(sku, n\)|sku \? variantSku\(sku, n\) : null|string( \| null)?|p\.sku)$/, `sku written from ${m[1]}`)
+  }
+  assert.match(store, /const sku = newSku\(/)
+  assert.equal(/\b(input|body|raw|v)\.sku\b/.test(store), false, 'no SKU is read from what the seller sent')
+  assert.equal(/'DZ-/.test(store), false)
+})
+
+test('autopublish is read from the shop\'s features inside the store, never from the body', () => {
+  const store = code(STORE)
+  assert.match(store, /await shopFeatures\(shopId\)/)
+  assert.match(store, /\['products\.autopublish'\]/)
+  assert.equal(/\b(input|body|raw)\.autopublish\b/.test(store), false)
+  for (const route of [LIST_ROUTE, ONE_ROUTE]) assert.equal(/autopublish/.test(code(route)), false, route)
+})
+
+test('delete: a product an order names is refused with the sentence; else the staff DELETE\'s rows go in one transaction', () => {
+  const store = code(STORE)
+  assert.match(store, /This product has orders\. Hide it instead\./)
+  const del = fn(store, 'deleteSellerProduct')
+  assert.match(del, /tx\.orderItem\.count\(\{ where: \{ productId \} \}\)/)
+  for (const model of ['review', 'wishlistItem', 'inventoryLog', 'productVariant', 'productOption', 'bundleItem']) {
+    assert.match(del, new RegExp(`tx\\.${model}\\.deleteMany\\(`), model)
+  }
+  assert.match(del, /tx\.product\.delete\(/)
+})
+
+test('a change customers see rebuilds the product page, as the staff PATCH does', () => {
+  const store = code(STORE)
+  assert.match(store, /import \{ revalidatePath \} from 'next\/cache'/)
+  assert.match(store, /revalidatePath\(`\/products\/\$\{[^}]+\}`\)/)
+})

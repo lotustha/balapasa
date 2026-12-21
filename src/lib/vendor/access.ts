@@ -6,6 +6,7 @@
 
 export type Ability =
   | 'orders.view' | 'synclog.view' | 'shop.edit' | 'daraz.connect' | 'catalog.view' // per shop
+  | 'catalog.edit'                                                 // per shop: the seller's own products (products.edit)
   | 'siteorders.fulfil' | 'siteorders.manage' | 'money.view' | 'courier.manage'    // per shop (website orders)
   | 'shops.manage' | 'team.manage' | 'account.manage'              // vendor-wide, owners only
   | 'credit.view' | 'credit.topup' | 'promo.manage'                // vendor-wide, owners only
@@ -32,11 +33,11 @@ export function vendorMayEnter(v: { status: string; bannedAt?: Date | null }): b
 
 const BY_ROLE: Record<'OWNER' | ShopRoleName, ReadonlySet<Ability>> = {
   OWNER: new Set<Ability>([
-    'orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'catalog.view',
+    'orders.view', 'synclog.view', 'shop.edit', 'daraz.connect', 'catalog.view', 'catalog.edit',
     'siteorders.fulfil', 'siteorders.manage', 'money.view', 'courier.manage',
     'shops.manage', 'team.manage', 'account.manage', 'credit.view', 'credit.topup', 'promo.manage',
   ]),
-  MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'catalog.view', 'siteorders.fulfil', 'siteorders.manage', 'money.view']),
+  MANAGER: new Set<Ability>(['orders.view', 'synclog.view', 'shop.edit', 'catalog.view', 'catalog.edit', 'siteorders.fulfil', 'siteorders.manage', 'money.view']),
   PACKER: new Set<Ability>(['orders.view', 'siteorders.fulfil']),
 }
 

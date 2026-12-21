@@ -492,7 +492,8 @@ const ALLOWED = {
   'src/lib/bot-commands.ts': { unfiltered: 2, reason: 'the staff bot: reads by id after searchProductIds (which hides blocked products) and the most-viewed report' },
   'src/lib/daraz-admin.ts': { unfiltered: 1, reason: 'admin held prices on the house Daraz shop' },
   'src/lib/daraz-price.ts': { unfiltered: 5, reason: "admin Daraz price card and default margin (the fifth reads the SKUs of the default's followers, to take their held prices out of the queue when the default changes): a blocked house product still follows Daraz's price and stays hidden" },
-  'src/lib/vendor/queries.ts': { unfiltered: 6, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden. Its count and its page (the fifth and sixth) read by blockedAt alone: a seller must still see their products that wait for review' },
+  'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them, and rows waiting for review or not approved, out of visible and hidden. Its count and its page name both conditions under those two filters; with no filter they still list every row of the shop: a seller must still see their products that wait for review' },
+  'src/lib/vendor/product-edit-store.ts': { unfiltered: 5, reason: "the seller's own product editor: the shop's product count against its limit, and the product read by id within the shop the gates checked, to change, delete or open it. A product waiting for review, not approved or blocked is still the seller's to work on, and stays hidden from customers" },
   'src/lib/vendor/product-video.ts': { unfiltered: 1, reason: "the seller's own video tool finds the seller's product by blockedAt alone: a product waiting for review is still the seller's to work on, and stays hidden from customers" },
   'src/lib/vendor/product-price.ts': { unfiltered: 4, reason: "a seller's own prices against Daraz (the shop's followers, one product read twice around its save) and the admin's count of products with their own rule: a blocked row keeps its rule, still follows Daraz and stays hidden" },
   'src/lib/vendor/site-orders.ts': { unfiltered: 1, reason: 'the SKUs of the lines of a website order already placed, blocked or not' },
@@ -967,8 +968,8 @@ test('listProducts finds a block with the shared match', () => {
   assert.match(q, /import \{[^}]*\bBLOCK_MATCH_SQL\b[^}]*\} from '@\/lib\/catalog\/blacklist'/)
   const list = body(q, 'listProducts')
   assert.match(list, /filters\.state === 'blocked' \? \{ blockedAt: \{ not: null \} \}/)
-  assert.match(list, /filters\.state === 'visible' \? \{ isActive: true, blockedAt: null \}/)
-  assert.match(list, /filters\.state === 'hidden' \? \{ isActive: false, blockedAt: null \}/)
+  assert.match(list, /filters\.state === 'visible' \? \{ isActive: true, blockedAt: null, reviewState: null \}/)
+  assert.match(list, /filters\.state === 'hidden' \? \{ isActive: false, blockedAt: null, reviewState: null \}/)
   // One raw query over the page's ids, never one per row.
   const raws = [...list.matchAll(/\$queryRaw(Unsafe)?\b/g)]
   assert.equal(raws.length, 1, 'listProducts must read the blocks in one query')

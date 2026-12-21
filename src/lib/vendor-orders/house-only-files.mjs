@@ -97,6 +97,7 @@ export const ANY = {
   'src/lib/vendor/site-orders.ts': "a vendor's own website orders: vendor_orders of the shops the caller may fulfil, and their timeline",
   'src/lib/vendor/site-print.ts': "printing a vendor's own website orders: vendor_orders of the shops the caller may fulfil; the customer's seller invoice only once delivered",
   'src/lib/vendor/credit.ts': "the order codes of a vendor's own ledger entries (orders with a shop only)",
+  'src/lib/vendor/product-edit-store.ts': "a seller deleting their own product counts the order lines of any order that names it: one is enough to refuse the delete",
   'scripts/daraz/stock-plan.mjs': "a vendor shop's units in its own open vendor orders, subtracted by the catalog copy",
   'scripts/look/seed-look.mjs': 'local seed: writes and removes its own SEED orders',
   'src/lib/vendor-orders/place.ts': "places a checkout's seller packages; reads a checkout's own orders and a buyer's delivered orders of any shop",

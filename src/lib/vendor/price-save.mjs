@@ -15,6 +15,8 @@ export const NOT_DARAZ = 'This product was not copied from Daraz, so it has no D
 export const SAVE_TOO_SLOW = 'Changing the prices took too long, so nothing was saved: your rule and your prices are as they were. Try again in a few minutes.'
 export const PLATFORM_SHOP_RULE = 'This is one of the platform\'s own shops. Its website prices are not set by a seller\'s rule.'
 export const HOUSE_SHOP_RULE = 'Website prices for this shop are managed in Settings, Daraz'
+/** A product made on the website (master SITE) has no Daraz price: its seller prices it in the product editor. */
+export const SITE_PRODUCT_PRICE = "Set this product's price in its editor."
 
 /** Prisma's code for an interactive transaction that ran past its time: everything in it is rolled back. */
 export const isTimeout = e => e?.code === 'P2028'
@@ -49,6 +51,11 @@ export function shopRuleGate(access, shopId, { isHouse = false } = {}) {
 }
 
 // ── One product ──────────────────────────────────────────────────────────────
+
+/** 409 for a product made on the website, before its price body is read; null for a Daraz copy. */
+export function siteProductRefusal(product) {
+  return product?.master === 'SITE' ? { error: SITE_PRODUCT_PRICE, status: 409 } : null
+}
 
 /**
  * The PUT body of the price dialog, read before anything is written.

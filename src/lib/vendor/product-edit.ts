@@ -409,7 +409,7 @@ function reviewedValueOk(field: ReviewedField, v: unknown): boolean {
 }
 
 /** A stored pending_edit as reviewed content only: anything else in the column is left behind. */
-function readPendingEdit(stored: unknown): Partial<Pick<SellerProductInput, ReviewedField>> {
+export function readPendingEdit(stored: unknown): Partial<Pick<SellerProductInput, ReviewedField>> {
   const out: Record<string, unknown> = {}
   if (!isRecord(stored)) return out
   for (const field of REVIEWED_FIELDS) {
