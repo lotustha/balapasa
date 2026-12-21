@@ -30,9 +30,10 @@ export default function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }
                   <button onClick={() => { setMediaMode('video'); setActiveVideo(true) }}
                     aria-label="Show the product video"
                     className={`relative w-20 h-20 shrink-0 rounded-2xl overflow-hidden transition-all duration-200 cursor-pointer ${mediaMode==='video' ? 'ring-2 ring-accent ring-offset-2 shadow-md' : 'ring-1 ring-slate-200 hover:ring-slate-400 opacity-70 hover:opacity-100'}`}>
-                    {/* The video's cover picture; a dark tile for a link that has none. */}
+                    {/* The video's cover picture; a dark tile for a link that has none. Not through the
+                        image optimizer: a YouTube cover's host is not one it serves, and it would stop the page. */}
                     {videoPoster
-                      ? <Image src={videoPoster} alt="" fill className="object-cover" sizes="80px" />
+                      ? <Image src={videoPoster} alt="" fill className="object-cover" sizes="80px" unoptimized />
                       : <div className="absolute inset-0 bg-slate-900" />}
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                       <Play size={18} className="text-white fill-white ml-0.5" />

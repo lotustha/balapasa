@@ -194,7 +194,8 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
           {video && (
             <button type="button" aria-pressed={!!showingVideo} aria-label="Show the product video" className="mk-pd-vthumb"
               onClick={() => { setMediaMode('video'); setActiveVideo(true) }}>
-              {videoPoster && <Image src={videoPoster} alt="" fill sizes="(max-width:1280px) 20vw, 140px" className="mk-pd-img" />}
+              {/* Not through the image optimizer: a YouTube cover's host is not one it serves, and it would stop the page. */}
+              {videoPoster && <Image src={videoPoster} alt="" fill sizes="(max-width:1280px) 20vw, 140px" className="mk-pd-img" unoptimized />}
               <span><Play size={18} aria-hidden="true" /></span>
             </button>
           )}

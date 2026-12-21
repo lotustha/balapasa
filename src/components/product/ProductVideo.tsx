@@ -43,7 +43,8 @@ export default function ProductVideo({ v, poster, title }: { v: VideoSource; pos
           aria-label={`${title} video`}
           className="absolute inset-0 w-full h-full object-contain bg-black" />
       ) : poster ? (
-        <Image src={poster} alt="" fill sizes="(max-width:1024px) 100vw, 50vw" className="object-cover" />
+        // Not through the image optimizer: a YouTube cover's host is not one it serves, and it would stop the page.
+        <Image src={poster} alt="" fill sizes="(max-width:1024px) 100vw, 50vw" className="object-cover" unoptimized />
       ) : (
         <div className="absolute inset-0 bg-slate-900" />
       )}

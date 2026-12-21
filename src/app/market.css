@@ -2036,6 +2036,11 @@
 [data-shell="marketplace"] .mk-pd { padding-top: 4px; color: var(--th-ink); }
 [data-shell="marketplace"] .mk-pd [id] { scroll-margin-top: calc(var(--mk-head) + 12px); }
 [data-shell="marketplace"] .mk-pd-none { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-block: 40px; }
+/* The breadcrumb stays on one line: a long product name ends in "..." (the title under it is whole). */
+[data-shell="marketplace"] .mk-pd .mk-crumbs ol { flex-wrap: nowrap; }
+[data-shell="marketplace"] .mk-pd .mk-crumbs li { flex: none; }
+[data-shell="marketplace"] .mk-pd .mk-crumbs li:last-child { flex: 0 1 auto; }
+[data-shell="marketplace"] .mk-pd .mk-crumbs [aria-current] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-shell="marketplace"] .mk-pd-grid { display: grid; gap: 16px; margin-top: 4px; }
 [data-shell="marketplace"] .mk-pd-grid > * { min-width: 0; }
 [data-shell="marketplace"] .mk-pd-main {
