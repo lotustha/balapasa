@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile, bubbleState, offerAllowed } from './chat-link.ts'
+import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile, bubbleState, offerAllowed, offerPhone, LookupMemo } from './chat-link.ts'
 const norm = (s) => (/^9[78]\d{8}$/.test(s) ? s : null)
 
 test('newLinkCode makes BP- plus 6 safe characters', () => {
@@ -65,4 +65,30 @@ test('offer is null when the helper fails', () => {
   assert.equal(offerAllowed('bot', up, { ok: true, onWhatsApp: false }), false)
   assert.equal(offerAllowed('inbox', up, on), false)
   assert.equal(offerAllowed('off', up, on), false)
+})
+test('offerPhone uses the profile mobile in any spelling, else the form', () => {
+  const nm = (s) => { const d = s.replace(/\D/g, '').replace(/^977(?=\d{10}$)/, ''); return /^9[78]\d{8}$/.test(d) ? d : null }
+  assert.equal(offerPhone('+977-9812345678', '9800000000', nm), '9812345678')
+  assert.equal(offerPhone('9812345678', '9800000000', nm), '9812345678')
+  assert.equal(offerPhone('01-4412345', '9800000000', nm), '9800000000')
+  assert.equal(offerPhone(null, '9800000000', nm), '9800000000')
+  assert.equal(offerPhone('', '9800000000', nm), '9800000000')
+})
+test('LookupMemo remembers an answer until it is too old', () => {
+  const m = new LookupMemo(1000)
+  assert.equal(m.get('a', 0), null)
+  m.set('a', true, 0)
+  m.set('b', false, 0)
+  assert.equal(m.get('a', 999), true)
+  assert.equal(m.get('b', 999), false)
+  assert.equal(m.get('a', 1000), null)
+})
+test('LookupMemo drops the oldest when full', () => {
+  const m = new LookupMemo(1000, 2)
+  m.set('a', true, 0)
+  m.set('b', true, 1)
+  m.set('c', true, 2)
+  assert.equal(m.get('a', 3), null)
+  assert.equal(m.get('b', 3), true)
+  assert.equal(m.get('c', 3), true)
 })

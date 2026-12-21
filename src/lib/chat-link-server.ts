@@ -5,7 +5,9 @@ import { loadBotSettings } from '@/lib/chat-bot/run'
 import { waChatInMode } from '@/lib/chat-bot/wa-rules'
 import { waBot, type WaBotStatus } from '@/lib/wa-bot'
 import { waLookup } from '@/lib/phone-auth-server'
-import { LINK_CODE_TTL_MS, codeUsable, linkFresh, newLinkCode, offerAllowed, waMeUrl } from '@/lib/chat-link'
+import { HourlyCap } from '@/lib/hourly-cap'
+import { blockedFor, recordAttempt } from '@/lib/rate-limit'
+import { LINK_CODE_TTL_MS, LookupMemo, codeUsable, linkFresh, newLinkCode, offerAllowed, waMeUrl } from '@/lib/chat-link'
 
 /** Helper calls made while a customer waits give up after this long (waBot itself waits 40 s). */
 const HELPER_WAIT_MS = 4000
@@ -29,6 +31,38 @@ async function botDigits(): Promise<string | null> {
 }
 
 const last3 = (phone: string) => phone.slice(-3)
+
+// Number lookups share phone sign-in's cap of 60 an hour, so the chat offer is held to a part of it:
+// at most 20 lookups an hour from the chat, 5 an hour per address, and a thread re-sending the same
+// number within 15 minutes reuses the last answer instead of asking WhatsApp again.
+const CHAT_LOOKUPS = new HourlyCap(20)
+const LOOKUPS_PER_IP_HOUR = 5
+const HOUR = 60 * 60_000
+const recentLookups = new LookupMemo(LINK_CODE_TTL_MS)
+
+/** Whether the number is on WhatsApp: true, false, or null when it cannot be asked now. */
+async function onWhatsApp(convId: string, phone10: string, ip: string): Promise<boolean | null> {
+  const key = `${convId}:${phone10}`
+  const known = recentLookups.get(key)
+  if (known !== null) return known
+  const ipKey = `chat-offer-lookup:${ip}`
+  if (blockedFor(ipKey, LOOKUPS_PER_IP_HOUR)) {
+    console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: lookups for this address used up`)
+    return null
+  }
+  if (!CHAT_LOOKUPS.take()) {
+    console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: chat lookup cap reached`)
+    return null
+  }
+  recordAttempt(ipKey, HOUR)
+  const found = await bounded(waLookup(phone10))
+  if (!found?.ok) {
+    console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: number lookup failed`)
+    return null
+  }
+  recentLookups.set(key, found.onWhatsApp === true)
+  return found.onWhatsApp === true
+}
 
 /**
  * The thread the customer sees: the linked WHATSAPP thread while the link is fresh (30 days after
@@ -60,8 +94,9 @@ export async function shownThread(
  * Offers WhatsApp for this thread when the bot answers WhatsApp chats, the helper is connected and
  * the number has a WhatsApp account. Then a new code replaces any older one on `convId`, and the
  * answer is the code with its wa.me link. Any failure is null (logged with the last 3 digits only).
+ * `ip` is the visitor's address, for the per-address lookup limit.
  */
-export async function whatsappOffer(convId: string, phone10: string): Promise<{ code: string; url: string } | null> {
+export async function whatsappOffer(convId: string, phone10: string, ip: string): Promise<{ code: string; url: string } | null> {
   try {
     const mode = waChatInMode(await loadBotSettings())
     if (mode !== 'bot') return null
@@ -71,12 +106,9 @@ export async function whatsappOffer(convId: string, phone10: string): Promise<{ 
       console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: helper not connected`)
       return null
     }
-    const found = await bounded(waLookup(phone10))
-    const lookup = found?.ok ? { ok: true, onWhatsApp: found.onWhatsApp } : { ok: false }
-    if (!offerAllowed(mode, { ok: true, connected: true }, lookup)) {
-      if (!lookup.ok) console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: number lookup failed`)
-      return null
-    }
+    const on = await onWhatsApp(convId, phone10, ip)
+    const lookup = on === null ? { ok: false } : { ok: true, onWhatsApp: on }
+    if (!offerAllowed(mode, { ok: true, connected: true }, lookup)) return null
     const code = newLinkCode(crypto.getRandomValues(new Uint8Array(6)))
     await prisma.conversation.update({
       where: { id: convId },

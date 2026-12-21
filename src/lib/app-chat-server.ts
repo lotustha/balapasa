@@ -3,6 +3,7 @@
 import type { AuthPayload } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { CHAT_PLATFORM, chatMessageJson, type ChatMessage } from '@/lib/app-chat'
+import { normaliseNepalMobile } from '@/lib/delivery/phone'
 
 /**
  * Opens (or reopens) the signed-in customer's thread, with their current name and phone.
@@ -11,10 +12,13 @@ import { CHAT_PLATFORM, chatMessageJson, type ChatMessage } from '@/lib/app-chat
 export async function openAppChat(user: AuthPayload) {
   const profile = await prisma.profile.findUnique({ where: { id: user.sub }, select: { name: true, phone: true } })
   const name = profile?.name || user.name || user.email
+  // The thread keeps the profile's mobile in its 10-digit form, the form a WhatsApp link is checked
+  // against. A profile phone that is not a mobile never replaces one already on the thread.
+  const mobile = profile?.phone ? normaliseNepalMobile(profile.phone) : null
   const conv = await prisma.conversation.upsert({
     where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
-    create: { platform: CHAT_PLATFORM, customerId: user.sub, customerName: name, customerPhone: profile?.phone ?? null, status: 'OPEN', lastMessageAt: new Date() },
-    update: { status: 'OPEN', lastMessageAt: new Date(), customerName: name, ...(profile?.phone ? { customerPhone: profile.phone } : {}) },
+    create: { platform: CHAT_PLATFORM, customerId: user.sub, customerName: name, customerPhone: mobile ?? profile?.phone ?? null, status: 'OPEN', lastMessageAt: new Date() },
+    update: { status: 'OPEN', lastMessageAt: new Date(), customerName: name, ...(mobile ? { customerPhone: mobile } : {}) },
     select: { id: true, platform: true, botState: true, linkedToId: true },
   })
   return { conv, name, profilePhone: profile?.phone ?? null }

@@ -95,3 +95,43 @@ export function offerAllowed(
 ): boolean {
   return mode === 'bot' && status.ok && status.connected === true && lookup.ok && lookup.onWhatsApp === true
 }
+
+/**
+ * The one mobile a signed-in customer's offer is made for and later checked against: the profile's
+ * phone when it is a Nepal mobile (in any spelling), or else the mobile from the form.
+ */
+export function offerPhone(profilePhone: string | null, formPhone: string, normalise: (s: string) => string | null): string {
+  return (profilePhone ? normalise(profilePhone) : null) ?? formPhone
+}
+
+/**
+ * Recent "is this number on WhatsApp" answers, kept for `ttlMs` per key (thread and number), so
+ * re-sending the details form does not ask WhatsApp again. At most `max` entries; the oldest go first.
+ */
+export class LookupMemo {
+  private entries = new Map<string, { onWhatsApp: boolean; until: number }>()
+  readonly ttlMs: number
+  readonly max: number
+
+  constructor(ttlMs: number, max = 5000) {
+    this.ttlMs = ttlMs
+    this.max = max
+  }
+
+  /** The remembered answer for `key`, or null when there is none or it is too old. */
+  get(key: string, now = Date.now()): boolean | null {
+    const e = this.entries.get(key)
+    if (!e) return null
+    if (e.until <= now) { this.entries.delete(key); return null }
+    return e.onWhatsApp
+  }
+
+  set(key: string, onWhatsApp: boolean, now = Date.now()): void {
+    this.entries.delete(key)
+    if (this.entries.size >= this.max) {
+      for (const [k, v] of this.entries) if (v.until <= now) this.entries.delete(k)
+      while (this.entries.size >= this.max) this.entries.delete(this.entries.keys().next().value as string)
+    }
+    this.entries.set(key, { onWhatsApp, until: now + this.ttlMs })
+  }
+}
