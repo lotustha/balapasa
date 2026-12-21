@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import {
   STORE_PAGE_SIZE, STORE_SORTS, storeSort, storePageNumber, storePageCount, storePageHref,
-  storeTitle, storeEmptyText, shopInitials, logoSrc, shopSitemapPaths,
+  storeTitle, storeEmptyText, shopInitials, logoSrc, shopSitemapPaths, storeTabs, STORE_ANCHORS,
 } from './store-page.ts'
 
 // ── The small rules of a shop's store page ───────────────────────────────────
@@ -54,6 +54,47 @@ test('changing a filter goes back to page 1, and changing the page keeps the fil
   assert.equal(storePageHref('', 's', now, { category: '' }), '/shop/s?q=lamp')
   assert.equal(storePageHref('', 's', now, { page: '2' }), '/shop/s?q=lamp&category=home&page=2')
   assert.equal(storePageHref('', 's', now, { q: '' }), '/shop/s?category=home')
+})
+
+// ── The store tabs row (StoreHead) ───────────────────────────────────────────
+
+const FULL = ['tools', 'best', 'deals', 'categories', 'new', 'chips', 'grid', 'pager']
+
+test('the store tabs are Home, All products with its count, and Categories, each a place on this page', () => {
+  const tabs = storeTabs({ linkBase: '', slug: 'trendwave', params: {}, allCount: 1329, blocks: FULL })
+  assert.deepEqual(tabs.map(t => t.key), ['home', 'all', 'categories'])
+  assert.deepEqual(tabs.map(t => t.label), ['Home', 'All products', 'Categories'])
+  assert.equal(tabs[1].count, '1,329')
+  assert.equal(tabs[0].href, '/shop/trendwave')
+  assert.equal(tabs[1].href, `/shop/trendwave#${STORE_ANCHORS.all}`)
+  assert.equal(tabs[2].href, `/shop/trendwave#${STORE_ANCHORS.categories}`)
+})
+
+test('Home is the current tab on the plain page; All products on a searched, sorted or later page', () => {
+  const now = params => storeTabs({ linkBase: '', slug: 's', params, allCount: 9, blocks: FULL }).filter(t => t.current).map(t => t.key)
+  assert.deepEqual(now({}), ['home'])
+  assert.deepEqual(now({ q: 'lamp' }), ['all'])
+  assert.deepEqual(now({ sort: 'newest' }), ['all'])
+  assert.deepEqual(now({ page: '2' }), ['all'])
+  assert.deepEqual(now({ category: 'home' }), ['all'])
+})
+
+test('Categories goes to the category chips when the page has no categories section, and is left out with neither', () => {
+  const noSection = storeTabs({ linkBase: '', slug: 's', params: { q: 'x' }, allCount: 9, blocks: ['tools', 'chips', 'grid', 'pager'] })
+  assert.equal(noSection.find(t => t.key === 'categories').href, `/shop/s#${STORE_ANCHORS.chips}`)
+  const neither = storeTabs({ linkBase: '', slug: 's', params: {}, allCount: 9, blocks: ['tools', 'grid', 'pager'] })
+  assert.deepEqual(neither.map(t => t.key), ['home', 'all'])
+})
+
+test('a shop with no products has no tabs row, and there is never a Reviews or About tab', () => {
+  assert.deepEqual(storeTabs({ linkBase: '', slug: 's', params: {}, allCount: 0, blocks: ['empty'] }), [])
+  const keys = storeTabs({ linkBase: '', slug: 's', params: {}, allCount: 9, blocks: FULL }).map(t => t.key)
+  assert.ok(!keys.includes('reviews') && !keys.includes('about'))
+})
+
+test('inside the admin preview the tabs stay in the preview', () => {
+  const tabs = storeTabs({ linkBase: '/admin/preview', slug: 's', params: {}, allCount: 9, blocks: FULL })
+  assert.ok(tabs.every(t => t.href.startsWith('/admin/preview/shop/s')))
 })
 
 test('inside the admin preview a store link stays in the preview', () => {

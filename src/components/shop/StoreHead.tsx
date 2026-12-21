@@ -1,24 +1,26 @@
 'use client'
 
 import Image from 'next/image'
+import Link from 'next/link'
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
-import { Star } from 'lucide-react'
+import type { CSSProperties, ReactNode } from 'react'
+import { ArrowRight, Star } from 'lucide-react'
 import FollowButton from '@/components/shop/FollowButton'
 import ShopMark from '@/components/shop/ShopMark'
-import Awning from '@/components/shop/Awning'
+import ShareShop from '@/components/shop/ShareShop'
 import { countText, joinedText, ratingText } from '@/lib/catalog/shop-face'
 import { shopAccentHex } from '@/lib/catalog/shop-look'
+import type { StoreTab } from '@/lib/catalog/store-page'
 
-// The head of a Marketplace store page, in the three forms the templates use: `large` (Shop front:
-// full awning, the 80px mark over the cover's edge, the name and Follow on one row from 640px),
-// `slim` (Catalogue with the thin awning, Deals first with the full one: the 56px mark beside the
-// name, Follow at full width under it on a narrow screen), `centred` (Collections: the 80px mark
-// and a large name, centred). The cover, or with no photo the band tinted with the shop's colour,
-// sits above it when the template uses one. Every form holds the name as the page's h1, the mark,
-// the standing and the Follow button: StoreFront places this block in every template.
-// Until the new header is built, Modern and Classic use `large`, Market `slim` with the thin
-// awning, and Editorial `centred`.
+// The head of a Marketplace store page, in the four forms of the owner's Stitch designs:
+// `overlap` (Modern: the shop card overlapping the cover), `band` (Classic: the cover, then the
+// shop's details on the same box under it, the mark over the cover's edge), `compact` (Market: a
+// band in a dark shade of the shop's colour, no cover), `split` (Editorial: the shop's details
+// beside the cover). The cover, or with no photo the band tinted with the shop's colour, sits in
+// the head when the template uses one (never on a filtered page). Every form holds the name as
+// the page's h1, the mark, the standing and the Follow button: StoreFront places this block in
+// every template. Under the card, all but Editorial (whose side rail does the job) draw the
+// store tabs row, with the in-shop search at its right.
 
 export interface StoreHeadShop {
   name: string
@@ -32,80 +34,96 @@ export interface StoreHeadShop {
   joined: string | null
 }
 
-export default function StoreHead({ shop, form, awning, cover, banner, followers, follow }: {
+export type StoreHeadForm = 'overlap' | 'band' | 'compact' | 'split'
+
+export default function StoreHead({ shop, form, cover, banner, followers, follow, tabs, search }: {
   shop: StoreHeadShop
-  form: 'large' | 'slim' | 'centred'
-  awning: 'full' | 'thin'
-  /** What sits above the head: the cover photo, the tinted band, or nothing. */
+  form: StoreHeadForm
+  /** What the head draws as its cover: the photo, the tinted band, or nothing. */
   cover: 'cover' | 'tint' | null
   /** The cover's address (a file of this site), when `cover` is 'cover'. */
   banner: string | null
   followers: number
-  /** False in the seller's and the admin's previews: nothing can be followed there. */
+  /** False in the seller's and the admin's previews: nothing can be followed or shared there. */
   follow: boolean
+  /** The tabs row (storeTabs); empty for a shop with no products. */
+  tabs: StoreTab[]
+  /** The in-shop search box, drawn at the right of the tabs row. */
+  search: ReactNode
 }) {
   const [count, setCount] = useState(followers)
   const joined = joinedText(shop.joined)
   const shopStyle = { '--shop': shopAccentHex(shop.accent, shop.slug) } as CSSProperties
   const reviewed = shop.ratingCount > 0
   const mark = { name: shop.name, slug: shop.slug, logo: shop.logo, accent: shop.accent }
+  const all = tabs.find(t => t.key === 'all')
 
-  const meta = (
-    <p className="mk-sf-meta">
-      <span>
-        {reviewed && <Star size={14} aria-hidden="true" />}
-        {ratingText(shop.ratingAvg, shop.ratingCount)}
-      </span>
-      <span>{countText(shop.productCount, 'product')}</span>
-      <span>{countText(count, 'follower')}</span>
-      {joined && <span>{joined}</span>}
-    </p>
-  )
-  const button = (block: boolean) => (
-    <FollowButton slug={shop.slug} shopName={shop.name} onChange={s => setCount(s.followers)} block={block} />
+  const coverBox = cover === 'cover' && banner ? (
+    <div className="mk-sf-cover">
+      <Image src={banner} alt="" fill priority sizes="(min-width: 1280px) 1232px, 100vw" className="mk-sf-cover-img" />
+      {form === 'band' && <span className="mk-sf-cover-shade" aria-hidden="true" />}
+    </div>
+  ) : cover === 'tint' ? (
+    <div className="mk-sf-cover mk-sf-tint" aria-hidden="true" />
+  ) : null
+
+  const shopAll = all && (form === 'compact' || form === 'split') ? (
+    <Link href={all.href} prefetch={false} className={`mk-btn mk-sf-all${form === 'split' ? ' mk-btn-pri' : ''}`}>
+      Shop all {all.count}{form === 'split' ? ' products' : ''} <ArrowRight size={16} aria-hidden="true" />
+    </Link>
+  ) : null
+
+  const card = (
+    <div className="mk-sf-card">
+      <ShopMark shop={mark} size={80} ring decorative />
+      <div className="mk-sf-idtext">
+        <h1 className="mk-sf-name">{shop.name}</h1>
+        <p className="mk-sf-meta">
+          <span>
+            {reviewed && <Star size={14} aria-hidden="true" />}
+            {ratingText(shop.ratingAvg, shop.ratingCount)}
+          </span>
+          <span>{countText(shop.productCount, 'product')}</span>
+          <span>{countText(count, 'follower')}</span>
+        </p>
+        {joined && <p className="mk-sf-joined">{joined}</p>}
+      </div>
+      {(follow || shopAll) && (
+        <div className="mk-sf-acts">
+          {shopAll}
+          {follow && (
+            <>
+              <span className="mk-sf-follow">
+                <FollowButton slug={shop.slug} shopName={shop.name} onChange={s => setCount(s.followers)} block />
+              </span>
+              <ShareShop slug={shop.slug} shopName={shop.name} />
+            </>
+          )}
+        </div>
+      )}
+    </div>
   )
 
   return (
-    <header className={`mk-sf-head mk-sf-head-${form}`} data-shop-header={shop.slug} style={shopStyle}>
-      {cover === 'cover' && banner ? (
-        <div className="mk-sf-cover">
-          <Image src={banner} alt="" fill priority sizes="100vw" className="mk-sf-cover-img" />
+    <header className={`mk-sf-head mk-sf-head-${form}${coverBox ? ' mk-sf-has-cover' : ''}`} data-shop-header={shop.slug} style={shopStyle}>
+      <div className="mk-wrap">
+        <div className="mk-sf-box">
+          {coverBox}
+          {card}
         </div>
-      ) : cover === 'tint' ? (
-        <div className="mk-sf-tint" aria-hidden="true" />
-      ) : null}
-      <Awning accent={shop.accent} slug={shop.slug} size={awning} />
-      {form === 'centred' ? (
-        <div className={`mk-wrap mk-sf-id-centred${cover ? ' mk-sf-lift' : ''}`}>
-          <ShopMark shop={mark} size={80} ring decorative />
-          <h1 className="mk-sf-name mk-sf-name-xl">{shop.name}</h1>
-          {meta}
-          {follow && <div className="mk-sf-follow">{button(false)}</div>}
-        </div>
-      ) : form === 'large' ? (
-        <div className={`mk-wrap mk-sf-id-large${cover ? ' mk-sf-lift' : ''}`}>
-          <ShopMark shop={mark} size={80} ring decorative />
-          <div className="mk-sf-row">
-            <div className="mk-sf-idtext">
-              <h1 className="mk-sf-name">{shop.name}</h1>
-              {meta}
-            </div>
-            {follow && <div className="mk-sf-follow">{button(false)}</div>}
+        {form !== 'split' && tabs.length > 0 && (
+          <div className="mk-sf-tabbar">
+            <nav className="mk-sf-tabs" aria-label={`${shop.name} store`}>
+              {tabs.map(t => (
+                <Link key={t.key} href={t.href} prefetch={false} aria-current={t.current ? 'page' : undefined}>
+                  {t.label}{t.count !== undefined && <span className="mk-sf-n">({t.count})</span>}
+                </Link>
+              ))}
+            </nav>
+            {search && <div className="mk-sf-tabfind">{search}</div>}
           </div>
-        </div>
-      ) : (
-        <div className="mk-wrap mk-sf-id-slim">
-          <div className="mk-sf-row">
-            <ShopMark shop={mark} size={56} decorative />
-            <div className="mk-sf-idtext">
-              <h1 className="mk-sf-name">{shop.name}</h1>
-              {meta}
-            </div>
-            {/* Under 640px it takes its own row at full width; beside the name from 640px. */}
-            {follow && <div className="mk-sf-follow mk-sf-follow-wrap">{button(true)}</div>}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </header>
   )
 }

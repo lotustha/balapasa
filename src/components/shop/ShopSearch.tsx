@@ -9,7 +9,7 @@ import { STORE_SORTS, storePageHref, storeSort, type StoreParams } from '@/lib/c
 // address; the page itself does the search. It is a plain form, so it also works before the
 // script has loaded.
 
-export default function ShopSearch({ slug, shopName, params, linkBase, market = false }: {
+export default function ShopSearch({ slug, shopName, params, linkBase, market = false, parts = 'both' }: {
   slug: string
   shopName: string
   /** What the page's address says now. */
@@ -18,6 +18,12 @@ export default function ShopSearch({ slug, shopName, params, linkBase, market = 
   linkBase?: string
   /** The Marketplace store page's form. */
   market?: boolean
+  /**
+   * The Marketplace form only: both fields, the search box alone (the store tabs row) or the
+   * sort menu alone (the body, under a tabs row that holds the search). A page draws each field
+   * once, so the ids stay unique; the field left out rides along as a hidden value.
+   */
+  parts?: 'both' | 'search' | 'sort'
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -41,8 +47,10 @@ export default function ShopSearch({ slug, shopName, params, linkBase, market = 
     // The Marketplace form (market.css): the field and its button on one row, the sort beside
     // them from 640px. The same address rules as the Classic form below.
     return (
-      <form role="search" action={storePageHref(linkBase, slug, {})} method="get"
-        onSubmit={e => { e.preventDefault(); go({ q: text.trim() }) }} className="mk-sf-form">
+      <form role={parts === 'sort' ? undefined : 'search'} aria-label={parts === 'sort' ? 'Sort the products' : undefined}
+        action={storePageHref(linkBase, slug, {})} method="get"
+        onSubmit={e => { e.preventDefault(); go({ q: text.trim() }) }} className={`mk-sf-form mk-sf-form-${parts}`}>
+        {parts === 'sort' ? (params.q && <input type="hidden" name="q" value={params.q} />) : (
         <div className="mk-sf-find">
           <label htmlFor="shop-search" className="mk-sr">Search in {shopName}</label>
           <input id="shop-search" name="q" type="search" className="mk-input" value={text}
@@ -54,7 +62,9 @@ export default function ShopSearch({ slug, shopName, params, linkBase, market = 
               : <Search size={18} aria-hidden="true" />}
           </button>
         </div>
+        )}
         {params.category && <input type="hidden" name="category" value={params.category} />}
+        {parts === 'search' ? (storeSort(params.sort) !== 'best' && <input type="hidden" name="sort" value={storeSort(params.sort)} />) : (
         <div className="mk-sf-sort">
           <label htmlFor="shop-sort" className="mk-sr">Sort the products</label>
           <span className="mk-select">
@@ -65,6 +75,7 @@ export default function ShopSearch({ slug, shopName, params, linkBase, market = 
             <ChevronDown size={18} aria-hidden="true" />
           </span>
         </div>
+        )}
       </form>
     )
   }

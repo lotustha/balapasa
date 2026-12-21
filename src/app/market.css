@@ -2317,12 +2317,23 @@
 }
 
 /* ── The store page (src/components/shop/StoreFront.tsx, StoreHead.tsx, templates/*) ─────
-   The head in three forms, the cover (118, 160, 200px) or the band tinted with the shop's colour
-   (64, 96px), the closed notice under the head, then the template's body. */
+   The head in four forms (overlap, band, compact, split), the cover (140, 200, 300px) or the band
+   tinted with the shop's colour in its place, the tabs row with the in-shop search, the closed
+   notice under the head, then the template's body. The shop's colour arrives as --shop only. */
 [data-shell="marketplace"] .mk-sf { padding-bottom: 28px; }
-[data-shell="marketplace"] .mk-sf-cover { position: relative; height: 118px; overflow: hidden; background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-sf-head { padding-top: 12px; margin-bottom: 16px; }
+[data-shell="marketplace"] .mk-sf-box { position: relative; }
+[data-shell="marketplace"] .mk-sf-cover { position: relative; height: 140px; overflow: hidden; border-radius: var(--mk-r-lg); background: var(--mk-sunk); }
 [data-shell="marketplace"] .mk-sf-cover-img { object-fit: cover; }
-[data-shell="marketplace"] .mk-sf-tint { height: 64px; background: color-mix(in srgb, var(--shop) 24%, var(--th-surface)); }
+[data-shell="marketplace"] .mk-sf-tint {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--shop) 34%, var(--th-surface)), color-mix(in srgb, var(--shop) 12%, var(--th-surface)));
+}
+/* Classic: the shop's colour washes over the left of the photo, as in its design. */
+[data-shell="marketplace"] .mk-sf-cover-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--shop) 80%, transparent), color-mix(in srgb, var(--shop) 30%, transparent) 55%, transparent);
+}
 [data-shell="marketplace"] .mk-sf-name {
   margin: 0;
   color: var(--th-ink);
@@ -2330,7 +2341,6 @@
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
-[data-shell="marketplace"] .mk-sf-name-xl { font-size: 28px; letter-spacing: -0.02em; }
 [data-shell="marketplace"] .mk-sf-meta {
   display: flex;
   flex-wrap: wrap;
@@ -2340,18 +2350,97 @@
   font-size: 13px;
 }
 [data-shell="marketplace"] .mk-sf-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+[data-shell="marketplace"] .mk-sf-meta > span:not(:first-child)::before { content: "\00B7"; margin-right: 6px; font-weight: 700; }
 [data-shell="marketplace"] .mk-sf-meta svg { color: var(--mk-star); fill: currentColor; }
-[data-shell="marketplace"] .mk-sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-[data-shell="marketplace"] .mk-sf-idtext { flex: 1 1 180px; min-width: 0; }
-[data-shell="marketplace"] .mk-sf-id-large { display: flex; flex-direction: column; gap: 10px; padding-block: 12px; }
-[data-shell="marketplace"] .mk-sf-id-large.mk-sf-lift { padding-top: 0; }
-[data-shell="marketplace"] .mk-sf-lift > .mk-mark { position: relative; z-index: 2; margin-top: -30px; }
-[data-shell="marketplace"] .mk-sf-id-slim { padding-block: 18px 12px; }
-[data-shell="marketplace"] .mk-sf-id-centred { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-block: 12px 14px; text-align: center; }
-[data-shell="marketplace"] .mk-sf-id-centred.mk-sf-lift { padding-top: 0; }
-[data-shell="marketplace"] .mk-sf-id-centred .mk-sf-meta { justify-content: center; }
-[data-shell="marketplace"] .mk-sf-id-centred .mk-sf-follow { margin-top: 4px; }
-[data-shell="marketplace"] .mk-sf-follow-wrap { flex: 1 1 100%; }
+[data-shell="marketplace"] .mk-sf-joined { margin: 2px 0 0; color: var(--mk-muted); font-size: 13px; }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-joined { color: color-mix(in srgb, white 86%, transparent); }
+
+/* The shop card: mark, name and standing, then Follow and Share (under them on a phone). */
+[data-shell="marketplace"] .mk-sf-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+}
+[data-shell="marketplace"] .mk-sf-idtext { min-width: 0; }
+[data-shell="marketplace"] .mk-sf-card .mk-mark { border-radius: 50%; }
+[data-shell="marketplace"] .mk-sf-card .mk-mark-ring { box-shadow: 0 0 0 3px var(--th-surface), 0 0 0 5px var(--shop); }
+[data-shell="marketplace"] .mk-sf-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+[data-shell="marketplace"] .mk-sf-follow { flex: 1 1 0; min-width: 0; }
+/* Follow takes the shop's colour (each of the nine is at least 5:1 against white). */
+[data-shell="marketplace"] .mk-sf-follow button:not([aria-pressed="true"]) { border-color: var(--shop); background: var(--shop); color: white; }
+[data-shell="marketplace"] .mk-sf-follow button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--shop) 86%, black); }
+[data-shell="marketplace"] .mk-sf-share { display: inline-flex; }
+[data-shell="marketplace"] .mk-sf-all { flex: 1 1 100%; }
+
+/* Modern: the card overlaps the cover's lower edge. */
+[data-shell="marketplace"] .mk-sf-head-overlap.mk-sf-has-cover .mk-sf-card {
+  margin: -40px 8px 0;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--th-ink) 10%, transparent);
+}
+/* Classic: one box, the cover on top and the details under it, the mark over the cover's edge. */
+[data-shell="marketplace"] .mk-sf-head-band .mk-sf-box,
+[data-shell="marketplace"] .mk-sf-head-split .mk-sf-box {
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+}
+[data-shell="marketplace"] .mk-sf-head-band .mk-sf-cover,
+[data-shell="marketplace"] .mk-sf-head-split .mk-sf-cover { border-radius: 0; }
+[data-shell="marketplace"] .mk-sf-head-band .mk-sf-card,
+[data-shell="marketplace"] .mk-sf-head-split .mk-sf-card { border: 0; border-radius: 0; background: transparent; }
+[data-shell="marketplace"] .mk-sf-head-band.mk-sf-has-cover .mk-sf-card { align-items: start; padding-top: 12px; }
+[data-shell="marketplace"] .mk-sf-head-band.mk-sf-has-cover .mk-sf-card .mk-mark { margin-top: -40px; }
+/* Market: a band in a dark shade of the shop's colour, white words on it. */
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-card {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--shop) 62%, black);
+  color: white;
+}
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-name { color: white; }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-meta { color: color-mix(in srgb, white 86%, transparent); }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-mark-ring { box-shadow: 0 0 0 3px white; }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-all { background: white; color: color-mix(in srgb, var(--shop) 62%, black); }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-all:hover { background: color-mix(in srgb, white 90%, var(--shop)); }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-follow button:not([aria-pressed="true"]) { border-color: color-mix(in srgb, white 45%, var(--shop)); }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-share .mk-ibtn { border-color: color-mix(in srgb, white 45%, transparent); background: transparent; color: white; }
+[data-shell="marketplace"] .mk-sf-head-compact .mk-sf-share .mk-ibtn:hover { background: color-mix(in srgb, white 14%, transparent); }
+/* Editorial: the shop's details on a light wash of its colour, beside the cover from 1024px. */
+[data-shell="marketplace"] .mk-sf-head-split .mk-sf-box { background: color-mix(in srgb, var(--shop) 6%, var(--th-surface)); }
+
+/* The tabs row: places on this page, scrolling sideways on a phone; the search at its right. */
+[data-shell="marketplace"] .mk-sf-tabbar { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+[data-shell="marketplace"] .mk-sf-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--mk-line);
+  scrollbar-width: none;
+}
+[data-shell="marketplace"] .mk-sf-tabs a {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-bottom: 3px solid transparent;
+  color: var(--mk-muted);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+[data-shell="marketplace"] .mk-sf-tabs a:hover { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-sf-tabs a[aria-current] { color: var(--th-ink); font-weight: 700; border-bottom-color: var(--shop); }
+[data-shell="marketplace"] .mk-sf-tabs :focus-visible { outline-offset: -3px; }
+[data-shell="marketplace"] .mk-sf-tabs .mk-sf-n { font-size: 13px; }
 [data-shell="marketplace"] .mk-sf-notice { margin-bottom: 12px; }
 /* A holiday that starts within a week: one plain line under the head. */
 [data-shell="marketplace"] .mk-sf-soon { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--th-ink); font-size: 14px; font-weight: 600; line-height: 1.5; }
@@ -2363,6 +2452,7 @@
 
 /* Search in the shop and the sort. */
 [data-shell="marketplace"] .mk-sf-form { display: grid; gap: 8px; margin-bottom: 4px; }
+[data-shell="marketplace"] .mk-sf-form-search { margin-bottom: 0; }
 [data-shell="marketplace"] .mk-sf-find { display: flex; gap: 8px; min-width: 0; }
 [data-shell="marketplace"] .mk-sf-find .mk-input { flex: 1; min-width: 0; }
 [data-shell="marketplace"] .mk-sf-go { flex: none; width: 48px; padding-inline: 0; }
@@ -2390,12 +2480,19 @@
 [data-shell="marketplace"] .mk-sf-coll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 [data-shell="marketplace"] .mk-sf-coll-grid > :first-child { grid-column: 1 / -1; }
 
+@media (max-width: 639.98px) {
+  [data-shell="marketplace"] .mk-sf-head-overlap .mk-sf-cover { margin-inline: -16px; border-radius: 0; }
+  /* A phone: a smaller mark, and the standing wraps without dots (a dot would start a line). */
+  [data-shell="marketplace"] .mk-sf-card .mk-mark { --mk-mark: 56px; }
+  [data-shell="marketplace"] .mk-sf-head-band.mk-sf-has-cover .mk-sf-card .mk-mark { margin-top: -28px; }
+  [data-shell="marketplace"] .mk-sf-meta > span:not(:first-child)::before { content: none; }
+}
 @media (min-width: 640px) {
-  [data-shell="marketplace"] .mk-sf-cover { height: 160px; }
-  [data-shell="marketplace"] .mk-sf-tint { height: 96px; }
+  [data-shell="marketplace"] .mk-sf-cover { height: 200px; }
   [data-shell="marketplace"] .mk-sf-name { font-size: 26px; }
-  [data-shell="marketplace"] .mk-sf-follow-wrap { flex: none; }
   [data-shell="marketplace"] .mk-sf-form { grid-template-columns: minmax(0, 1fr) 240px; gap: 10px; }
+  [data-shell="marketplace"] .mk-sf-form-sort { grid-template-columns: 240px; justify-content: end; }
+  [data-shell="marketplace"] .mk-sf-form-search { grid-template-columns: minmax(0, 1fr); }
   [data-shell="marketplace"] .mk-sf-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-shell="marketplace"] .mk-sf-coll-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   [data-shell="marketplace"] .mk-sf-coll-grid > :first-child { grid-column: span 2; grid-row: span 2; }
@@ -2403,9 +2500,38 @@
   /* One row tall and two wide: a wide picture keeps it near the height of the cards beside it. */
   [data-shell="marketplace"] .mk-sf-coll-few > :first-child .mk-pc-media { aspect-ratio: 2 / 1; }
 }
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-sf-card { grid-template-columns: auto minmax(0, 1fr) auto; }
+  [data-shell="marketplace"] .mk-sf-acts { grid-column: auto; flex-wrap: nowrap; align-self: center; }
+  [data-shell="marketplace"] .mk-sf-follow { flex: none; }
+  [data-shell="marketplace"] .mk-sf-all { flex: none; }
+}
 @media (min-width: 1024px) {
-  [data-shell="marketplace"] .mk-sf-cover { height: 200px; }
-  [data-shell="marketplace"] .mk-sf-name-xl { font-size: 40px; }
+  [data-shell="marketplace"] .mk-sf-cover { height: 300px; }
+  [data-shell="marketplace"] .mk-sf-name { font-size: 28px; }
+  [data-shell="marketplace"] .mk-sf-head-overlap.mk-sf-has-cover .mk-sf-card { margin: -72px 24px 0; padding: 20px 24px; }
+  [data-shell="marketplace"] .mk-sf-head-band .mk-sf-card { padding: 16px 24px 20px; }
+  [data-shell="marketplace"] .mk-sf-head-band.mk-sf-has-cover .mk-sf-card .mk-mark { margin-top: -52px; }
+  [data-shell="marketplace"] .mk-sf-head-compact .mk-sf-card { padding: 22px 24px; }
+  [data-shell="marketplace"] .mk-sf-head-split.mk-sf-has-cover .mk-sf-box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  [data-shell="marketplace"] .mk-sf-head-split.mk-sf-has-cover .mk-sf-cover { order: 2; height: auto; min-height: 340px; }
+  [data-shell="marketplace"] .mk-sf-head-split.mk-sf-has-cover .mk-sf-card { align-content: center; padding: 40px; }
+  [data-shell="marketplace"] .mk-sf-head-split.mk-sf-has-cover .mk-sf-acts { grid-column: 1 / -1; padding-top: 8px; }
+  [data-shell="marketplace"] .mk-sf-head-split.mk-sf-has-cover .mk-sf-name { font-size: 40px; letter-spacing: -0.02em; }
+  [data-shell="marketplace"] .mk-sf-tabbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 8px 4px 12px;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--mk-r-lg);
+    background: var(--th-surface);
+  }
+  [data-shell="marketplace"] .mk-sf-tabs { border-bottom: 0; }
+  [data-shell="marketplace"] .mk-sf-tabfind { flex: 0 1 360px; min-width: 0; }
+  [data-shell="marketplace"] .mk-sf-tabfind .mk-input { min-height: 44px; }
+  [data-shell="marketplace"] .mk-sf-tabfind .mk-sf-go { width: 44px; min-height: 44px; }
   [data-shell="marketplace"] .mk-sf-rows { display: none; }
   [data-shell="marketplace"] .mk-sf-dense { display: grid; }
   [data-shell="marketplace"] .mk-sf-ph-tab { display: none; }

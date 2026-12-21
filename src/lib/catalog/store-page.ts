@@ -85,6 +85,32 @@ export function storeFiltered(params: StoreParams): boolean {
   return !!(params.q || params.category) || storeSort(params.sort) !== 'best' || storePageNumber(params.page) > 1
 }
 
+/** The ids of the places on a store page the tabs row links to. */
+export const STORE_ANCHORS = { all: 'sf-all', categories: 'sf-categories', chips: 'sf-chips' } as const
+
+export interface StoreTab { key: 'home' | 'all' | 'categories'; label: string; count?: string; href: string; current: boolean }
+
+/**
+ * The tabs row under a store page's header. Every tab is a place on this page: Home (the plain
+ * page), All products with its count (the full grid), Categories (the categories section, else
+ * the category chips; left out with neither). No Reviews or About tab: the page has nothing to
+ * put behind them. A shop with no products has no grid and no tabs row.
+ */
+export function storeTabs(v: {
+  linkBase: string | null | undefined; slug: string; params: StoreParams; allCount: number; blocks: readonly string[]
+}): StoreTab[] {
+  if (!v.blocks.includes('grid')) return []
+  const home = storePageHref(v.linkBase, v.slug, {})
+  const filtered = storeFiltered(v.params)
+  const tabs: StoreTab[] = [
+    { key: 'home', label: 'Home', href: home, current: !filtered },
+    { key: 'all', label: 'All products', count: Math.max(0, Math.floor(Number(v.allCount) || 0)).toLocaleString('en-US'), href: `${home}#${STORE_ANCHORS.all}`, current: filtered },
+  ]
+  const target = v.blocks.includes('categories') ? STORE_ANCHORS.categories : v.blocks.includes('chips') ? STORE_ANCHORS.chips : null
+  if (target) tabs.push({ key: 'categories', label: 'Categories', href: `${home}#${target}`, current: false })
+  return tabs
+}
+
 /** A Collections store page's sections: categories with three or more products, most first, at most four. */
 export function storeCollections<T extends { name: string; count: number }>(categories: readonly T[]): T[] {
   return categories

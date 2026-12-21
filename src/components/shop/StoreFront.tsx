@@ -6,7 +6,7 @@ import Countdown from '@/components/market/Countdown'
 import Shelf from '@/components/market/Shelf'
 import { Btn, Chip, EmptyState, Notice, Pager, SectionHead } from '@/components/market/ui'
 import ShopSearch from '@/components/shop/ShopSearch'
-import StoreHead, { type StoreHeadShop } from '@/components/shop/StoreHead'
+import StoreHead, { type StoreHeadForm, type StoreHeadShop } from '@/components/shop/StoreHead'
 import Front from '@/components/shop/templates/Front'
 import Catalogue from '@/components/shop/templates/Catalogue'
 import Collections from '@/components/shop/templates/Collections'
@@ -15,7 +15,7 @@ import type { CardProduct } from '@/lib/catalog/public-product'
 import type { ChipCategory } from '@/components/ui/CategoryChips'
 import type { ShopTemplate, StoreBlock } from '@/lib/catalog/shop-look'
 import { NOT_TAKING_TITLE, notTakingLine, countText, type NotTakingReason } from '@/lib/catalog/shop-face'
-import { storeEmptyText, storePageHref, type StoreParams } from '@/lib/catalog/store-page'
+import { STORE_ANCHORS, storeEmptyText, storePageHref, storeTabs, type StoreParams } from '@/lib/catalog/store-page'
 import { hasTimer } from '@/lib/market/time'
 
 // A Marketplace store page: exactly the blocks storeBlocks gave, in that order. The header (the
@@ -64,6 +64,10 @@ const TEMPLATES: Record<ShopTemplate, (p: TemplateProps) => ReactNode> = {
 
 const HEAD_BLOCKS: StoreBlock[] = ['cover', 'tint', 'head-overlap', 'head-band', 'head-compact', 'head-split', 'notice']
 
+const HEAD_FORMS: Partial<Record<StoreBlock, StoreHeadForm>> = {
+  'head-overlap': 'overlap', 'head-band': 'band', 'head-compact': 'compact', 'head-split': 'split',
+}
+
 export default function StoreFront(p: StoreFrontProps) {
   const { shop, blocks, params, linkBase } = p
   const href = (overrides: Partial<Record<keyof StoreParams, string>> = {}) => storePageHref(linkBase, shop.slug, params, overrides)
@@ -71,7 +75,12 @@ export default function StoreFront(p: StoreFrontProps) {
   const cardLink = linkBase ? { linkBase } : {}
   const cover = blocks.includes('cover') ? 'cover' : blocks.includes('tint') ? 'tint' : null
   const head = blocks.find(b => b.startsWith('head-'))
-  const form = head === 'head-overlap' || head === 'head-band' ? 'large' : head === 'head-split' ? 'centred' : 'slim'
+  const form = (head && HEAD_FORMS[head]) ?? 'overlap'
+  const tabs = storeTabs({ linkBase, slug: shop.slug, params, allCount: p.allCount, blocks })
+  // The search sits in the tabs row when there is one (every form but Editorial's split, whose
+  // search stays in the body beside its rail); the body's tools then keep only the sort menu.
+  const searchInHead = form !== 'split' && tabs.length > 0
+  const searchProps = { slug: shop.slug, shopName: shop.name, params, market: true, ...(linkBase ? { linkBase } : {}) }
   const filteredWords = params.q && p.shopHasProducts
   const empty = storeEmptyText({ shopHasProducts: p.shopHasProducts, filtered: !!(params.q || params.category) })
 
@@ -107,11 +116,11 @@ export default function StoreFront(p: StoreFrontProps) {
       case 'tools':
         return (
           <div key={block} className="mk-sf-tools">
-            <ShopSearch slug={shop.slug} shopName={shop.name} params={params} market {...(linkBase ? { linkBase } : {})} />
+            <ShopSearch {...searchProps} parts={searchInHead ? 'sort' : 'both'} />
           </div>
         )
       case 'chips':
-        return <div key={block} className={blocks.includes('rail') ? 'mk-sf-chipwrap mk-sf-ph-tab' : 'mk-sf-chipwrap'}>{chips}</div>
+        return <div key={block} id={STORE_ANCHORS.chips} className={blocks.includes('rail') ? 'mk-sf-chipwrap mk-sf-ph-tab' : 'mk-sf-chipwrap'}>{chips}</div>
       case 'rail':
         return (
           <nav key={block} className="mk-sf-rail" aria-label="Categories in this shop, list">
@@ -127,7 +136,7 @@ export default function StoreFront(p: StoreFrontProps) {
         )
       case 'grid':
         return (
-          <div key={block} className="mk-sf-gridwrap">
+          <div key={block} id={STORE_ANCHORS.all} className="mk-sf-gridwrap">
             {p.products.length === 0 ? noMatch : (
               <>
                 {count}
@@ -176,11 +185,12 @@ export default function StoreFront(p: StoreFrontProps) {
       <StoreHead
         shop={shop}
         form={form}
-        awning={p.template === 'market' ? 'thin' : 'full'}
         cover={cover}
         banner={shop.banner}
         followers={p.followers}
         follow={!p.preview && !viewOnly}
+        tabs={tabs}
+        search={searchInHead ? <ShopSearch {...searchProps} parts="search" /> : null}
       />
       {blocks.includes('notice') && p.closedReason && (
         <div className="mk-wrap mk-sf-notice">
