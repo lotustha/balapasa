@@ -2286,6 +2286,7 @@
 [data-shell="marketplace"] .mk-pd-spec dt,
 [data-shell="marketplace"] .mk-pd-spec dd { margin: 0; padding: 10px 8px 10px 0; overflow-wrap: anywhere; }
 [data-shell="marketplace"] .mk-pd-spec dt { color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-pd-details { max-width: 520px; margin-top: 16px; }
 [data-shell="marketplace"] .mk-pd-faq details { border-top: 1px solid var(--mk-line); }
 [data-shell="marketplace"] .mk-pd-faq summary {
   display: flex;
@@ -2502,7 +2503,6 @@
   [data-shell="marketplace"] .mk-pd-lower [id] { scroll-margin-top: calc(var(--mk-head) + 80px); }
   [data-shell="marketplace"] .mk-pd-lower .mk-pd-block { margin-top: 24px; padding: 24px; }
   [data-shell="marketplace"] .mk-pd-lower .mk-pd-prose { max-width: none; }
-  [data-shell="marketplace"] .mk-pd-duo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
   [data-shell="marketplace"] .mk-pd-fold > .mk-pd-h { margin: 0 0 16px; font-size: 22px; }
   [data-shell="marketplace"] .mk-pd-fold-btn { display: none; }
   [data-shell="marketplace"] .mk-pd-fold-t { display: inline; }

@@ -4,18 +4,26 @@
 export interface SectionTab { id: string; label: string }
 
 /** The bar's tabs, each pointing at its section's id; a section with nothing in it has no tab. */
-export function sectionTabs({ description, specs, reviews, faq }: {
+export function sectionTabs({ description, reviews, faq }: {
   description: boolean
-  specs: boolean
   reviews: number
   faq: boolean
 }): SectionTab[] {
   const tabs: SectionTab[] = []
   if (description) tabs.push({ id: 'mk-pd-desc', label: 'Description' })
-  if (specs) tabs.push({ id: 'mk-pd-spec', label: 'Specifications' })
   tabs.push({ id: 'reviews', label: reviews > 0 ? `Reviews (${reviews})` : 'Reviews' })
   if (faq) tabs.push({ id: 'mk-pd-faq', label: 'Common questions' })
   return tabs
+}
+
+/**
+ * The few product facts shown under the description: brand, weight and size. The rest of the
+ * old specifications list is already on the page (SKU and stock in the buy box, category in
+ * the breadcrumb, options as chips, tags under the description), so it has no tab of its own.
+ */
+const KEY_DETAILS = ['Brand', 'Weight', 'Dimensions']
+export function keyDetails(specs: readonly (readonly [string, string])[]): [string, string][] {
+  return specs.filter(([k]) => KEY_DETAILS.includes(k)).map(([k, v]) => [k, v])
 }
 
 /** Whether a description has anything to read or see: words, or a picture. */

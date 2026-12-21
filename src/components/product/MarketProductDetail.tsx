@@ -31,7 +31,7 @@ import { productHref, storeHref } from '@/lib/catalog/shop-face'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import { quantityCap, slimCard } from '@/lib/market/quantity'
 import { featureTags, mediaCounter, savedAmount } from '@/lib/market/product-top'
-import { hasDescription, reviewSummary, sectionTabs } from '@/lib/market/product-sections'
+import { hasDescription, keyDetails, reviewSummary, sectionTabs } from '@/lib/market/product-sections'
 import MarketStickyBar, { type BarAction } from '@/components/product/StickyBuyBar'
 import { shopAccentHex } from '@/lib/catalog/shop-look'
 import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } from '@/app/(shop)/products/[slug]/types'
@@ -497,7 +497,8 @@ export default function MarketProductDetail({
   const rated = reviewSummary(p.rating, p.reviewCount, reviews.map(r => r.rating))
   const showDesc = hasDescription(p.description)
   const hasFaq = !!p.faqs && p.faqs.length > 0
-  const tabs = sectionTabs({ description: showDesc, specs: d.specs.length > 0, reviews: rated.count, faq: hasFaq })
+  const details = keyDetails(d.specs)
+  const tabs = sectionTabs({ description: showDesc || details.length > 0, reviews: rated.count, faq: hasFaq })
   // The bar's buy side does what the buy block does in the same state.
   const barAction: BarAction = notTaking ? { kind: 'none' }
     : subscription ? { kind: 'plan' }
@@ -633,23 +634,19 @@ export default function MarketProductDetail({
           price={d.effectivePrice} was={d.originalPrice} action={barAction} buyEnd={buyEnd} />
 
         <div className="mk-wrap">
-          {/* Description and specifications side by side from 1024px; folds under it. */}
-          <div className={showDesc && d.specs.length > 0 ? 'mk-pd-duo' : undefined}>
-            {showDesc && (
-              <Fold id="mk-pd-desc" title="Description" open>
-                <div className="mk-pd-prose rte-render" dangerouslySetInnerHTML={{ __html: p.description }} />
-                {p.tags.length > 0 && <ul className="mk-chips mk-pd-tags" aria-label="Tags">{p.tags.map(t => <li key={t}><span className="mk-chip">{t}</span></li>)}</ul>}
-              </Fold>
-            )}
-
-            {d.specs.length > 0 && (
-              <Fold id="mk-pd-spec" title="Specifications" open={false}>
-                <dl className="mk-pd-spec">
-                  {d.specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          {/* The description, with the product's brand, weight and size under it. The rest of what
+              a specifications card used to list is already on the page, so there is no such card. */}
+          {(showDesc || details.length > 0) && (
+            <Fold id="mk-pd-desc" title="Description" open>
+              {showDesc && <div className="mk-pd-prose rte-render" dangerouslySetInnerHTML={{ __html: p.description }} />}
+              {details.length > 0 && (
+                <dl className="mk-pd-spec mk-pd-details" aria-label="Product details">
+                  {details.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
                 </dl>
-              </Fold>
-            )}
-          </div>
+              )}
+              {p.tags.length > 0 && <ul className="mk-chips mk-pd-tags" aria-label="Tags">{p.tags.map(t => <li key={t}><span className="mk-chip">{t}</span></li>)}</ul>}
+            </Fold>
+          )}
 
           <Fold id="reviews" title={rated.count > 0 ? `Reviews (${rated.count})` : 'Reviews'} wideTitle="Reviews" open className="mk-pd-reviews">
             <DeferOnVisible minHeight={rated.count > 0 ? 420 : 120}>

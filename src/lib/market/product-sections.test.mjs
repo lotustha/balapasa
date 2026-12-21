@@ -1,19 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  activeSection, barsCaption, hasDescription, moreReviewsLabel, reviewSummary, sectionTabs, starBreakdown, starChipLabel,
+  activeSection, barsCaption, hasDescription, moreReviewsLabel, reviewSummary, sectionTabs, keyDetails, starBreakdown, starChipLabel,
 } from './product-sections.ts'
 
-test('the tabs: description and specifications only when there is something in them', () => {
-  assert.deepEqual(sectionTabs({ description: true, specs: true, reviews: 9, faq: false }).map(t => t.label),
-    ['Description', 'Specifications', 'Reviews (9)'])
-  assert.deepEqual(sectionTabs({ description: false, specs: true, reviews: 0, faq: false }).map(t => t.label),
-    ['Specifications', 'Reviews'])
-  assert.deepEqual(sectionTabs({ description: true, specs: false, reviews: 1, faq: true }).map(t => t.label),
+test('the tabs: no Specifications tab; Description only when there is something in it', () => {
+  assert.deepEqual(sectionTabs({ description: true, reviews: 9, faq: false }).map(t => t.label),
+    ['Description', 'Reviews (9)'])
+  assert.deepEqual(sectionTabs({ description: false, reviews: 0, faq: false }).map(t => t.label),
+    ['Reviews'])
+  assert.deepEqual(sectionTabs({ description: true, reviews: 1, faq: true }).map(t => t.label),
     ['Description', 'Reviews (1)', 'Common questions'])
   // Each tab points at its section's id.
-  assert.deepEqual(sectionTabs({ description: true, specs: true, reviews: 2, faq: true }).map(t => t.id),
-    ['mk-pd-desc', 'mk-pd-spec', 'reviews', 'mk-pd-faq'])
+  assert.deepEqual(sectionTabs({ description: true, reviews: 2, faq: true }).map(t => t.id),
+    ['mk-pd-desc', 'reviews', 'mk-pd-faq'])
+})
+
+test('keyDetails keeps only what the page shows nowhere else: brand, weight, dimensions', () => {
+  const specs = [['Brand', 'Acme'], ['SKU', 'DZ-1'], ['Category', 'Tools'], ['Weight', '0.1 kg'],
+    ['Dimensions', '5 × 5 × 3 cm'], ['Tags', 'a, b'], ['Color', 'Red, Blue'], ['Availability', '853 in stock'], ['Tax', 'Inclusive of VAT']]
+  assert.deepEqual(keyDetails(specs), [['Brand', 'Acme'], ['Weight', '0.1 kg'], ['Dimensions', '5 × 5 × 3 cm']])
+  assert.deepEqual(keyDetails([['SKU', 'x'], ['Availability', 'In stock']]), [])
+  assert.deepEqual(keyDetails([]), [])
 })
 
 test('a description counts when it has words or a picture, not when it is empty markup', () => {
