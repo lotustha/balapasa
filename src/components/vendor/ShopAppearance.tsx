@@ -12,7 +12,7 @@ import ThemePicker from '@/components/vendor/ThemePicker'
 import PreviewDialog, { WidthToggle, type PreviewWidth } from '@/components/vendor/PreviewDialog'
 import { api, Button, card, ErrorNote, Loading, OkNote, useLoad } from '@/components/vendor/ui'
 import {
-  defaultAccent, lookChanged, lookPatch, previewHref, shopAccentHex, type LookForm, type ShopTemplate, type ShopTheme,
+  coverUsedBy, defaultAccent, lookChanged, lookPatch, previewHref, shopAccentHex, type LookForm, type ShopTemplate, type ShopTheme,
 } from '@/lib/catalog/shop-look'
 
 // The vendor panel's Shop appearance screen: logo, cover photo, store page template and colour,
@@ -155,7 +155,7 @@ function Form({ shopId, saved, onSaved, reload, note, onEdit }: {
             <div className="mt-4">
               <ImageField shopId={shopId} kind="banner" label="cover photo" value={form.banner} onChange={banner => set({ banner })}
                 rules="JPG, PNG or WebP. Up to 4 MB. Wide, at least 1200 by 300 pixels."
-                hint={<p>Used by the Modern, Classic and Editorial templates.</p>}>
+                hint={<p>{coverUsedBy()}</p>}>
                 <div className="aspect-[4/1] overflow-hidden rounded-xl border border-slate-200">
                   {form.banner?.startsWith('/') ? (
                     <Image src={form.banner} alt="Your cover photo" width={1600} height={400} className="block h-full w-full object-cover" />

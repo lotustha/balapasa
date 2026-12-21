@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { contrast } from '../theme/color.ts'
 import {
   SHOP_TEMPLATES, SHOP_ACCENTS, defaultAccent, shopAccentHex, shopTemplate, ownUpload, cleanAppearance, storeBlocks,
+  DEFAULT_TEMPLATE, coverUsedBy, lookSummary,
 } from './shop-look.ts'
 
 const ID = 's0dnyzqh34iz3l82pdn90ate'
@@ -379,4 +380,24 @@ test('a theme change is sent on save, null included', async () => {
   assert.deepEqual(lookPatch(saved, { ...saved, themePreset: 'bazaar' }), { themePreset: 'bazaar' })
   assert.deepEqual(lookPatch(saved, { ...saved, themePreset: null }), { themePreset: null })
   assert.equal(lookChanged(saved, { ...saved }), false)
+})
+
+// ── The Appearance screen's words ────────────────────────────────────────────
+
+test('the default template is the first one, and is what a shop that chose nothing gets', () => {
+  assert.equal(DEFAULT_TEMPLATE, 'modern')
+  assert.equal(DEFAULT_TEMPLATE, SHOP_TEMPLATES[0].value)
+  assert.equal(shopTemplate(null), DEFAULT_TEMPLATE)
+})
+
+test('the cover photo hint names the templates that draw a cover', () => {
+  assert.equal(coverUsedBy(), 'Used by the Modern, Classic and Editorial templates.')
+})
+
+test('the admin summary names the template shoppers see and the colour', () => {
+  assert.equal(lookSummary(null, null), 'Modern template, in the colour its name gives it.')
+  assert.equal(lookSummary('deals', null), 'Modern template, in the colour its name gives it.')
+  assert.equal(lookSummary('x', 'rubbish'), 'Modern template, in the colour its name gives it.')
+  assert.equal(lookSummary('market', 'berry'), 'Market template, in Berry.')
+  assert.equal(lookSummary('editorial', null), 'Editorial template, in the colour its name gives it.')
 })

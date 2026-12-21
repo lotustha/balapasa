@@ -15,6 +15,7 @@ import ShopFeatures from '@/components/admin/ShopFeatures'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
+import { lookSummary } from '@/lib/catalog/shop-look'
 import {
   ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Pill, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
 } from '@/components/vendor/ui'
@@ -116,7 +117,7 @@ function AppearanceControls({ shop, onAsk }: { shop: Shop; onAsk: (shop: Shop, a
       <p className="text-sm font-bold text-slate-800">Appearance</p>
       <p className="mt-1 text-sm text-slate-600">
         {shop.logo ? 'Has a logo.' : 'No logo.'} {shop.banner ? 'Has a cover photo.' : 'No cover photo.'}{' '}
-        {custom ? 'Has its own template or colour.' : 'Modern, in the colour its name gives it.'}
+        {lookSummary(shop.pageTemplate, shop.accent)}
       </p>
       {(shop.logo || shop.banner || custom) && (
         <div className="mt-2 flex flex-wrap gap-2">

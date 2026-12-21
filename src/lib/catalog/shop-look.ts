@@ -50,9 +50,26 @@ export function shopAccentHex(accent: string | null | undefined, slug: string): 
   return (accentNamed(accent) ?? accentNamed(defaultAccent(slug)) ?? SHOP_ACCENTS[0]).hex
 }
 
+/** The template a shop that chose none gets: the first in the list. */
+export const DEFAULT_TEMPLATE: ShopTemplate = SHOP_TEMPLATES[0].value
+
 /** The template a stored value names; null and anything unknown (the old names too) are Modern. */
 export function shopTemplate(raw: string | null | undefined): ShopTemplate {
-  return SHOP_TEMPLATES.find(t => t.value === raw)?.value ?? 'modern'
+  return SHOP_TEMPLATES.find(t => t.value === raw)?.value ?? DEFAULT_TEMPLATE
+}
+
+/** The cover photo's hint on the Appearance screen: the templates that draw a cover, by name. */
+export function coverUsedBy(): string {
+  const names = SHOP_TEMPLATES.filter(t => t.usesCover).map(t => t.label)
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('')
+  return `Used by the ${list} templates.`
+}
+
+/** The admin's one-line summary of a shop's look: the template shoppers see and its colour. */
+export function lookSummary(pageTemplate: string | null | undefined, accent: string | null | undefined): string {
+  const label = SHOP_TEMPLATES.find(t => t.value === shopTemplate(pageTemplate))?.label ?? SHOP_TEMPLATES[0].label
+  const chosen = accentNamed(accent)
+  return `${label} template, ${chosen ? `in ${chosen.label}` : 'in the colour its name gives it'}.`
 }
 
 /**
