@@ -6,6 +6,10 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentUser, type AuthPayload } from '@/lib/auth'
 import { resolveAccess, vendorMayEnter, type Ability, type VendorAccess, type VendorInput } from '@/lib/vendor/access'
 
+import { notFound } from '@/lib/vendor/http'
+import { LOCKED_SENTENCE, type FeatureKey } from '@/lib/vendor/features'
+import { shopFeatures } from '@/lib/vendor/features-store'
+
 /** Which vendor a member of several is working in. Ignored unless they belong to it. */
 export const VENDOR_COOKIE = 'vendor-id'
 
@@ -65,6 +69,20 @@ export async function requireVendor(ability?: Ability, shopId?: string):
   if (!vendorMayEnter({ status: access.vendorStatus, bannedAt: access.vendorBanned ? new Date(0) : null })) return { error: deny(403, { error: 'Vendor is not active', status: access.vendorStatus }) }
   if (ability && !access.can(ability, shopId)) return { error: deny(403, { error: 'Forbidden' }) }
   return { user, access }
+}
+
+/**
+ * Gate for a route that serves a switchable feature of one shop. Call it after requireVendor. A
+ * shop the caller cannot see is 404, the same answer as no such shop, so another seller's
+ * switches are never revealed; a feature that is off is 403 with the locked sentence.
+ */
+export async function requireShopFeature(access: VendorAccess, shopId: string, key: FeatureKey):
+  Promise<{ ok: true } | { error: Response }> {
+  if (!access.shopIds.includes(shopId)) return { error: notFound() }
+  const features = await shopFeatures(shopId)
+  if (!features) return { error: notFound() }
+  if (!features[key]) return { error: deny(403, { error: LOCKED_SENTENCE, feature: key, locked: true }) }
+  return { ok: true }
 }
 
 /**
