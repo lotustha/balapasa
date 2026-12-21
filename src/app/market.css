@@ -2348,6 +2348,162 @@
 [data-shell="marketplace"] .mk-pd-cmp td { min-width: 120px; padding: 10px 8px; border-top: 1px solid var(--mk-line); text-align: left; vertical-align: top; }
 [data-shell="marketplace"] .mk-pd-cmp tbody th { min-width: 96px; color: var(--mk-muted); font-weight: 600; }
 
+/* ── Under the top section (MarketProductDetail, StickyBuyBar, MarketReviews) ──────────────
+   The bar that stays from 1024px: tabs on the left, and once the buy box has scrolled away the
+   picture, price and buy buttons on the right. It sticks under the header (z-index under its
+   40) inside .mk-pd-lower, which holds everything to the page's end. Under 1024px the sections
+   fold and the action bar at the bottom is the bar that stays. */
+[data-shell="marketplace"] .mk-pd-buyend { display: block; height: 1px; }
+[data-shell="marketplace"] .mk-pd-bar { display: none; }
+[data-shell="marketplace"] .mk-pd-bar-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--mk-line);
+  background: var(--th-surface);
+  box-shadow: 0 6px 12px -10px color-mix(in srgb, var(--th-ink) 35%, transparent);
+}
+[data-shell="marketplace"] .mk-pd-tabs { display: flex; align-self: stretch; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+[data-shell="marketplace"] .mk-pd-tabs a {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 44px;
+  padding: 3px 12px 0;
+  border-bottom: 3px solid transparent;
+  color: var(--mk-muted);
+  font: 500 15px / 1.2 var(--th-font-body);
+  text-decoration: none;
+  white-space: nowrap;
+}
+[data-shell="marketplace"] .mk-pd-tabs a:hover { color: var(--th-ink); }
+[data-shell="marketplace"] .mk-pd-tabs a[aria-current] { border-bottom-color: var(--mk-accent-text); color: var(--th-ink); font-weight: 700; }
+[data-shell="marketplace"] .mk-pd-tabs a:focus-visible { outline-offset: -3px; }
+[data-shell="marketplace"] .mk-pd-barbuy { display: flex; align-items: center; gap: 12px; flex: none; }
+[data-shell="marketplace"] .mk-pd-barbuy-off { visibility: hidden; }
+[data-shell="marketplace"] .mk-pd-barpic { position: relative; flex: none; width: 40px; height: 40px; overflow: hidden; border-radius: var(--mk-r-sm); background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-pd-barprice { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 0 0; white-space: nowrap; }
+[data-shell="marketplace"] .mk-pd-barprice b { font: 800 18px / 1.2 var(--th-font-heading); font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-pd-barprice s { color: var(--mk-muted); font-size: 13px; }
+[data-shell="marketplace"] .mk-pd-barbuy .mk-btn { min-width: 116px; }
+
+/* A section card that folds under 1024px: the heading is a button, the body shows when open. */
+[data-shell="marketplace"] .mk-pd-fold > .mk-pd-h { margin: 0; }
+[data-shell="marketplace"] .mk-pd-fold-t { display: none; }
+[data-shell="marketplace"] .mk-pd-fold-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin-block: -6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell="marketplace"] .mk-pd-fold-btn svg { flex: none; transition: transform 150ms; }
+[data-shell="marketplace"] .mk-pd-fold-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+[data-shell="marketplace"] .mk-pd-fold-b { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-pd-fold-shut { display: none; }
+
+/* The reviews card. */
+[data-shell="marketplace"] .mk-rv .mk-pd-stars { color: var(--mk-star); }
+[data-shell="marketplace"] .mk-rv-sum { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 20px; }
+[data-shell="marketplace"] .mk-rv-avg { display: flex; flex-direction: column; gap: 6px; }
+[data-shell="marketplace"] .mk-rv-avg b { font: 800 40px / 1 var(--th-font-heading); font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-rv-bars { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+[data-shell="marketplace"] .mk-rv-bars li { display: grid; grid-template-columns: 40px minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
+[data-shell="marketplace"] .mk-rv-cnt { display: none; }
+[data-shell="marketplace"] .mk-rv-bars .mk-bar i { background: var(--mk-star); }
+[data-shell="marketplace"] .mk-rv-pct { color: var(--mk-muted); text-align: right; font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-rv-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--mk-line); }
+/* The chips scroll sideways in one row on a phone and wrap from 768px. */
+[data-shell="marketplace"] .mk-rv-chips { display: flex; gap: 8px; max-width: 100%; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+[data-shell="marketplace"] .mk-rv-chips > * { flex: none; }
+[data-shell="marketplace"] .mk-rv-chip { min-width: 52px; justify-content: center; }
+[data-shell="marketplace"] .mk-rv-chip[aria-pressed="true"] { background: var(--mk-action); border-color: var(--mk-action-line); color: var(--mk-on-action); }
+[data-shell="marketplace"] .mk-rv-sort { display: flex; align-items: center; gap: 8px; }
+[data-shell="marketplace"] .mk-rv-sort .mk-input { width: auto; min-height: 44px; font-size: 14px; cursor: pointer; }
+[data-shell="marketplace"] .mk-rv-list { margin: 6px 0 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-rv-list > li { border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-rv-list > li:first-child { border-top: 0; }
+[data-shell="marketplace"] .mk-rv-item { padding: 14px 0 8px; }
+[data-shell="marketplace"] .mk-rv-who { display: flex; align-items: center; gap: 10px; }
+[data-shell="marketplace"] .mk-rv-face {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--mk-sunk);
+  color: var(--th-ink);
+  font: 700 13px / 1 var(--th-font-body);
+}
+[data-shell="marketplace"] .mk-rv-faceimg { width: 100%; height: 100%; object-fit: cover; }
+[data-shell="marketplace"] .mk-rv-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+[data-shell="marketplace"] .mk-rv-name time { color: var(--mk-muted); font-size: 13px; }
+[data-shell="marketplace"] .mk-rv-src { flex: none; margin-left: auto; padding: 2px 10px; border-radius: var(--mk-r-pill); background: var(--mk-sunk); color: var(--mk-muted); font: 500 12px / 1.4 var(--th-font-body); white-space: nowrap; }
+[data-shell="marketplace"] .mk-rv-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 8px 0 0; font-size: 13px; }
+[data-shell="marketplace"] .mk-rv-text { max-width: 75ch; margin: 6px 0 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+[data-shell="marketplace"] .mk-rv-pics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+[data-shell="marketplace"] .mk-rv-pics img { display: block; width: 72px; height: 72px; object-fit: cover; border: 1px solid var(--mk-line); border-radius: var(--mk-r-sm); }
+[data-shell="marketplace"] .mk-rv-act { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0 -10px; }
+[data-shell="marketplace"] .mk-rv-act .mk-btn { padding-inline: 10px; color: var(--mk-muted); font-weight: 500; font-size: 13px; }
+[data-shell="marketplace"] .mk-rv-act .mk-btn[aria-pressed="true"] { color: var(--mk-accent-text); font-weight: 700; }
+[data-shell="marketplace"] .mk-rv-empty { margin: 0; padding: 24px 0; color: var(--mk-muted); text-align: center; }
+[data-shell="marketplace"] .mk-rv-foot { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 16px; border-top: 1px solid var(--mk-line); }
+[data-shell="marketplace"] .mk-rv-write { border-color: var(--mk-accent-text); color: var(--mk-accent-text); }
+[data-shell="marketplace"] .mk-rv-none { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+[data-shell="marketplace"] .mk-rv-none p { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+[data-shell="marketplace"] .mk-rv-none .mk-rv-write { margin-left: auto; }
+[data-shell="marketplace"] .mk-rv-form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; padding: 16px; border-radius: var(--mk-r-md); background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-rv-pick { display: flex; gap: 2px; margin-left: -10px; }
+[data-shell="marketplace"] .mk-rv-pick svg { color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-rv-pick .mk-rv-pick-on { color: var(--mk-star); fill: currentColor; }
+[data-shell="marketplace"] .mk-rv-formact { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+[data-shell="marketplace"] .mk-rv-msg { margin: 12px 0 0; color: var(--mk-accent-text); font-weight: 600; font-size: 14px; }
+[data-shell="marketplace"] .mk-rv-msg-bad { color: var(--mk-danger); }
+
+/* "You may also like": two to a row on a phone and three on a tablet, like the store's grid. */
+@media (max-width: 1023.98px) {
+  [data-shell="marketplace"] .mk-pd-likegrid { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; margin-inline: 0; padding: 0; }
+}
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  [data-shell="marketplace"] .mk-pd-likegrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 768px) {
+  [data-shell="marketplace"] .mk-rv-sum { grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr); gap: 32px; }
+  [data-shell="marketplace"] .mk-rv-avg b { font-size: 44px; }
+  [data-shell="marketplace"] .mk-rv-bars li { grid-template-columns: 44px minmax(0, 1fr) 72px; gap: 10px; }
+  [data-shell="marketplace"] .mk-rv-cnt { display: inline; }
+  [data-shell="marketplace"] .mk-rv-chips { flex-wrap: wrap; overflow: visible; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-pd-bar { display: block; position: sticky; top: var(--mk-head); z-index: 30; margin-top: 28px; }
+  /* A tab lands its section under the bar, not behind it. */
+  [data-shell="marketplace"] .mk-pd-lower [id] { scroll-margin-top: calc(var(--mk-head) + 80px); }
+  [data-shell="marketplace"] .mk-pd-lower .mk-pd-block { margin-top: 24px; padding: 24px; }
+  [data-shell="marketplace"] .mk-pd-lower .mk-pd-prose { max-width: none; }
+  [data-shell="marketplace"] .mk-pd-duo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  [data-shell="marketplace"] .mk-pd-fold > .mk-pd-h { margin: 0 0 16px; font-size: 22px; }
+  [data-shell="marketplace"] .mk-pd-fold-btn { display: none; }
+  [data-shell="marketplace"] .mk-pd-fold-t { display: inline; }
+  [data-shell="marketplace"] .mk-pd-fold-b { margin: 0; padding: 0; border: 0; }
+  [data-shell="marketplace"] .mk-pd-fold-shut { display: block; }
+  [data-shell="marketplace"] .mk-pd-row { padding-top: 28px; }
+  [data-shell="marketplace"] .mk-pd-row .mk-sec-title { font-size: 22px; }
+}
+
 /* Sold by (SoldBy, Marketplace form). */
 [data-shell="marketplace"] .mk-sold { overflow: hidden; border: 1px solid var(--mk-line); border-radius: var(--mk-r-lg); background: var(--th-surface); color: var(--th-ink); }
 [data-shell="marketplace"] .mk-sold-in { padding: 16px; }

@@ -3,9 +3,9 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import {
-  Banknote, Bell, Check, GitCompareArrows, Heart, Info, Link2, Loader2, MapPin, Minus, Play, Plus, Repeat, ShoppingCart, Star,
+  Banknote, Bell, Check, ChevronDown, GitCompareArrows, Heart, Info, Link2, Loader2, MapPin, Minus, Play, Plus, Repeat, ShoppingCart, Star,
   Share2, Store, Truck, X, Zap, ZoomIn,
 } from 'lucide-react'
 import DeferOnVisible from '@/components/ui/DeferOnVisible'
@@ -31,6 +31,8 @@ import { productHref, storeHref } from '@/lib/catalog/shop-face'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import { quantityCap, slimCard } from '@/lib/market/quantity'
 import { featureTags, mediaCounter, savedAmount } from '@/lib/market/product-top'
+import { hasDescription, reviewSummary, sectionTabs } from '@/lib/market/product-sections'
+import MarketStickyBar, { type BarAction } from '@/components/product/StickyBuyBar'
 import { shopAccentHex } from '@/lib/catalog/shop-look'
 import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } from '@/app/(shop)/products/[slug]/types'
 
@@ -44,7 +46,8 @@ import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } 
 // column and no bar; from 1280px a third column for "Sold by" and delivery. The two steppers are
 // one piece of state (the hook's `qty`).
 
-const ProductReviews = dynamic(() => import('@/app/(shop)/products/[slug]/ProductReviews'))
+// The reviews card's body, in the Marketplace form; the state is shared with the Classic block.
+const MarketReviews = dynamic(() => import('@/components/product/MarketReviews'))
 
 export interface MarketProductProps {
   initialProduct: ClientProduct | null
@@ -431,12 +434,42 @@ function Compare({ d }: { d: ProductDetail }) {
   )
 }
 
+/**
+ * A section card that folds under 1024px: its heading is a button there, and a shut fold hides
+ * its body. From 1024px the button is not drawn and the body always shows (market.css, .mk-pd-fold).
+ */
+function Fold({ id, title, wideTitle = title, open: startOpen, className, children }: {
+  id: string
+  title: string
+  /** The heading from 1024px, where the bar's tab already carries the count. */
+  wideTitle?: string
+  open: boolean
+  className?: string
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(startOpen)
+  return (
+    <section id={id} className={className ? `mk-pd-card mk-pd-block mk-pd-fold ${className}` : 'mk-pd-card mk-pd-block mk-pd-fold'}
+      aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className="mk-pd-h">
+        <button type="button" className="mk-pd-fold-btn" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(o => !o)}>
+          {title}<ChevronDown size={20} aria-hidden="true" />
+        </button>
+        <span className="mk-pd-fold-t">{wideTitle}</span>
+      </h2>
+      <div id={`${id}-b`} className={open ? 'mk-pd-fold-b' : 'mk-pd-fold-b mk-pd-fold-shut'}>{children}</div>
+    </section>
+  )
+}
+
 export default function MarketProductDetail({
   initialProduct, similar, boughtTogether, reviews, ordering = 'open', linkBase, preview = false, similarCards, moreFromShop,
 }: MarketProductProps) {
   const d = useProductDetail({ initialProduct, boughtTogether, ordering, linkBase, preview })
   const { p, notTaking, showShops, follow, setFollow, onShopLive } = d
   const toast = useToast()
+  // The mark under the buy box; the bar that stays shows its buy side once this has scrolled away.
+  const buyEnd = useRef<HTMLSpanElement>(null)
 
   if (!p) return (
     <div className="mk-wrap mk-pd-none">
@@ -464,6 +497,18 @@ export default function MarketProductDetail({
   // The shop's colour for its own touches (the discount tag and pill); the site's deal colours without a shop.
   const shopStyle = shop ? ({ '--shop': shopAccentHex(shop.accent, shop.slug) } as CSSProperties) : undefined
 
+  // One review count everywhere (the rating line, the tab, the card): the stored one, or the
+  // reviews on the page when those are more.
+  const rated = reviewSummary(p.rating, p.reviewCount, reviews.map(r => r.rating))
+  const showDesc = hasDescription(p.description)
+  const hasFaq = !!p.faqs && p.faqs.length > 0
+  const tabs = sectionTabs({ description: showDesc, specs: d.specs.length > 0, reviews: rated.count, faq: hasFaq })
+  // The bar's buy side does what the buy block does in the same state.
+  const barAction: BarAction = notTaking ? { kind: 'none' }
+    : subscription ? { kind: 'plan' }
+    : soldOut ? { kind: 'notify' }
+    : { kind: 'buy', onAdd: add, onBuyNow: d.handleBuyNow }
+
   return (
     <div className={shop ? 'mk-pd mk-pd-shop' : 'mk-pd'} style={shopStyle}>
       <AdminProductEditButton productId={p.id} />
@@ -481,11 +526,11 @@ export default function MarketProductDetail({
             {shop && <ShopLine name={shop.name} shop={shop} linkBase={linkBase} />}
             <h1 className="mk-pd-title">{p.name}</h1>
             <p className="mk-pd-rate">
-              {p.reviewCount > 0 ? (
+              {rated.count > 0 ? (
                 <><span className="mk-pd-stars" aria-hidden="true">
-                  {[1, 2, 3, 4, 5].map(n => <Star key={n} size={16} className={n <= Math.round(p.rating) ? 'mk-pd-star-on' : undefined} />)}
-                </span><b>{p.rating.toFixed(1)}</b><span className="mk-sr"> out of 5,</span>
-                  <a href="#reviews" className="mk-pd-link">{p.reviewCount} {p.reviewCount === 1 ? 'review' : 'reviews'}</a></>
+                  {[1, 2, 3, 4, 5].map(n => <Star key={n} size={16} className={n <= Math.round(rated.average) ? 'mk-pd-star-on' : undefined} />)}
+                </span><b>{rated.average.toFixed(1)}</b><span className="mk-sr"> out of 5,</span>
+                  <a href="#reviews" className="mk-pd-link">{rated.count} {rated.count === 1 ? 'review' : 'reviews'}</a></>
               ) : <a href="#reviews" className="mk-pd-link">No reviews yet</a>}
             </p>
             {(p.brand || p.sku) && (
@@ -554,6 +599,7 @@ export default function MarketProductDetail({
 
             {/* From 1024px: save and share under the buttons (on the picture below that). */}
             <WishShare p={p} d={d} />
+            <span ref={buyEnd} className="mk-pd-buyend" aria-hidden="true" />
 
             {tags.length > 0 && (
               <ul className="mk-pd-feats" aria-label="Features">
@@ -584,87 +630,100 @@ export default function MarketProductDetail({
             )}
           </aside>
         </div>
+      </div>
 
-        <section className="mk-pd-card mk-pd-block" aria-labelledby="mk-pd-desc-h">
-          <h2 id="mk-pd-desc-h" className="mk-pd-h">Description</h2>
-          <div className="mk-pd-prose rte-render" dangerouslySetInnerHTML={{ __html: p.description }} />
-          {p.tags.length > 0 && <ul className="mk-chips mk-pd-tags" aria-label="Tags">{p.tags.map(t => <li key={t}><span className="mk-chip">{t}</span></li>)}</ul>}
-        </section>
+      {/* Under the top section: the bar that stays (from 1024px), then the sections it points at,
+          the reviews, and the rows. One box holds them all, so the bar sticks until the page ends. */}
+      <div className="mk-pd-lower">
+        <MarketStickyBar tabs={tabs} image={d.images[d.activeImg] ?? d.images[0]} name={p.name}
+          price={d.effectivePrice} was={d.originalPrice} action={barAction} buyEnd={buyEnd} />
 
-        {d.specs.length > 0 && (
-          <section className="mk-pd-card mk-pd-block" aria-labelledby="mk-pd-spec-h">
-            <h2 id="mk-pd-spec-h" className="mk-pd-h">Specifications</h2>
-            <dl className="mk-pd-spec">
-              {d.specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-            </dl>
+        <div className="mk-wrap">
+          {/* Description and specifications side by side from 1024px; folds under it. */}
+          <div className={showDesc && d.specs.length > 0 ? 'mk-pd-duo' : undefined}>
+            {showDesc && (
+              <Fold id="mk-pd-desc" title="Description" open>
+                <div className="mk-pd-prose rte-render" dangerouslySetInnerHTML={{ __html: p.description }} />
+                {p.tags.length > 0 && <ul className="mk-chips mk-pd-tags" aria-label="Tags">{p.tags.map(t => <li key={t}><span className="mk-chip">{t}</span></li>)}</ul>}
+              </Fold>
+            )}
+
+            {d.specs.length > 0 && (
+              <Fold id="mk-pd-spec" title="Specifications" open={false}>
+                <dl className="mk-pd-spec">
+                  {d.specs.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+                </dl>
+              </Fold>
+            )}
+          </div>
+
+          <Fold id="reviews" title={rated.count > 0 ? `Reviews (${rated.count})` : 'Reviews'} wideTitle="Reviews" open className="mk-pd-reviews">
+            <DeferOnVisible minHeight={rated.count > 0 ? 420 : 120}>
+              <MarketReviews productId={p.id} rating={p.rating} reviewCount={p.reviewCount} reviews={reviews} />
+            </DeferOnVisible>
+          </Fold>
+
+          {hasFaq && (
+            <section id="mk-pd-faq" className="mk-pd-card mk-pd-block mk-pd-faq" aria-labelledby="mk-pd-faq-h">
+              <h2 id="mk-pd-faq-h" className="mk-pd-h">Common questions</h2>
+              {(p.faqs ?? []).map((f, i) => (
+                <details key={i}>
+                  <summary>{f.q}<Plus size={18} aria-hidden="true" /></summary>
+                  <p>{f.a}</p>
+                </details>
+              ))}
+            </section>
+          )}
+
+          {d.video && (
+            <section className="mk-pd-card mk-pd-block" aria-labelledby="mk-pd-video-h">
+              <h2 id="mk-pd-video-h" className="mk-pd-h">Product video</h2>
+              <div className="mk-pd-video">
+                <ProductVideo v={d.video} poster={d.videoPoster} title={p.name} />
+              </div>
+            </section>
+          )}
+
+          <BoughtTogether p={p} d={d} items={boughtTogether} onAdd={addTogether} />
+          <Share p={p} d={d} />
+        </div>
+
+        {shop && moreFromShop && moreFromShop.length > 0 && (
+          <section className="mk-wrap mk-home-sec mk-pd-row" aria-labelledby="mk-pd-more-h">
+            <SectionHead id="mk-pd-more-h" title={`More from ${shop.name}`} href={storeHref(linkBase, shop.slug)} linkLabel="Visit store" />
+            <Shelf label={`More from ${shop.name}`}>
+              {moreFromShop.map(c => <MarketCard key={c.id} product={c} noShop linkBase={linkBase} />)}
+            </Shelf>
           </section>
         )}
 
-        {p.faqs && p.faqs.length > 0 && (
-          <section className="mk-pd-card mk-pd-block mk-pd-faq" aria-labelledby="mk-pd-faq-h">
-            <h2 id="mk-pd-faq-h" className="mk-pd-h">Common questions</h2>
-            {p.faqs.map((f, i) => (
-              <details key={i}>
-                <summary>{f.q}<Plus size={18} aria-hidden="true" /></summary>
-                <p>{f.a}</p>
-              </details>
-            ))}
-          </section>
-        )}
-
-        {d.video && (
-          <section className="mk-pd-card mk-pd-block" aria-labelledby="mk-pd-video-h">
-            <h2 id="mk-pd-video-h" className="mk-pd-h">Product video</h2>
-            <div className="mk-pd-video">
-              <ProductVideo v={d.video} poster={d.videoPoster} title={p.name} />
+        {youMayLike.length > 0 && (
+          <section className="mk-wrap mk-home-sec mk-pd-row" aria-labelledby="mk-pd-like-h">
+            <SectionHead id="mk-pd-like-h" title="You may also like" />
+            {/* Two to a row on a phone, like the store's grid; a row of five or six from 1024px. */}
+            <Shelf label="You may also like" className="mk-pd-likegrid">
+              {youMayLike.map(c => <MarketCard key={c.id} product={c} linkBase={linkBase} />)}
+            </Shelf>
+            {/* Compare, as today: pick up to three of these to set beside this product. */}
+            <div className="mk-pd-cmppick" role="group" aria-label="Compare with this product">
+              <span className="mk-pd-muted">Compare with</span>
+              {similar.map(item => {
+                const on = d.compareList.some(c => c.id === item.id)
+                return (
+                  <button key={item.id} type="button" className={on ? 'mk-chip mk-chip-ctl mk-chip-ok' : 'mk-chip mk-chip-ctl'} aria-pressed={on}
+                    onClick={() => d.toggleCompare(item)} disabled={!on && d.compareList.length >= 3}>
+                    {on ? <Check size={14} aria-hidden="true" /> : <GitCompareArrows size={14} aria-hidden="true" />}
+                    <span className="mk-pd-cmpname">{item.name}</span>
+                  </button>
+                )
+              })}
             </div>
           </section>
         )}
 
-        <div className="mk-pd-card mk-pd-block mk-pd-reviews">
-          <DeferOnVisible minHeight={500}>
-            <ProductReviews productId={p.id} rating={p.rating} reviews={reviews} />
-          </DeferOnVisible>
+        <div className="mk-home-last">
+          <RecentlyViewedRow marketplace={showShops} exclude={p.slug} />
         </div>
-
-        <BoughtTogether p={p} d={d} items={boughtTogether} onAdd={addTogether} />
-        <Share p={p} d={d} />
-      </div>
-
-      {shop && moreFromShop && moreFromShop.length > 0 && (
-        <section className="mk-wrap mk-home-sec" aria-labelledby="mk-pd-more-h">
-          <SectionHead id="mk-pd-more-h" title={`More from ${shop.name}`} href={storeHref(linkBase, shop.slug)} linkLabel="Visit store" />
-          <Shelf label={`More from ${shop.name}`}>
-            {moreFromShop.map(c => <MarketCard key={c.id} product={c} noShop linkBase={linkBase} />)}
-          </Shelf>
-        </section>
-      )}
-
-      {youMayLike.length > 0 && (
-        <section className="mk-wrap mk-home-sec" aria-labelledby="mk-pd-like-h">
-          <SectionHead id="mk-pd-like-h" title="You may also like" />
-          <Shelf label="You may also like">
-            {youMayLike.map(c => <MarketCard key={c.id} product={c} linkBase={linkBase} />)}
-          </Shelf>
-          {/* Compare, as today: pick up to three of these to set beside this product. */}
-          <div className="mk-pd-cmppick" role="group" aria-label="Compare with this product">
-            <span className="mk-pd-muted">Compare with</span>
-            {similar.map(item => {
-              const on = d.compareList.some(c => c.id === item.id)
-              return (
-                <button key={item.id} type="button" className={on ? 'mk-chip mk-chip-ctl mk-chip-ok' : 'mk-chip mk-chip-ctl'} aria-pressed={on}
-                  onClick={() => d.toggleCompare(item)} disabled={!on && d.compareList.length >= 3}>
-                  {on ? <Check size={14} aria-hidden="true" /> : <GitCompareArrows size={14} aria-hidden="true" />}
-                  <span className="mk-pd-cmpname">{item.name}</span>
-                </button>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      <div className="mk-home-last">
-        <RecentlyViewedRow marketplace={showShops} exclude={p.slug} />
       </div>
 
       <Compare d={d} />

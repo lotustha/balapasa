@@ -59,3 +59,27 @@ test('every control in the reviews block is at least 44 by 44 in the Marketplace
     assert.match(c.shared, /(^|\s)mk:(min-w|w)-(11|1[2-9]|[2-9]\d)(\s|$)/, `${c.tag} at line ${c.line} has no 44px width in every state`)
   }
 })
+
+// The Marketplace page now draws its reviews with MarketReviews (the same state, useReviews);
+// ProductReviews keeps the Classic markup. The same promises hold for the Marketplace card.
+const MARKET = fs.readFileSync(fileURLToPath(new URL('../../src/components/product/MarketReviews.tsx', import.meta.url)), 'utf8')
+
+test('the Marketplace reviews card: chips say which is on, with a tick; the rating stars are radios', () => {
+  assert.match(MARKET, /aria-pressed=\{r\.reviewFilter === n\}/, 'filter chips')
+  assert.match(MARKET, /r\.reviewFilter === n && <Check\b/, 'tick on the chosen chip')
+  assert.match(MARKET, /role="radio" aria-checked=\{i === r\.myRating\}/, 'rating stars')
+  assert.match(MARKET, /aria-pressed=\{r\.helpful\.has\(rv\.id\)\}/, 'helpful')
+  assert.doesNotMatch(MARKET, /★/, 'no star symbols as words')
+})
+
+test('every button in the Marketplace reviews card is a 44px control', () => {
+  const buttons = [...MARKET.matchAll(/<button\b([\s\S]*?)className="([^"]*)"/g)]
+  assert.equal(buttons.length, (MARKET.match(/<button\b/g) ?? []).length, 'each button has its own class list')
+  assert.ok(buttons.length >= 5, `found ${buttons.length} buttons`)
+  for (const [, before, cls] of buttons) {
+    assert.doesNotMatch(before, /</, 'the class list belongs to this button')
+    assert.match(cls, /(^|\s)(mk-btn|mk-ibtn|mk-chip-ctl)(\s|$)/, cls)
+  }
+  // Its other controls are the shared Btn (44px) and a 44px select.
+  assert.match(MARKET, /<select className="mk-input"/)
+})
