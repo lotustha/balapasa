@@ -8,8 +8,8 @@ import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-serv
 import { visitorCookieName, WEB_LIMITS } from '@/lib/web-chat'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
-import { ADDRESS_MAX, bubbleState } from '@/lib/chat-link'
-import { currentOffer, shownThread, threadRow } from '@/lib/chat-link-server'
+import { ADDRESS_MAX, bubbleState, chatDetails, offerPhone } from '@/lib/chat-link'
+import { currentOffer, shownThread, threadRow, whatsappOffer } from '@/lib/chat-link-server'
 import { PRODUCTION, guestThread } from '@/lib/web-chat-server'
 
 // The website's chat bubble. Signed in: the same APP thread as /api/account/chat, so the app and
@@ -47,10 +47,32 @@ async function profileDetails(user: AuthPayload) {
 }
 
 // GET [?after=<ISO time>]: { enabled, signedIn, needsDetails, details, linked, whatsapp, messages, botTyping }.
-// Never creates a thread or a cookie. `needsDetails`: no thread with the details step done yet (or its
+// Never creates a cookie. Creates a thread only for a signed-in customer whose profile is complete (startFromProfile). `needsDetails`: no thread with the details step done yet (or its
 // WhatsApp link went stale), so the bubble shows the form; `details` pre-fills it when signed in.
 // `linked`: the thread shown is the customer's WhatsApp thread. `whatsapp`: the still-valid offer code.
+/**
+ * A signed-in customer whose profile already holds a name, a mobile and a saved address skips the
+ * form: the details step runs here, once (the thread then has an address, so later polls skip this),
+ * the same way POST /api/chat/details would, WhatsApp offer included. False when something is missing.
+ */
+async function startFromProfile(user: AuthPayload, ip: string): Promise<boolean> {
+  const d = chatDetails(await profileDetails(user), normaliseNepalMobile)
+  if (!d.ok) return false
+  const { conv, profilePhone } = await openAppChat(user)
+  const phone = offerPhone(profilePhone, d.phone, normaliseNepalMobile)
+  await prisma.conversation.update({
+    where: { id: conv.id },
+    data: { customerAddress: d.address, customerPhone: phone, linkCode: null, linkCodeExpiresAt: null },
+  })
+  await whatsappOffer(conv.id, phone, ip)
+  return true
+}
+
 export async function GET(req: Request) {
+  return read(req, true)
+}
+
+async function read(req: Request, mayStart: boolean): Promise<Response> {
   try {
     const user = await getCurrentUser()
     const signedIn = !!user
@@ -70,6 +92,8 @@ export async function GET(req: Request) {
     const whatsapp = hasThread && !linked && own ? await currentOffer(own, now) : null
     const state = bubbleState({ hasThread, linkedFresh: linked, codeValid: !!whatsapp })
     const row = shownId ? await threadRow(shownId) : null
+    // Complete profile: no form, the chat opens straight away (and only once per thread).
+    if (user && state.needsDetails && mayStart && await startFromProfile(user, clientIp(req))) return read(req, false)
     // Read only while the form shows, not on every poll of an open chat.
     const details = user && state.needsDetails ? await profileDetails(user) : null
     return json({
