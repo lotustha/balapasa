@@ -54,7 +54,7 @@ export interface StoreFrontProps {
   /** The deals band (dealsBand): its five or three products, the soonest real end, its title and the deal its "See all" sets. */
   sale: { products: CardProduct[]; endsAt: string | null; title?: string; deal?: StoreDeal } | null
   newest: CardProduct[] | null
-  /** Best sellers: the first five of the ranking, on the unfiltered first page only. */
+  /** Popular in this shop: the first five of the ranking (rank_score, not a sales count), on the unfiltered first page only. */
   best?: CardProduct[] | null
   /** The category tiles (tileCount of them, most products first), each with a picture of one of its products or none. */
   categoryTiles?: (ChipCategory & { picture: string | null })[]
@@ -266,8 +266,8 @@ export default function StoreFront(p: StoreFrontProps) {
       case 'best':
         return p.best && p.best.length >= 3 ? (
           <section key={block} className="mk-sf-sec" aria-labelledby="sf-best-h">
-            <SectionHead id="sf-best-h" title="Best sellers" href={toAll({})} />
-            {cardRow('Best sellers', p.best, Math.min(p.best.length, row))}
+            <SectionHead id="sf-best-h" title="Popular in this shop" href={toAll({})} />
+            {cardRow('Popular in this shop', p.best, Math.min(p.best.length, row))}
           </section>
         ) : null
       case 'categories':

@@ -2741,7 +2741,8 @@
   [data-shell="marketplace"] .mk-sf-tiles-thumb .mk-sf-tile-name { font-size: 15px; }
   [data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-t { padding: 12px 14px 14px; }
   [data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-name { font-size: 15px; }
-  [data-shell="marketplace"] .mk-sf-tiles-round { display: flex; margin-inline: 0; padding-inline: 0; }
+  /* On a wide screen the round chips wrap onto a second line: no hidden scroll, every category in view. */
+  [data-shell="marketplace"] .mk-sf-tiles-round { display: flex; flex-wrap: wrap; overflow-x: visible; margin-inline: 0; padding-inline: 0; }
   [data-shell="marketplace"] .mk-sf-qbar {
     display: flex;
     align-items: center;

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  storeDeal, storeUnder, storePageHref, storeFiltered, storeQuickFilters, dealsBand, tileCount, DEALS_HALF_TITLE, DEALS_SALE_TITLE,
+  storeDeal, storeUnder, storePageHref, storeFiltered, storeQuickFilters, dealsBand, newInStore, tileCount, DEALS_HALF_TITLE, DEALS_SALE_TITLE,
 } from './store-page.ts'
 
 // The rules of the four store page designs' bodies (shop/templates): the quick filters' values,
@@ -67,15 +67,15 @@ test('inside the admin preview the quick filters stay in the preview', () => {
 
 const item = (id, price, salePrice) => ({ id, price, salePrice })
 
-test('with three or more products over 50% off, the band is "Deals over 50% off", biggest share first', () => {
+test('with three or more products at 50% off or more, the band is "50% off and more", biggest share first', () => {
   const band = dealsBand([item('a', 100, 60), item('b', 100, 40), item('c', 100, 20), item('d', 100, 45), item('e', 100, 10)])
   assert.equal(band.kind, 'half')
   assert.equal(band.title, DEALS_HALF_TITLE)
-  assert.equal(DEALS_HALF_TITLE, 'Deals over 50% off')
+  assert.equal(DEALS_HALF_TITLE, '50% off and more')
   assert.deepEqual(band.items.map(p => p.id), ['e', 'c', 'b'])
 })
 
-test('with fewer than three over 50% off, the band is "On sale now" with any discount', () => {
+test('with fewer than three at 50% off or more, the band is "On sale now" with any discount', () => {
   const band = dealsBand([item('a', 100, 90), item('b', 100, 40), item('c', 100, 70)])
   assert.equal(band.kind, 'sale')
   assert.equal(band.title, DEALS_SALE_TITLE)
@@ -83,9 +83,23 @@ test('with fewer than three over 50% off, the band is "On sale now" with any dis
   assert.deepEqual(band.items.map(p => p.id), ['b', 'c', 'a'])
 })
 
-test('exactly 50% off is not over 50% off', () => {
+test('exactly 50% off counts, as it does for the "half" filter and the 50% off and more chip', () => {
   const band = dealsBand([item('a', 100, 50), item('b', 100, 50), item('c', 100, 50)])
-  assert.equal(band.kind, 'sale')
+  assert.equal(band.kind, 'half')
+  assert.equal(band.title, DEALS_HALF_TITLE)
+  assert.equal(dealsBand([item('a', 100, 50), item('b', 100, 50), item('c', 100, 51)]).kind, 'sale')
+})
+
+// ── New in store ─────────────────────────────────────────────────────────────
+
+test('New in store and the popular row share no product', () => {
+  const ids = s => s.split('').map(id => ({ id }))
+  const popular = ids('abcde')
+  const fresh = newInStore(ids('abcdefghij'), popular, 5)
+  assert.deepEqual(fresh.map(p => p.id), ['f', 'g', 'h', 'i', 'j'])
+  assert.equal(fresh.some(p => popular.some(b => b.id === p.id)), false)
+  assert.deepEqual(newInStore(ids('xaybz'), popular, 5).map(p => p.id), ['x', 'y', 'z'])
+  assert.deepEqual(newInStore(ids('vwxyz'), [], 3).map(p => p.id), ['v', 'w', 'x'])
 })
 
 test('the band holds five, or three when there are three or four, and is left out below three', () => {

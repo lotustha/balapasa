@@ -15,7 +15,7 @@ import ShopFeatures from '@/components/admin/ShopFeatures'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
-import { lookSummary } from '@/lib/catalog/shop-look'
+import { lookIsCustom, lookSummary } from '@/lib/catalog/shop-look'
 import {
   ago, api, Button, card, ConnectionPill, Dialog, ErrorNote, inputClass, Loading, OkNote, Pill, Select, Switch, useLoad, VendorStatusPill, when, type ConnectionView,
 } from '@/components/vendor/ui'
@@ -111,7 +111,7 @@ const LOOK_ASK: Record<LookReset, { title: (name: string) => string; text: strin
 /** What the platform can take back from a shop's appearance. */
 function AppearanceControls({ shop, onAsk }: { shop: Shop; onAsk: (shop: Shop, action: LookReset) => void }) {
   if (shop.status === 'ARCHIVED') return null
-  const custom = shop.pageTemplate !== null || shop.accent !== null
+  const custom = lookIsCustom(shop.pageTemplate, shop.accent)
   return (
     <div className="mt-4 pt-4 border-t border-slate-100">
       <p className="text-sm font-bold text-slate-800">Appearance</p>

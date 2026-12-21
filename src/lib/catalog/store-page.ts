@@ -138,7 +138,7 @@ export function storeQuickFilters(v: { linkBase: string | null | undefined; slug
   ]
 }
 
-export const DEALS_HALF_TITLE = 'Deals over 50% off'
+export const DEALS_HALF_TITLE = '50% off and more'
 export const DEALS_SALE_TITLE = 'On sale now'
 
 /** The share off a price, 0 to 100; 0 for no sale (none, or a sale price at or above the price). */
@@ -148,8 +148,9 @@ function shareOff(p: { price: number; salePrice?: number | null }): number {
 }
 
 /**
- * The deals band of a store page, from the shop's products on a live sale: those over 50% off
- * when three or more are, else every one on sale, biggest share first. Five when there are five,
+ * The deals band of a store page, from the shop's products on a live sale: those at 50% off or
+ * more when three or more are (the same line as the "half" deal filter and Market's chip), else
+ * every one on sale, biggest share first. Five when there are five,
  * else three, so the band is never half empty; null with fewer than three. `kind` is the deal
  * filter its "See all" sets.
  */
@@ -159,11 +160,21 @@ export function dealsBand<T extends { price: number; salePrice?: number | null }
     .map((p, i) => ({ p, i, off: shareOff(p) }))
     .filter(x => x.off > 0)
     .sort((a, b) => b.off - a.off || a.i - b.i)
-  const half = onSale.filter(x => x.off > 50)
+  // The "half" filter's own test (sale price at most half the price), so exactly 50% off is in.
+  const half = onSale.filter(x => typeof x.p.salePrice === 'number' && x.p.salePrice <= x.p.price * 0.5)
   const [kind, list] = half.length >= 3 ? ['half' as const, half] : ['sale' as const, onSale]
   if (list.length < 3) return null
   const take = list.length >= 5 ? 5 : 3
   return { kind, title: kind === 'half' ? DEALS_HALF_TITLE : DEALS_SALE_TITLE, items: list.slice(0, take).map(x => x.p) }
+}
+
+/**
+ * "New in store": the newest products that are not already in the popular row above it, so the
+ * two rows never show the same card. `newest` is read longer than `take` to leave room for that.
+ */
+export function newInStore<T extends { id: string }>(newest: readonly T[], shown: readonly { id: string }[], take: number): T[] {
+  const seen = new Set(shown.map(p => p.id))
+  return newest.filter(p => !seen.has(p.id)).slice(0, Math.max(0, Math.floor(take)))
 }
 
 /** How many category tiles a section draws of `n` categories: eight, four or two (rows of four, two on a phone). */

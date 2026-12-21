@@ -18,8 +18,8 @@ import { followerCount, getPublicShop, type PublicShopPage, upcomingHoliday } fr
 import { NOT_TAKING_TITLE, notTakingLine, countText } from '@/lib/catalog/shop-face'
 import {
   STORE_PAGE_SIZE, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
-  type StoreParams, type StoreSort, closedForMode, storeDeal, storeUnder, dealsBand, tileCount, type StoreDeal } from '@/lib/catalog/store-page'
-import { shopTemplate, shopThemeNamed, storeBlocks } from '@/lib/catalog/shop-look'
+  type StoreParams, type StoreSort, closedForMode, storeDeal, storeUnder, dealsBand, newInStore, tileCount, type StoreDeal } from '@/lib/catalog/store-page'
+import { shopTemplate, shopThemeNamed, storeBlocks, NEW_FROM } from '@/lib/catalog/shop-look'
 import { shopThemeCss } from '@/lib/theme/css'
 import { shopBestDeals, shopCategoryPictures, shopNewest } from '@/lib/catalog/store-sections'
 import { getActiveTheme } from '@/lib/theme/server'
@@ -316,13 +316,17 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
   // The categories with the most of the shop's products, as many as the tiles draw.
   const topCategories = [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
   const tiles = topCategories.slice(0, tileCount(categories.length))
-  // The products on sale with the biggest shares off, for the deals band to pick from.
-  const [sale, newest, pictures] = await Promise.all([
+  // The popular row: the first five of the grid's own ranking, on the unfiltered first page only.
+  const best = !filtered ? products.slice(0, 5) : null
+  // The products on sale with the biggest shares off, for the deals band to pick from. The newest
+  // are read ten deep so New in store can leave out the popular row's five and still fill a row.
+  const [sale, newestRead, pictures] = await Promise.all([
     sections ? shopBestDeals(scope, shop.id, 20, now) : null,
-    sections ? shopNewest(scope, shop.id, 5, now) : null,
+    sections ? shopNewest(scope, shop.id, NEW_FROM, now) : null,
     sections && tiles.length > 0 ? shopCategoryPictures(scope, shop.id, tiles.map(c => c.slug)) : null,
   ])
   const band = sale ? dealsBand(sale.products) : null
+  const newest = newestRead ? newInStore(newestRead, best ?? [], 5) : null
 
   const blocks = storeBlocks({
     template, hasBanner: !!banner, closed: !!closedReason, filtered,
@@ -358,7 +362,7 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
       allCount={categories.reduce((sum, c) => sum + c.count, 0)}
       sale={sale && band ? { products: held(band.items), endsAt: band.items.map(p => p.saleEndsAt).filter((e): e is string => typeof e === 'string').sort()[0] ?? null, title: band.title, deal: band.kind } : null}
       newest={newest ? held(newest) : null}
-      best={!filtered ? held(products.slice(0, 5)) : null}
+      best={best ? held(best) : null}
       categoryTiles={sections ? tiles.map(c => ({ ...c, picture: pictures?.[c.slug] ?? null })) : []}
     />
   )

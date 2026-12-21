@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { contrast } from '../theme/color.ts'
 import {
   SHOP_TEMPLATES, SHOP_ACCENTS, defaultAccent, shopAccentHex, shopTemplate, ownUpload, cleanAppearance, storeBlocks,
-  DEFAULT_TEMPLATE, coverUsedBy, lookSummary,
+  DEFAULT_TEMPLATE, coverUsedBy, lookIsCustom, lookSummary,
 } from './shop-look.ts'
 
 const ID = 's0dnyzqh34iz3l82pdn90ate'
@@ -17,8 +17,8 @@ test('there are four templates and a shop that chose nothing has the first', () 
   assert.deepEqual(SHOP_TEMPLATES.map(t => t.value), ['modern', 'classic', 'market', 'editorial'])
   assert.deepEqual(SHOP_TEMPLATES.map(t => t.label), ['Modern', 'Classic', 'Market', 'Editorial'])
   assert.deepEqual(SHOP_TEMPLATES.map(t => t.hint), [
-    'A photo cover with your shop card on top, then rows of best sellers, deals, categories and new products.',
-    'A cover band, your shop details, then best sellers, a deals band, category tiles and new products.',
+    'A photo cover with your shop card on top, then rows of popular products, deals, categories and new products.',
+    'A cover band, your shop details, then popular products, a deals band, category tiles and new products.',
     'A compact coloured header and quick filters, a bold deals band, then rows of products. For busy shops.',
     'A split cover with your headline, a side menu of your categories, then sections of products.',
   ])
@@ -211,7 +211,7 @@ test('a shop with fewer than five products has no sections, only the grid', () =
     ['cover', 'head-overlap', 'tools', 'best', 'deals', 'categories', 'chips', 'grid', 'pager'])
 })
 
-test('New in store needs ten products, so it is not the best sellers again', () => {
+test('New in store needs ten products, so it is not the popular row again', () => {
   for (const v of cases.filter(c => c.products < 10)) assert.equal(storeBlocks(v).includes('new'), false, JSON.stringify(v))
   assert.ok(storeBlocks({ ...base, template: 'classic', products: 10 }).includes('new'))
 })
@@ -400,4 +400,12 @@ test('the admin summary names the template shoppers see and the colour', () => {
   assert.equal(lookSummary('x', 'rubbish'), 'Modern template, in the colour its name gives it.')
   assert.equal(lookSummary('market', 'berry'), 'Market template, in Berry.')
   assert.equal(lookSummary('editorial', null), 'Editorial template, in the colour its name gives it.')
+})
+
+test('the admin offers a reset only for a look the page actually draws differently', () => {
+  for (const t of [null, 'modern', 'deals', 'front', 'x']) assert.equal(lookIsCustom(t, null), false, String(t))
+  assert.equal(lookIsCustom(null, 'rubbish'), false)
+  for (const t of ['classic', 'market', 'editorial']) assert.equal(lookIsCustom(t, null), true, t)
+  assert.equal(lookIsCustom(null, 'berry'), true)
+  assert.equal(lookIsCustom('deals', 'berry'), true)
 })

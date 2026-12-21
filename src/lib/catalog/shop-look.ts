@@ -11,8 +11,8 @@ export type ShopImageKind = 'logo' | 'banner'
  * catalogue, collections, deals) are no longer offered; a shop still storing one reads as Modern.
  */
 export const SHOP_TEMPLATES: readonly { value: ShopTemplate; label: string; hint: string; usesCover: boolean }[] = [
-  { value: 'modern',    label: 'Modern',    hint: 'A photo cover with your shop card on top, then rows of best sellers, deals, categories and new products.', usesCover: true },
-  { value: 'classic',   label: 'Classic',   hint: 'A cover band, your shop details, then best sellers, a deals band, category tiles and new products.', usesCover: true },
+  { value: 'modern',    label: 'Modern',    hint: 'A photo cover with your shop card on top, then rows of popular products, deals, categories and new products.', usesCover: true },
+  { value: 'classic',   label: 'Classic',   hint: 'A cover band, your shop details, then popular products, a deals band, category tiles and new products.', usesCover: true },
   { value: 'market',    label: 'Market',    hint: 'A compact coloured header and quick filters, a bold deals band, then rows of products. For busy shops.', usesCover: false },
   { value: 'editorial', label: 'Editorial', hint: 'A split cover with your headline, a side menu of your categories, then sections of products.', usesCover: true },
 ]
@@ -63,6 +63,16 @@ export function coverUsedBy(): string {
   const names = SHOP_TEMPLATES.filter(t => t.usesCover).map(t => t.label)
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('')
   return `Used by the ${list} templates.`
+}
+
+/**
+ * Whether a shop's look differs from what it would get with nothing chosen: one of the other
+ * templates, or one of the named colours. An old or unknown stored value is drawn as the default,
+ * so it is not a choice to reset (lookSummary says the same).
+ */
+export function lookIsCustom(pageTemplate: string | null | undefined, accent: string | null | undefined): boolean {
+  const known = SHOP_TEMPLATES.some(t => t.value === pageTemplate)
+  return (known && pageTemplate !== DEFAULT_TEMPLATE) || accentNamed(accent) !== undefined
 }
 
 /** The admin's one-line summary of a shop's look: the template shoppers see and its colour. */
@@ -247,7 +257,7 @@ const TAIL: Record<ShopTemplate, StoreBlock[]> = {
 
 /** A shop needs this many products for any section: fewer, and the grid alone shows them all. */
 export const SECTIONS_FROM = 5
-/** New in store needs this many, so it is not the best sellers row again. */
+/** New in store needs this many, so it is not the popular row again. */
 export const NEW_FROM = 10
 /** The deals band needs this many products on sale, so it is never half empty. */
 export const DEALS_FROM = 3
@@ -255,7 +265,7 @@ export const DEALS_FROM = 3
 export const CATEGORIES_FROM = 2
 
 /**
- * The blocks of a store page, in order. All four designs share the same sections (best sellers,
+ * The blocks of a store page, in order. All four designs share the same sections (popular products,
  * the deals band, categories, new in store); each template draws them in its own style.
  *  - `filtered`: the address carries q, category, an explicit sort, or a page above 1.
  *  - `products`: the shop's visible products, unfiltered (0 is an empty shop).

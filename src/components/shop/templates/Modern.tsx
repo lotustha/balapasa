@@ -2,7 +2,7 @@ import type { TemplateProps } from '@/components/shop/StoreFront'
 import AllProducts, { isSection } from '@/components/shop/templates/AllProducts'
 
 // Modern (the default, the owner's 4-modern design): under the shop card on its cover, rows of
-// best sellers, the dark deals band (two wide cards, then three), the category picture tiles in
+// popular products, the dark deals band (two wide cards, then three), the category picture tiles in
 // rows of four, New in store, then all the products with the sort, the chips and the pages.
 
 export default function Modern({ blocks, part }: TemplateProps) {
