@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   showChat, floatBottom, allowedHref, cardImage, nepalTime, nepalDay, dayLabel, withDayChips,
   nextPollDelay, mergeMessages, settleSent, pollCursor, newestQuickReplies, hasUnreadReply,
-  arrivedAlready, dropArrived, withPending, settleArrived, timeoutSignal,
+  arrivedAlready, dropArrived, withPending, settleArrived, timeoutSignal, whatsAppButtonShown,
 } from './chat-view.ts'
 
 const on = { CHATBOT_WEB: true, mode: { kind: 'open' } }
@@ -284,4 +284,18 @@ test('while the bot writes, an open chat looks every 2 seconds', () => {
   // Closed or hidden: typing changes nothing.
   assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: false, msSinceSend: 10_000, botTyping: true }), 30_000)
   assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: true, msSinceSend: 10_000, botTyping: true }), null)
+})
+
+test('whatsapp button hides exactly when chat shows', () => {
+  assert.equal(whatsAppButtonShown({ CHATBOT_WEB: true }, '/'), false)
+  assert.equal(whatsAppButtonShown({ CHATBOT_WEB: true }, '/checkout'), true)
+  assert.equal(whatsAppButtonShown({ CHATBOT_WEB: false }, '/'), true)
+  assert.equal(whatsAppButtonShown({ CHATBOT_WEB: true, mode: { kind: 'closed' } }, '/'), true)
+})
+
+test('while a WhatsApp code waits, a closed chat looks every 5 seconds', () => {
+  assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: false, msSinceSend: Infinity, offerWaiting: true }), 5000)
+  assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: false, msSinceSend: Infinity, offerWaiting: false }), 30_000)
+  assert.equal(nextPollDelay({ open: true, hasThread: true, hidden: false, msSinceSend: Infinity, offerWaiting: true }), 5000)
+  assert.equal(nextPollDelay({ open: false, hasThread: true, hidden: true, msSinceSend: Infinity, offerWaiting: true }), null)
 })

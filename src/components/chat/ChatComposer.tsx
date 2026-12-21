@@ -11,40 +11,16 @@ function countAnnouncement(left: number): string {
   return ''
 }
 
-/** The phone field (a signed-out visitor's first message only) and the message box. Enter sends; Shift+Enter is a new line. */
-export default function ChatComposer({ text, setText, phone, setPhone, askPhone, phoneError, onSend, inputRef, phoneRef }: {
+/** The message box (the details form, ChatDetailsForm, comes before it). Enter sends; Shift+Enter is a new line. */
+export default function ChatComposer({ text, setText, onSend, inputRef }: {
   text: string
   setText: (v: string) => void
-  phone: string
-  setPhone: (v: string) => void
-  askPhone: boolean
-  phoneError: string | null
   onSend: () => void
   inputRef: RefObject<HTMLTextAreaElement | null>
-  phoneRef: RefObject<HTMLInputElement | null>
 }) {
   const left = CHAT_MAX_CHARS - text.length
   return (
     <form className="bp-chat-compose" onSubmit={(e) => { e.preventDefault(); onSend() }}>
-      {askPhone && (
-        <>
-          <label htmlFor="bp-chat-phone" className="bp-chat-label">Your mobile number, so we can reach you about your order</label>
-          <input
-            ref={phoneRef}
-            id="bp-chat-phone"
-            className="bp-chat-field"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="98XXXXXXXX"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            aria-invalid={phoneError ? true : undefined}
-            aria-describedby={phoneError ? 'bp-chat-phone-error' : undefined}
-          />
-          {phoneError && <p id="bp-chat-phone-error" className="bp-chat-error" role="alert">{phoneError}</p>}
-        </>
-      )}
       <div className="bp-chat-row-input">
         <label htmlFor="bp-chat-input" className="bp-sr-only">Message</label>
         <textarea

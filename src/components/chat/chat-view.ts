@@ -11,6 +11,11 @@ export function showChat(config: { CHATBOT_WEB?: unknown; mode?: { kind?: unknow
   return !path.startsWith('/checkout') && !path.startsWith('/admin')
 }
 
+/** Whether the floating WhatsApp button is drawn: exactly when the chat bubble is not. */
+export function whatsAppButtonShown(config: Parameters<typeof showChat>[0], pathname: string | null): boolean {
+  return !showChat(config, pathname)
+}
+
 /** The bubble (56px) and a 12px gap: how far the WhatsApp button rises when both show. */
 const ABOVE_BUBBLE = '4.25rem'
 
@@ -98,9 +103,10 @@ export function withDayChips(messages: ChatMessage[], now: Date): ListItem[] {
  * a send, when the reply usually lands. Closed: every 30s, only when this browser has a thread.
  * Never while the tab is hidden.
  */
-export function nextPollDelay(s: { open: boolean; hasThread: boolean; hidden: boolean; msSinceSend: number; botTyping?: boolean }): number | null {
+export function nextPollDelay(s: { open: boolean; hasThread: boolean; hidden: boolean; msSinceSend: number; botTyping?: boolean; offerWaiting?: boolean }): number | null {
   if (s.hidden) return null
-  if (!s.open) return s.hasThread ? 30_000 : null
+  // A WhatsApp code is waiting: look every 5 seconds, closed too, so the link shows soon after the Verify message.
+  if (!s.open) return s.offerWaiting ? 5000 : s.hasThread ? 30_000 : null
   if (s.msSinceSend < 1500) return 1500 - s.msSinceSend
   if (s.msSinceSend < 3000) return 3000 - s.msSinceSend
   // While the bot writes, look every 2 seconds so its reply shows soon after it is sent.

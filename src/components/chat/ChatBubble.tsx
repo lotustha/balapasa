@@ -10,6 +10,8 @@ import { useTheme } from '@/components/theme/ThemeProvider'
 import type { ChatMessage } from '@/lib/app-chat'
 import ChatThread from './ChatThread'
 import ChatComposer from './ChatComposer'
+import ChatDetailsForm, { type ChatDetails } from './ChatDetailsForm'
+import ChatWhatsAppOffer from './ChatWhatsAppOffer'
 import {
   floatBottom, hasUnreadReply, mergeMessages, newClientId, newestQuickReplies, nextPollDelay, pollCursor,
   settleArrived, settleSent, showChat, timeoutSignal, type Pending,
@@ -19,7 +21,7 @@ import {
 // WhatsApp button) has CHATBOT_WEB on, so a page view with it off costs no request. It talks to
 // /api/chat; a signed-out visitor's thread is known to the server by an httpOnly cookie alone.
 
-const THREAD_FLAG = 'bp_chat_thread' // this browser has sent a message: poll for replies while closed
+const THREAD_FLAG = 'bp_chat_thread' // this browser has a chat (details given): poll for replies while closed
 const SEEN_KEY = 'bp_chat_seen'      // the newest message time this browser has shown
 const TOO_FAST = "You're sending messages too quickly. Please wait a moment."
 const TIMEOUT_MS = 15_000 // a request that hangs this long counts as failed (a send then offers Retry)
@@ -52,21 +54,26 @@ export default function ChatBubble() {
   const [enabled, setEnabled] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [signedIn, setSignedIn] = useState(false)
-  const [needsPhone, setNeedsPhone] = useState(false)
+  /** No chat yet (or its WhatsApp link went stale): the details form shows in place of the message box. */
+  const [needsDetails, setNeedsDetails] = useState(false)
+  /** A signed-in customer's profile details, to fill the form with. */
+  const [details, setDetails] = useState<ChatDetails | null>(null)
+  /** The thread shown is the customer's WhatsApp thread. */
+  const [linked, setLinked] = useState(false)
+  /** The still-valid offer to carry on in WhatsApp. */
+  const [whatsapp, setWhatsapp] = useState<{ code: string; url: string } | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   /** The server says the bot is writing a reply: dots in the thread, quicker polls. */
   const [botTyping, setBotTyping] = useState(false)
   const [pending, setPending] = useState<Pending[]>([])
   const [text, setText] = useState('')
-  const [phone, setPhone] = useState('')
-  const [phoneError, setPhoneError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [sendTick, setSendTick] = useState(0)
 
   const fabRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const phoneRef = useRef<HTMLInputElement>(null)
+  const detailsRef = useRef<HTMLInputElement>(null) // the details form's first field
   const logRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<ChatMessage[]>([])
   const pendingRef = useRef<Pending[]>([])
@@ -78,6 +85,8 @@ export default function ChatBubble() {
   const gen = useRef(0)          // bumped by "Start a new chat": older responses are dropped
   const pollGen = useRef(0)      // bumped on close as well: a load still on its way is dropped
   const knownSignedIn = useRef<boolean | null>(null)
+  const knownLinked = useRef<boolean | null>(null)
+  const pollRef = useRef<((full: boolean) => Promise<ChatMessage[] | null>) | null>(null)
   const inflight = useRef(false)
   const lastSend = useRef(-Infinity)
   const seq = useRef(0)
@@ -128,7 +137,10 @@ export default function ChatBubble() {
         cache: 'no-store', signal: limit.signal,
       })
       if (!res.ok || g !== pollGen.current) return null
-      const d = await res.json() as { enabled?: boolean; signedIn?: boolean; needsPhone?: boolean; messages?: ChatMessage[]; botTyping?: boolean }
+      const d = await res.json() as {
+        enabled?: boolean; signedIn?: boolean; needsDetails?: boolean; details?: ChatDetails | null; linked?: boolean
+        whatsapp?: { code: string; url: string } | null; messages?: ChatMessage[]; botTyping?: boolean
+      }
       if (g !== pollGen.current) return null
       if (d.enabled === false) { setEnabled(false); return null }
       setEnabled(true)
@@ -145,29 +157,51 @@ export default function ChatBubble() {
         setMessages([])
         setPending([])
         setText('')
-        setPhone('')
-        setPhoneError(null)
         setNotice(null)
         setUnread(false)
         setLoaded(false)
+        setWhatsapp(null)
+        setLinked(false)
+        knownLinked.current = null
         // A full load is already the new person's whole thread: it is shown below. A poll for
         // what is newer is not, and the next poll loads it in full.
         if (!full) {
           setSignedIn(nowSignedIn)
-          setNeedsPhone(!!d.needsPhone)
+          setNeedsDetails(!!d.needsDetails)
+          setDetails(d.details ?? null)
           return null
         }
       }
       knownSignedIn.current = nowSignedIn
       setSignedIn(nowSignedIn)
-      setNeedsPhone(!!d.needsPhone)
+      const nowNeedsDetails = !!d.needsDetails
+      setNeedsDetails(nowNeedsDetails)
+      setDetails(d.details ?? null)
+      setWhatsapp(d.whatsapp ?? null)
       setBotTyping(d.botTyping === true)
+      // The thread shown changed (linked to WhatsApp, or the link ended): its history is not all
+      // newer than the cursor, so the thread is loaded again in full rather than merged.
+      const nowLinked = !!d.linked
+      const linkChanged = knownLinked.current !== null && knownLinked.current !== nowLinked
+      knownLinked.current = nowLinked
+      setLinked(nowLinked)
+      if (linkChanged && !full) {
+        setMessages([])
+        setLoaded(false)
+        if (openRef.current) setTimeout(() => void pollRef.current?.(true), 0)
+        return null
+      }
+      // The form is back (the cookie is gone, or the link went stale): the old thread leaves the screen.
+      if (nowNeedsDetails && !full && (messagesRef.current.length || pendingRef.current.length)) {
+        setMessages([])
+        setPending([])
+      }
       // The cookie is gone (expired, or cleared elsewhere): nothing to poll for while closed.
-      if (d.needsPhone) store(THREAD_FLAG, null)
+      if (nowNeedsDetails) store(THREAD_FLAG, null)
       if (full) setLoaded(true)
       const got = Array.isArray(d.messages) ? d.messages : []
       // A thread with messages: look for replies while closed too.
-      if (full && !d.needsPhone && got.length) store(THREAD_FLAG, '1')
+      if (full && !nowNeedsDetails && got.length) store(THREAD_FLAG, '1')
       if (got.length || full) {
         setMessages((m) => full ? got : mergeMessages(m, got))
         if (!openRef.current && hasUnreadReply(got, read(SEEN_KEY))) setUnread(true)
@@ -189,6 +223,7 @@ export default function ChatBubble() {
       inflight.current = false
     }
   }, [])
+  useEffect(() => { pollRef.current = poll }, [poll])
 
   // Closed with a thread: look once now for a reply that came while away (then every 30s).
   useEffect(() => {
@@ -203,7 +238,10 @@ export default function ChatBubble() {
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const schedule = () => {
-      const delay = nextPollDelay({ open, hasThread: !!read(THREAD_FLAG), hidden, msSinceSend: Date.now() - lastSend.current, botTyping })
+      const delay = nextPollDelay({
+        open, hasThread: !!read(THREAD_FLAG), hidden, msSinceSend: Date.now() - lastSend.current, botTyping,
+        offerWaiting: !!whatsapp && !linked,
+      })
       if (delay === null || stopped) return
       timer = setTimeout(async () => {
         await poll(open && !loaded)
@@ -212,7 +250,7 @@ export default function ChatBubble() {
     }
     schedule()
     return () => { stopped = true; clearTimeout(timer) }
-  }, [show, enabled, open, hidden, loaded, sendTick, poll, botTyping])
+  }, [show, enabled, open, hidden, loaded, sendTick, poll, botTyping, whatsapp, linked])
 
   // While open: everything shown is seen, and the newest stays in view.
   useEffect(() => {
@@ -223,24 +261,24 @@ export default function ChatBubble() {
     if (log) log.scrollTop = log.scrollHeight
   }, [open, messages, pending])
 
-  // Focus: the message box (or the phone field) on open, the button again on close.
+  // Focus: the message box (or the details form) on open, the button again on close.
   useEffect(() => {
     if (open) {
-      (needsPhone && !signedIn && !phone ? phoneRef.current : inputRef.current)?.focus()
+      (needsDetails ? detailsRef.current : inputRef.current)?.focus()
     } else if (wasOpen.current) {
       fabRef.current?.focus()
     }
     wasOpen.current = open
-    // Only when opening or closing, not as the phone field comes and goes.
+    // Only when opening or closing, not as the details form comes and goes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  // Once the first load says a number is needed, the phone field comes first, if nothing was typed yet.
+  // Once the first load says details are needed, the form's first field takes the focus from the message box.
   useEffect(() => {
-    if (!open || !needsPhone || signedIn) return
-    const input = inputRef.current
-    if (input && document.activeElement === input && !input.value) phoneRef.current?.focus()
-  }, [open, needsPhone, signedIn])
+    if (!open || !needsDetails) return
+    const active = document.activeElement
+    if (!active || active === document.body || active === inputRef.current) detailsRef.current?.focus()
+  }, [open, needsDetails])
 
   // The full-screen sheet on a phone: the page behind does not scroll (re-checked as the window changes).
   useEffect(() => {
@@ -270,12 +308,7 @@ export default function ChatBubble() {
   async function send(body: string, retry?: Pending, fromComposer = false) {
     const t = body.trim()
     if (!t || t.length > 2000) return
-    const askPhone = needsPhone && !signedIn
-    if (askPhone && !phone.trim()) {
-      setPhoneError('Enter your mobile number first.')
-      phoneRef.current?.focus()
-      return
-    }
+    if (needsDetails) return
     const localId = retry?.localId ?? `local-${++seq.current}`
     // One id per message, the same on every retry: the server stores it once, and answers a repeat
     // with the message it already has, so a retry after a lost answer never doubles or loses it.
@@ -308,19 +341,17 @@ export default function ChatBubble() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(askPhone ? { text: t, phone: phone.trim(), clientId } : { text: t, clientId }),
+        body: JSON.stringify({ text: t, clientId }),
         signal: limit.signal,
       })
       if (g !== gen.current) return
-      const d = await res.json().catch(() => ({})) as { message?: ChatMessage; error?: string; needsPhone?: boolean }
+      const d = await res.json().catch(() => ({})) as { message?: ChatMessage; error?: string; needsDetails?: boolean }
       if (g !== gen.current) return
       if (res.ok && d.message) {
         const message = d.message
         claimed.current.add(message.id)
         setMessages((m) => settleSent({ messages: m, pending: [] }, localId, message).messages)
         drop()
-        setNeedsPhone(false)
-        setPhoneError(null)
         store(THREAD_FLAG, '1')
         lastSend.current = Date.now()
         setSendTick((n) => n + 1)
@@ -330,10 +361,14 @@ export default function ChatBubble() {
       if (res.status === 429) { drop(); restore(); setNotice(TOO_FAST); return }
       if (res.status === 400) {
         drop(); restore()
-        if (d.needsPhone) {
-          setNeedsPhone(true)
-          setPhoneError(d.error ?? 'Enter your mobile number (98XXXXXXXX) to start a chat')
-          phoneRef.current?.focus()
+        if (d.needsDetails) {
+          store(THREAD_FLAG, null)
+          setMessages([])
+          setPending([])
+          setWhatsapp(null)
+          setLinked(false)
+          setNeedsDetails(true)
+          requestAnimationFrame(() => detailsRef.current?.focus())
         } else {
           setNotice(d.error ?? 'That message could not be sent.')
         }
@@ -365,20 +400,56 @@ export default function ChatBubble() {
     setMessages([])
     setPending([])
     setText('')
-    setPhone('')
-    setPhoneError(null)
     setNotice(null)
-    setNeedsPhone(true)
+    setWhatsapp(null)
+    setLinked(false)
+    knownLinked.current = null
+    setDetails(null)
+    setNeedsDetails(true)
     setConfirmReset(false)
     lastSend.current = -Infinity
-    requestAnimationFrame(() => phoneRef.current?.focus())
+    requestAnimationFrame(() => detailsRef.current?.focus())
+  }
+
+  /** The details step: opens the chat on the website, and maybe offers WhatsApp. The message to show, or null. */
+  async function submitDetails(form: ChatDetails): Promise<string | null> {
+    const g = gen.current
+    const limit = timeoutSignal(TIMEOUT_MS)
+    try {
+      const res = await fetch('/api/chat/details', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: form.name, phone: form.phone, address: form.address }),
+        signal: limit.signal,
+      })
+      const d = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; whatsapp?: { code: string; url: string } | null }
+      if (g !== gen.current) return null
+      if (res.ok && d.ok) {
+        // A poll already on its way may still say the form is needed: it is dropped.
+        gen.current++
+        pollGen.current++
+        setNeedsDetails(false)
+        setWhatsapp(d.whatsapp ?? null)
+        setNotice(null)
+        store(THREAD_FLAG, '1')
+        requestAnimationFrame(() => inputRef.current?.focus())
+        return null
+      }
+      if (res.status === 503) { setEnabled(false); return null }
+      if (res.status === 429) return TOO_FAST
+      return d.error ?? 'Could not start the chat. Please try again.'
+    } catch {
+      return 'Could not start the chat. Please try again.'
+    } finally {
+      limit.clear()
+    }
   }
 
   if (!show || !config) return null
 
   const bottom = floatBottom(market, isMd, stickyBarVisible, false)
   const chips = newestQuickReplies(messages, pending.length)
-  const canReset = loaded && !signedIn && !needsPhone && (messages.length > 0 || pending.length > 0)
+  const canReset = loaded && !signedIn && !needsDetails && (messages.length > 0 || pending.length > 0 || linked)
   // Closing forgets the thread on screen; the next open loads it afresh. So nothing of it is kept
   // in the page for whoever uses this browser next, signed in or out.
   const close = () => {
@@ -443,6 +514,10 @@ export default function ChatBubble() {
             </button>
           </div>
 
+          {enabled && linked && (
+            <p className="bp-chat-banner" role="status">Linked to your WhatsApp. Replies go there and show here too.</p>
+          )}
+
           <div ref={logRef} className="bp-chat-log" role="log" aria-live="polite" aria-label="Messages">
             <ChatThread
               messages={messages}
@@ -478,17 +553,16 @@ export default function ChatBubble() {
             </div>
           )}
 
-          {enabled ? (
+          {enabled && !needsDetails && whatsapp && !linked && <ChatWhatsAppOffer url={whatsapp.url} />}
+
+          {enabled && needsDetails ? (
+            <ChatDetailsForm initial={details} onSubmit={submitDetails} firstRef={detailsRef} />
+          ) : enabled ? (
             <ChatComposer
               text={text}
               setText={setText}
-              phone={phone}
-              setPhone={(v) => { setPhone(v); setPhoneError(null) }}
-              askPhone={needsPhone && !signedIn}
-              phoneError={phoneError}
               onSend={() => void send(text, undefined, true)}
               inputRef={inputRef}
-              phoneRef={phoneRef}
             />
           ) : (
             <p className="bp-chat-closed" role="status">

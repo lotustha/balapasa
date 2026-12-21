@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation'
 import { useCart } from '@/context/CartContext'
 import { useProductContext } from '@/context/ProductContext'
 import { useTheme } from '@/components/theme/ThemeProvider'
-import { floatBottom, showChat } from '@/components/chat/chat-view'
+import { floatBottom, showChat, whatsAppButtonShown } from '@/components/chat/chat-view'
 
 export default function WhatsAppButton() {
   const [phone, setPhone]     = useState<string | null>(null)
@@ -58,7 +58,8 @@ export default function WhatsAppButton() {
   const buttonBottom = floatBottom(market, isMd, stickyBarVisible, showChat(chatConfig, pathname))
 
   // Don't render the button on admin routes or if number isn't configured
-  if (!phone || pathname?.startsWith('/admin')) return null
+  // Nor while the chat bubble shows: one floating chat button (WhatsApp is offered inside the chat).
+  if (!phone || pathname?.startsWith('/admin') || !whatsAppButtonShown(chatConfig, pathname)) return null
 
   function buildMessage(): string {
     const url = typeof window !== 'undefined' ? window.location.href : ''
