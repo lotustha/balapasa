@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   REVIEW_NOTE, STALE_REVIEW, readReviewDecision, sameSubmission, reviewKindLabel, changedFields, plainText, REVIEW_FIELD_LABELS,
+  descriptionAddresses,
 } from './product-review.ts'
 
 const SENT = '2026-12-21T06:00:00.000Z'
@@ -63,4 +64,18 @@ test('changedFields: the reviewed fields a change holds, in the form order; a ne
 test('plainText: a seller\'s description is shown as text, never as markup', () => {
   assert.equal(plainText('<p>Soft <b>cotton</b></p><script>alert(1)</script><p>Two &amp; three</p>'), 'Soft cotton\nTwo & three')
   assert.equal(plainText(null), '')
+})
+
+test('descriptionAddresses: every picture and link the page shows, which plainText drops', () => {
+  const html = '<p>Great phone</p><img src="https://evil.example.invalid/ad.png"><a href="https://wa.me/977&amp;x">Details</a>'
+    + "<IMG alt='a' SRC='/uploads/images/a.webp'><img src=/uploads/b.webp><a title=\"t\" href=\"mailto:hi@example.invalid\">m</a>"
+    + '<a href="https://wa.me/977&amp;x">again</a><a>no address</a>'
+  assert.equal(plainText(html).includes('evil'), false, 'the text alone hides them')
+  assert.deepEqual(descriptionAddresses(html), {
+    pictures: ['https://evil.example.invalid/ad.png', '/uploads/images/a.webp', '/uploads/b.webp'],
+    links: ['https://wa.me/977&x', 'mailto:hi@example.invalid'],
+  })
+  assert.deepEqual(descriptionAddresses(null), { pictures: [], links: [] })
+  // data-src is not src.
+  assert.deepEqual(descriptionAddresses('<img data-src="/x.png">').pictures, [])
 })

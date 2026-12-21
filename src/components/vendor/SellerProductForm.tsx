@@ -8,7 +8,7 @@ import ImageUploader from '@/components/admin/ImageUploader'
 import RichTextEditor from '@/components/admin/RichTextEditor'
 import { Button, card, Dialog, ErrorNote, Field, Loading, PageHeader, Pill, Select, Switch, useLoad } from '@/components/vendor/ui'
 import { LOCKED_SENTENCE } from '@/lib/vendor/features'
-import { PRODUCT_LIMITS, type SellerProductInput } from '@/lib/vendor/product-edit'
+import { PRODUCT_LIMITS, refusedChangeNote, type SellerProductInput } from '@/lib/vendor/product-edit'
 import { regenerateVariants, type VOption, type VVariant } from '@/lib/admin/variant-edit'
 
 // The seller's own product, added or changed in the vendor panel (products.edit). It talks to the
@@ -16,10 +16,12 @@ import { regenerateVariants, type VOption, type VVariant } from '@/lib/admin/var
 // product form calls. A save sends the keys of SellerProductInput named in SAVE_KEYS, and the shop.
 // Video is not here: a seller's video goes straight onto a product, and on a product made here it
 // is content that waits for review, so it is left for a later piece.
+// A YouTube or Vimeo link is here: it is sent only when changed, and waits for review with the
+// rest of the reviewed content. Uploading a video file for a product made here is still to come.
 
 /** Every key a save sends besides the shop, checked against the rules' type. */
 const SAVE_KEYS = [
-  'name', 'description', 'images', 'categoryId', 'price', 'salePrice', 'salePriceStartsAt', 'salePriceExpiresAt',
+  'name', 'description', 'images', 'videoUrl', 'categoryId', 'price', 'salePrice', 'salePriceStartsAt', 'salePriceExpiresAt',
   'stock', 'options', 'variants', 'weight', 'length', 'width', 'height', 'barcode', 'brand', 'tags', 'isActive',
 ] as const satisfies readonly (keyof SellerProductInput)[]
 type SaveKey = typeof SAVE_KEYS[number]
@@ -138,6 +140,7 @@ function ProductEditor({ shop, categories, product }: { shop: ShopView; categori
   const [images, setImages] = useState<string[]>(draft?.images ?? [])
   const [description, setDescription] = useState(draft?.description ?? '')
   const [categoryId, setCategoryId] = useState(draft?.categoryId ?? '')
+  const [videoUrl, setVideoUrl] = useState(draft?.videoUrl ?? '')
   const [price, setPrice] = useState(numText(product?.price))
   const [salePrice, setSalePrice] = useState(numText(product?.salePrice))
   const [saleStarts, setSaleStarts] = useState(localInput(product?.salePriceStartsAt ?? null))
@@ -163,12 +166,15 @@ function ProductEditor({ shop, categories, product }: { shop: ShopView; categori
   const [removing, setRemoving] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
 
+  // The video is sent only when it differs from the one the form opened with: a save that did not
+  // touch it must not clear an upload that is still being converted (its address is not shown yet).
+  const videoChanged = videoUrl.trim() !== (draft?.videoUrl ?? '')
   // Send for review, or Save: a shop that publishes on its own, or an approved product whose
   // name, pictures, description and category are as last saved, has nothing that waits.
   const autopublish = shop.features['products.autopublish'] === true
   const neverApproved = !product || product.state === 'pending' || product.state === 'rejected'
   const reviewedChanged = !draft || name.trim() !== draft.name || description !== draft.description
-    || !sameList(images, draft.images) || categoryId !== draft.categoryId
+    || !sameList(images, draft.images) || categoryId !== draft.categoryId || videoChanged
   const action = autopublish || (!neverApproved && !reviewedChanged) ? 'Save' : 'Send for review'
 
   const options = validOptions(optionDrafts)
@@ -190,6 +196,7 @@ function ProductEditor({ shop, categories, product }: { shop: ShopView; categori
       name: name.trim(),
       description,
       images,
+      videoUrl: videoChanged ? videoUrl.trim() || null : undefined,
       categoryId,
       price: price.trim(),
       salePrice: salePrice.trim() || null,
@@ -258,6 +265,7 @@ function ProductEditor({ shop, categories, product }: { shop: ShopView; categori
   }
 
   const err = (field: string) => fieldErrors[field]
+  const changeNote = product ? refusedChangeNote(product) : null
   const tooMany = variants.length > PRODUCT_LIMITS.variantsMax
 
   return (
@@ -273,6 +281,13 @@ function ProductEditor({ shop, categories, product }: { shop: ShopView; categori
           <Pill tone="bad" icon={ShieldAlert}>Not approved</Pill>
           {product.reviewNote && <p className="text-sm text-slate-800 break-words">{product.reviewNote}</p>}
           <p className="text-sm text-slate-600">Fix what the note says and send it again.</p>
+        </div>
+      )}
+      {changeNote && (
+        <div className={`${card} p-4 space-y-2`}>
+          <Pill tone="bad" icon={ShieldAlert}>Change not approved</Pill>
+          <p className="text-sm text-slate-800 break-words">{changeNote}</p>
+          <p className="text-sm text-slate-600">The approved version stays as it was. Fix what the note says and save again.</p>
         </div>
       )}
       {product?.hasPendingEdit && product.state !== 'pending' && product.state !== 'rejected' && (
@@ -301,6 +316,13 @@ function ProductEditor({ shop, categories, product }: { shop: ShopView; categori
         <div id="field-description">
           <RichTextEditor value={description} onChange={setDescription} placeholder="What it is, what it is made of, what comes in the box." />
           <FieldError id="description-error" text={err('description')} />
+        </div>
+      </Section>
+
+      <Section title="Video" hint="Optional. An https YouTube or Vimeo link.">
+        <div id="field-videoUrl">
+          <Field id="product-video" label="Video link" value={videoUrl} onChange={e => setVideoUrl(e.target.value)}
+            maxLength={PRODUCT_LIMITS.videoUrlMax} error={err('videoUrl')} placeholder="https://www.youtube.com/watch?v=..." />
         </div>
       </Section>
 

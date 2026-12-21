@@ -28,12 +28,16 @@ test('a product the Daraz copy inserts is named as the copy\'s own: master DARAZ
   assert.doesNotMatch(insert.sql, /'SITE'/)
 })
 
-test('a product staff make by hand is the site\'s own: master SITE', () => {
+test('a product staff make by hand is the site\'s own: master SITE, unless its SKU is a Daraz one', () => {
   const route = fs.readFileSync(new URL('../../src/app/api/products/route.ts', import.meta.url), 'utf8')
   const create = route.slice(route.indexOf('tx.product.create({'))
   assert.ok(create.length > 0 && route.includes('tx.product.create({'))
   const data = create.slice(0, create.indexOf('await applyBlocks(tx'))
-  assert.match(data, /^\s*master:\s*'SITE',/m)
+  // Unless staff typed a DZ- SKU: that row is the Daraz copy's, as SITE_MASTERS_SQL decides.
+  assert.match(data, /^\s*master: fromDaraz \? 'DARAZ' : 'SITE',/m)
+  assert.match(route, /const fromDaraz = typeof sku === 'string' && sku\.startsWith\('DZ-'\)/)
+  // A product made here cannot take a variant SKU of a Daraz product.
+  assert.match(route, /if \(!fromDaraz && variants\?\.some\(v => typeof v\?\.sku === 'string' && v\.sku\.startsWith\('DZ-'\)\)\)/)
   // Fixed in the code: the body cannot name it.
   assert.doesNotMatch(route, /master:\s*(body|master)\b/)
   assert.doesNotMatch(route, /\bmaster\b[^\n]*=\s*body/)

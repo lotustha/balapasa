@@ -13,7 +13,8 @@ test('the list holds exactly the nine keys; the product editor and publishing wi
 test('a built feature names the seller\'s page for it; one that is not built names none', () => {
   const by = Object.fromEntries(FEATURES.map(f => [f.key, f]))
   assert.equal(by['products.edit'].href, '/vendor/products')
-  assert.equal(by['products.autopublish'].href, '/vendor/products')
+  // It changes how saves behave and has no page: its row shows On without a second Open products link.
+  assert.equal(by['products.autopublish'].href, null)
   for (const f of FEATURES.filter(f => !f.built)) assert.equal(f.href, null, f.key)
 })
 
@@ -167,7 +168,7 @@ test('toolRows leaves out every key that is not built', () => {
 test('toolRows with the real flags: the product editor and publishing without review, locked while off', () => {
   assert.deepEqual(toolRows(NONE), [
     { key: 'products.edit', label: 'Product editor', forSeller: 'Create and change the products of this shop.', state: 'locked', href: '/vendor/products' },
-    { key: 'products.autopublish', label: 'Publish without review', forSeller: 'Your products go live as soon as you save them.', state: 'locked', href: '/vendor/products' },
+    { key: 'products.autopublish', label: 'Publish without review', forSeller: 'Your products go live as soon as you save them.', state: 'locked', href: null },
   ])
   assert.deepEqual(toolRows({ ...NONE, 'products.edit': true }).map(r => [r.key, r.state]), [['products.edit', 'on'], ['products.autopublish', 'locked']])
 })

@@ -147,6 +147,38 @@ test('delete: a product an order names is refused with the sentence; else the st
   assert.match(del, /tx\.product\.delete\(/)
 })
 
+test('delete: a product Bala Pasa has blocked is refused before anything is removed', () => {
+  const store = code(STORE)
+  assert.match(store, /const BLOCKED_PRODUCT = 'Bala Pasa has hidden this product\. It cannot be deleted\.'/)
+  const del = fn(store, 'deleteSellerProduct')
+  assert.match(del, /select: \{[^}]*blockedAt: true/)
+  const refusal = del.indexOf('if (product.blockedAt) throw new Refused(409, BLOCKED_PRODUCT)')
+  assert.notEqual(refusal, -1)
+  assert.ok(refusal < del.indexOf('deleteMany('), 'refused before any row is removed')
+})
+
+test('a seller\'s description is cleaned before it is planned and stored', () => {
+  const store = code(STORE)
+  assert.match(store, /import \{ cleanSellerHtml \} from '\.\.\/\.\.\/\.\.\/scripts\/daraz\/clean-html\.mjs'/)
+  const create = fn(store, 'createSellerProduct')
+  const cleanAt = create.indexOf('input.description = cleanSellerHtml(input.description)')
+  assert.notEqual(cleanAt, -1)
+  assert.ok(cleanAt < create.indexOf('planCreate('), 'create cleans before planning')
+  const update = fn(store, 'updateSellerProduct')
+  const cleanUpdate = update.indexOf('if (input.description !== undefined) input.description = cleanSellerHtml(input.description)')
+  assert.notEqual(cleanUpdate, -1)
+  assert.ok(cleanUpdate < update.indexOf('planUpdate('), 'update cleans before planning')
+})
+
+test('a save that sends something new for review clears the reviewer\'s old note', () => {
+  const update = fn(code(STORE), 'updateSellerProduct')
+  assert.match(update, /if \(clearsReviewNote\(plan, now\)\) data\.reviewNote = null/)
+})
+
+test('a refused video address names its field, so the form says it there', () => {
+  assert.match(code(STORE), /error: BAD_VIDEO_ADDRESS, field: 'videoUrl'/)
+})
+
 test('a change customers see rebuilds the product page, as the staff PATCH does', () => {
   const store = code(STORE)
   assert.match(store, /import \{ revalidatePath \} from 'next\/cache'/)

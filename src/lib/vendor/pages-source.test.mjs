@@ -272,6 +272,34 @@ test('the board marks products made here and their review states; Daraz rows kee
   assert.match(board, /\{shop\.abilities\.edit && !block && !made && \(/)
 })
 
+test('the form gives a product a video link, sent only when it changed, and it counts as reviewed', () => {
+  const form = code(FORM)
+  assert.match(form, /'videoUrl'/)
+  assert.match(form, /useState\(draft\?\.videoUrl \?\? ''\)/)
+  assert.match(form, /const videoChanged = videoUrl\.trim\(\) !== \(draft\?\.videoUrl \?\? ''\)/)
+  assert.match(form, /videoUrl: videoChanged \? videoUrl\.trim\(\) \|\| null : undefined,/)
+  assert.match(form, /\|\| videoChanged\n/)
+  assert.match(form, /id="field-videoUrl"/)
+})
+
+test('a refused change to a product on sale shows its note on the board and in the form', () => {
+  const board = code(PRODUCTS_BOARD)
+  assert.match(board, /refusedChangeNote\(\{ state: p\.state, reviewNote: p\.reviewNote, hasPendingEdit: p\.hasPendingEdit === true \}\)/)
+  assert.ok(board.includes('>Change not approved<'))
+  assert.match(board, /\{changeNote\}/)
+  const form = code(FORM)
+  assert.match(form, /const changeNote = product \? refusedChangeNote\(product\) : null/)
+  assert.ok(form.includes('>Change not approved<'))
+  assert.match(form, /\{changeNote\}/)
+})
+
+test('the review queue lists every picture and link a description holds', () => {
+  const queue = code('src/components/admin/ProductReviewQueue.tsx')
+  assert.match(queue, /const \{ pictures, links \} = descriptionAddresses\(html\)/)
+  assert.ok(queue.includes("'Pictures in the description'"))
+  assert.ok(queue.includes("'Links in the description'"))
+})
+
 test('the editor screens use no em dash', () => {
   for (const file of [FORM, PRODUCTS_BOARD, 'src/app/(vendor)/vendor/products/new/page.tsx', 'src/app/(vendor)/vendor/products/[id]/edit/page.tsx']) {
     assert.equal(src(file).includes('\u2014'), false, `${file} has an em dash`)

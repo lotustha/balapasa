@@ -14,6 +14,7 @@ import { useVendor } from '@/components/vendor/VendorShell'
 import ProductVideoField, { type ProductVideoState } from '@/components/vendor/ProductVideoField'
 import { NOT_COPIED_TO_SITE, PRODUCT_STATES, shownPrice, stockText } from '@/lib/vendor/catalog-view'
 import { LOCKED_SENTENCE } from '@/lib/vendor/features'
+import { refusedChangeNote } from '@/lib/vendor/product-edit'
 
 interface Shop extends SummaryShop { abilities: { products: boolean; priceRule: boolean; edit?: boolean } }
 interface Product {
@@ -34,6 +35,7 @@ interface Product {
   /** The one word for it in the seller's list: blocked, rejected, pending, visible or hidden. */
   state?: 'pending' | 'rejected' | 'blocked' | 'visible' | 'hidden'
   /** The reviewer's note on a product that was not approved. */
+  // Also on a product on sale whose last change was not approved (refusedChangeNote).
   reviewNote?: string | null
   /** A change to what customers read waits for review; the approved version is on sale. */
   hasPendingEdit?: boolean
@@ -199,6 +201,8 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                 const made = p.master === 'SITE' && !vendor.isPlatform
                 const waiting = p.state === 'pending'
                 const refused = p.state === 'rejected'
+                // A refused change to a product on sale: it stays visible or hidden, so the note is shown here.
+                const changeNote = p.state ? refusedChangeNote({ state: p.state, reviewNote: p.reviewNote, hasPendingEdit: p.hasPendingEdit === true }) : null
                 return (
                   <li key={p.id} className="flex items-start gap-3 px-4 sm:px-5 py-3.5">
                     {block && isOwner && (
@@ -243,6 +247,15 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                       {made && !block && (
                         <div className="mt-2 sm:mt-0 sm:col-span-4 space-y-1.5">
                           {refused && p.reviewNote && <p className="text-sm text-slate-800 break-words"><span className="font-bold">Note from Bala Pasa: </span>{p.reviewNote}</p>}
+                          {changeNote && (
+                            <div className="space-y-1">
+                              <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                                <Pill tone="bad" icon={ShieldAlert}>Change not approved</Pill>
+                                The approved version stays as it was.
+                              </p>
+                              <p className="text-sm text-slate-800 break-words"><span className="font-bold">Note from Bala Pasa: </span>{changeNote}</p>
+                            </div>
+                          )}
                           {p.hasPendingEdit && !waiting && !refused && (
                             <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
                               <Pill tone="info" icon={Clock}>Change waiting for review</Pill>

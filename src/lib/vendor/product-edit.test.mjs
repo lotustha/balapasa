@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PRODUCT_LIMITS, REVIEWED_FIELDS, readProductInput, planCreate, planUpdate, planApprove, planReject,
-  newSku, variantSku, slugFor, sellerProductState, hasPendingEdit, salePriceProblem,
+  newSku, variantSku, slugFor, sellerProductState, hasPendingEdit, salePriceProblem, clearsReviewNote, refusedChangeNote,
 } from './product-edit.ts'
 
 const NOW = new Date('2026-12-21T06:00:00.000Z')
@@ -511,4 +511,31 @@ test('a pending edit is one that holds reviewed content', () => {
   assert.equal(hasPendingEdit({ pendingEdit: 'x' }), false)
   assert.equal(hasPendingEdit({ pendingEdit: [] }), false)
   assert.equal(hasPendingEdit({ pendingEdit: { price: 5 } }), false)
+})
+
+test('refusedChangeNote: a product on sale whose change was not approved shows the note', () => {
+  // decideReview on a refused change: state stays visible or hidden, nothing waits, the note is kept.
+  assert.equal(refusedChangeNote({ state: 'visible', reviewNote: 'Name is misleading', hasPendingEdit: false }), 'Name is misleading')
+  assert.equal(refusedChangeNote({ state: 'hidden', reviewNote: 'Name is misleading', hasPendingEdit: false }), 'Name is misleading')
+  // A new change waits: the old note is not the news.
+  assert.equal(refusedChangeNote({ state: 'visible', reviewNote: 'Name is misleading', hasPendingEdit: true }), null)
+  // A refused new product shows its note as Not approved; waiting and blocked show none here.
+  for (const state of ['rejected', 'pending', 'blocked']) assert.equal(refusedChangeNote({ state, reviewNote: 'x', hasPendingEdit: false }), null)
+  assert.equal(refusedChangeNote({ state: 'visible', reviewNote: null, hasPendingEdit: false }), null)
+})
+
+test('clearsReviewNote: a new change sent for review, or reviewed content written directly, clears the old note', () => {
+  const approved = { reviewState: null, pendingEdit: null, submittedAt: null, name: 'Blue cotton shirt', description: 'Soft and light.', images: ['/uploads/images/a.webp'], videoUrl: null, categoryId: 'cat_1' }
+  const opts = { autopublish: false, now: NOW }
+  // A new name waits for review: the note of the refused one is out of date.
+  assert.equal(clearsReviewNote(planUpdate(approved, { name: 'Blue linen shirt' }, opts), NOW), true)
+  // Only the price: the refused change is still what the note is about.
+  assert.equal(clearsReviewNote(planUpdate(approved, { price: 900 }, opts), NOW), false)
+  // The approved name sent back unchanged: nothing new.
+  assert.equal(clearsReviewNote(planUpdate(approved, { name: 'Blue cotton shirt' }, opts), NOW), false)
+  // A shop that publishes on its own writes the name directly.
+  assert.equal(clearsReviewNote(planUpdate(approved, { name: 'Blue linen shirt' }, { autopublish: true, now: NOW }), NOW), true)
+  // A refused new product nobody changed keeps its note.
+  const refused = { ...approved, reviewState: 'REJECTED', submittedAt: EARLIER }
+  assert.equal(clearsReviewNote(planUpdate(refused, {}, opts), NOW), false)
 })

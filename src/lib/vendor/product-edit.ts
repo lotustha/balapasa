@@ -532,6 +532,15 @@ export function planUpdate(
 }
 
 /**
+ * True when a save makes the reviewer's last note out of date: it sends something new for review,
+ * or it puts reviewed content on sale directly (a shop that publishes on its own).
+ */
+export function clearsReviewNote(plan: UpdatePlan, now: Date): boolean {
+  if (plan.submittedAt !== null && plan.submittedAt.getTime() === now.getTime()) return true
+  return plan.reviewState === null && REVIEWED_FIELDS.some(f => plan.direct[f] !== undefined)
+}
+
+/**
  * Staff approve. A never-approved product goes on sale as it is: nothing to apply. An approved
  * product's pending edit is applied, exactly the reviewed fields it holds. Either way the state
  * and the pending edit are cleared.
@@ -601,4 +610,17 @@ export function sellerProductState(
   // Any other state that is not NULL hides the product, so it is never shown as on sale.
   if (p.reviewState !== null && p.reviewState !== undefined) return 'pending'
   return p.isActive ? 'visible' : 'hidden'
+}
+
+/**
+ * The note of a change staff did not approve, on a product that stays on sale as approved, or
+ * null. Refusing a change leaves the product visible or hidden with nothing waiting, so without
+ * this the seller would see no sign the change was refused.
+ */
+export function refusedChangeNote(
+  p: { state: ReturnType<typeof sellerProductState>; reviewNote?: string | null; hasPendingEdit: boolean },
+): string | null {
+  if (p.state !== 'visible' && p.state !== 'hidden') return null
+  if (p.hasPendingEdit || !p.reviewNote) return null
+  return p.reviewNote
 }

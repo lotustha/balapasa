@@ -27,3 +27,21 @@ export function cleanHtml(html) {
   if (html == null) return ''
   return sanitizeHtml(String(html), OPTIONS)
 }
+
+/** A picture uploaded here: /uploads/ and nothing that leaves the folder or the site. */
+const OWN_UPLOAD = src => typeof src === 'string' && src.startsWith('/uploads/') && !src.includes('..')
+  && !src.includes('\\') && !src.includes('//') && !/[\s\u0000-\u001f\u007f"'<>`]/.test(src)
+
+// A seller's own description, cleaned before it is stored: the same as a Daraz one, except that a
+// picture must be one uploaded here. A picture from another address (http, https or //host) goes.
+const SELLER_OPTIONS = {
+  ...OPTIONS,
+  allowedSchemesByTag: { img: [] },
+  allowProtocolRelative: false,
+  exclusiveFilter: frame => frame.tag === 'img' && !OWN_UPLOAD(frame.attribs.src),
+}
+
+export function cleanSellerHtml(html) {
+  if (html == null) return ''
+  return sanitizeHtml(String(html), SELLER_OPTIONS)
+}

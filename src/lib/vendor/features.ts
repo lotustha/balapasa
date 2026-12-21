@@ -40,7 +40,8 @@ export const FEATURES: readonly FeatureDef[] = [
     key: 'products.autopublish', group: 'Catalog', label: 'Publish without review',
     forAdmin: 'New and changed products go live without waiting for a check.',
     forSeller: 'Your products go live as soon as you save them.',
-    dependsOn: 'products.edit', built: true, href: '/vendor/products',
+    // No page of its own: it changes what a save does in the product editor, whose row links to Products.
+    dependsOn: 'products.edit', built: true, href: null,
   },
   {
     key: 'daraz.clone', group: 'Daraz', label: 'Clone to another Daraz shop',

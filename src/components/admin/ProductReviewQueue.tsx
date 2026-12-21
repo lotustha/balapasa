@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Image from 'next/image'
 import { Loader2, ChevronDown, ChevronUp, Check, X, Package } from 'lucide-react'
 import {
-  REVIEW_FIELD_LABELS, REVIEW_NOTE, changedFields, plainText, reviewKindLabel, type ReviewField, type ReviewKind,
+  REVIEW_FIELD_LABELS, REVIEW_NOTE, changedFields, descriptionAddresses, plainText, reviewKindLabel, type ReviewField, type ReviewKind,
 } from '@/lib/catalog/product-review'
 
 // The staff review queue: seller-made products waiting for review (new ones, and changes to
@@ -42,10 +42,25 @@ function FieldValue({ field, value, categoryNames }: { field: ReviewField; value
     )
   }
   if (field === 'description') {
-    const text = plainText(typeof value === 'string' ? value : '')
-    return text
-      ? <p className="text-[13px] text-slate-700 whitespace-pre-line max-h-60 overflow-y-auto break-words">{text}</p>
-      : <p className="text-xs text-slate-400">No description</p>
+    const html = typeof value === 'string' ? value : ''
+    const text = plainText(html)
+    // The text hides the pictures and links the page shows: they are listed, as addresses, below it.
+    const { pictures, links } = descriptionAddresses(html)
+    return (
+      <div className="space-y-2">
+        {text
+          ? <p className="text-[13px] text-slate-700 whitespace-pre-line max-h-60 overflow-y-auto break-words">{text}</p>
+          : <p className="text-xs text-slate-400">No description</p>}
+        {[['Pictures in the description', pictures] as const, ['Links in the description', links] as const].map(([label, list]) => list.length > 0 && (
+          <div key={label}>
+            <p className="text-[11px] font-bold text-amber-700">{label}</p>
+            <ul className="mt-0.5 space-y-0.5">
+              {list.map(address => <li key={address} className="text-[12px] font-mono text-slate-700 break-all">{address}</li>)}
+            </ul>
+          </div>
+        ))}
+      </div>
+    )
   }
   if (field === 'videoUrl') {
     return typeof value === 'string' && value

@@ -63,6 +63,26 @@ export function changedFields(values: unknown): ReviewField[] {
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ' }
 
+const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENTITIES[e])
+
+/**
+ * Every picture and link address a description holds, in order and once each. plainText drops
+ * them, and the page shows them, so the queue lists them beside the text: approving shows the
+ * reviewer everything that goes live.
+ */
+export function descriptionAddresses(html: string | null | undefined): { pictures: string[]; links: string[] } {
+  const text = String(html ?? '')
+  const found = (tag: string, attr: string) => {
+    const out: string[] = []
+    for (const m of text.matchAll(new RegExp(`<${tag}\\b[^>]*?\\s${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'gi'))) {
+      const address = decode((m[1] ?? m[2] ?? m[3] ?? '').trim())
+      if (address && !out.includes(address)) out.push(address)
+    }
+    return out
+  }
+  return { pictures: found('img', 'src'), links: found('a', 'href') }
+}
+
 /** A seller's description (HTML from the rich text editor) as plain text, for staff to read safely. */
 export function plainText(html: string | null | undefined): string {
   return String(html ?? '')

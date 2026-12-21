@@ -17,8 +17,9 @@ import { isTimeout } from '@/lib/vendor/price-save.mjs'
 import { planVariantWrites } from '@/lib/admin/variant-edit'
 import { removeIfUnused, videoColumnsFor, VIDEO_ROW_SELECT, type VideoColumns } from '@/lib/video/store'
 import { allowedVideoAddress, BAD_VIDEO_ADDRESS } from '@/lib/video/rules.mjs'
+import { cleanSellerHtml } from '../../../scripts/daraz/clean-html.mjs'
 import {
-  PRODUCT_LIMITS, REVIEWED_FIELDS, hasPendingEdit, newSku, planCreate, planUpdate, readPendingEdit, readProductInput,
+  PRODUCT_LIMITS, REVIEWED_FIELDS, clearsReviewNote, hasPendingEdit, newSku, planCreate, planUpdate, readPendingEdit, readProductInput,
   salePriceProblem, sellerProductState, slugFor, variantSku,
   type SellerOption, type SellerProductInput, type SellerVariant,
 } from '@/lib/vendor/product-edit'
@@ -32,6 +33,7 @@ export type SellerDeleteResult = { ok: true } | { ok: false; status: 404 | 409; 
 const NOT_FOUND = 'Not found'
 const DARAZ_PRODUCT = 'This product comes from your Daraz shop. Change it on Daraz.'
 const HAS_ORDERS = 'This product has orders. Hide it instead.'
+const BLOCKED_PRODUCT = 'Bala Pasa has hidden this product. It cannot be deleted.'
 const NO_CATEGORY = 'Choose a category'
 const NO_UNIQUE_CODE = 'This product could not be given a unique code. Try again.'
 const SHOP_BUSY = 'This shop is being saved by someone else. Try again in a moment.'
@@ -88,7 +90,7 @@ function videoData(video: VideoColumns): Prisma.ProductUncheckedUpdateInput {
 
 /** A sent video address that is not one of ours or a YouTube / Vimeo link: refused before anything is read. */
 function videoRefusal(input: Partial<SellerProductInput>): SellerWriteResult | null {
-  if (input.videoUrl !== undefined && !allowedVideoAddress(input.videoUrl)) return { ok: false, status: 400, error: BAD_VIDEO_ADDRESS }
+  if (input.videoUrl !== undefined && !allowedVideoAddress(input.videoUrl)) return { ok: false, status: 400, error: BAD_VIDEO_ADDRESS, field: 'videoUrl' }
   return null
 }
 
@@ -120,6 +122,8 @@ export async function createSellerProduct(shopId: string, body: unknown, actorId
   const read = readProductInput(body, { partial: false })
   if (!read.ok) return { ok: false, status: 400, error: read.error, field: read.field }
   const input = read.input as SellerProductInput
+  // Stored clean, so every reader (the page, the app's JSON, the review queue) gets safe HTML.
+  input.description = cleanSellerHtml(input.description)
   const badVideo = videoRefusal(input)
   if (badVideo) return badVideo
 
@@ -183,6 +187,8 @@ export async function createSellerProduct(shopId: string, body: unknown, actorId
           })
         }
         // A blocked item made again comes back blocked.
+        // Not a seller's product: a block matches by product id, SKU or Daraz id, and a seller's product
+        // gets a fresh SKU and has no Daraz id. That is why deleteSellerProduct refuses a blocked product.
         await applyBlocks(tx, [product.id])
         return product
       }, { timeout: WRITE_TIMEOUT_MS })
@@ -235,6 +241,8 @@ export async function updateSellerProduct(shopId: string, productId: string, bod
   const read = readProductInput(body, { partial: true })
   if (!read.ok) return { ok: false, status: 400, error: read.error, field: read.field }
   const input = read.input
+  // Cleaned before planning, so the comparison with the stored (clean) description is like for like.
+  if (input.description !== undefined) input.description = cleanSellerHtml(input.description)
   const badVideo = videoRefusal(input)
   if (badVideo) return badVideo
 
@@ -284,6 +292,8 @@ export async function updateSellerProduct(shopId: string, productId: string, bod
         submittedAt: plan.submittedAt,
         pendingEdit: plan.pendingEdit === null ? Prisma.DbNull : plan.pendingEdit as Prisma.InputJsonObject,
       }
+      // The note of an earlier refusal stays on the seller's screens until something replaces what was refused.
+      if (clearsReviewNote(plan, now)) data.reviewNote = null
       const columns = data as Record<string, unknown>
       for (const field of COLUMN_FIELDS) {
         if (direct[field] !== undefined) columns[field] = direct[field]
@@ -361,10 +371,13 @@ export async function deleteSellerProduct(shopId: string, productId: string): Pr
     gone = await prisma.$transaction(async tx => {
       if (!(await lockShopRow(tx, shopId))) throw new Refused(404, NOT_FOUND)
       const product = await tx.product.findFirst({
-        where: { id: productId, shopId }, select: { id: true, slug: true, master: true, videoUrl: true, videoPending: true },
+        where: { id: productId, shopId }, select: { id: true, slug: true, master: true, blockedAt: true, videoUrl: true, videoPending: true },
       })
       if (!product) throw new Refused(404, NOT_FOUND)
       if (product.master !== 'SITE') throw new Refused(409, DARAZ_PRODUCT)
+      // A block matches a product by its id or its SKU, and a seller's product made again gets a new
+      // SKU: deleting a blocked product and making it again would bring it back unblocked.
+      if (product.blockedAt) throw new Refused(409, BLOCKED_PRODUCT)
       if ((await tx.orderItem.count({ where: { productId } })) > 0) throw new Refused(409, HAS_ORDERS)
 
       await tx.review.deleteMany({ where: { productId } })

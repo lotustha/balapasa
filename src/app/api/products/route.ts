@@ -281,6 +281,13 @@ export async function POST(req: NextRequest) {
       faqs?: { q: string; a: string }[]
     }
     const isBundle = kind === 'BUNDLE'
+    // A SKU starting with DZ- is the Daraz copy's, as SITE_MASTERS_SQL decides for existing rows: the
+    // copy keeps that row's price and stock in step. A product made here cannot hold a variant with such
+    // a SKU, or the copy would stop updating the Daraz product that SKU belongs to.
+    const fromDaraz = typeof sku === 'string' && sku.startsWith('DZ-')
+    if (!fromDaraz && variants?.some(v => typeof v?.sku === 'string' && v.sku.startsWith('DZ-'))) {
+      return Response.json({ error: 'A variant SKU starting with DZ- belongs to a Daraz product. Give the product a DZ- SKU too, or change the variant SKU.' }, { status: 400 })
+    }
 
     // A product made by hand belongs to the house shop (none before that shop exists).
     const scope = await getShopScope()
@@ -295,7 +302,7 @@ export async function POST(req: NextRequest) {
         data: {
           shopId: scope.houseShopId,
           // Made here by staff, not by the Daraz copy: the copy leaves a SITE row alone.
-          master: 'SITE',
+          master: fromDaraz ? 'DARAZ' : 'SITE',
           name, slug, description,
           price:             Number(price),
           salePrice:         salePrice  ? Number(salePrice)  : null,

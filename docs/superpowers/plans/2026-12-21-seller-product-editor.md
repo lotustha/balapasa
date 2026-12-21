@@ -207,3 +207,13 @@
 - [ ] **Step 3: by hand:** as an admin on the dev server, switch `Product editor` on for a shop from the Features card, see the history row, see `Add product` appear for its seller; switch it off, see the locked sentence; switch `Publish without review` on and add a product that is on the store at once.
 - [ ] **Step 4:** Finish the deploy note: the order of steps, and that every shop starts with both switches off.
 - [ ] **Step 5:** Full suite, typecheck, eslint. Commit `Features: the product editor can be switched on`.
+
+## Decisions recorded after the final review
+
+- A seller's description is cleaned when it is saved (`cleanSellerHtml`, `scripts/daraz/clean-html.mjs`), not only when the page renders it. The rules are the same as for a Daraz description, with one change: a picture in it must be one uploaded here (`/uploads/`). A picture from another address, including `//host`, is removed. Links (http, https, mailto) stay. The review queue lists every picture and link address the description holds, under its plain text, so approving shows the reviewer everything that goes live.
+- Video: the seller form takes an https YouTube or Vimeo link. It counts as reviewed content and is sent only when it differs from the one the form opened with. Uploading a video file for a product made here still needs a gated upload route for the seller, and is left for a later piece. Until then, the row's video tool stays off for a product made here, as before.
+- A refused change to a product on sale keeps the reviewer's note. The seller's list and the form show it as `Change not approved`, with the note, until a save sends something new for review or a shop that publishes on its own writes reviewed content directly. Either of those clears the note.
+- A seller cannot delete a product Bala Pasa has blocked. The answer is 409 `Bala Pasa has hidden this product. It cannot be deleted.` A block matches by product id, SKU or Daraz id, and a product made again gets a new SKU, so deleting it would lift the block.
+- The staff create (`POST /api/products`) writes `master: 'DARAZ'` when staff type a SKU starting with `DZ-`, the same rule `SITE_MASTERS_SQL` applies to existing rows. It refuses a `DZ-` variant SKU on any other product with 400.
+- `Publish without review` has no page of its own (`href: null`). Its row in the shop's tools shows On without a second `Open products` link.
+- Kept as planned: variant pictures and titles, options, tags and brand are not reviewed content (Global Constraints: reviewed content is exactly name, description, images, videoUrl, categoryId). A variant picture must still be a file uploaded here. Showing them in the queue for a new product is a possible later improvement.

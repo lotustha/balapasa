@@ -47,3 +47,14 @@ test('a form and its fields are removed, and nothing at all is an empty text', (
   assert.equal(cleanHtml(null), '')
   assert.equal(cleanHtml(undefined), '')
 })
+
+test('a seller description keeps only pictures uploaded here', async () => {
+  const { cleanSellerHtml } = await import('./clean-html.mjs')
+  const out = cleanSellerHtml('<p>Great phone</p><img src="https://evil.example.invalid/ad.png"><img src="//evil.example.invalid/x.png">'
+    + '<img src="/uploads/images/a.webp" onerror="alert(1)"><img src="/uploads/../secret.png"><img src="/uploads//evil.example.invalid/x.png">'
+    + '<img src=x onerror=alert(1)><script>steal()</script><a href="https://shop.example.invalid/x">Details</a><a href="javascript:alert(1)">j</a>')
+  assert.equal(out, '<p>Great phone</p><img src="/uploads/images/a.webp" /><a href="https://shop.example.invalid/x">Details</a><a>j</a>')
+  // Cleaning what was stored changes nothing, so a save of an unchanged description is no change.
+  assert.equal(cleanSellerHtml(out), out)
+  assert.equal(cleanSellerHtml(null), '')
+})
