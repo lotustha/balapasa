@@ -1,14 +1,16 @@
 import { cookies } from 'next/headers'
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, type AuthPayload } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { findByClientId, recordIncoming } from '@/lib/chat-bot/incoming'
 import { loadBotSettings } from '@/lib/chat-bot/run'
-import { CHAT_PLATFORM, WEB_PLATFORM, botTyping, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
+import { CHAT_PLATFORM, botTyping, chatAfter, chatClientId, chatMediaUrl, chatMessageJson, chatText } from '@/lib/app-chat'
 import { openAppChat, sentLastMinute, threadMessages } from '@/lib/app-chat-server'
-import { WEBSITE_VISITOR_NAME } from '@/lib/chat-bot/admin-view'
-import { VISITOR_COOKIE_MAX_AGE, visitorCookieName, WEB_LIMITS, guestPhone, newVisitorId, visitorCustomerId } from '@/lib/web-chat'
+import { visitorCookieName, WEB_LIMITS } from '@/lib/web-chat'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate-limit'
+import { ADDRESS_MAX, bubbleState } from '@/lib/chat-link'
+import { currentOffer, shownThread, threadRow } from '@/lib/chat-link-server'
+import { PRODUCTION, guestThread } from '@/lib/web-chat-server'
 
 // The website's chat bubble. Signed in: the same APP thread as /api/account/chat, so the app and
 // the website share one conversation. Signed out: a WEB thread whose only key is the httpOnly
@@ -17,10 +19,7 @@ import { blockedFor, clientIp, recordAttempt, tooManyAttempts } from '@/lib/rate
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE })
 
-const PRODUCTION = process.env.NODE_ENV === 'production'
-const COOKIE = visitorCookieName(PRODUCTION)
 const TEN_MINUTES = 10 * 60_000
-const HOUR = 60 * 60_000
 
 /** Whether the website bubble is on (CHATBOT_WEB), for everyone; off when it cannot be read. */
 async function webChatOn(): Promise<boolean> {
@@ -31,44 +30,63 @@ async function webChatOn(): Promise<boolean> {
   }
 }
 
-/** The signed-out visitor's thread, found by the cookie alone. */
-async function guestThread() {
-  const customerId = visitorCustomerId((await cookies()).get(COOKIE)?.value)
-  if (!customerId) return null
-  return prisma.conversation.findUnique({
-    where: { platform_customerId: { platform: WEB_PLATFORM, customerId } },
-    select: { id: true, platform: true, botState: true, customerPhone: true, botPendingAt: true },
-  })
+/** The signed-in customer's details for the form: profile name and phone, and the default saved address. */
+async function profileDetails(user: AuthPayload) {
+  const [profile, saved] = await Promise.all([
+    prisma.profile.findUnique({ where: { id: user.sub }, select: { name: true, phone: true } }),
+    prisma.address.findFirst({ where: { userId: user.sub, isDefault: true }, select: { address: true, city: true } }),
+  ])
+  const line = saved?.address?.trim() ?? ''
+  const city = saved?.city?.trim() ?? ''
+  const address = line && city && !line.toLowerCase().includes(city.toLowerCase()) ? `${line}, ${city}` : line || city
+  return {
+    name: profile?.name || user.name || '',
+    phone: (profile?.phone && normaliseNepalMobile(profile.phone)) || '',
+    address: address.slice(0, ADDRESS_MAX),
+  }
 }
 
-// GET [?after=<ISO time>]: { enabled, signedIn, needsPhone, messages, botTyping }. Never creates a thread or a cookie.
+// GET [?after=<ISO time>]: { enabled, signedIn, needsDetails, details, linked, whatsapp, messages, botTyping }.
+// Never creates a thread or a cookie. `needsDetails`: no thread with the details step done yet (or its
+// WhatsApp link went stale), so the bubble shows the form; `details` pre-fills it when signed in.
+// `linked`: the thread shown is the customer's WhatsApp thread. `whatsapp`: the still-valid offer code.
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser()
     const signedIn = !!user
-    if (!(await webChatOn())) return json({ enabled: false, signedIn, needsPhone: false, messages: [] })
+    if (!(await webChatOn())) return json({ enabled: false, signedIn, needsDetails: false, details: null, linked: false, whatsapp: null, messages: [] })
     const after = chatAfter(new URL(req.url).searchParams.get('after'))
-    if (user) {
-      const conv = await prisma.conversation.findUnique({
-        where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
-        select: { id: true, botState: true, botPendingAt: true },
-      })
-      return json({
-        enabled: true, signedIn, needsPhone: false,
-        messages: conv ? await threadMessages(conv.id, after) : [],
-        botTyping: conv ? botTyping(conv, new Date()) : false,
-      })
-    }
-    const conv = await guestThread()
-    if (!conv) return json({ enabled: true, signedIn, needsPhone: true, messages: [] })
-    return json({ enabled: true, signedIn, needsPhone: false, messages: await threadMessages(conv.id, after), botTyping: botTyping(conv, new Date()) })
+    const now = new Date()
+    const own = user
+      ? await prisma.conversation.findUnique({
+          where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
+          select: { id: true, customerAddress: true, linkedToId: true, linkCode: true, linkCodeExpiresAt: true },
+        })
+      : await guestThread()
+    const shown = own ? await shownThread(own, now) : null
+    const shownId = shown && shown.id !== null ? shown.id : null
+    const linked = !!shown && shown.id !== null && shown.linked
+    const hasThread = !!own && !!own.customerAddress && shownId !== null
+    const whatsapp = hasThread && !linked && own ? await currentOffer(own, now) : null
+    const state = bubbleState({ hasThread, linkedFresh: linked, codeValid: !!whatsapp })
+    const row = shownId ? await threadRow(shownId) : null
+    // Read only while the form shows, not on every poll of an open chat.
+    const details = user && state.needsDetails ? await profileDetails(user) : null
+    return json({
+      enabled: true, signedIn, needsDetails: state.needsDetails, details, linked,
+      whatsapp: state.offer ? whatsapp : null,
+      messages: row ? await threadMessages(row.id, after) : [],
+      botTyping: row ? botTyping(row, now) : false,
+    })
   } catch {
     return json({ error: 'Could not read your messages' }, 500)
   }
 }
 
-// POST { text, phone?, mediaUrl?, clientId? }: sends a message. A signed-out visitor's first message
-// must carry a mobile number, which is kept on the thread from then on; photos need signing in.
+// POST { text, mediaUrl?, clientId? }: sends a message. A signed-out visitor must have done the details
+// step first (POST /api/chat/details), which opens the thread; the old `phone` field is ignored.
+// Photos need signing in. With a fresh WhatsApp link the message goes on the shared WhatsApp thread,
+// where the bot answers and its reply goes to WhatsApp too.
 // `clientId` is the bubble's own id for the message, the same on each retry: when the thread
 // already holds a message with it, that message is answered and nothing else happens (no second
 // row, no bot run, no staff alert, no rate count), so a retry never loses or doubles a message.
@@ -81,7 +99,7 @@ export async function POST(req: Request) {
   if (wait) return withNoStore(tooManyAttempts(wait))
   recordAttempt(ipKey, TEN_MINUTES)
 
-  const body = await req.json().catch(() => ({})) as { text?: unknown; phone?: unknown; mediaUrl?: unknown; clientId?: unknown }
+  const body = await req.json().catch(() => ({})) as { text?: unknown; mediaUrl?: unknown; clientId?: unknown }
   const text = chatText(body.text)
   const clientId = chatClientId(body.clientId)
   if (clientId === 'invalid') return json({ error: 'That message could not be sent' }, 400)
@@ -93,7 +111,10 @@ export async function POST(req: Request) {
     if (user) {
       if (sentMedia && !mediaUrl) return json({ error: 'That attachment cannot be sent' }, 400)
       if (!text && !mediaUrl) return json({ error: 'Write a message first' }, 400)
-      const { conv, name } = await openAppChat(user)
+      const { conv: own, name } = await openAppChat(user)
+      // A stale link falls back to the customer's own APP thread.
+      const shown = await shownThread(own)
+      const conv = shown.id !== null && shown.linked ? (await threadRow(shown.id)) ?? own : own
       const again = await findByClientId(conv.id, clientId)
       if (again) return json({ message: chatMessageJson(again) })
       if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
@@ -108,37 +129,22 @@ export async function POST(req: Request) {
     if (sentMedia) return json({ error: 'Sign in to send a photo' }, 400)
     if (!text) return json({ error: 'Write a message first' }, 400)
 
-    let conv = await guestThread()
-    if (conv) {
-      const again = await findByClientId(conv.id, clientId)
-      if (again) return json({ message: chatMessageJson(again) })
-      if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
-      // The phone given when the thread was opened stays: a later `phone` is ignored.
-      await prisma.conversation.update({ where: { id: conv.id }, data: { status: 'OPEN', lastMessageAt: new Date() } })
-    } else {
-      const phone = guestPhone(body.phone, normaliseNepalMobile)
-      if (!phone) return json({ error: 'Enter your mobile number (98XXXXXXXX) to start a chat', needsPhone: true }, 400)
-      const threadKey = `chat-web:new:${ip}`
-      const threadWait = blockedFor(threadKey, WEB_LIMITS.newThreadsPerIpHour)
-      if (threadWait) return withNoStore(tooManyAttempts(threadWait))
-      // Always a fresh id: a cookie value the server did not create is never adopted.
-      const visitorId = newVisitorId(crypto.getRandomValues(new Uint8Array(16)))
-      conv = await prisma.conversation.create({
-        data: {
-          platform: WEB_PLATFORM, customerId: visitorCustomerId(visitorId)!, customerName: WEBSITE_VISITOR_NAME,
-          customerPhone: phone, status: 'OPEN', lastMessageAt: new Date(),
-        },
-        select: { id: true, platform: true, botState: true, customerPhone: true, botPendingAt: true },
-      })
-      recordAttempt(threadKey, HOUR)
-      ;(await cookies()).set(COOKIE, visitorId, {
-        httpOnly: true, sameSite: 'lax', secure: PRODUCTION, path: '/', maxAge: VISITOR_COOKIE_MAX_AGE,
-      })
-    }
+    const own = await guestThread()
+    const needDetails = () => json({ error: 'Fill in your details first', needsDetails: true }, 400)
+    if (!own || !own.customerAddress) return needDetails()
+    const shown = await shownThread(own)
+    if (shown.id === null) return needDetails()
+    const conv = shown.linked ? await threadRow(shown.id) : own
+    if (!conv) return needDetails()
 
-    // A new thread has no messages yet, so only a reopened one is counted (above, before its write).
+    const again = await findByClientId(conv.id, clientId)
+    if (again) return json({ message: chatMessageJson(again) })
+    if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
+    // The details given when the thread was opened stay: they change only through the details step.
+    await prisma.conversation.update({ where: { id: conv.id }, data: { status: 'OPEN', lastMessageAt: new Date() } })
+
     const message = await recordIncoming(conv, { text, mediaUrl: null, clientId }, {
-      title: `Website · ${conv.customerPhone ?? 'Visitor'}`,
+      title: `Website · ${own.customerName || own.customerPhone || 'Visitor'}`,
       body: text,
       data: { type: 'chat', conversationId: conv.id, platform: conv.platform },
     })

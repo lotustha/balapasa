@@ -1,0 +1,116 @@
+// Database side of linking a website or app chat to the customer's WhatsApp thread. The pure rules
+// are in chat-link.ts. Nothing here throws at a customer: helper failures mean "no offer".
+import { prisma } from '@/lib/prisma'
+import { loadBotSettings } from '@/lib/chat-bot/run'
+import { waChatInMode } from '@/lib/chat-bot/wa-rules'
+import { waBot, type WaBotStatus } from '@/lib/wa-bot'
+import { waLookup } from '@/lib/phone-auth-server'
+import { LINK_CODE_TTL_MS, codeUsable, linkFresh, newLinkCode, offerAllowed, waMeUrl } from '@/lib/chat-link'
+
+/** Helper calls made while a customer waits give up after this long (waBot itself waits 40 s). */
+const HELPER_WAIT_MS = 4000
+
+async function bounded<T>(p: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), HELPER_WAIT_MS) })
+  try {
+    return await Promise.race([p.catch(() => null), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The linked bot account's own number (digits), or null when the helper is not connected or not reachable. */
+async function botDigits(): Promise<string | null> {
+  const r = await bounded(waBot<WaBotStatus>('/status'))
+  if (!r?.ok || r.data.connected !== true) return null
+  const me = typeof r.data.me === 'string' ? r.data.me : ''
+  return /^\d{8,15}$/.test(me) ? me : null
+}
+
+const last3 = (phone: string) => phone.slice(-3)
+
+/**
+ * The thread the customer sees: the linked WHATSAPP thread while the link is fresh (30 days after
+ * that thread's last message), or else their own. A stale link (or one pointing at a row that is
+ * gone or not a WhatsApp thread) is cleared, together with the own thread's address, so the details
+ * form shows again; then the answer is `{ id: null, expired: true }`.
+ */
+export async function shownThread(
+  own: { id: string; linkedToId: string | null },
+  now: Date = new Date(),
+): Promise<{ id: string; linked: boolean } | { id: null; expired: true }> {
+  if (!own.linkedToId) return { id: own.id, linked: false }
+  const shared = await prisma.conversation.findUnique({
+    where: { id: own.linkedToId },
+    select: { platform: true, lastMessageAt: true },
+  })
+  if (shared && shared.platform === 'WHATSAPP' && linkFresh(shared.lastMessageAt, now)) {
+    return { id: own.linkedToId, linked: true }
+  }
+  // Only the link that was read is cleared, so two requests at once cannot clear a newer one.
+  await prisma.conversation.updateMany({
+    where: { id: own.id, linkedToId: own.linkedToId },
+    data: { linkedToId: null, customerAddress: null },
+  })
+  return { id: null, expired: true }
+}
+
+/**
+ * Offers WhatsApp for this thread when the bot answers WhatsApp chats, the helper is connected and
+ * the number has a WhatsApp account. Then a new code replaces any older one on `convId`, and the
+ * answer is the code with its wa.me link. Any failure is null (logged with the last 3 digits only).
+ */
+export async function whatsappOffer(convId: string, phone10: string): Promise<{ code: string; url: string } | null> {
+  try {
+    const mode = waChatInMode(await loadBotSettings())
+    if (mode !== 'bot') return null
+    // In order, stopping at the first no: the number lookup counts against the hourly cap.
+    const digits = await botDigits()
+    if (!digits) {
+      console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: helper not connected`)
+      return null
+    }
+    const found = await bounded(waLookup(phone10))
+    const lookup = found?.ok ? { ok: true, onWhatsApp: found.onWhatsApp } : { ok: false }
+    if (!offerAllowed(mode, { ok: true, connected: true }, lookup)) {
+      if (!lookup.ok) console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}: number lookup failed`)
+      return null
+    }
+    const code = newLinkCode(crypto.getRandomValues(new Uint8Array(6)))
+    await prisma.conversation.update({
+      where: { id: convId },
+      data: { linkCode: code, linkCodeExpiresAt: new Date(Date.now() + LINK_CODE_TTL_MS) },
+    })
+    return { code, url: waMeUrl(digits, code) }
+  } catch (e) {
+    // A code clash on the unique index lands here too: no offer this time.
+    console.warn(`[chat-link] no WhatsApp offer for ...${last3(phone10)}:`, e instanceof Error ? e.message : 'error')
+    return null
+  }
+}
+
+/**
+ * The still-valid code on the own thread with its wa.me link, re-read on every poll so a reload keeps
+ * the offer. Null when there is no usable code or the helper cannot give the bot's number.
+ */
+export async function currentOffer(
+  own: { linkCode: string | null; linkCodeExpiresAt: Date | null },
+  now: Date = new Date(),
+): Promise<{ code: string; url: string } | null> {
+  if (!own.linkCode || !codeUsable(own.linkCodeExpiresAt, now)) return null
+  try {
+    const digits = await botDigits()
+    return digits ? { code: own.linkCode, url: waMeUrl(digits, own.linkCode) } : null
+  } catch {
+    return null
+  }
+}
+
+/** The fields recordIncoming and the bubble need from a thread, by id. */
+export function threadRow(id: string) {
+  return prisma.conversation.findUnique({
+    where: { id },
+    select: { id: true, platform: true, botState: true, botPendingAt: true, status: true },
+  })
+}

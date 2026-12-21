@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile } from './chat-link.ts'
+import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile, bubbleState, offerAllowed } from './chat-link.ts'
 const norm = (s) => (/^9[78]\d{8}$/.test(s) ? s : null)
 
 test('newLinkCode makes BP- plus 6 safe characters', () => {
@@ -45,4 +45,24 @@ test('sameMobile matches the 977 form only', () => {
   assert.equal(sameMobile('9843742374', '9779843742375'), false)
   assert.equal(sameMobile(null, '9779843742374'), false)
   assert.equal(sameMobile('9843742374', null), false)
+})
+test('bubbleState decides the form and the offer', () => {
+  assert.deepEqual(bubbleState({ hasThread: false, linkedFresh: false, codeValid: false }), { needsDetails: true, offer: false })
+  assert.deepEqual(bubbleState({ hasThread: false, linkedFresh: false, codeValid: true }), { needsDetails: true, offer: false })
+  assert.deepEqual(bubbleState({ hasThread: true, linkedFresh: false, codeValid: true }), { needsDetails: false, offer: true })
+  assert.deepEqual(bubbleState({ hasThread: true, linkedFresh: false, codeValid: false }), { needsDetails: false, offer: false })
+  assert.equal(bubbleState({ hasThread: true, linkedFresh: true, codeValid: true }).offer, false)
+  assert.equal(bubbleState({ hasThread: true, linkedFresh: true, codeValid: false }).offer, false)
+})
+test('offer is null when the helper fails', () => {
+  const up = { ok: true, connected: true }
+  const on = { ok: true, onWhatsApp: true }
+  assert.equal(offerAllowed('bot', up, on), true)
+  assert.equal(offerAllowed('bot', { ok: false }, on), false)
+  assert.equal(offerAllowed('bot', { ok: true, connected: false }, on), false)
+  assert.equal(offerAllowed('bot', { ok: true }, on), false)
+  assert.equal(offerAllowed('bot', up, { ok: false }), false)
+  assert.equal(offerAllowed('bot', up, { ok: true, onWhatsApp: false }), false)
+  assert.equal(offerAllowed('inbox', up, on), false)
+  assert.equal(offerAllowed('off', up, on), false)
 })

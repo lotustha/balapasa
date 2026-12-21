@@ -74,3 +74,24 @@ export function sameMobile(formPhone10: string | null, waDigits: string | null):
   if (!formPhone10 || !waDigits) return false
   return `977${formPhone10}` === waDigits
 }
+
+/**
+ * What the bubble shows: the details form while there is no thread with details, and the WhatsApp
+ * offer only on such a thread that is not linked yet and still has a usable code.
+ */
+export function bubbleState(input: { hasThread: boolean; linkedFresh: boolean; codeValid: boolean }): { needsDetails: boolean; offer: boolean } {
+  const needsDetails = !input.hasThread
+  return { needsDetails, offer: !needsDetails && !input.linkedFresh && input.codeValid }
+}
+
+/**
+ * The WhatsApp offer shows only when the bot answers WhatsApp chats, the helper says it is
+ * connected and WhatsApp says the number has an account. Anything else, failures included, is no.
+ */
+export function offerAllowed(
+  mode: string,
+  status: { ok: boolean; connected?: boolean },
+  lookup: { ok: boolean; onWhatsApp?: boolean },
+): boolean {
+  return mode === 'bot' && status.ok && status.connected === true && lookup.ok && lookup.onWhatsApp === true
+}

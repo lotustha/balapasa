@@ -4,7 +4,10 @@ import type { AuthPayload } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { CHAT_PLATFORM, chatMessageJson, type ChatMessage } from '@/lib/app-chat'
 
-/** Opens (or reopens) the signed-in customer's thread, with their current name and phone. */
+/**
+ * Opens (or reopens) the signed-in customer's thread, with their current name and phone.
+ * `linkedToId` is the WhatsApp thread it shares once linked; `profilePhone` is the profile's phone, if any.
+ */
 export async function openAppChat(user: AuthPayload) {
   const profile = await prisma.profile.findUnique({ where: { id: user.sub }, select: { name: true, phone: true } })
   const name = profile?.name || user.name || user.email
@@ -12,9 +15,9 @@ export async function openAppChat(user: AuthPayload) {
     where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
     create: { platform: CHAT_PLATFORM, customerId: user.sub, customerName: name, customerPhone: profile?.phone ?? null, status: 'OPEN', lastMessageAt: new Date() },
     update: { status: 'OPEN', lastMessageAt: new Date(), customerName: name, ...(profile?.phone ? { customerPhone: profile.phone } : {}) },
-    select: { id: true, platform: true, botState: true },
+    select: { id: true, platform: true, botState: true, linkedToId: true },
   })
-  return { conv, name }
+  return { conv, name, profilePhone: profile?.phone ?? null }
 }
 
 /** The customer's messages in a thread during the last minute. */
