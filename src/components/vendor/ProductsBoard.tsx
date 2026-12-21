@@ -195,7 +195,8 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                 const block = p.blocked
                 const isTicked = block ? ticked.includes(block.blockId) : false
                 // Made here, in the product editor: its price, stock and video change there, not with the Daraz tools.
-                const made = p.master === 'SITE'
+                // The platform's own shops keep the tools they had: their products are edited by staff in the admin.
+                const made = p.master === 'SITE' && !vendor.isPlatform
                 const waiting = p.state === 'pending'
                 const refused = p.state === 'rejected'
                 return (
