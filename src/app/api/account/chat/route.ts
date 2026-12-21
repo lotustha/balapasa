@@ -60,6 +60,8 @@ export async function POST(req: Request) {
     const { conv: own, name } = await openAppChat(user)
     const shown = await shownThread(own)
     const conv = shown.id !== null && shown.linked ? (await threadRow(shown.id)) ?? own : own
+    // A linked thread was not reopened by openAppChat; when the link has ended or is paused, it is reopened here.
+    if (conv === own && own.linkedToId) await prisma.conversation.update({ where: { id: own.id }, data: { status: 'OPEN' } })
     const again = await findByClientId(conv.id, clientId)
     if (again) return Response.json({ message: chatMessageJson(again) }, noStore)
     if (await sentLastMinute(conv.id) >= PER_MINUTE) return Response.json({ error: 'Slow down a little, then try again' }, { status: 429 })

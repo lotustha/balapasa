@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import Link from 'next/link'
 import {
   ArrowLeft, Send, Loader2,
   ArchiveX, ArchiveRestore, Phone, CheckCheck, Check, Bot, UserRound, ImageOff,
@@ -20,6 +21,8 @@ interface Conversation {
   id: string; platform: string; customerId: string
   customerName: string | null; customerPhone: string | null; status: string
   botState?: string; botOn?: boolean
+  // Set on a website or app chat linked to the customer's WhatsApp thread.
+  linkedToId?: string | null
   messages: Message[]
 }
 
@@ -150,6 +153,8 @@ export default function ConversationPage() {
   const [sending, setSending] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [barError, setBarError] = useState<string | null>(null)
+  // A reply the server refused: the text stays in the box. `linkedToId`: the chat continues on WhatsApp there.
+  const [sendError, setSendError] = useState<{ text: string; linkedToId: string | null } | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const inputRef  = useRef<HTMLTextAreaElement>(null)
 
@@ -179,10 +184,20 @@ export default function ConversationPage() {
     e.preventDefault()
     if (!reply.trim() || sending) return
     setSending(true)
-    await fetch(`/api/admin/messaging/${id}`, {
+    setSendError(null)
+    const res = await fetch(`/api/admin/messaging/${id}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: reply }),
-    })
+    }).catch(() => null)
+    if (!res?.ok) {
+      const d = await res?.json().catch(() => ({})) as { linkedToId?: unknown } | undefined
+      const linkedToId = res?.status === 409 && typeof d?.linkedToId === 'string' ? d.linkedToId : null
+      setSendError(linkedToId
+        ? { text: 'This chat continues on WhatsApp. Reply there.', linkedToId }
+        : { text: 'Could not send the reply. Check the connection and try again.', linkedToId: null })
+      setSending(false)
+      return
+    }
     setReply('')
     await load()
     setSending(false)
@@ -268,6 +283,12 @@ export default function ConversationPage() {
               <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${isWA ? 'bg-green-100 text-green-700' : isApp ? 'bg-violet-100 text-violet-700' : isWeb ? 'bg-sky-100 text-sky-700' : 'bg-blue-100 text-blue-700'}`}>
                 {isWA ? 'WhatsApp' : isApp ? 'App' : isWeb ? 'Website' : 'Messenger'}
               </span>
+              {conv.linkedToId && (
+                <Link href={`/admin/messaging/${conv.linkedToId}`}
+                  className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-green-100 text-green-700 hover:underline">
+                  Linked to WhatsApp
+                </Link>
+              )}
             </div>
             <div className="flex items-center gap-2 mt-0.5 empty:hidden">
               {/* On narrow screens the status pill on the right is hidden; this short label stands in. */}
@@ -358,6 +379,14 @@ export default function ConversationPage() {
               {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
             </button>
           </div>
+          {sendError && (
+            <p role="alert" className="text-xs text-red-600 mt-2 ml-1">
+              {sendError.text}
+              {sendError.linkedToId && (
+                <> <Link href={`/admin/messaging/${sendError.linkedToId}`} className="underline font-bold">Open the WhatsApp chat</Link></>
+              )}
+            </p>
+          )}
           <p className="text-[10px] text-slate-400 mt-2 ml-1">
             {isWA ? 'WhatsApp allows replies within 24 hours of last customer message'
               : isApp ? 'The customer gets your reply as a notification on their phone'

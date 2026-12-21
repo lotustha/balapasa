@@ -47,6 +47,40 @@ export function linkFresh(sharedLastMessageAt: Date | null, now: Date): boolean 
   return now.getTime() - sharedLastMessageAt.getTime() < LINK_TTL_MS
 }
 
+/**
+ * What a link to a WhatsApp thread gives the website or app now:
+ * - `use`: the shared thread is shown and written;
+ * - `stale`: 30 days without a message, or the row is gone or not a WhatsApp thread, so the link ends;
+ * - `paused`: the customer sent STOP on WhatsApp, or the bot does not answer WhatsApp chats now
+ *   (`mode` is not `'bot'`), so the customer's own thread is used and the link is kept for later.
+ */
+export function linkState(
+  shared: { platform: string; lastMessageAt: Date | null; waOptOutAt: Date | null } | null,
+  mode: string,
+  now: Date,
+): 'use' | 'stale' | 'paused' {
+  if (!shared || shared.platform !== 'WHATSAPP' || !linkFresh(shared.lastMessageAt, now)) return 'stale'
+  if (shared.waOptOutAt !== null || mode !== 'bot') return 'paused'
+  return 'use'
+}
+
+/**
+ * Stored rows without the customer's `Verify BP-XXXXXX` messages, which are never a question for the
+ * bot (a linked website question moved in after one is the one to answer).
+ */
+export function withoutVerify<T extends { direction: string; content: string }>(rows: T[]): T[] {
+  return rows.filter((r) => !(r.direction === 'IN' && parseVerify(r.content)))
+}
+
+/**
+ * Whether the bot may send the automatic line after a Verify message: only while the bot answers
+ * WhatsApp chats and holds this thread, and, for a refused code, only to a chat that has not sent
+ * STOP (a link clears the opt-out, as START does).
+ */
+export function linkReplyAllowed(input: { mode: string; botState: string; optedOut: boolean; linked: boolean }): boolean {
+  return input.mode === 'bot' && input.botState === 'BOT' && (input.linked || !input.optedOut)
+}
+
 export type ChatDetails =
   | { ok: true; name: string; phone: string; address: string }
   | { ok: false; error: string }

@@ -4,6 +4,7 @@ import { requireRole } from '@/lib/auth'
 import { deliver } from '@/lib/chat-bot/senders'
 import { handOver, giveBack } from '@/lib/chat-bot/handover'
 import { botOnFor } from '@/lib/chat-bot/availability'
+import { linkTarget } from '@/lib/chat-link-server'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -47,6 +48,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
 
     const conv = await prisma.conversation.findUnique({ where: { id } })
     if (!conv) return Response.json({ error: 'Not found' }, { status: 404 })
+    // A website or app chat linked to the customer's WhatsApp thread is read there: a reply here would
+    // never be seen, so staff are sent to that thread.
+    if (await linkTarget(conv.linkedToId) === 'use') {
+      return Response.json({ error: 'This chat continues on WhatsApp', linkedToId: conv.linkedToId }, { status: 409 })
+    }
 
     // A person is answering, so the bot steps back first: nothing can slip in between send and write.
     await prisma.conversation.update({

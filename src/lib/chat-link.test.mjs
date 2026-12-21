@@ -120,3 +120,36 @@ test('code is single use', () => {
   const used = { ...freshRow, linkCodeExpiresAt: null }
   assert.equal(linkDecision({ code: 'BP-AB9A9E', row: used, senderPhone: '9779843742374', now: linkNow }), 'refuse')
 })
+
+test('linkState: use, stale or paused', async () => {
+  const { linkState } = await import('./chat-link.ts')
+  const now = new Date('2026-12-21T00:00:00Z')
+  const fresh = { platform: 'WHATSAPP', lastMessageAt: new Date('2026-12-20T00:00:00Z'), waOptOutAt: null }
+  assert.equal(linkState(fresh, 'bot', now), 'use')
+  assert.equal(linkState(null, 'bot', now), 'stale')
+  assert.equal(linkState({ ...fresh, platform: 'WEB' }, 'bot', now), 'stale')
+  assert.equal(linkState({ ...fresh, lastMessageAt: new Date('2026-11-01T00:00:00Z') }, 'bot', now), 'stale')
+  assert.equal(linkState({ ...fresh, waOptOutAt: now }, 'bot', now), 'paused')
+  assert.equal(linkState(fresh, 'inbox', now), 'paused')
+  assert.equal(linkState(fresh, 'off', now), 'paused')
+})
+test('withoutVerify leaves out only the customer Verify messages', async () => {
+  const { withoutVerify } = await import('./chat-link.ts')
+  const rows = [
+    { direction: 'IN', content: 'price of shoes?' },
+    { direction: 'IN', content: 'Verify BP-AB9A9E' },
+    { direction: 'OUT', content: 'Verify BP-AB9A9E' },
+    { direction: 'IN', content: 'verify the size please' },
+  ]
+  assert.deepEqual(withoutVerify(rows).map((r) => r.content), ['price of shoes?', 'Verify BP-AB9A9E', 'verify the size please'])
+})
+test('linkReplyAllowed: only the bot, only its own thread, no line to a STOP chat on a refusal', async () => {
+  const { linkReplyAllowed } = await import('./chat-link.ts')
+  const ok = { mode: 'bot', botState: 'BOT', optedOut: false, linked: false }
+  assert.equal(linkReplyAllowed(ok), true)
+  assert.equal(linkReplyAllowed({ ...ok, mode: 'inbox' }), false)
+  assert.equal(linkReplyAllowed({ ...ok, mode: 'inbox', linked: true }), false)
+  assert.equal(linkReplyAllowed({ ...ok, botState: 'HUMAN' }), false)
+  assert.equal(linkReplyAllowed({ ...ok, optedOut: true }), false)
+  assert.equal(linkReplyAllowed({ ...ok, optedOut: true, linked: true }), true)
+})

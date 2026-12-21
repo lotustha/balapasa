@@ -12,6 +12,7 @@ import { deliver } from './senders'
 import { alertStaff } from './handover'
 import { makeAsk, recordUsage, spentToday } from './client'
 import { planAfterRun, type Ended } from './run-plan'
+import { withoutVerify } from '@/lib/chat-link'
 
 export type Outcome = 'replied' | 'handed_over' | 'skipped' | 'dropped'
 type Deps = { ask?: Ask; now?: () => Date }
@@ -129,12 +130,13 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
     return 'skipped'
   }
 
-  const rows = (await prisma.message.findMany({
+  // A Verify message is never a question: a website question moved in after it is the newest one.
+  const rows = withoutVerify((await prisma.message.findMany({
     where: { conversationId: id },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: HISTORY_ROWS,
     select: { direction: true, content: true, mediaUrl: true, sender: true },
-  })).reverse()
+  })).reverse())
   const turns = toTurns(rows, HANDOVER_LINE)
   const newest = rows[rows.length - 1]
   // Only a customer message is answered; never reply to our own last message.
@@ -160,7 +162,12 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
       ended = 'nokey'
     } else {
       const app = conv.platform === CHAT_PLATFORM
-      const ctx: ToolCtx = { conversationId: id, platform: conv.platform, userId: app ? conv.customerId : null, phone: conv.customerPhone }
+      // On an app thread the orders tools trust the account and its profile phone only: the details
+      // form's mobile (kept on the thread for the prompt and the WhatsApp link) is typed, not proven.
+      const phone = app
+        ? (await prisma.profile.findUnique({ where: { id: conv.customerId }, select: { phone: true } }))?.phone ?? null
+        : conv.customerPhone
+      const ctx: ToolCtx = { conversationId: id, platform: conv.platform, userId: app ? conv.customerId : null, phone }
       const system = systemPrompt(s, { signedIn: app, name: conv.customerName, platform: conv.platform,
         phone: conv.customerPhone, address: conv.customerAddress })
       try {
@@ -200,7 +207,12 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
       if (!sent) return 'dropped'
       // The linked number could not send it (over the hourly cap, disconnected): a person takes over,
       // once. The hand-over line may fail the same way; it is stored and nothing retries it.
-      if (sent.status === 'FAILED') return handOverOnce(after, before, WHY.unsent, true)
+      // A thread a website or app chat is linked to keeps the bot: the reply is stored and shows there,
+      // so staff are told without the website losing its answers.
+      if (sent.status === 'FAILED') {
+        if (await prisma.conversation.count({ where: { linkedToId: id } }) === 0) return handOverOnce(after, before, WHY.unsent, true)
+        await alertStaff(id, WHY.unsent)
+      }
       spend.replied = true
       return 'replied'
     } catch (e) {

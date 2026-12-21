@@ -14,6 +14,8 @@ interface Conversation {
   customerName: string | null; customerPhone: string | null
   status: string; lastMessageAt: string | null
   staffUnread?: number; botState?: string; botOn?: boolean
+  // Set on a website or app chat linked to the customer's WhatsApp thread.
+  linkedToId?: string | null
   messages: { content: string; direction: string; createdAt: string; mediaType?: string | null; sender?: string | null }[]
 }
 
@@ -217,6 +219,12 @@ export default function MessagingPage() {
                         </span>
                       )}
                       {!isOpen && <span className="px-1.5 py-0.5 bg-slate-100 text-slate-400 text-[10px] font-bold rounded-full">Closed</span>}
+                      {c.linkedToId && (
+                        <span className="px-1.5 py-0.5 bg-green-100 text-green-700 text-[10px] font-bold rounded-full shrink-0"
+                          title="This chat continues on the customer's WhatsApp thread">
+                          Linked to WhatsApp
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       {c.customerPhone && c.customerPhone !== title && (

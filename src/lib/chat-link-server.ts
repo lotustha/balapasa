@@ -9,7 +9,7 @@ import { HourlyCap } from '@/lib/hourly-cap'
 import { blockedFor, recordAttempt } from '@/lib/rate-limit'
 import { WEB_PLATFORM } from '@/lib/app-chat'
 import {
-  LINKED_REPLY, LINK_CODE_TTL_MS, LookupMemo, NO_MATCH_REPLY, codeUsable, linkDecision, linkFresh, newLinkCode, offerAllowed, waMeUrl,
+  LINKED_REPLY, LINK_CODE_TTL_MS, LookupMemo, NO_MATCH_REPLY, codeUsable, linkDecision, linkState, newLinkCode, offerAllowed, waMeUrl,
 } from '@/lib/chat-link'
 
 /** Helper calls made while a customer waits give up after this long (waBot itself waits 40 s). */
@@ -25,12 +25,21 @@ async function bounded<T>(p: Promise<T>): Promise<T | null> {
   }
 }
 
+// The bubble polls every few seconds while a code waits, so the helper's answer is kept for a minute
+// (a failure for 15 seconds), and a slow or hanging helper does not hold up every poll.
+const DIGITS_KEEP_MS = 60_000
+const DIGITS_MISS_KEEP_MS = 15_000
+let digitsCache: { value: string | null; until: number } | null = null
+
 /** The linked bot account's own number (digits), or null when the helper is not connected or not reachable. */
 async function botDigits(): Promise<string | null> {
+  const now = Date.now()
+  if (digitsCache && digitsCache.until > now) return digitsCache.value
   const r = await bounded(waBot<WaBotStatus>('/status'))
-  if (!r?.ok || r.data.connected !== true) return null
-  const me = typeof r.data.me === 'string' ? r.data.me : ''
-  return /^\d{8,15}$/.test(me) ? me : null
+  const me = r?.ok && r.data.connected === true && typeof r.data.me === 'string' ? r.data.me : ''
+  const value = /^\d{8,15}$/.test(me) ? me : null
+  digitsCache = { value, until: Date.now() + (value ? DIGITS_KEEP_MS : DIGITS_MISS_KEEP_MS) }
+  return value
 }
 
 const last3 = (phone: string) => phone.slice(-3)
@@ -68,23 +77,36 @@ async function onWhatsApp(convId: string, phone10: string, ip: string): Promise<
 }
 
 /**
+ * What the link from a website or app thread gives now (see `linkState`), read only: nothing is
+ * cleared here, so the admin inbox can ask too. No link at all is `'none'`.
+ */
+export async function linkTarget(linkedToId: string | null, now: Date = new Date()): Promise<'none' | 'use' | 'stale' | 'paused'> {
+  if (!linkedToId) return 'none'
+  const shared = await prisma.conversation.findUnique({
+    where: { id: linkedToId },
+    select: { platform: true, lastMessageAt: true, waOptOutAt: true },
+  })
+  // The WhatsApp mode is read only for a link worth keeping.
+  if (linkState(shared, 'bot', now) === 'stale') return 'stale'
+  return linkState(shared, waChatInMode(await loadBotSettings()), now)
+}
+
+/**
  * The thread the customer sees: the linked WHATSAPP thread while the link is fresh (30 days after
  * that thread's last message), or else their own. A stale link (or one pointing at a row that is
  * gone or not a WhatsApp thread) is cleared, together with the own thread's address, so the details
  * form shows again; then the answer is `{ id: null, expired: true }`.
+ * A paused link (STOP on WhatsApp, or the bot not answering WhatsApp chats now) shows the own thread,
+ * where the website bot answers, and is kept for when WhatsApp answers again.
  */
 export async function shownThread(
   own: { id: string; linkedToId: string | null },
   now: Date = new Date(),
 ): Promise<{ id: string; linked: boolean } | { id: null; expired: true }> {
   if (!own.linkedToId) return { id: own.id, linked: false }
-  const shared = await prisma.conversation.findUnique({
-    where: { id: own.linkedToId },
-    select: { platform: true, lastMessageAt: true },
-  })
-  if (shared && shared.platform === 'WHATSAPP' && linkFresh(shared.lastMessageAt, now)) {
-    return { id: own.linkedToId, linked: true }
-  }
+  const state = await linkTarget(own.linkedToId, now)
+  if (state === 'use') return { id: own.linkedToId, linked: true }
+  if (state === 'paused') return { id: own.id, linked: false }
   // Only the link that was read is cleared, so two requests at once cannot clear a newer one.
   await prisma.conversation.updateMany({
     where: { id: own.id, linkedToId: own.linkedToId },
@@ -185,7 +207,10 @@ export async function linkFromWhatsApp(
     // Uses the code only if it is still unused and unexpired, so two Verify messages at once link once.
     const used = await tx.conversation.updateMany({
       where: { id: own.id, linkCode: code, linkCodeExpiresAt: { gt: now } },
-      data: { linkedToId: waConvId, linkCode: null, linkCodeExpiresAt: null },
+      // A bot run already writing an answer on this thread drops it (its guard needs botPendingAt
+      // unchanged): the question moves to the WhatsApp thread and is answered there once. The thread
+      // is emptied too, so nothing is left unread on it in the inbox.
+      data: { linkedToId: waConvId, linkCode: null, linkCodeExpiresAt: null, botPendingAt: null, staffUnread: 0 },
     })
     if (used.count !== 1) return null
     let lastMovedIn = false

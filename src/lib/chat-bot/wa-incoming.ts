@@ -8,7 +8,7 @@ import { isUniqueConflict } from '@/lib/app-chat'
 import { customerKey, lidRename, waChatInMode, waIncomingAction, type ChatInBody } from './wa-rules'
 import { findByClientId, recordIncomingResult } from './incoming'
 import { loadBotSettings, runBot } from './run'
-import { parseVerify } from '@/lib/chat-link'
+import { linkReplyAllowed, parseVerify } from '@/lib/chat-link'
 import { linkFromWhatsApp } from '@/lib/chat-link-server'
 
 /**
@@ -72,7 +72,12 @@ export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: b
         console.error('[chat-in] run after link not scheduled', conv.id, e)
       }
     }
-    if (linked.reply) {
+    // The automatic line goes only from the bot on its own thread: never in inbox mode, never on a
+    // chat staff hold, and a refusal never to a chat that sent STOP. Staff were pushed either way.
+    const mayReply = linkReplyAllowed({
+      mode, botState: conv.botState, optedOut: conv.waOptOutAt !== null, linked: linked.linked,
+    })
+    if (linked.reply && mayReply) {
       const reply = linked.reply
       try {
         after(() => sendConfirmation(conv.id, body.jid, reply).catch((e) => console.error('[chat-in] link reply failed', conv.id, e)))

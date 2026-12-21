@@ -15,10 +15,17 @@ export async function openAppChat(user: AuthPayload) {
   // The thread keeps the profile's mobile in its 10-digit form, the form a WhatsApp link is checked
   // against. A profile phone that is not a mobile never replaces one already on the thread.
   const mobile = profile?.phone ? normaliseNepalMobile(profile.phone) : null
+  // A linked thread is not reopened or moved up the inbox: the messages go on the WhatsApp thread.
+  // (A message that does land here, after the link ends, moves it up when it is stored.)
+  const existing = await prisma.conversation.findUnique({
+    where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
+    select: { linkedToId: true },
+  })
+  const bump = existing?.linkedToId ? {} : { status: 'OPEN', lastMessageAt: new Date() }
   const conv = await prisma.conversation.upsert({
     where: { platform_customerId: { platform: CHAT_PLATFORM, customerId: user.sub } },
     create: { platform: CHAT_PLATFORM, customerId: user.sub, customerName: name, customerPhone: mobile ?? profile?.phone ?? null, status: 'OPEN', lastMessageAt: new Date() },
-    update: { status: 'OPEN', lastMessageAt: new Date(), customerName: name, ...(mobile ? { customerPhone: mobile } : {}) },
+    update: { ...bump, customerName: name, ...(mobile ? { customerPhone: mobile } : {}) },
     select: { id: true, platform: true, botState: true, linkedToId: true },
   })
   return { conv, name, profilePhone: profile?.phone ?? null }

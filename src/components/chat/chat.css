@@ -254,6 +254,7 @@ a.bp-chat-card:hover { border-color: var(--clr-primary); }
 .bp-chat-send:disabled { opacity: 0.5; cursor: not-allowed; }
 .bp-chat-count { font-size: 0.75rem; color: rgba(var(--th-ink-rgb), 0.7); text-align: right; }
 .bp-chat-closed { padding: 1rem; font-size: 0.9375rem; background: var(--th-surface); border-top: 1px solid rgba(var(--th-ink-rgb), 0.1); }
+.bp-chat-closed a { font-weight: 700; text-decoration: underline; }
 
 /* The details step (name, mobile, address) in place of the message box. */
 .bp-chat-details { border-top: 1px solid rgba(var(--th-ink-rgb), 0.1); }

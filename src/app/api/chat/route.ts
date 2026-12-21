@@ -115,6 +115,8 @@ export async function POST(req: Request) {
       // A stale link falls back to the customer's own APP thread.
       const shown = await shownThread(own)
       const conv = shown.id !== null && shown.linked ? (await threadRow(shown.id)) ?? own : own
+      // A linked thread was not reopened by openAppChat; when the link has ended or is paused, it is reopened here.
+      if (conv === own && own.linkedToId) await prisma.conversation.update({ where: { id: own.id }, data: { status: 'OPEN' } })
       const again = await findByClientId(conv.id, clientId)
       if (again) return json({ message: chatMessageJson(again) })
       if (await sentLastMinute(conv.id) >= WEB_LIMITS.perMinute) return json({ error: 'Slow down a little, then try again' }, 429)
@@ -165,6 +167,9 @@ function withNoStore(res: Response): Response {
 export async function DELETE() {
   try {
     if (await getCurrentUser()) return json({ ok: true })
+    // The link ends with the browser: no row keeps pointing at the WhatsApp thread unread by anyone.
+    const own = await guestThread()
+    if (own?.linkedToId) await prisma.conversation.updateMany({ where: { id: own.id }, data: { linkedToId: null } })
     const jar = await cookies()
     const gone = { value: '', httpOnly: true, sameSite: 'lax' as const, path: '/', maxAge: 0 }
     jar.set({ name: visitorCookieName(true), ...gone, secure: true })

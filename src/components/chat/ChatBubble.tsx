@@ -37,7 +37,8 @@ function read(key: string): string | null {
   try { return localStorage.getItem(key) } catch { return null }
 }
 
-interface Config { name: string; greeting: string; whatsapp: boolean }
+// whatsapp: the shop's WhatsApp digits (WHATSAPP_NUMBER), or null when none is set.
+interface Config { name: string; greeting: string; whatsapp: string | null }
 
 export default function ChatBubble() {
   const pathname = usePathname()
@@ -101,7 +102,7 @@ export default function ChatBubble() {
       setConfig({
         name: String(d.CHATBOT_NAME ?? '') || 'Bala Pasa Assistant',
         greeting: String(d.CHATBOT_GREETING ?? ''),
-        whatsapp: String(d.WHATSAPP_NUMBER ?? '').replace(/\D/g, '').length >= 8,
+        whatsapp: ((n) => (n.length >= 8 ? n : null))(String(d.WHATSAPP_NUMBER ?? '').replace(/\D/g, '')),
       })
     }).catch(() => {})
   }, [])
@@ -566,7 +567,11 @@ export default function ChatBubble() {
             />
           ) : (
             <p className="bp-chat-closed" role="status">
-              {config.whatsapp ? 'Chat is closed right now. You can still reach us on WhatsApp.' : 'Chat is closed right now.'}
+              {/* The floating WhatsApp button is hidden while the bubble shows, so the way to WhatsApp is here. */}
+              {config.whatsapp ? (
+                <>Chat is closed right now. You can still reach us on{' '}
+                  <a href={`https://wa.me/${config.whatsapp}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>.</>
+              ) : 'Chat is closed right now.'}
             </p>
           )}
         </div>
