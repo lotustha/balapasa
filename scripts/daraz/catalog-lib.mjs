@@ -11,6 +11,10 @@
 // The house shop also owns every product made by hand in the admin, so its statements keep the SKU prefix
 // test as well: scoped by shop alone they would hide, re-flag and untrack hand-made products.
 // The one exception is the owners lookup, which must see other shops to find conflicts.
+//
+// Every one of them also names master = 'DARAZ'. A shop can hold products its seller made on the website
+// (master 'SITE'): those are not the copy's, and no statement here reads, counts or writes one. The owners
+// lookup sees them too, to learn that a SKU is taken: such a product is then left out of the run by name.
 import { readFileSync } from 'node:fs'
 import { createId } from '@paralleldrive/cuid2'
 import { chooseFlags } from './flags.mjs'
@@ -63,23 +67,23 @@ function scopeOf(shop) {
   const id = shop.shopId ?? null
   if (!shop.isHouse) {
     if (!id) throw new Error('A catalog run for a vendor shop needs a shop: its products are never left without one')
-    return { params: [id], sql: (a, n) => `${a}shop_id = $${n}`, history: n => `shop_id = $${n}`, historyShop: id }
+    return { params: [id], sql: (a, n) => `${a}shop_id = $${n} AND ${a}master = 'DARAZ'`, history: n => `shop_id = $${n}`, historyShop: id }
   }
   if (id) {
     return {
       params: [id],
-      sql: (a, n) => `${a}sku LIKE 'DZ-%' AND (${a}shop_id = $${n} OR ${a}shop_id IS NULL)`,
+      sql: (a, n) => `${a}sku LIKE 'DZ-%' AND ${a}master = 'DARAZ' AND (${a}shop_id = $${n} OR ${a}shop_id IS NULL)`,
       // Price history rows of the house shop carry no shop, as they did before shops existed.
       history: n => `(shop_id IS NULL OR shop_id = $${n})`,
       historyShop: null,
     }
   }
-  return { params: [], sql: a => `${a}sku LIKE 'DZ-%' AND ${a}shop_id IS NULL`, history: () => `shop_id IS NULL`, historyShop: null }
+  return { params: [], sql: a => `${a}sku LIKE 'DZ-%' AND ${a}master = 'DARAZ' AND ${a}shop_id IS NULL`, history: () => `shop_id IS NULL`, historyShop: null }
 }
 
 /** Products with no shop that the catalog job made are the house shop's: give them to it. */
 export async function claimUnowned(db, houseShopId) {
-  return (await db.query(`UPDATE products SET shop_id = $1 WHERE shop_id IS NULL AND sku LIKE 'DZ-%'`, [houseShopId])).rowCount
+  return (await db.query(`UPDATE products SET shop_id = $1 WHERE shop_id IS NULL AND sku LIKE 'DZ-%' AND master = 'DARAZ'`, [houseShopId])).rowCount
 }
 
 async function loadExisting(db, scope) {
@@ -135,20 +139,22 @@ async function storeDarazFigures(db, scope, figures) {
 
 // Who already holds the SKUs of this Daraz answer, in any shop. A product with no shop is the house shop's.
 // A banned shop's rows are never moved out of it (splitConflicts reads shopBanned).
+// Not limited to master = 'DARAZ': a SKU is unique across the site whoever made its product, so each owner
+// carries its master and the run leaves a product alone when a seller-made row holds one of its SKUs.
 async function loadOwners(db, mapped) {
   const skus = [...new Set(mapped.flatMap(m => [m.sku, ...(m.variants ?? []).map(v => v.sku)]))]
   const owners = new Map()
   if (skus.length === 0) return owners
   const products = (await db.query(
     `SELECT p.id, p.sku, p.shop_id, s.vendor_id, s.name AS shop_name, s.status AS shop_status, c.status AS connection_status, c.seller_id,
-            s.banned_at IS NOT NULL AS shop_banned
+            s.banned_at IS NOT NULL AS shop_banned, p.master
        FROM products p
        LEFT JOIN shops s ON s.id = p.shop_id
        LEFT JOIN daraz_connections c ON c.shop_id = s.id
       WHERE p.sku = ANY($1)`, [skus])).rows
   const variants = (await db.query(
     `SELECT p.id, v.sku, p.shop_id, s.vendor_id, s.name AS shop_name, s.status AS shop_status, c.status AS connection_status, c.seller_id,
-            s.banned_at IS NOT NULL AS shop_banned
+            s.banned_at IS NOT NULL AS shop_banned, p.master
        FROM product_variants v
        JOIN products p ON p.id = v.product_id
        LEFT JOIN shops s ON s.id = p.shop_id
@@ -158,7 +164,7 @@ async function loadOwners(db, mapped) {
     owners.set(r.sku, {
       productId: r.id, shopId: r.shop_id ?? null, vendorId: r.vendor_id ?? null, shopName: r.shop_name ?? null,
       shopStatus: r.shop_status ?? null, connectionStatus: r.connection_status ?? null, sellerId: r.seller_id ?? null,
-      shopBanned: Boolean(r.shop_banned),
+      shopBanned: Boolean(r.shop_banned), master: r.master ?? 'DARAZ',
     })
   }
   return owners
@@ -363,7 +369,10 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   // Who owns what comes before any planning. A product held by another shop is never planned; the one case that
   // can be proved (the same vendor's retired shop on the same Daraz account) is moved here first.
   const owners = await loadOwners(db, all)
-  const split = splitConflicts(all, owners, { shopId, vendorId: shop.vendorId ?? null, sellerId: shop.sellerId ?? null, houseShopId: isHouse ? shopId : shop.houseShopId ?? null })
+  // A SKU of this answer held by a product made on the website (in this shop or any other): that row is not
+  // the copy's to move or to take over, and a second row with its SKU cannot be made. Named, and left out.
+  const siteHeld = all.filter(m => [m.sku, ...(m.variants ?? []).map(v => v.sku)].some(sku => owners.get(sku)?.master === 'SITE'))
+  const split = splitConflicts(siteHeld.length ? all.filter(m => !siteHeld.includes(m)) : all, owners, { shopId, vendorId: shop.vendorId ?? null, sellerId: shop.sellerId ?? null, houseShopId: isHouse ? shopId : shop.houseShopId ?? null })
   const moveLines = []
   let moved = 0
   for (const mv of split.move) {
@@ -371,7 +380,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     if (dryRun) { moveLines.push(`  WOULD MOVE  ${mv.name.slice(0, 70)}: from ${from}`); continue }
     await db.query('BEGIN')
     try {
-      await db.query(`UPDATE products SET shop_id = $1, updated_at = now() WHERE id = $2 AND shop_id = $3`, [shopId, mv.productId, mv.fromShopId])
+      await db.query(`UPDATE products SET shop_id = $1, updated_at = now() WHERE id = $2 AND shop_id = $3 AND master = 'DARAZ'`, [shopId, mv.productId, mv.fromShopId])
       await db.query('COMMIT')
     } catch (err) {
       await db.query('ROLLBACK')
@@ -385,7 +394,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
   const itemOfSku = new Map(darazIds(raw, all).variants.map(v => [v.sku, v.itemId]))
   const blocks = await loadActiveBlocks(db)
   const match = blockedSkus(all, blocks, itemOfSku, sellerSkusOfRaw(raw), shop.vendorId ?? null)
-  const skip = new Set([...split.conflicts.map(c => c.sku), ...(dryRun ? split.move.map(m => m.sku) : [])])
+  const skip = new Set([...split.conflicts.map(c => c.sku), ...siteHeld.map(m => m.sku), ...(dryRun ? split.move.map(m => m.sku) : [])])
 
   const existing = await loadExisting(db, scope)
   const activeOnSite = existing.filter(e => e.isActive).length
@@ -440,6 +449,7 @@ export async function syncShopCatalog(db, shop, { controls, dryRun = false, appl
     ...plan.deactivate.slice(0, 10).map(d => `  HIDDEN  ${d.name.slice(0, 70)}`),
     ...moveLines,
     ...split.conflicts.map(c => `  NOT COPIED  ${c.name.slice(0, 70)}: already listed by another shop`),
+    ...siteHeld.map(m => `  NOT COPIED  ${m.name.slice(0, 70)}: a product made on the website has this SKU`),
     ...bad.map(m => `  NOT COPIED  ${m.name.slice(0, 70)}: bad price, stock or picture`),
     ...unblocked.lines,
   ]

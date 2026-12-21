@@ -9,7 +9,7 @@ import path from 'node:path'
 import { CONTROL_DEFAULTS } from './controls.mjs'
 import { contentHash, mapShop } from './catalog-rules.mjs'
 import { NO_HOUSE_SHOP } from './connections.mjs'
-import { syncShopCatalog, withShopLock, claimUnowned, fixtureReads, notCopyable } from './catalog-lib.mjs'
+import { syncShopCatalog, syncShopStock, withShopLock, claimUnowned, fixtureReads, notCopyable } from './catalog-lib.mjs'
 
 let fetchCalls = 0
 globalThis.fetch = () => { fetchCalls++; throw new Error('a catalog test tried to reach the network') }
@@ -379,7 +379,7 @@ test('a house run does what the pinned plan says, with the supplier, no hash, an
   const db = houseDb()
   const out = await run(db, HOUSE)
   const plan = golden.plans.default.plan
-  assert.match(db.calls[0].sql, /^UPDATE products SET shop_id = \$1 WHERE shop_id IS NULL AND sku LIKE 'DZ-%'$/)
+  assert.match(db.calls[0].sql, /^UPDATE products SET shop_id = \$1 WHERE shop_id IS NULL AND sku LIKE 'DZ-%' AND master = 'DARAZ'$/)
   assert.deepEqual(db.calls[0].params, ['shop-house'])
   assert.deepEqual(inserts(db).map(c => c.params[P.sku]), plan.create.map(m => m.sku))
   for (const [i, c] of inserts(db).entries()) {
@@ -655,7 +655,7 @@ test('a stored MANUAL rule keeps the site price through a house run', async () =
 test('claimUnowned takes only DZ- products that have no shop', async () => {
   const db = fakeDb()
   await claimUnowned(db, 'shop-house')
-  assert.deepEqual(db.calls, [{ sql: `UPDATE products SET shop_id = $1 WHERE shop_id IS NULL AND sku LIKE 'DZ-%'`, params: ['shop-house'] }])
+  assert.deepEqual(db.calls, [{ sql: `UPDATE products SET shop_id = $1 WHERE shop_id IS NULL AND sku LIKE 'DZ-%' AND master = 'DARAZ'`, params: ['shop-house'] }])
 })
 
 // ── Both ─────────────────────────────────────────────────────────────────────
@@ -717,4 +717,173 @@ test('a run that finds a price save holding the lock asks again, a wait apart, a
   const held = fakeDb([[/pg_try_advisory_lock/, () => [{ locked: false }]]])
   assert.deepEqual(await withShopLock(held, 'shop-v', async () => { ran = true }, { tries: 4, waitMs: 10_000, sleep }), { locked: false })
   assert.deepEqual([ran, held.calls.length, waits.length], [false, 4, 3])
+})
+
+// ── Products the seller made (master SITE) ───────────────────────────────────
+
+const DARAZ_ONLY = "master = 'DARAZ'"
+// The fake answers a statement by applying the statement's own master test to its rows: a statement that
+// forgot the test gets every row back, seller-made ones included.
+const mastered = (sql, rows) => (sql.includes(DARAZ_ONLY) ? rows.filter(r => r.master !== 'SITE') : rows)
+const sellerMade = (n, over = {}) => ({
+  id: `sp-${n}`, sku: `SP-ABC${n}`, name: `Seller-made lamp ${n}`, price: 400, salePrice: null, salePriceExpiresAt: null,
+  isActive: true, contentHash: 'typed-by-the-seller', master: 'SITE', ...over,
+})
+// A vendor shop holding these product rows, some its seller's own.
+function mixedDb(products, extra = []) {
+  const plain = row => { const copy = { ...row }; delete copy.master; return copy }
+  const variants = products.filter(p => p.master === 'SITE').map(p => ({ id: `${p.id}-v1`, productId: p.id, sku: `${p.sku}-1`, price: null, isActive: true, master: 'SITE' }))
+  return fakeDb([
+    ...extra,
+    [/^\s*SELECT id, sku, name, price/, sql => mastered(sql, products).map(plain)],
+    [/^\s*SELECT v\.id, v\.product_id/, sql => mastered(sql, variants).map(plain)],
+    [/^\s*SELECT sku, price_rule/, sql => mastered(sql, products).map(p => pricingRow(p.sku, { price: p.price }))],
+    // Flagged the wrong way round, so a refresh that saw a seller-made row would rewrite it.
+    [/view_count AS/, sql => mastered(sql, products.filter(p => p.isActive)).map((p, i) => ({
+      id: p.id, sku: p.sku, categoryId: 'c1', price: p.price, salePrice: null, viewCount: i, stock: 0, isNew: false, isFeatured: true,
+      createdAt: new Date(NOW.getTime() - 400 * 86_400_000),
+    }))],
+  ])
+}
+const sellerIds = rows => rows.filter(r => r.master === 'SITE').flatMap(r => [r.id, `${r.id}-v1`])
+const writesNaming = (db, ids) => db.calls.filter(c => /^\s*(INSERT|UPDATE|DELETE)/.test(c.sql) && c.params.some(p => ids.includes(p)))
+
+// Every statement of a run that names products by shop: all but the owners lookup (it must see every shop)
+// and the insert of a new product (which writes master 'DARAZ' itself, store.test.mjs).
+const byShop = db => db.calls.filter(c => IS.onProducts(c.sql) && c.sql.includes('shop_id') && !IS.owners(c.sql) && !IS.insertProduct(c.sql))
+
+test('every statement of a run that reads or writes products by shop carries master = \'DARAZ\'', async () => {
+  const stockOff = { ...CONTROL_DEFAULTS, websiteStock: false }
+  const moving = () => [ownerOf('DZ-9910000001')]
+  const sellingSchema = () => [[/to_regclass\('vendor_orders'\)/, () => [{ ok: true }]]]
+  const runs = [
+    ['a vendor run', VENDOR, {}, fakeDb(), 12],
+    ['a vendor run that moves a product in', VENDOR, {}, fakeDb(moving()), 12],
+    ['a vendor run with the selling schema', VENDOR, {}, fakeDb(sellingSchema()), 12],
+    ['a house run', HOUSE, {}, houseDb(), 8],
+    ['a house run with stock following off', HOUSE, { controls: stockOff }, houseDb(), 8],
+    ['a house run with no house shop row', NO_HOUSE_SHOP, {}, houseDb(), 6],
+  ]
+  for (const [what, shop, over, db, atLeast] of runs) {
+    await run(db, shop, over)
+    assert.ok(byShop(db).length >= atLeast, `${what}: only ${byShop(db).length} statements by shop`)
+    for (const c of byShop(db)) assert.ok(c.sql.includes(DARAZ_ONLY), `${what}, no master: ${c.sql}`)
+  }
+  // The statements the brief names, each really sent.
+  // The stock-follow-off update is the house shop's: the switch is the admin's, and a vendor shop always follows.
+  const off = houseDb()
+  await run(off, HOUSE, { controls: stockOff })
+  const untrack = off.calls.filter(c => /SET track_inventory = false/.test(c.sql))
+  assert.equal(untrack.length, 1)
+  assert.match(untrack[0].sql, /WHERE sku LIKE 'DZ-%' AND master = 'DARAZ' AND \(shop_id = \$1 OR shop_id IS NULL\) AND track_inventory$/)
+  const on = fakeDb(sellingSchema())
+  await run(on, VENDOR)
+  assert.equal(pick(on, IS.flags).length, 1)
+  assert.match(pick(on, IS.flags)[0].sql, /FROM products WHERE shop_id = \$1 AND master = 'DARAZ' AND is_active AND blocked_at IS NULL$/)
+  assert.equal(on.calls.filter(c => /^WITH r AS/.test(c.sql)).length, 2, 'the two reserving stock statements')
+  // The blacklist reconcile of a run, both statements.
+  const reconcile = on.calls.filter(c => /SET blocked_at = /.test(c.sql) && !/ANY\(\$1::text\[\]\)$/.test(c.sql))
+  assert.equal(reconcile.length, 2)
+  for (const c of reconcile) assert.match(c.sql, /AND p\.shop_id = \$1 AND p\.master = 'DARAZ'$/)
+  // The house shop keeps its SKU prefix test beside it.
+  const house = houseDb()
+  await run(house, HOUSE)
+  for (const c of bulk(house)) assert.ok(c.sql.includes("LIKE 'DZ-%'") && c.sql.includes(DARAZ_ONLY), c.sql)
+})
+
+test('a stock-only run names master = \'DARAZ\' in both of its statements', async () => {
+  for (const [shop, raw] of [[VENDOR, vendorRaw], [HOUSE, houseRaw]]) {
+    const db = fakeDb()
+    await syncShopStock(db, shop, { controls: CONTROL_DEFAULTS, fetchRaw: async () => raw, now: NOW })
+    const stock = db.calls.filter(c => /SET stock = /.test(c.sql))
+    assert.equal(stock.length, 2)
+    for (const c of stock) assert.ok(c.sql.includes(DARAZ_ONLY) && c.sql.includes('shop_id'), c.sql)
+  }
+})
+
+test('claimUnowned and the move of a product between shops take only the Daraz copy\'s own rows', async () => {
+  const db = fakeDb([ownerOf('DZ-9910000001')])
+  await run(db, VENDOR)
+  const [move] = pick(db, IS.move)
+  assert.match(move.sql, /WHERE id = \$2 AND shop_id = \$3 AND master = 'DARAZ'$/)
+  const claim = fakeDb()
+  await claimUnowned(claim, 'shop-house')
+  assert.ok(claim.calls[0].sql.includes(DARAZ_ONLY), claim.calls[0].sql)
+})
+
+test('a variant is only taken over from a product the Daraz copy made', async () => {
+  const board = siteRow(1, { sku: 'DZ-9910000007', name: 'Phone Case' })
+  for (const [shop, db] of [[VENDOR, fakeDb(existing([board]))], [HOUSE, houseDb()]]) {
+    await run(db, shop)
+    const variants = db.calls.filter(c => /^\s*INSERT INTO product_variants/.test(c.sql))
+    assert.ok(variants.length > 0)
+    for (const c of variants) assert.match(c.sql, /o\.shop_id = \$11( OR o\.shop_id IS NULL)?\) AND o\.master = 'DARAZ'\)$/)
+  }
+})
+
+test('a vendor run beside seller-made products hides, restores, reprices, re-flags and rewrites none of them', async () => {
+  const mapped = mapShop(vendorRaw, VENDOR, NOW)
+  const stillThere = mapped[0], gone = siteRow(2, { sku: 'DZ-9910009999', name: 'Gone from Daraz' })
+  for (const controls of [CONTROL_DEFAULTS, { ...CONTROL_DEFAULTS, websiteStock: false }]) {
+    const rows = [
+      siteRow(1, { sku: stillThere.sku, name: stillThere.name, price: 300, contentHash: 'older' }), gone,
+      sellerMade(1), sellerMade(2, { isActive: false }), sellerMade(3, { price: 1 }),
+    ]
+    const db = mixedDb(rows)
+    const out = await run(db, VENDOR, { controls })
+    assert.deepEqual(writesNaming(db, sellerIds(rows)), [], 'a seller-made row is written')
+    assert.ok(!out.lines.some(l => l.includes('Seller-made')), out.lines.join('\n'))
+    // Only the two Daraz rows are "the site" to this run, and only the one Daraz dropped is hidden.
+    assert.equal(out.lines[1], 'Daraz: 12 sellable products | site: 2 active')
+    assert.match(out.lines[2], /\| new: 11 \| hidden: 1 \| restored: 0 \|/)
+    assert.deepEqual(db.calls.filter(c => /SET is_active = false, updated_at/.test(c.sql)).map(c => c.params), [['site-v2']])
+    assert.deepEqual(db.calls.filter(c => /SET is_active = true/.test(c.sql)), [])
+    // The Daraz row was really repriced, re-flagged and rewritten, so the absence above means something.
+    assert.deepEqual(db.calls.filter(c => /^\s*UPDATE products SET price = \$1/.test(c.sql)).map(c => c.params[4]), ['site-v1'])
+    assert.ok(db.calls.filter(c => /SET is_new = \$1, is_featured = \$2/.test(c.sql)).map(c => c.params[2]).includes('site-v1'))
+    assert.deepEqual(db.calls.filter(c => /SET name = \$1, description = \$2/.test(c.sql)).map(c => c.params[5]), ['site-v1'])
+  }
+})
+
+test('the half-catalog guard counts the Daraz copy\'s rows only', async () => {
+  const two = async () => vendorRaw.slice(0, 2)
+  const made = Array.from({ length: 40 }, (_, i) => sellerMade(i + 1))
+  // 40 of the seller's own and 2 from Daraz, Daraz returns 2: nothing shrank.
+  const steady = mixedDb([...made, siteRow(1, { sku: 'DZ-9910000001' }), siteRow(2, { sku: 'DZ-9910000002' })])
+  const out = await run(steady, VENDOR, { fetchRaw: two })
+  assert.match(out.lines[1], /^Daraz: 2 sellable products \| site: 2 active$/)
+  assert.match(out.lines[2], /\| hidden: 0 \|/)
+  // Only seller-made products and an empty Daraz answer: not "the site has 40", and nothing is hidden.
+  const none = mixedDb(made)
+  const empty = await run(none, VENDOR, { fetchRaw: async () => [] })
+  assert.match(empty.lines[1], /^Daraz: 0 sellable products \| site: 0 active$/)
+  assert.deepEqual(none.calls.filter(c => /SET is_active = /.test(c.sql)), [])
+  // The guard still refuses a real shrink, and its message counts the Daraz rows alone.
+  const shrunk = mixedDb([...made, ...Array.from({ length: 30 }, (_, i) => siteRow(i + 1))])
+  await assert.rejects(run(shrunk, VENDOR, { fetchRaw: two }), /^Error: Daraz returned 2 sellable products but the site has 30; refusing to sync/)
+  assert.deepEqual(pick(shrunk, IS.write), [])
+})
+
+test('a Daraz SKU held by a product made on the website is neither moved, nor taken over, nor inserted again', async () => {
+  // In the same vendor's archived shop, where a Daraz row would be moved in; and in this very shop.
+  for (const [where, over] of [['an archived shop of the same vendor', {}], ['this shop', { shop_id: 'shop-v', shop_name: 'SEED Gadget House', shop_status: 'ACTIVE', connection_status: 'CONNECTED' }]]) {
+    const db = fakeDb([ownerOf('DZ-9910000001', { master: 'SITE', ...over })])
+    const out = await run(db, VENDOR)
+    assert.equal(pick(db, IS.move).length, 0, where)
+    assert.equal(out.moved, 0)
+    assert.equal(inserts(db).length, 11, where)
+    assert.ok(!inserts(db).some(c => c.params[P.sku] === 'DZ-9910000001'))
+    assert.deepEqual(writesNaming(db, ['old-p1']), [], where)
+    assert.ok(out.lines.includes('  NOT COPIED  Bamboo Cutting Board: a product made on the website has this SKU'), out.lines.join('\n'))
+    assert.ok(!out.lines.some(l => /Bamboo Cutting Board: (from|already listed)/.test(l)))
+    // Not another shop's claim on the SKU: the conflicts list is for those.
+    assert.deepEqual(out.conflicts, [])
+  }
+  // The owners lookup still sees every shop and every kind of row, and asks whose each is.
+  const db = fakeDb()
+  await run(db, VENDOR)
+  for (const c of pick(db, IS.owners)) {
+    assert.ok(!c.sql.includes(DARAZ_ONLY) && !/shop_id = \$/.test(c.sql), c.sql)
+    assert.match(c.sql, /\bp\.master\b/)
+  }
 })

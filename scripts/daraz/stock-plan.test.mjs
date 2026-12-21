@@ -80,8 +80,9 @@ test('a vendor shop is copied through the reserving statements, scoped to its sh
   await run(db, VENDOR, vendorRaw)
   const [products, variants] = stockStatements(db)
   assert.ok(products && variants)
-  assert.equal(products.sql, vendorStockSql('p.shop_id = $3', 3).products)
-  assert.equal(variants.sql, vendorStockSql('p.shop_id = $3', 3).variants)
+  // The shop's rows the Daraz copy made: a product its seller made on the website keeps the stock typed there.
+  assert.equal(products.sql, vendorStockSql("p.shop_id = $3 AND p.master = 'DARAZ'", 3).products)
+  assert.equal(variants.sql, vendorStockSql("p.shop_id = $3 AND p.master = 'DARAZ'", 3).variants)
   assert.equal(products.params[2], 'shop-v')
   assert.equal(variants.params[2], 'shop-v')
   assert.ok(products.params[0].length > 0 && products.params[0].length === products.params[1].length)

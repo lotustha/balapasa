@@ -144,3 +144,17 @@ test('noHold: a 50% move of a product named in it is applied, product and varian
 test('noHold never releases a price that is not a number', () => {
   assert.equal(planSync([mapped({ price: NaN })], [existing()], { noHold: new Set(['DZ-1']) }).priceChanges[0].held, true)
 })
+
+test('a seller-made product (SKU SP-ABC) is never hidden, restored, repriced or re-optioned, whatever Daraz returns', () => {
+  const made = existing({ id: 'sp-1', sku: 'SP-ABC', name: 'Seller-made lamp', variants: [{ id: 'sp-v1', sku: 'SP-ABC-1', price: 300, isActive: true }] })
+  // Daraz returns nothing: the shop's own product stays on sale.
+  assert.deepEqual(planSync([], [made]), empty)
+  assert.deepEqual(planSync([], [{ ...made, isActive: false }]), empty)
+  // Beside a Daraz product that did go away: only that one is hidden.
+  const plan = planSync([], [existing(), made])
+  assert.deepEqual(plan.deactivate, [{ id: 'p1', sku: 'DZ-1', name: 'Item' }])
+  // And beside one that is still there, at another price: only that one moves.
+  const moved = planSync([mapped({ price: 450 })], [existing(), made])
+  assert.deepEqual(moved.priceChanges.map(c => c.id), ['p1'])
+  assert.deepEqual([moved.deactivate, moved.reactivate, moved.variantChanges, moved.create], [[], [], [], []])
+})

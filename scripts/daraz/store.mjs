@@ -27,13 +27,14 @@ const darazId = sku => (/^DZ-[0-9]+$/.test(String(sku ?? '')) ? String(sku).slic
 // extra: { shopId, orUnowned, itemId }. With a shop, a variant only ever moves between products of that shop
 // (orUnowned: or products with no shop, which are the house shop's); one held by another shop's product stays put.
 // itemId is the Daraz item the SKU belongs to, which for a merged family is not the product's own.
+// And only from a product the Daraz copy made (master 'DARAZ'): a variant of a product its seller made here stays put.
 export async function insertVariant(db, productId, v, extra = {}) {
   const params = [createId(), productId, v.title, v.sku, v.price, v.stock, v.image, JSON.stringify(v.options), darazId(v.sku), extra.itemId ?? null]
   let sameShop = ''
   if (extra.shopId) {
     params.push(extra.shopId)
     sameShop = `
-     WHERE EXISTS (SELECT 1 FROM products o WHERE o.id = product_variants.product_id AND (o.shop_id = $11${extra.orUnowned ? ' OR o.shop_id IS NULL' : ''}))`
+     WHERE EXISTS (SELECT 1 FROM products o WHERE o.id = product_variants.product_id AND (o.shop_id = $11${extra.orUnowned ? ' OR o.shop_id IS NULL' : ''}) AND o.master = 'DARAZ')`
   }
   await db.query(
     `INSERT INTO product_variants (id, product_id, title, sku, price, stock, image, options, is_active, created_at, daraz_sku_id, daraz_item_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,now(),$9,$10)
