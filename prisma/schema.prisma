@@ -1419,6 +1419,8 @@ model Shop {
   bans       ShopBan[]
   holidays     ShopHoliday[]
   maintenances ShopMaintenance[]
+  features     ShopFeature[]
+  featureChanges ShopFeatureChange[]
 
   @@index([vendorId])
   @@index([listed, status])
@@ -1457,6 +1459,37 @@ model ShopMaintenance {
 
   @@index([shopId, startedAt])
   @@map("shop_maintenances")
+}
+
+model ShopFeature {
+  id      String   @id @default(cuid())
+  shopId  String   @map("shop_id")
+  key     String
+  enabled Boolean  @default(false)
+  note    String?  @db.Text
+  setBy   String?  @map("set_by") // profile id of the admin
+  setAt   DateTime @default(now()) @map("set_at")
+  pausedReason String? @map("paused_reason") // null, or 'PLAN' (piece 7). Enabled but paused counts as off.
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, key])
+  @@map("shop_features")
+}
+
+model ShopFeatureChange {
+  id        String   @id @default(cuid())
+  shopId    String   @map("shop_id")
+  key       String
+  enabled   Boolean
+  note      String?  @db.Text
+  actorId   String?  @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, createdAt])
+  @@map("shop_feature_changes")
 }
 
 // A customer follows a shop. No relation to Profile, like WishlistItem.
