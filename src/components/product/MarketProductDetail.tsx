@@ -305,7 +305,8 @@ function Delivery({ d }: { d: ProductDetail }) {
 }
 
 /** Save and share under the buy buttons, from 1024px. Share opens the device's own sheet where there is one, else copies the link. */
-function WishShare({ p, d }: { p: ClientProduct; d: ProductDetail }) {
+// `save` is false while the shop is not taking orders: the notice above has its own Save for later.
+function WishShare({ p, d, save = true }: { p: ClientProduct; d: ProductDetail; save?: boolean }) {
   const { wished, wishLoading, toggleWishlist, copied, copyToClipboard } = d
   function share() {
     const url = window.location.href
@@ -317,10 +318,12 @@ function WishShare({ p, d }: { p: ClientProduct; d: ProductDetail }) {
   }
   return (
     <div className="mk-pd-wish mk-dt-only">
-      <button type="button" className="mk-btn mk-btn-quiet" onClick={toggleWishlist} disabled={wishLoading} aria-pressed={wished}>
-        <Heart size={18} aria-hidden="true" className={wished ? 'mk-pd-on' : ''} />
-        {wished ? 'Saved to wishlist' : 'Add to wishlist'}
-      </button>
+      {save && (
+        <button type="button" className="mk-btn mk-btn-quiet" onClick={toggleWishlist} disabled={wishLoading} aria-pressed={wished}>
+          <Heart size={18} aria-hidden="true" className={wished ? 'mk-pd-on' : ''} />
+          {wished ? 'Saved to wishlist' : 'Add to wishlist'}
+        </button>
+      )}
       <button type="button" className="mk-btn mk-btn-quiet" onClick={share}>
         {copied === 'buy-share' ? <Check size={18} aria-hidden="true" /> : <Share2 size={18} aria-hidden="true" />}
         {copied === 'buy-share' ? 'Link copied' : 'Share'}
@@ -599,7 +602,7 @@ export default function MarketProductDetail({
             )}
 
             {/* From 1024px: save and share under the buttons (on the picture below that). */}
-            <WishShare p={p} d={d} />
+            <WishShare p={p} d={d} save={!notTaking} />
             <span ref={buyEnd} className="mk-pd-buyend" aria-hidden="true" />
 
             {tags.length > 0 && (
