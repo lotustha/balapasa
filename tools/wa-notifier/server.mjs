@@ -22,7 +22,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import pino from 'pino'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits, createHourCap, staffJid } from './bot-logic.mjs'
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits, createHourCap, staffJid, isVerifyText } from './bot-logic.mjs'
 import * as baileysModule from '@whiskeysockets/baileys'
 
 // 6.x was CommonJS and 7.x is ESM: depending on the version its exports arrive on the namespace or under `default`.
@@ -357,7 +357,8 @@ async function handleIncoming(s, m) {
     await resolveLids({ force: true }).catch(err => log(`privacy id lookup failed: ${err.message}`))
     commander = isCommander(candidates)
   }
-  if (!commander) {
+  // A Verify message links a website chat, also when a staff number sends it: it is never a command.
+  if (!commander || isVerifyText(text)) {
     await forwardCustomer(m, candidates, jid)
     return
   }

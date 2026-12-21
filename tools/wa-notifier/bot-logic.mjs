@@ -166,3 +166,12 @@ export function staffJid(number, lids = {}) {
   const lid = String(lids[number] ?? '').replace(/\D/g, '')
   return lid ? `${lid}@lid` : `${number}@s.whatsapp.net`
 }
+
+/**
+ * A "Verify BP-XXXXXX" message: the customer side of linking a website chat to WhatsApp.
+ * Staff numbers send it too (when they test the website chat), so it goes to the site, never to commands.
+ * Same shape the site checks (src/lib/chat-link.ts parseVerify).
+ */
+export function isVerifyText(text) {
+  return /^verify\s+bp-[a-z0-9]{6}$/i.test(String(text ?? '').trim())
+}
