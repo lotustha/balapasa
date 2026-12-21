@@ -17,11 +17,11 @@ import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
 import { followerCount, getPublicShop, type PublicShopPage, upcomingHoliday } from '@/lib/catalog/shops'
 import { NOT_TAKING_TITLE, notTakingLine, countText } from '@/lib/catalog/shop-face'
 import {
-  STORE_PAGE_SIZE, storeCollections, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
+  STORE_PAGE_SIZE, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
   type StoreParams, type StoreSort, closedForMode } from '@/lib/catalog/store-page'
 import { shopTemplate, shopThemeNamed, storeBlocks } from '@/lib/catalog/shop-look'
 import { shopThemeCss } from '@/lib/theme/css'
-import { shopCollections, shopNewest, shopOnSale } from '@/lib/catalog/store-sections'
+import { shopNewest, shopOnSale } from '@/lib/catalog/store-sections'
 import { getActiveTheme } from '@/lib/theme/server'
 import type { Shell } from '@/lib/theme/presets'
 import StoreFront from '@/components/shop/StoreFront'
@@ -260,7 +260,7 @@ function localFile(src: string | null | undefined): string | null {
 
 /**
  * The Marketplace store page: the same reads as the Classic one, plus the shop's appearance
- * and, for an unfiltered first page of Deals first or Collections, that template's section reads.
+ * and, for an unfiltered first page, the section reads every design shares (on sale, newest).
  * storeBlocks decides the blocks; StoreFront draws exactly those.
  */
 async function MarketStore({ scope, shop, searchParams, linkBase, preview, look, viewOnly }: {
@@ -302,16 +302,14 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
   const announcement = await upcomingHoliday(scope, shop, closedReason, now)
 
   const sections = !filtered && shopTotal > 0
-  const [sale, newest, collections] = await Promise.all([
-    sections && template === 'deals' ? shopOnSale(scope, shop.id, 8, now) : null,
-    sections && template === 'deals' ? shopNewest(scope, shop.id, 6, now) : null,
-    sections && template === 'collections' && storeCollections(categories).length >= 2
-      ? shopCollections(scope, shop.id, categories, now) : null,
+  const [sale, newest] = await Promise.all([
+    sections ? shopOnSale(scope, shop.id, 8, now) : null,
+    sections ? shopNewest(scope, shop.id, 6, now) : null,
   ])
 
   const blocks = storeBlocks({
     template, hasBanner: !!banner, closed: !!closedReason, filtered,
-    products: shopTotal, onSale: sale?.products.length ?? 0, collections: collections?.length ?? 0,
+    products: shopTotal, onSale: sale?.products.length ?? 0, categories: categories.length,
   })
 
   // A shop that is not taking orders lists its products with no add button on any card.
@@ -343,7 +341,6 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
       allCount={categories.reduce((sum, c) => sum + c.count, 0)}
       sale={sale ? { products: held(sale.products), endsAt: sale.endsAt } : null}
       newest={newest ? held(newest) : null}
-      collections={collections ? collections.map(c => ({ ...c, products: held(c.products) })) : null}
     />
   )
 }

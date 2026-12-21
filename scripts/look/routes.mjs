@@ -31,7 +31,7 @@ export const ROUTES = [
   r('/products/[slug]', 'product', 'none', ['plain', 'variants', 'on-sale', 'sold-out', 'closed-shop']),
   r('/deals', 'deals', 'none', ['filled', 'empty']),
   r('/shops', 'shops', 'switch', ['all', 'search', 'no-match', 'signed-out']),
-  r('/shop/[slug]', 'store', 'switch', ['front', 'catalogue', 'collections', 'deals', 'closed', 'empty']),
+  r('/shop/[slug]', 'store', 'switch', ['modern', 'classic', 'market', 'editorial', 'closed', 'empty']),
   r('/cart', 'cart', 'none', ['empty', 'filled'], 'B'),
   r('/checkout', 'checkout', 'none', ['guest', 'signed-in', 'empty-cart', 'error'], 'B'),
   r('/checkout/success', 'checkout-success', 'none', ['placed']),

@@ -15,21 +15,22 @@ function Wireframe({ template }: { template: ShopTemplate }) {
   const tile = <i className={`${bar} h-5`} />
   return (
     <span aria-hidden="true" className="grid content-start gap-[3px] aspect-[4/3] p-1.5 rounded-lg bg-slate-100">
-      {template === 'front' && (<>
-        <i className={`${shop} h-5`} /><i className={`${bar} h-[7px] w-[55%]`} />
-        <span className="grid grid-cols-2 gap-[3px]">{tile}{tile}</span>
+      {template === 'modern' && (<>
+        <i className={`${shop} h-5`} /><i className="block h-2 -mt-2 mx-1.5 rounded-[2px] bg-white" />
+        <span className="grid grid-cols-4 gap-[3px]">{tile}{tile}{tile}{tile}</span>
       </>)}
-      {template === 'catalogue' && (<>
-        <i className={`${shop} h-[5px]`} /><i className={`${bar} h-[7px] w-[55%]`} />
-        <i className={`${bar} h-[11px]`} /><i className={`${bar} h-[11px]`} /><i className={`${bar} h-[11px]`} />
+      {template === 'classic' && (<>
+        <i className={`${shop} h-3.5`} /><i className={`${bar} h-[7px] w-[55%]`} />
+        <span className="grid grid-cols-4 gap-[3px]">{tile}{tile}{tile}{tile}</span>
       </>)}
-      {template === 'collections' && (<>
-        <i className={`${shop} h-3.5`} /><i className={`${bar} h-[7px] w-[40%] mx-auto`} />
-        <span className="grid grid-cols-[2fr_1fr_1fr] gap-[3px]"><i className={`${bar} h-6`} /><i className={`${bar} h-6`} /><i className={`${bar} h-6`} /></span>
+      {template === 'market' && (<>
+        <i className={`${shop} h-2.5`} /><i className={`${bar} h-[4px] w-[70%]`} />
+        <i className="block h-4 rounded-[2px] bg-slate-700" />
+        <span className="grid grid-cols-4 gap-[3px]">{tile}{tile}{tile}{tile}</span>
       </>)}
-      {template === 'deals' && (<>
-        <i className={`${shop} h-2`} /><i className="block h-5 rounded-[2px] bg-amber-300" />
-        <span className="grid grid-cols-2 gap-[3px]">{tile}{tile}</span>
+      {template === 'editorial' && (<>
+        <span className="grid grid-cols-2 gap-[3px]"><i className={`${bar} h-4`} /><i className={`${shop} h-4`} /></span>
+        <span className="grid grid-cols-[1fr_3fr] gap-[3px]"><i className={`${bar} h-6`} /><span className="grid grid-cols-3 gap-[3px]">{tile}{tile}{tile}</span></span>
       </>)}
     </span>
   )

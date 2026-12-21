@@ -81,7 +81,7 @@ const PREPARED = {
     all: {}, 'signed-out': {},
     search: { note: 'needs the shops-by-name search of Task 9' }, 'no-match': { note: 'needs the shops-by-name search of Task 9' },
   },
-  '/shop/[slug]': Object.fromEntries(['front', 'catalogue', 'collections', 'deals', 'closed', 'empty']
+  '/shop/[slug]': Object.fromEntries(['modern', 'classic', 'market', 'editorial', 'closed', 'empty']
     .map(s => [s, { note: 'needs the seed shops\' templates and states (Tasks 6 and 15)' }])),
   // The payment return address draws nothing: every request ends in a redirect (to the orders
   // page, the subscriptions page or /checkout/failed), so the browser's page is another route's.

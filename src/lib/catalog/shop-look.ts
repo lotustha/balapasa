@@ -2,15 +2,19 @@
 // pictures, what a save may change, and which blocks a store page draws. Import-free, so it is
 // tested with plain values (shop-look.test.mjs) and runs on the server and in the browser alike.
 
-export type ShopTemplate = 'front' | 'catalogue' | 'collections' | 'deals'
+export type ShopTemplate = 'modern' | 'classic' | 'market' | 'editorial'
 export type ShopImageKind = 'logo' | 'banner'
 
-/** The four store page templates, in the order the vendor panel offers them. The first is the default. */
+/**
+ * The four store page templates, in the order the vendor panel offers them. The first is the default.
+ * They are the four designs the owner made in Google Stitch (2026-12-21). The old values (front,
+ * catalogue, collections, deals) are no longer offered; a shop still storing one reads as Modern.
+ */
 export const SHOP_TEMPLATES: readonly { value: ShopTemplate; label: string; hint: string; usesCover: boolean }[] = [
-  { value: 'front',       label: 'Shop front',  hint: 'Your cover photo across the top, then all your products in a grid.', usesCover: true },
-  { value: 'catalogue',   label: 'Catalogue',   hint: 'A slim header and a dense list, for shops with many products.', usesCover: false },
-  { value: 'collections', label: 'Collections', hint: 'Your cover photo, then a section for each of your main categories.', usesCover: true },
-  { value: 'deals',       label: 'Deals first', hint: 'What is on sale now at the top, then your newest products.', usesCover: false },
+  { value: 'modern',    label: 'Modern',    hint: 'A photo cover with your shop card on top, then rows of best sellers, deals, categories and new products.', usesCover: true },
+  { value: 'classic',   label: 'Classic',   hint: 'A cover band, your shop details, then best sellers, a deals band, category tiles and new products.', usesCover: true },
+  { value: 'market',    label: 'Market',    hint: 'A compact coloured header and quick filters, a bold deals band, then rows of products. For busy shops.', usesCover: false },
+  { value: 'editorial', label: 'Editorial', hint: 'A split cover with your headline, a side menu of your categories, then sections of products.', usesCover: true },
 ]
 
 /**
@@ -46,9 +50,9 @@ export function shopAccentHex(accent: string | null | undefined, slug: string): 
   return (accentNamed(accent) ?? accentNamed(defaultAccent(slug)) ?? SHOP_ACCENTS[0]).hex
 }
 
-/** The template a stored value names; null and anything unknown are Shop front. */
+/** The template a stored value names; null and anything unknown (the old names too) are Modern. */
 export function shopTemplate(raw: string | null | undefined): ShopTemplate {
-  return SHOP_TEMPLATES.find(t => t.value === raw)?.value ?? 'front'
+  return SHOP_TEMPLATES.find(t => t.value === raw)?.value ?? 'modern'
 }
 
 /**
@@ -201,24 +205,52 @@ export function markFace(logo: string | null | undefined, size: number): 'letter
 }
 
 export type StoreBlock =
-  | 'cover' | 'tint' | 'head-large' | 'head-slim' | 'head-centred' | 'notice' | 'tools' | 'chips' | 'rail'
-  | 'sale' | 'new' | 'collections' | 'grid' | 'rows' | 'pager' | 'empty'
+  | 'cover' | 'tint' | 'head-overlap' | 'head-band' | 'head-compact' | 'head-split' | 'notice'
+  | 'tools' | 'filters' | 'chips' | 'rail' | 'best' | 'deals' | 'categories' | 'new' | 'grid' | 'pager' | 'empty'
 
+/**
+ * Each design's header: Modern's shop card overlapping the cover, Classic's details on a band
+ * under the cover, Market's compact coloured header, Editorial's split cover.
+ */
 const HEADS: Record<ShopTemplate, StoreBlock> = {
-  front: 'head-large', catalogue: 'head-slim', collections: 'head-centred', deals: 'head-slim',
+  modern: 'head-overlap', classic: 'head-band', market: 'head-compact', editorial: 'head-split',
 }
 
 /**
- * The blocks of a store page, in order (the spec's template table and its rules).
+ * What every page of a design keeps, before and after its sections: in-shop search (tools),
+ * Market's quick filters and sort, Editorial's side rail of categories (its category filter, in
+ * place of the chips), then the full grid and its pages.
+ */
+const LEAD: Record<ShopTemplate, StoreBlock[]> = {
+  modern: ['tools'], classic: ['tools'], market: ['tools', 'filters'], editorial: ['rail', 'tools'],
+}
+const TAIL: Record<ShopTemplate, StoreBlock[]> = {
+  modern: ['chips', 'grid', 'pager'], classic: ['chips', 'grid', 'pager'], market: ['chips', 'grid', 'pager'], editorial: ['grid', 'pager'],
+}
+
+/** A shop needs this many products for any section: fewer, and the grid alone shows them all. */
+export const SECTIONS_FROM = 5
+/** New in store needs this many, so it is not the best sellers row again. */
+export const NEW_FROM = 10
+/** The deals band needs this many products on sale, so it is never half empty. */
+export const DEALS_FROM = 3
+/** The categories section needs this many categories. */
+export const CATEGORIES_FROM = 2
+
+/**
+ * The blocks of a store page, in order. All four designs share the same sections (best sellers,
+ * the deals band, categories, new in store); each template draws them in its own style.
  *  - `filtered`: the address carries q, category, an explicit sort, or a page above 1.
  *  - `products`: the shop's visible products, unfiltered (0 is an empty shop).
  *  - `onSale`: of those, how many have a live sale.
- *  - `collections`: how many of the shop's categories hold three or more of its products.
+ *  - `categories`: how many categories hold the shop's products.
  * Every result has exactly one header; a closed shop's notice comes straight after it; the cover
- * (or, with no photo, the tint band) belongs to the header of Shop front and Collections only.
+ * (or, with no photo, the tint band) belongs to the header of every design but Market, and only on
+ * an unfiltered page. The header, cover and notice are placed by StoreFront; a template is handed
+ * the body blocks only.
  */
 export function storeBlocks(v: {
-  template: ShopTemplate; hasBanner: boolean; closed: boolean; filtered: boolean; products: number; onSale: number; collections: number
+  template: ShopTemplate | string | null; hasBanner: boolean; closed: boolean; filtered: boolean; products: number; onSale: number; categories: number
 }): StoreBlock[] {
   const template = shopTemplate(v.template)
   const blocks: StoreBlock[] = []
@@ -227,15 +259,12 @@ export function storeBlocks(v: {
   blocks.push(HEADS[template])
   if (v.closed) blocks.push('notice')
   if (!(v.products > 0)) return [...blocks, 'empty']
-  if (v.filtered) return [...blocks, 'tools', 'chips', 'grid', 'pager']
-  switch (template) {
-    case 'catalogue':
-      return [...blocks, 'tools', 'chips', 'rail', 'rows', 'pager']
-    case 'collections':
-      return v.collections >= 2 ? [...blocks, 'tools', 'collections'] : [...blocks, 'tools', 'chips', 'grid', 'pager']
-    case 'deals':
-      return [...blocks, ...(v.onSale > 0 ? ['sale' as const] : []), 'new', 'tools', 'chips', 'grid', 'pager']
-    default:
-      return [...blocks, 'tools', 'chips', 'grid', 'pager']
+  const sections: StoreBlock[] = []
+  if (!v.filtered && v.products >= SECTIONS_FROM) {
+    sections.push('best')
+    if (v.onSale >= DEALS_FROM) sections.push('deals')
+    if (v.categories >= CATEGORIES_FROM) sections.push('categories')
+    if (v.products >= NEW_FROM) sections.push('new')
   }
+  return [...blocks, ...LEAD[template], ...sections, ...TAIL[template]]
 }

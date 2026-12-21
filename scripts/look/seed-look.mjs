@@ -29,8 +29,8 @@
  *
  *   - the two seed shops' appearance: SEED Gadget House gets a logo and a cover photo (drawn
  *     here with sharp, written as the upload route names them: shop-<id>-logo-seedlook.webp and
- *     shop-<id>-banner-seedlook.webp in uploads/images), Shop front and Teal; SEED Kitchen Corner
- *     gets no pictures (its two letters, and the tint band in place of a cover), Deals first and
+ *     shop-<id>-banner-seedlook.webp in uploads/images), Modern and Teal; SEED Kitchen Corner
+ *     gets no pictures (its two letters, and the tint band in place of a cover), Classic and
  *     Berry. --remove clears the four columns of those two shops and deletes the two files.
  *
  * Local only (assertLocalOnly). Everything is invented.
@@ -71,8 +71,8 @@ const UPLOADS = path.join('uploads', 'images')
 const seedPicture = (shopId, kind) => `shop-${shopId}-${kind}-seedlook.webp`
 /** Each seed shop's look. Colours here are drawing colours for the invented pictures only. */
 const LOOKS = {
-  'seed-gadget-house':   { pictures: true,  pageTemplate: 'front', accent: 'teal' },
-  'seed-kitchen-corner': { pictures: false, pageTemplate: 'deals', accent: 'berry' },
+  'seed-gadget-house':   { pictures: true,  pageTemplate: 'modern', accent: 'teal' },
+  'seed-kitchen-corner': { pictures: false, pageTemplate: 'classic', accent: 'berry' },
 }
 
 const db = new pg.Client({ connectionString: databaseUrl() })

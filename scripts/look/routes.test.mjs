@@ -28,7 +28,7 @@ test('every route says what it needs, its phase and at least one state', () => {
   const states = p => ROUTES.find(r => r.path === p).states
   assert.deepEqual(states('/cart'), ['empty', 'filled'])
   assert.deepEqual(states('/products/[slug]'), ['plain', 'variants', 'on-sale', 'sold-out', 'closed-shop'])
-  assert.deepEqual(states('/shop/[slug]'), ['front', 'catalogue', 'collections', 'deals', 'closed', 'empty'])
+  assert.deepEqual(states('/shop/[slug]'), ['modern', 'classic', 'market', 'editorial', 'closed', 'empty'])
 })
 
 test('a route that needs the switch is left out when it is off', () => {

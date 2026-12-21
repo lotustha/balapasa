@@ -35,7 +35,7 @@ test('an account route is taken as the customer and a public one signed out', ()
 test('the not-found page and an unknown order are expected to answer 404, everything else 200', () => {
   assert.equal(expectedStatus(route(NOT_FOUND_PATH), 'plain'), 404)
   assert.equal(expectedStatus(route('/account/orders/[id]'), 'unknown-order'), 404)
-  assert.equal(expectedStatus(route('/shop/[slug]'), 'front'), 200)
+  assert.equal(expectedStatus(route('/shop/[slug]'), 'modern'), 200)
   assert.equal(expectedStatus(route('/'), 'plain'), 200)
 })
 

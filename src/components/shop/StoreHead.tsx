@@ -17,6 +17,8 @@ import { shopAccentHex } from '@/lib/catalog/shop-look'
 // and a large name, centred). The cover, or with no photo the band tinted with the shop's colour,
 // sits above it when the template uses one. Every form holds the name as the page's h1, the mark,
 // the standing and the Follow button: StoreFront places this block in every template.
+// Until the new header is built, Modern and Classic use `large`, Market `slim` with the thin
+// awning, and Editorial `centred`.
 
 export interface StoreHeadShop {
   name: string

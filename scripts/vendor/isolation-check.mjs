@@ -1429,9 +1429,9 @@ try {
   check('the stored cover is the server\'s WebP at 1600 by 400 with no metadata', firstCover.status === 200 && coverFault === null, coverFault ?? '')
   const ownerRead = await call(aOwner, 'GET', look(A1.id))
   check('A\'s owner reads A1\'s appearance', ownerRead.status === 200 && ownerRead.json?.canEdit === true && ownerRead.json.logo === null, `${ownerRead.status}`)
-  const ownerSave = await call(aOwner, 'PATCH', look(A1.id), { logo: firstLogo.json?.url, banner: firstCover.json?.url, pageTemplate: 'catalogue', accent: 'teal' })
+  const ownerSave = await call(aOwner, 'PATCH', look(A1.id), { logo: firstLogo.json?.url, banner: firstCover.json?.url, pageTemplate: 'market', accent: 'teal' })
   check('A\'s owner saves A1\'s logo, cover, template and colour',
-    ownerSave.status === 200 && (await lookRow(A1.id)) === JSON.stringify({ logo: firstLogo.json?.url, banner: firstCover.json?.url, page_template: 'catalogue', accent: 'teal' }), `${ownerSave.status} ${ownerSave.text.slice(0, 80)}`)
+    ownerSave.status === 200 && (await lookRow(A1.id)) === JSON.stringify({ logo: firstLogo.json?.url, banner: firstCover.json?.url, page_template: 'market', accent: 'teal' }), `${ownerSave.status} ${ownerSave.text.slice(0, 80)}`)
   const managerRead = await call(aManager, 'GET', look(A1.id))
   const managerSave = await call(aManager, 'PATCH', look(A1.id), { accent: 'plum' })
   check('A\'s manager reads and saves A1\'s appearance', managerRead.status === 200 && managerRead.json?.canEdit === true && managerSave.status === 200 && JSON.parse(await lookRow(A1.id)).accent === 'plum', `${managerRead.status} then ${managerSave.status}`)

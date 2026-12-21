@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { CalendarDays, PackageOpen, PauseCircle } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
-import ProductRow from '@/components/market/ProductRow'
 import Countdown from '@/components/market/Countdown'
 import Shelf from '@/components/market/Shelf'
 import { Btn, Chip, EmptyState, Notice, Pager, SectionHead } from '@/components/market/ui'
@@ -14,7 +13,6 @@ import Collections from '@/components/shop/templates/Collections'
 import DealsFirst from '@/components/shop/templates/DealsFirst'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import type { ChipCategory } from '@/components/ui/CategoryChips'
-import type { StoreCollection } from '@/lib/catalog/store-sections'
 import type { ShopTemplate, StoreBlock } from '@/lib/catalog/shop-look'
 import { NOT_TAKING_TITLE, notTakingLine, countText, type NotTakingReason } from '@/lib/catalog/shop-face'
 import { storeEmptyText, storePageHref, type StoreParams } from '@/lib/catalog/store-page'
@@ -50,7 +48,6 @@ export interface StoreFrontProps {
   allCount: number
   sale: { products: CardProduct[]; endsAt: string | null } | null
   newest: CardProduct[] | null
-  collections: StoreCollection[] | null
 }
 
 /** What a template is handed: the body blocks in order and how to draw each one. */
@@ -59,11 +56,13 @@ export interface TemplateProps {
   part: (block: StoreBlock) => ReactNode
 }
 
+// Until the four designs have their own files (Modern, Classic, Market, Editorial), each new value
+// is drawn by the old arrangement nearest to it.
 const TEMPLATES: Record<ShopTemplate, (p: TemplateProps) => ReactNode> = {
-  front: Front, catalogue: Catalogue, collections: Collections, deals: DealsFirst,
+  modern: Front, classic: Collections, market: DealsFirst, editorial: Catalogue,
 }
 
-const HEAD_BLOCKS: StoreBlock[] = ['cover', 'tint', 'head-large', 'head-slim', 'head-centred', 'notice']
+const HEAD_BLOCKS: StoreBlock[] = ['cover', 'tint', 'head-overlap', 'head-band', 'head-compact', 'head-split', 'notice']
 
 export default function StoreFront(p: StoreFrontProps) {
   const { shop, blocks, params, linkBase } = p
@@ -72,7 +71,7 @@ export default function StoreFront(p: StoreFrontProps) {
   const cardLink = linkBase ? { linkBase } : {}
   const cover = blocks.includes('cover') ? 'cover' : blocks.includes('tint') ? 'tint' : null
   const head = blocks.find(b => b.startsWith('head-'))
-  const form = head === 'head-large' ? 'large' : head === 'head-centred' ? 'centred' : 'slim'
+  const form = head === 'head-overlap' || head === 'head-band' ? 'large' : head === 'head-split' ? 'centred' : 'slim'
   const filteredWords = params.q && p.shopHasProducts
   const empty = storeEmptyText({ shopHasProducts: p.shopHasProducts, filtered: !!(params.q || params.category) })
 
@@ -139,32 +138,13 @@ export default function StoreFront(p: StoreFrontProps) {
             )}
           </div>
         )
-      case 'rows':
-        return (
-          <div key={block} className="mk-sf-gridwrap">
-            {p.products.length === 0 ? noMatch : (
-              <>
-                {count}
-                {/* Rows under 1024px, a dense grid from 1024px: one of the two is drawn at a width. */}
-                <div className="mk-sf-rows" data-shop-grid={shop.slug}>
-                  {p.products.map(product => (
-                    <ProductRow key={product.id} product={product} noShop viewOnly={viewOnly} {...cardLink} />
-                  ))}
-                </div>
-                <div className="mk-grid mk-sf-dense">
-                  {p.products.map((product, i) => card(product, i))}
-                </div>
-              </>
-            )}
-          </div>
-        )
       case 'pager':
         return (
           <div key={block} className="mk-sf-pager">
             <Pager page={p.page} pages={p.totalPages} hrefFor={n => href({ page: n > 1 ? String(n) : '' })} />
           </div>
         )
-      case 'sale':
+      case 'deals':
         return p.sale && p.sale.products.length > 0 ? (
           <section key={block} className="mk-sf-sale" aria-labelledby="sf-sale-h">
             <SectionHead id="sf-sale-h" title="On sale now"
@@ -179,20 +159,6 @@ export default function StoreFront(p: StoreFrontProps) {
             <Shelf label="New from this shop">{p.newest.map((product, i) => card(product, i))}</Shelf>
           </section>
         ) : null
-      case 'collections':
-        return (
-          <div key={block}>
-            {(p.collections ?? []).map((c, n) => (
-              <section key={c.slug} className="mk-sf-coll" aria-labelledby={`sf-coll-${n}`}>
-                <SectionHead id={`sf-coll-${n}`} title={c.name} href={href({ category: c.slug })}
-                  aside={<span className="mk-sf-n">{countText(c.count, 'product')}</span>} />
-                {/* Five products fill the wide form exactly (the lead's 2x2 and four beside it);
-                    with fewer the lead stays one row tall, so no hole opens beside it. */}
-                <div className={c.products.length < 5 ? 'mk-sf-coll-grid mk-sf-coll-few' : 'mk-sf-coll-grid'}>{c.products.map((product, i) => card(product, i, n === 0))}</div>
-              </section>
-            ))}
-          </div>
-        )
       case 'empty':
         return (
           <div key={block} className="mk-sf-gridwrap">
@@ -210,7 +176,7 @@ export default function StoreFront(p: StoreFrontProps) {
       <StoreHead
         shop={shop}
         form={form}
-        awning={p.template === 'catalogue' ? 'thin' : 'full'}
+        awning={p.template === 'market' ? 'thin' : 'full'}
         cover={cover}
         banner={shop.banner}
         followers={p.followers}

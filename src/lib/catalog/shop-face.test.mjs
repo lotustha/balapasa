@@ -91,7 +91,7 @@ test('the box is given a shop without its tier, its id or anything of the vendor
     id: 'shop-1', name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null,
     publicSince: new Date('2026-03-14T10:00:00.000Z'), featured: true,
     productCount: 214, ratingAvg: 4.6, ratingCount: 312, tier: 'TOP', dailyOrderLimit: 100,
-    accent: 'teal', banner: '/uploads/images/shop-shop1-banner-a1.webp', pageTemplate: 'deals',
+    accent: 'teal', banner: '/uploads/images/shop-shop1-banner-a1.webp', pageTemplate: 'market',
   }
   assert.deepEqual(soldByShop(row), {
     name: 'SEED Gadget House', slug: 'seed-gadget-house', logo: null, accent: 'teal',

@@ -13,17 +13,25 @@ const BANNER = `/uploads/images/shop-${ID}-banner-mik3x9a1zz.webp`
 // ── Templates and colours ────────────────────────────────────────────────────
 
 test('there are four templates and a shop that chose nothing has the first', () => {
-  assert.deepEqual(SHOP_TEMPLATES.map(t => t.value), ['front', 'catalogue', 'collections', 'deals'])
-  assert.deepEqual(SHOP_TEMPLATES.map(t => t.label), ['Shop front', 'Catalogue', 'Collections', 'Deals first'])
-  assert.deepEqual(SHOP_TEMPLATES.filter(t => t.usesCover).map(t => t.value), ['front', 'collections'])
-  for (const t of SHOP_TEMPLATES) assert.ok(t.hint.length > 10, t.value)
-  assert.equal(shopTemplate(null), 'front')
-  assert.equal(shopTemplate(undefined), 'front')
-  assert.equal(shopTemplate('deals'), 'deals')
+  assert.deepEqual(SHOP_TEMPLATES.map(t => t.value), ['modern', 'classic', 'market', 'editorial'])
+  assert.deepEqual(SHOP_TEMPLATES.map(t => t.label), ['Modern', 'Classic', 'Market', 'Editorial'])
+  assert.deepEqual(SHOP_TEMPLATES.map(t => t.hint), [
+    'A photo cover with your shop card on top, then rows of best sellers, deals, categories and new products.',
+    'A cover band, your shop details, then best sellers, a deals band, category tiles and new products.',
+    'A compact coloured header and quick filters, a bold deals band, then rows of products. For busy shops.',
+    'A split cover with your headline, a side menu of your categories, then sections of products.',
+  ])
+  assert.deepEqual(SHOP_TEMPLATES.filter(t => t.usesCover).map(t => t.value), ['modern', 'classic', 'editorial'])
+  for (const t of SHOP_TEMPLATES) assert.doesNotMatch(t.hint, /—/, t.value)
+  assert.equal(shopTemplate(null), 'modern')
+  assert.equal(shopTemplate(undefined), 'modern')
+  for (const t of ['modern', 'classic', 'market', 'editorial']) assert.equal(shopTemplate(t), t)
 })
 
-test('an unknown template reads as Shop front', () => {
-  for (const raw of ['', 'Front', 'grid', 'toString', '__proto__', 'deals ']) assert.equal(shopTemplate(raw), 'front', raw)
+test('an unknown template, or one of the four old names, reads as Modern', () => {
+  for (const raw of ['', 'x', 'Modern', 'grid', 'toString', '__proto__', 'market ', 'front', 'catalogue', 'collections', 'deals']) {
+    assert.equal(shopTemplate(raw), 'modern', raw)
+  }
 })
 
 test('each of the nine accents is at least 5 to 1 against white', () => {
@@ -65,8 +73,12 @@ test('a colour that is not in the list is refused', () => {
 })
 
 test('a template that is not in the list is refused', () => {
-  for (const pageTemplate of ['grid', '', null, 1, 'Front']) assert.equal(cleanAppearance(ID, { pageTemplate }).ok, false, String(pageTemplate))
-  assert.deepEqual(cleanAppearance(ID, { pageTemplate: 'collections' }), { ok: true, data: { pageTemplate: 'collections' } })
+  for (const pageTemplate of ['grid', '', null, 1, 'Modern', 'front', 'catalogue', 'collections', 'deals']) {
+    assert.deepEqual(cleanAppearance(ID, { pageTemplate }), { ok: false, error: 'Choose one of the four store page templates.' }, String(pageTemplate))
+  }
+  for (const pageTemplate of ['modern', 'classic', 'market', 'editorial']) {
+    assert.deepEqual(cleanAppearance(ID, { pageTemplate }), { ok: true, data: { pageTemplate } })
+  }
 })
 
 // ── Own uploads ──────────────────────────────────────────────────────────────
@@ -103,7 +115,7 @@ test('null removes an image', () => {
 })
 
 test('a save with one bad field changes nothing', () => {
-  const r = cleanAppearance(ID, { logo: LOGO, pageTemplate: 'deals', accent: 'teal', banner: 'https://x.example/b.webp' })
+  const r = cleanAppearance(ID, { logo: LOGO, pageTemplate: 'market', accent: 'teal', banner: 'https://x.example/b.webp' })
   assert.equal(r.ok, false)
   assert.equal('data' in r, false)
   assert.equal(cleanAppearance(ID, { logo: '' }).ok, false)
@@ -117,18 +129,29 @@ test('unknown keys are ignored', () => {
 
 // ── Store page blocks ────────────────────────────────────────────────────────
 
-const TEMPLATES = ['front', 'catalogue', 'collections', 'deals']
-const base = { hasBanner: true, closed: false, filtered: false, products: 40, onSale: 3, collections: 3 }
+const TEMPLATES = ['modern', 'classic', 'market', 'editorial']
+const HEADS = { modern: 'head-overlap', classic: 'head-band', market: 'head-compact', editorial: 'head-split' }
+const HEAD_BLOCKS = ['cover', 'tint', ...Object.values(HEADS), 'notice']
+const base = { hasBanner: true, closed: false, filtered: false, products: 40, onSale: 3, categories: 8 }
 const cases = []
-for (const template of TEMPLATES) for (const closed of [false, true]) for (const filtered of [false, true])
-  for (const hasBanner of [false, true]) for (const products of [0, 40]) for (const onSale of [0, 3]) for (const collections of [0, 1, 2])
-    cases.push({ template, closed, filtered, hasBanner, products, onSale, collections })
+for (const template of [...TEMPLATES, 'deals', null]) for (const closed of [false, true]) for (const filtered of [false, true])
+  for (const hasBanner of [false, true]) for (const products of [0, 1, 4, 5, 9, 10, 40]) for (const onSale of [0, 2, 3])
+    for (const categories of [0, 1, 2]) cases.push({ template, closed, filtered, hasBanner, products, onSale, categories })
 
 test('every template in every case has exactly one header', () => {
   for (const v of cases) {
     const blocks = storeBlocks(v)
     assert.equal(blocks.filter(b => b.startsWith('head-')).length, 1, JSON.stringify(v))
+    assert.equal(blocks.find(b => b.startsWith('head-')), HEADS[shopTemplate(v.template)], JSON.stringify(v))
     assert.equal(new Set(blocks).size, blocks.length, `no block twice: ${JSON.stringify(v)}`)
+  }
+})
+
+test('the header, the cover and the notice come first, before every body block', () => {
+  for (const v of cases) {
+    const blocks = storeBlocks(v)
+    const firstBody = blocks.findIndex(b => !HEAD_BLOCKS.includes(b))
+    assert.ok(blocks.slice(firstBody).every(b => !HEAD_BLOCKS.includes(b)), JSON.stringify(v))
   }
 })
 
@@ -141,37 +164,76 @@ test('a closed shop\'s notice comes straight after the header', () => {
   }
 })
 
-test('a filtered store page is the plain grid whatever the template', () => {
-  const heads = { front: 'head-large', catalogue: 'head-slim', collections: 'head-centred', deals: 'head-slim' }
+test('an old template name and rubbish are Modern\'s blocks', () => {
+  for (const template of ['front', 'catalogue', 'collections', 'deals', 'x', null]) {
+    assert.deepEqual(storeBlocks({ ...base, template }), storeBlocks({ ...base, template: 'modern' }), String(template))
+  }
+})
+
+test('each template unfiltered follows its design', () => {
+  assert.deepEqual(storeBlocks({ ...base, template: 'modern' }),
+    ['cover', 'head-overlap', 'tools', 'best', 'deals', 'categories', 'new', 'chips', 'grid', 'pager'])
+  assert.deepEqual(storeBlocks({ ...base, template: 'classic' }),
+    ['cover', 'head-band', 'tools', 'best', 'deals', 'categories', 'new', 'chips', 'grid', 'pager'])
+  assert.deepEqual(storeBlocks({ ...base, template: 'market' }),
+    ['head-compact', 'tools', 'filters', 'best', 'deals', 'categories', 'new', 'chips', 'grid', 'pager'])
+  assert.deepEqual(storeBlocks({ ...base, template: 'editorial' }),
+    ['cover', 'head-split', 'rail', 'tools', 'best', 'deals', 'categories', 'new', 'grid', 'pager'])
+})
+
+test('a filtered store page drops the cover and the sections and keeps search, filters and pages', () => {
+  const plain = {
+    modern: ['tools', 'chips', 'grid', 'pager'], classic: ['tools', 'chips', 'grid', 'pager'],
+    market: ['tools', 'filters', 'chips', 'grid', 'pager'], editorial: ['rail', 'tools', 'grid', 'pager'],
+  }
   for (const template of TEMPLATES) {
-    assert.deepEqual(storeBlocks({ ...base, template, filtered: true }), [heads[template], 'tools', 'chips', 'grid', 'pager'])
-    assert.deepEqual(storeBlocks({ ...base, template, filtered: true, closed: true }), [heads[template], 'notice', 'tools', 'chips', 'grid', 'pager'])
+    assert.deepEqual(storeBlocks({ ...base, template, filtered: true }), [HEADS[template], ...plain[template]])
+    assert.deepEqual(storeBlocks({ ...base, template, filtered: true, closed: true }), [HEADS[template], 'notice', ...plain[template]])
   }
 })
 
-test('each template unfiltered is the spec\'s table', () => {
-  assert.deepEqual(storeBlocks({ ...base, template: 'front' }), ['cover', 'head-large', 'tools', 'chips', 'grid', 'pager'])
-  assert.deepEqual(storeBlocks({ ...base, template: 'catalogue' }), ['head-slim', 'tools', 'chips', 'rail', 'rows', 'pager'])
-  assert.deepEqual(storeBlocks({ ...base, template: 'collections' }), ['cover', 'head-centred', 'tools', 'collections'])
-  assert.deepEqual(storeBlocks({ ...base, template: 'deals' }), ['head-slim', 'sale', 'new', 'tools', 'chips', 'grid', 'pager'])
-})
-
-test('Deals first with nothing on sale has no sale panel', () => {
-  assert.deepEqual(storeBlocks({ ...base, template: 'deals', onSale: 0 }), ['head-slim', 'new', 'tools', 'chips', 'grid', 'pager'])
-  for (const v of cases.filter(c => c.onSale === 0)) assert.equal(storeBlocks(v).includes('sale'), false)
-})
-
-test('Collections with one category is the plain grid', () => {
-  for (const collections of [0, 1]) {
-    assert.deepEqual(storeBlocks({ ...base, template: 'collections', collections }), ['cover', 'head-centred', 'tools', 'chips', 'grid', 'pager'])
+test('every shop with products keeps search, a category filter, the grid and the pages', () => {
+  for (const v of cases.filter(c => c.products > 0)) {
+    const blocks = storeBlocks(v)
+    for (const b of ['tools', 'grid', 'pager']) assert.ok(blocks.includes(b), `${b} ${JSON.stringify(v)}`)
+    assert.ok(blocks.includes('chips') || blocks.includes('rail'), JSON.stringify(v))
+    assert.ok(blocks.indexOf('grid') < blocks.indexOf('pager'), JSON.stringify(v))
   }
-  for (const v of cases.filter(c => c.collections < 2)) assert.equal(storeBlocks(v).includes('collections'), false)
 })
 
-test('Shop front with no cover has the tint band and no cover', () => {
-  assert.deepEqual(storeBlocks({ ...base, template: 'front', hasBanner: false }), ['tint', 'head-large', 'tools', 'chips', 'grid', 'pager'])
-  assert.deepEqual(storeBlocks({ ...base, template: 'collections', hasBanner: false }).slice(0, 2), ['tint', 'head-centred'])
-  for (const v of cases.filter(c => c.template === 'catalogue' || c.template === 'deals')) {
+test('a shop with fewer than five products has no sections, only the grid', () => {
+  for (const v of cases.filter(c => c.products > 0 && c.products < 5)) {
+    for (const b of ['best', 'deals', 'categories', 'new']) assert.equal(storeBlocks(v).includes(b), false, `${b} ${JSON.stringify(v)}`)
+  }
+  assert.deepEqual(storeBlocks({ ...base, template: 'modern', products: 4 }), ['cover', 'head-overlap', 'tools', 'chips', 'grid', 'pager'])
+  assert.deepEqual(storeBlocks({ ...base, template: 'modern', products: 5 }),
+    ['cover', 'head-overlap', 'tools', 'best', 'deals', 'categories', 'chips', 'grid', 'pager'])
+})
+
+test('New in store needs ten products, so it is not the best sellers again', () => {
+  for (const v of cases.filter(c => c.products < 10)) assert.equal(storeBlocks(v).includes('new'), false, JSON.stringify(v))
+  assert.ok(storeBlocks({ ...base, template: 'classic', products: 10 }).includes('new'))
+})
+
+test('the deals band needs three products on sale', () => {
+  for (const v of cases.filter(c => c.onSale < 3)) assert.equal(storeBlocks(v).includes('deals'), false, JSON.stringify(v))
+  for (const template of TEMPLATES) {
+    assert.ok(storeBlocks({ ...base, template, onSale: 3 }).includes('deals'), template)
+    assert.equal(storeBlocks({ ...base, template, onSale: 2 }).includes('deals'), false, template)
+  }
+})
+
+test('the categories section needs two categories', () => {
+  for (const v of cases.filter(c => c.categories < 2)) assert.equal(storeBlocks(v).includes('categories'), false, JSON.stringify(v))
+  assert.ok(storeBlocks({ ...base, template: 'market', categories: 2 }).includes('categories'))
+})
+
+test('a shop with no cover photo has the tint band; Market has neither', () => {
+  for (const template of ['modern', 'classic', 'editorial']) {
+    assert.equal(storeBlocks({ ...base, template, hasBanner: false })[0], 'tint', template)
+    assert.equal(storeBlocks({ ...base, template })[0], 'cover', template)
+  }
+  for (const v of cases.filter(c => c.template === 'market' || c.filtered)) {
     const blocks = storeBlocks(v)
     assert.equal(blocks.includes('cover') || blocks.includes('tint'), false, JSON.stringify(v))
   }
@@ -182,9 +244,11 @@ test('an empty shop has the header and the empty text and no tools', () => {
   for (const v of cases.filter(c => c.products === 0)) {
     const blocks = storeBlocks(v)
     assert.equal(blocks.at(-1), 'empty', JSON.stringify(v))
-    for (const b of ['tools', 'chips', 'grid', 'rows', 'pager', 'sale', 'new', 'collections', 'rail']) assert.equal(blocks.includes(b), false, `${b} ${JSON.stringify(v)}`)
+    for (const b of ['tools', 'filters', 'chips', 'rail', 'grid', 'pager', 'best', 'deals', 'categories', 'new']) {
+      assert.equal(blocks.includes(b), false, `${b} ${JSON.stringify(v)}`)
+    }
   }
-  assert.deepEqual(storeBlocks({ ...base, template: 'catalogue', products: 0, closed: true }), ['head-slim', 'notice', 'empty'])
+  assert.deepEqual(storeBlocks({ ...base, template: 'market', products: 0, closed: true }), ['head-compact', 'notice', 'empty'])
   for (const v of cases.filter(c => c.products > 0)) assert.equal(storeBlocks(v).includes('empty'), false)
 })
 
@@ -221,14 +285,14 @@ test('a missing or unusable logo is the two letters at every size', async () => 
 
 // ── The seller's preview (Task 16) ──────────────────────────────────────────
 
-const SAVED = { pageTemplate: 'front', accent: null, logo: LOGO, banner: null }
+const SAVED = { pageTemplate: 'modern', accent: null, logo: LOGO, banner: null }
 
 test('the preview address carries the form\'s four values, empty for none', async () => {
   const { previewHref } = await import('./shop-look.ts')
-  const href = previewHref(ID, { pageTemplate: 'deals', accent: 'plum', logo: null, banner: BANNER })
+  const href = previewHref(ID, { pageTemplate: 'market', accent: 'plum', logo: null, banner: BANNER })
   const url = new URL(href, 'http://x.invalid')
   assert.equal(url.pathname, `/vendor/shops/${ID}/appearance/preview`)
-  assert.equal(url.searchParams.get('template'), 'deals')
+  assert.equal(url.searchParams.get('template'), 'market')
   assert.equal(url.searchParams.get('accent'), 'plum')
   assert.equal(url.searchParams.get('logo'), '')
   assert.equal(url.searchParams.get('banner'), BANNER)
@@ -236,14 +300,14 @@ test('the preview address carries the form\'s four values, empty for none', asyn
 
 test('the preview reads back what the form sent', async () => {
   const { previewHref, previewLook } = await import('./shop-look.ts')
-  const form = { pageTemplate: 'collections', accent: 'teal', logo: null, banner: BANNER }
+  const form = { pageTemplate: 'editorial', accent: 'teal', logo: null, banner: BANNER }
   const query = Object.fromEntries(new URL(previewHref(ID, form), 'http://x.invalid').searchParams)
-  assert.deepEqual(previewLook(ID, query, SAVED), { template: 'collections', accent: 'teal', logo: null, banner: BANNER, themePreset: null })
+  assert.deepEqual(previewLook(ID, query, SAVED), { template: 'editorial', accent: 'teal', logo: null, banner: BANNER, themePreset: null })
 })
 
 test('a value missing from the preview address is the saved one', async () => {
   const { previewLook } = await import('./shop-look.ts')
-  assert.deepEqual(previewLook(ID, {}, SAVED), { template: 'front', accent: null, logo: LOGO, banner: null, themePreset: null })
+  assert.deepEqual(previewLook(ID, {}, SAVED), { template: 'modern', accent: null, logo: LOGO, banner: null, themePreset: null })
 })
 
 test('a bad value in the preview address falls back to the saved one, the others still apply', async () => {
@@ -251,8 +315,9 @@ test('a bad value in the preview address falls back to the saved one, the others
   const look = previewLook(ID, {
     template: 'hero', accent: '#ff0000', logo: 'https://host.example.invalid/x.png', banner: `/uploads/images/shop-${OTHER}-banner-abc.webp`,
   }, { ...SAVED, accent: 'clay' })
-  assert.deepEqual(look, { template: 'front', accent: 'clay', logo: LOGO, banner: null, themePreset: null })
-  assert.equal(previewLook(ID, { template: 'catalogue', accent: 'red' }, SAVED).template, 'catalogue')
+  assert.deepEqual(look, { template: 'modern', accent: 'clay', logo: LOGO, banner: null, themePreset: null })
+  assert.equal(previewLook(ID, { template: 'classic', accent: 'red' }, SAVED).template, 'classic')
+  assert.equal(previewLook(ID, { template: 'deals' }, { ...SAVED, pageTemplate: 'market' }).template, 'market')
 })
 
 test('a saved outside logo survives the preview round trip unchanged', async () => {
@@ -267,7 +332,7 @@ test('the form is changed only when one of the four differs from what is saved',
   assert.equal(lookChanged(SAVED, { ...SAVED }), false)
   assert.equal(lookChanged(SAVED, { ...SAVED, accent: 'forest' }), true)
   assert.equal(lookChanged(SAVED, { ...SAVED, logo: null }), true)
-  assert.equal(lookChanged(SAVED, { ...SAVED, pageTemplate: 'deals' }), true)
+  assert.equal(lookChanged(SAVED, { ...SAVED, pageTemplate: 'market' }), true)
 })
 
 test('only what changed is sent on save', async () => {

@@ -102,8 +102,8 @@ const LOOK_ASK: Record<LookReset, { title: (name: string) => string; text: strin
   },
   'reset-look': {
     title: name => `Reset the template and colour of ${name}`, confirm: 'Reset',
-    text: 'The store page goes back to the Shop front template and the colour the shop\'s name gives it. The logo and cover photo stay.',
-    done: name => `${name} is back to Shop front and its own colour.`,
+    text: 'The store page goes back to the Modern template and the colour the shop\'s name gives it. The logo and cover photo stay.',
+    done: name => `${name} is back to Modern and its own colour.`,
   },
 }
 
@@ -116,7 +116,7 @@ function AppearanceControls({ shop, onAsk }: { shop: Shop; onAsk: (shop: Shop, a
       <p className="text-sm font-bold text-slate-800">Appearance</p>
       <p className="mt-1 text-sm text-slate-600">
         {shop.logo ? 'Has a logo.' : 'No logo.'} {shop.banner ? 'Has a cover photo.' : 'No cover photo.'}{' '}
-        {custom ? 'Has its own template or colour.' : 'Shop front, in the colour its name gives it.'}
+        {custom ? 'Has its own template or colour.' : 'Modern, in the colour its name gives it.'}
       </p>
       {(shop.logo || shop.banner || custom) && (
         <div className="mt-2 flex flex-wrap gap-2">
