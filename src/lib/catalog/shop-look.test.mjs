@@ -178,13 +178,13 @@ test('each template unfiltered follows its design', () => {
   assert.deepEqual(storeBlocks({ ...base, template: 'market' }),
     ['head-compact', 'tools', 'filters', 'best', 'deals', 'categories', 'new', 'chips', 'grid', 'pager'])
   assert.deepEqual(storeBlocks({ ...base, template: 'editorial' }),
-    ['cover', 'head-split', 'rail', 'tools', 'best', 'deals', 'categories', 'new', 'grid', 'pager'])
+    ['cover', 'head-split', 'rail', 'tools', 'best', 'deals', 'categories', 'new', 'chips', 'grid', 'pager'])
 })
 
 test('a filtered store page drops the cover and the sections and keeps search, filters and pages', () => {
   const plain = {
     modern: ['tools', 'chips', 'grid', 'pager'], classic: ['tools', 'chips', 'grid', 'pager'],
-    market: ['tools', 'filters', 'chips', 'grid', 'pager'], editorial: ['rail', 'tools', 'grid', 'pager'],
+    market: ['tools', 'filters', 'chips', 'grid', 'pager'], editorial: ['rail', 'tools', 'chips', 'grid', 'pager'],
   }
   for (const template of TEMPLATES) {
     assert.deepEqual(storeBlocks({ ...base, template, filtered: true }), [HEADS[template], ...plain[template]])
@@ -196,7 +196,7 @@ test('every shop with products keeps search, a category filter, the grid and the
   for (const v of cases.filter(c => c.products > 0)) {
     const blocks = storeBlocks(v)
     for (const b of ['tools', 'grid', 'pager']) assert.ok(blocks.includes(b), `${b} ${JSON.stringify(v)}`)
-    assert.ok(blocks.includes('chips') || blocks.includes('rail'), JSON.stringify(v))
+    assert.ok(blocks.includes('chips'), JSON.stringify(v))
     assert.ok(blocks.indexOf('grid') < blocks.indexOf('pager'), JSON.stringify(v))
   }
 })

@@ -218,14 +218,14 @@ const HEADS: Record<ShopTemplate, StoreBlock> = {
 
 /**
  * What every page of a design keeps, before and after its sections: in-shop search (tools),
- * Market's quick filters and sort, Editorial's side rail of categories (its category filter, in
- * place of the chips), then the full grid and its pages.
+ * Market's quick filters and sort, Editorial's side rail of categories (its category filter
+ * from 1024px; under it the chips stand in, drawn for phones only), then the full grid and its pages.
  */
 const LEAD: Record<ShopTemplate, StoreBlock[]> = {
   modern: ['tools'], classic: ['tools'], market: ['tools', 'filters'], editorial: ['rail', 'tools'],
 }
 const TAIL: Record<ShopTemplate, StoreBlock[]> = {
-  modern: ['chips', 'grid', 'pager'], classic: ['chips', 'grid', 'pager'], market: ['chips', 'grid', 'pager'], editorial: ['grid', 'pager'],
+  modern: ['chips', 'grid', 'pager'], classic: ['chips', 'grid', 'pager'], market: ['chips', 'grid', 'pager'], editorial: ['chips', 'grid', 'pager'],
 }
 
 /** A shop needs this many products for any section: fewer, and the grid alone shows them all. */
