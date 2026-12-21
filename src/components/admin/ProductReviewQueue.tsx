@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import Image from 'next/image'
 import { Loader2, ChevronDown, ChevronUp, Check, X, Package } from 'lucide-react'
 import {
-  REVIEW_FIELD_LABELS, REVIEW_NOTE, changedFields, descriptionAddresses, plainText, reviewKindLabel, type ReviewField, type ReviewKind,
+  REVIEW_FIELD_LABELS, REVIEW_NOTE, changedFields, descriptionLists, plainText, reviewKindLabel, shopBlocksHeading,
+  type ReviewField, type ReviewKind, type ShopBlockLine,
 } from '@/lib/catalog/product-review'
 
 // The staff review queue: seller-made products waiting for review (new ones, and changes to
@@ -21,6 +22,8 @@ interface Waiting {
   approved: Record<string, unknown> | null
   proposed: Record<string, unknown>
   categoryNames: Record<string, string>
+  /** The shop's active product blocks: a blocked item made again as a new product is not matched by its block. */
+  shopBlocks: ShopBlockLine[]
 }
 
 const when = (iso: string | null) =>
@@ -45,17 +48,17 @@ function FieldValue({ field, value, categoryNames }: { field: ReviewField; value
     const html = typeof value === 'string' ? value : ''
     const text = plainText(html)
     // The text hides the pictures and links the page shows: they are listed, as addresses, below it.
-    const { pictures, links } = descriptionAddresses(html)
+    const lists = descriptionLists(html)
     return (
       <div className="space-y-2">
         {text
           ? <p className="text-[13px] text-slate-700 whitespace-pre-line max-h-60 overflow-y-auto break-words">{text}</p>
           : <p className="text-xs text-slate-400">No description</p>}
-        {[['Pictures in the description', pictures] as const, ['Links in the description', links] as const].map(([label, list]) => list.length > 0 && (
+        {lists.map(({ label, addresses }) => (
           <div key={label}>
             <p className="text-[11px] font-bold text-amber-700">{label}</p>
             <ul className="mt-0.5 space-y-0.5">
-              {list.map(address => <li key={address} className="text-[12px] font-mono text-slate-700 break-all">{address}</li>)}
+              {addresses.map(address => <li key={address} className="text-[12px] font-mono text-slate-700 break-all">{address}</li>)}
             </ul>
           </div>
         ))}
@@ -101,8 +104,22 @@ function ReviewDetail({ item, onDone }: { item: Waiting; onDone: (message: strin
     }
   }
 
+  const blocksHeading = shopBlocksHeading(item.shopBlocks ?? [])
+
   return (
     <div className="px-4 pb-4 pt-1 space-y-4">
+      {blocksHeading && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3">
+          <p className="text-[12px] font-bold text-red-700">{blocksHeading}</p>
+          <ul className="mt-1.5 space-y-1">
+            {item.shopBlocks.map((block, i) => (
+              <li key={`${block.name}-${i}`} className="text-[12px] text-slate-700 break-words">
+                <span className="font-semibold">{block.name}</span>: {block.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {fields.map(field => (
         <div key={field} className="space-y-1.5">
           <p className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">{REVIEW_FIELD_LABELS[field]}</p>

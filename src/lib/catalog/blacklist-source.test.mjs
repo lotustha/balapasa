@@ -151,7 +151,8 @@ test('no public select carries blockedAt or reviewState', () => {
     'src/app/api/products/slug/[slug]/route.ts',
     'src/components/shop/ProductView.tsx',
   ]) {
-    assert.match(src(file), /const \{ blockedAt: _blocked, reviewState: _review, \.\.\.shown \} = /, `${file} does not strip blockedAt and reviewState`)
+    // ProductView also takes off master, which only picks the description's cleaner.
+    assert.match(src(file), /const \{ blockedAt: _blocked, reviewState: _review, (?:master, )?\.\.\.shown \} = /, `${file} does not strip blockedAt and reviewState`)
   }
 })
 

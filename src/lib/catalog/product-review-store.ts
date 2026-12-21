@@ -14,7 +14,8 @@ import { applyBlocks } from '@/lib/catalog/blacklist-store'
 import { isTimeout } from '@/lib/vendor/price-save.mjs'
 import { removeIfUnused, videoColumnsFor, VIDEO_ROW_SELECT, type VideoColumns } from '@/lib/video/store'
 import { hasPendingEdit, planApprove, planReject, readPendingEdit } from '@/lib/vendor/product-edit'
-import { STALE_REVIEW, readReviewDecision, sameSubmission, type ReviewKind } from '@/lib/catalog/product-review'
+import { STALE_REVIEW, readReviewDecision, sameSubmission, shopBlocksByShop, type ReviewKind, type ShopBlockLine } from '@/lib/catalog/product-review'
+import { cleanSellerHtml } from '../../../scripts/daraz/clean-html.mjs'
 
 export interface WaitingProduct {
   id: string
@@ -29,6 +30,11 @@ export interface WaitingProduct {
   proposed: Record<string, unknown>
   /** The name of every category either side names, by id. */
   categoryNames: Record<string, string>
+  /**
+   * The shop's products the platform has blocked, still active: a blocked product made again as a
+   * new one is not matched by its block, so the reviewer compares it with these.
+   */
+  shopBlocks: ShopBlockLine[]
 }
 
 export type ReviewResult = { ok: true } | { ok: false; status: 400 | 404 | 409; error: string }
@@ -100,13 +106,22 @@ export async function listWaiting(): Promise<WaitingProduct[]> {
     ? await prisma.category.findMany({ where: { id: { in: [...categoryIds] } }, select: { id: true, name: true } })
     : []
   const names = Object.fromEntries(categories.map(c => [c.id, c.name]))
+  const shopIds = [...new Set(items.map(item => item.shop.id))]
+  const blocks = shopIds.length
+    ? await prisma.productBlock.findMany({
+        where: { shopId: { in: shopIds }, liftedAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select: { shopId: true, productName: true, reason: true },
+      })
+    : []
+  const blocksOf = shopBlocksByShop(blocks)
   return items.map(item => {
     const categoryNames: Record<string, string> = {}
     for (const side of [item.approved, item.proposed]) {
       const id = side?.categoryId
       if (typeof id === 'string' && names[id]) categoryNames[id] = names[id]
     }
-    return { ...item, categoryNames }
+    return { ...item, categoryNames, shopBlocks: blocksOf(item.shop.id) }
   })
 }
 
@@ -140,7 +155,7 @@ export async function decideReview(
   const shopId = before.shopId
   // An approved change of video: its columns are read from the disk before the transaction, as the
   // seller's own save does. Used only if the change in the transaction is still this one.
-  const pendingVideo = approve && before.reviewState === null ? planApprove(before).apply.videoUrl : undefined
+  const pendingVideo = approve && before.reviewState === null ? planApprove(before, cleanSellerHtml).apply.videoUrl : undefined
   const video = pendingVideo !== undefined ? await videoColumnsFor(pendingVideo ?? '', before) : null
 
   const now = new Date()
@@ -160,7 +175,8 @@ export async function decideReview(
       const data: Prisma.ProductUncheckedUpdateInput = { reviewedAt: now, reviewedBy: actorId }
       let videoReplaced = false
       if (approve) {
-        const plan = planApprove(p)
+        // The description is cleaned again as it goes live, as the seller's save cleans it.
+        const plan = planApprove(p, cleanSellerHtml)
         const apply = plan.apply
         if (apply.categoryId !== undefined) {
           const category = await tx.category.findUnique({ where: { id: apply.categoryId }, select: { id: true } })

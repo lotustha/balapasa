@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   REVIEW_NOTE, STALE_REVIEW, readReviewDecision, sameSubmission, reviewKindLabel, changedFields, plainText, REVIEW_FIELD_LABELS,
-  descriptionAddresses,
+  descriptionAddresses, descriptionLists, shopBlocksByShop, shopBlocksHeading,
 } from './product-review.ts'
 
 const SENT = '2026-12-21T06:00:00.000Z'
@@ -78,4 +78,39 @@ test('descriptionAddresses: every picture and link the page shows, which plainTe
   assert.deepEqual(descriptionAddresses(null), { pictures: [], links: [] })
   // data-src is not src.
   assert.deepEqual(descriptionAddresses('<img data-src="/x.png">').pictures, [])
+})
+
+test('descriptionLists: the queue draws a labelled list for pictures and one for links, each only when it has any', () => {
+  const html = '<p>Phone</p><img src="/uploads/a.webp"><a href="https://wa.me/977">Chat</a><img src="https://evil.example.invalid/ad.png">'
+  assert.deepEqual(descriptionLists(html), [
+    { label: 'Pictures in the description', addresses: ['/uploads/a.webp', 'https://evil.example.invalid/ad.png'] },
+    { label: 'Links in the description', addresses: ['https://wa.me/977'] },
+  ])
+  assert.deepEqual(descriptionLists('<a href="mailto:hi@example.invalid">m</a>'), [
+    { label: 'Links in the description', addresses: ['mailto:hi@example.invalid'] },
+  ])
+  assert.deepEqual(descriptionLists('<p>Only text</p>'), [])
+  assert.deepEqual(descriptionLists(null), [])
+})
+
+test('shopBlocksByShop: each shop\'s active blocks, name and reason, in the order read', () => {
+  const of = shopBlocksByShop([
+    { shopId: 'shop_a', productName: 'Fake charger', reason: 'Counterfeit' },
+    { shopId: 'shop_b', productName: 'Knife set', reason: 'Not allowed' },
+    { shopId: 'shop_a', productName: 'Copy watch', reason: 'Counterfeit brand' },
+    { shopId: null, productName: 'Gone shop item', reason: 'Old' },
+  ])
+  assert.deepEqual(of('shop_a'), [{ name: 'Fake charger', reason: 'Counterfeit' }, { name: 'Copy watch', reason: 'Counterfeit brand' }])
+  assert.deepEqual(of('shop_b'), [{ name: 'Knife set', reason: 'Not allowed' }])
+  assert.deepEqual(of('shop_c'), [])
+  // Each call hands out its own list.
+  of('shop_a').push({ name: 'x', reason: 'y' })
+  assert.equal(of('shop_a').length, 2)
+})
+
+test('shopBlocksHeading: none for a shop with no blocks; else how many, and what to check', () => {
+  assert.equal(shopBlocksHeading([]), null)
+  assert.equal(shopBlocksHeading([{ name: 'A', reason: 'B' }]), 'This shop has 1 blocked product. Check this is not the same item listed again.')
+  assert.equal(shopBlocksHeading([{ name: 'A', reason: 'B' }, { name: 'C', reason: 'D' }]),
+    'This shop has 2 blocked products. Check this is not one of them listed again.')
 })

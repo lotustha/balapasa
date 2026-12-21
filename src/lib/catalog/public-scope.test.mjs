@@ -138,7 +138,11 @@ test('bundle components come only from listable shops', () => {
 
 test('a seller\'s description is cleaned on the server before the page shows it', () => {
   const text = src('src/components/shop/ProductView.tsx')
-  assert.match(text, /cleanHtml\(/)
+  // pageDescription picks the cleaner: the seller rules for a product made here, which keep its
+  // /uploads/ pictures, the Daraz rules for the rest (clean-html.test.mjs).
+  assert.match(text, /description: pageDescription\(product\.description, \{ platform, master \}\)/)
+  assert.match(text, /const \{ blockedAt: _blocked, reviewState: _review, master, \.\.\.shown \} = product/)
+  assert.match(text, /\n\s*master: true,\n/)
   assert.match(text, /platformShopIds/)
 })
 

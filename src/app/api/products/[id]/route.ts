@@ -13,6 +13,7 @@ import {
 import { planVariantWrites } from '@/lib/admin/variant-edit'
 import { removeIfUnused, videoColumnsFor, VIDEO_ROW_SELECT } from '@/lib/video/store'
 import { allowedVideoAddress, BAD_VIDEO_ADDRESS } from '@/lib/video/rules.mjs'
+import { staffPatchMaster } from '@/lib/catalog/staff-sku'
 
 /** A variant as the admin form sends it. `id` is the saved row's, when it has one. */
 type VariantBody = {
@@ -109,7 +110,9 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
     // Whose product is this. A product copied from a seller's Daraz shop is the seller's to
     // change, on Daraz: here it takes one thing only, the admin's own "featured" pick.
     const scope = await getShopScope()
-    const owner = await prisma.product.findUnique({ where: { id }, select: { shopId: true } })
+    const owner = await prisma.product.findUnique({
+      where: { id }, select: { shopId: true, sku: true, darazItemId: true, variants: { select: { sku: true } } },
+    })
     if (!owner) return Response.json({ error: 'Product not found' }, { status: 404 })
     const isAdmin = hasRole(guard.user.role, 'ADMIN')
     if (!isPlatformProduct(scope, owner.shopId)) {
@@ -171,6 +174,15 @@ export async function PATCH(req: NextRequest, ctx: RouteContext<'/api/products/[
     if (brand             !== undefined) data.brand             = brand   || null
     if (sku               !== undefined) data.sku               = sku     || null
     if (barcode           !== undefined) data.barcode           = barcode || null
+    // Who owns the row follows its SKU, as the staff POST decides it: a SKU changed to DZ- makes it
+    // the Daraz copy's, one changed away from DZ- makes it this site's (staff-sku.ts). A product made
+    // here cannot hold a DZ- variant SKU.
+    const owned = staffPatchMaster(
+      { sku: owner.sku, darazItemId: owner.darazItemId, variantSkus: owner.variants.map(v => v.sku) },
+      { sku, variantSkus: Array.isArray(variants) ? variants.map(v => v?.sku) : undefined },
+    )
+    if (!owned.ok) return Response.json({ error: owned.error }, { status: 400 })
+    if (owned.master) data.master = owned.master
     if (weight            !== undefined) data.weight            = weight  ? Number(weight) : null
     if (length            !== undefined) data.length            = length  ? Number(length) : null
     if (width             !== undefined) data.width             = width   ? Number(width)  : null

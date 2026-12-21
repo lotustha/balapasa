@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {
   PRODUCT_LIMITS, REVIEWED_FIELDS, readProductInput, planCreate, planUpdate, planApprove, planReject,
   newSku, variantSku, slugFor, sellerProductState, hasPendingEdit, salePriceProblem, clearsReviewNote, refusedChangeNote,
+  cleanedDescription, publishesWithoutReview,
 } from './product-edit.ts'
+import { cleanSellerHtml } from '../../../scripts/daraz/clean-html.mjs'
 
 const NOW = new Date('2026-12-21T06:00:00.000Z')
 const EARLIER = new Date('2026-12-20T06:00:00.000Z')
@@ -71,10 +73,31 @@ test('name: 3 to 160 characters', () => {
   assert.equal(good({ name: '  Blue shirt  ' }).name, 'Blue shirt')
 })
 
-test('description: up to 20,000 characters', () => {
-  assert.equal(good({ description: 'd'.repeat(20000) }).description.length, 20000)
-  bad({ description: 'd'.repeat(20001) }, 'description')
+test('description: up to 20,000 characters once cleaned', () => {
+  const at = cleanedDescription(good({ description: 'd'.repeat(20000) }).description, cleanSellerHtml)
+  assert.deepEqual(at, { ok: true, description: 'd'.repeat(20000) })
+  const over = cleanedDescription(good({ description: 'd'.repeat(20001) }).description, cleanSellerHtml)
+  assert.deepEqual(over, { ok: false, status: 400, error: 'The description can be up to 20,000 characters', field: 'description' })
+  bad({ description: 'd'.repeat(PRODUCT_LIMITS.descriptionSentMax + 1) }, 'description')
   bad({ description: 7 }, 'description')
+})
+
+test('description: the limit is on the cleaned text, so a stored description is never over it', () => {
+  // 19,999 ampersands pass as sent, and are stored as &amp;: five times as long.
+  const sent = good({ description: '&'.repeat(19999) }).description
+  assert.equal(sent.length, 19999)
+  const r = cleanedDescription(sent, cleanSellerHtml)
+  assert.equal(r.ok, false)
+  assert.equal(r.field, 'description')
+  assert.equal(r.error, whole({ description: 'd'.repeat(PRODUCT_LIMITS.descriptionSentMax + 1) }).error, 'the same field error')
+  // Text that cleaning shrinks under the limit is taken, and saving the stored text again is too.
+  const shrinks = cleanedDescription('<p>Soft</p>' + '<script>x</script>'.repeat(1500), cleanSellerHtml)
+  assert.deepEqual(shrinks, { ok: true, description: '<p>Soft</p>' })
+  const full = cleanedDescription('a&b '.repeat(2400), cleanSellerHtml)
+  assert.equal(full.ok, true)
+  assert.ok(full.description.length > 12000 && full.description.length <= 20000)
+  const again = cleanedDescription(good({ description: full.description }).description, cleanSellerHtml)
+  assert.deepEqual(again, full)
 })
 
 test('pictures: 1 to 8', () => {
@@ -91,6 +114,8 @@ test('a picture must be one of our own uploads', () => {
   bad({ images: ['//evil.example/uploads/x.png'] }, 'images')
   bad({ images: ['/uploads/../../etc/passwd'] }, 'images')
   bad({ images: ['/uploads\\..\\x.png'] }, 'images')
+  bad({ images: ['/uploads/%2e%2e/x.png'] }, 'images')
+  bad({ images: ['/uploads/images/a%2fb.webp'] }, 'images')
   bad({ images: ['/uploads/a.webp', 5] }, 'images')
   bad({ images: ['javascript:alert(1)'] }, 'images')
 })
@@ -449,6 +474,31 @@ test('approving a pending edit applies exactly those fields', () => {
   assert.equal(plan.pendingEdit, null)
   // Whatever else sits in the column is never applied.
   assert.deepEqual(planApprove({ reviewState: null, pendingEdit: { name: 'A', price: 1, shopId: 'x', isFeatured: true } }).apply, { name: 'A' })
+})
+
+test('approving runs the cleaner on the description it applies, and on nothing else', () => {
+  const pendingEdit = { name: '<b>A</b>', description: '<p onclick="x()">Soft</p><script>steal()</script><img src="/uploads/%2e%2e/x.png">' }
+  const plan = planApprove({ reviewState: null, pendingEdit }, cleanSellerHtml)
+  assert.deepEqual(plan.apply, { name: '<b>A</b>', description: '<p>Soft</p>' })
+  // No description in the edit: nothing to clean, and the cleaner is not needed.
+  assert.deepEqual(planApprove({ reviewState: null, pendingEdit: { name: 'A' } }, () => { throw new Error('called') }).apply, { name: 'A' })
+})
+
+test('a shop with a blocked product, or a ban, does not publish without review', () => {
+  const clear = { autopublish: true, activeBlocks: 0, shopBanned: false, vendorBanned: false }
+  assert.equal(publishesWithoutReview(clear), true)
+  assert.equal(publishesWithoutReview({ ...clear, autopublish: false }), false)
+  assert.equal(publishesWithoutReview({ ...clear, activeBlocks: 1 }), false)
+  assert.equal(publishesWithoutReview({ ...clear, shopBanned: true }), false)
+  assert.equal(publishesWithoutReview({ ...clear, vendorBanned: true }), false)
+  // What that means for a save: a new product waits, and so does a change to reviewed content.
+  const autopublish = publishesWithoutReview({ ...clear, activeBlocks: 2 })
+  assert.equal(planCreate(good({}), { autopublish, now: NOW }).data.reviewState, 'PENDING')
+  const current = { reviewState: null, pendingEdit: null, name: 'Blue cotton shirt', description: '', images: ['/uploads/images/a.webp'], videoUrl: null, categoryId: 'cat_1' }
+  const plan = planUpdate(current, { name: 'Blue cotton shirt again', price: 900 }, { autopublish, now: NOW })
+  assert.deepEqual(plan.pendingEdit, { name: 'Blue cotton shirt again' })
+  assert.deepEqual(plan.direct, { price: 900 })
+  assert.equal(plan.waiting, true)
 })
 
 test('refusing: a never-approved product comes off, an approved one with a pending edit stays on sale', () => {

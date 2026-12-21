@@ -19,8 +19,8 @@ import { removeIfUnused, videoColumnsFor, VIDEO_ROW_SELECT, type VideoColumns } 
 import { allowedVideoAddress, BAD_VIDEO_ADDRESS } from '@/lib/video/rules.mjs'
 import { cleanSellerHtml } from '../../../scripts/daraz/clean-html.mjs'
 import {
-  PRODUCT_LIMITS, REVIEWED_FIELDS, clearsReviewNote, hasPendingEdit, newSku, planCreate, planUpdate, readPendingEdit, readProductInput,
-  salePriceProblem, sellerProductState, slugFor, variantSku,
+  PRODUCT_LIMITS, REVIEWED_FIELDS, cleanedDescription, clearsReviewNote, hasPendingEdit, newSku, planCreate, planUpdate, publishesWithoutReview,
+  readPendingEdit, readProductInput, salePriceProblem, sellerProductState, slugFor, variantSku,
   type SellerOption, type SellerProductInput, type SellerVariant,
 } from '@/lib/vendor/product-edit'
 
@@ -72,11 +72,22 @@ async function checkCategory(tx: Tx, categoryId: string): Promise<void> {
   if (!category) throw new Refused(400, NO_CATEGORY)
 }
 
-/** Publishes without review: read from the shop's switches here, never from what the seller sent. */
+/**
+ * Publishes without review: read from the shop's switches here, never from what the seller sent.
+ * Off while the shop has a blocked product or the shop or its seller is banned (publishesWithoutReview).
+ */
 async function autopublishOf(shopId: string): Promise<boolean | null> {
   const features = await shopFeatures(shopId)
   if (!features) return null
-  return features['products.autopublish'] === true
+  if (features['products.autopublish'] !== true) return false
+  const [shop, activeBlocks] = await Promise.all([
+    prisma.shop.findUnique({ where: { id: shopId }, select: { bannedAt: true, vendor: { select: { bannedAt: true } } } }),
+    prisma.productBlock.count({ where: { shopId, liftedAt: null } }),
+  ])
+  if (!shop) return null
+  return publishesWithoutReview({
+    autopublish: true, activeBlocks, shopBanned: shop.bannedAt !== null, vendorBanned: shop.vendor.bannedAt !== null,
+  })
 }
 
 /** The video columns of a save, named one by one. */
@@ -123,7 +134,10 @@ export async function createSellerProduct(shopId: string, body: unknown, actorId
   if (!read.ok) return { ok: false, status: 400, error: read.error, field: read.field }
   const input = read.input as SellerProductInput
   // Stored clean, so every reader (the page, the app's JSON, the review queue) gets safe HTML.
-  input.description = cleanSellerHtml(input.description)
+  // The length limit is checked on the cleaned text, which is what is stored.
+  const description = cleanedDescription(input.description, cleanSellerHtml)
+  if (!description.ok) return description
+  input.description = description.description
   const badVideo = videoRefusal(input)
   if (badVideo) return badVideo
 
@@ -242,7 +256,12 @@ export async function updateSellerProduct(shopId: string, productId: string, bod
   if (!read.ok) return { ok: false, status: 400, error: read.error, field: read.field }
   const input = read.input
   // Cleaned before planning, so the comparison with the stored (clean) description is like for like.
-  if (input.description !== undefined) input.description = cleanSellerHtml(input.description)
+  // The length limit is checked on the cleaned text, so a stored description is never refused when sent again.
+  if (input.description !== undefined) {
+    const description = cleanedDescription(input.description, cleanSellerHtml)
+    if (!description.ok) return description
+    input.description = description.description
+  }
   const badVideo = videoRefusal(input)
   if (badVideo) return badVideo
 

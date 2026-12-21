@@ -10,7 +10,10 @@
 export const PRODUCT_LIMITS = {
   nameMin: 3,
   nameMax: 160,
+  /** Checked on the cleaned description, the text that is stored (see cleanedDescription). */
   descriptionMax: 20000,
+  /** A bound on what is read at all, before cleaning. The limit above is checked on the cleaned text. */
+  descriptionSentMax: 100000,
   imagesMin: 1,
   imagesMax: 8,
   /** The longest address of a picture or a video. */
@@ -132,15 +135,34 @@ function readName(v: unknown): string {
 function readDescription(v: unknown): string {
   if (v === undefined || v === null) return ''
   if (typeof v !== 'string') refuse('description', 'The description must be text')
-  if (v.length > PRODUCT_LIMITS.descriptionMax) refuse('description', `The description can be up to ${amount(PRODUCT_LIMITS.descriptionMax)} characters`)
+  // The limit itself is checked after cleaning (cleanedDescription), which can make text longer
+  // (& is stored as &amp;) or shorter (a script goes). This only bounds what is read at all.
+  if (v.length > PRODUCT_LIMITS.descriptionSentMax) refuse('description', DESCRIPTION_TOO_LONG)
   return v
+}
+
+const DESCRIPTION_TOO_LONG = `The description can be up to ${amount(PRODUCT_LIMITS.descriptionMax)} characters`
+
+/**
+ * A description as it is stored: cleaned by `clean` (cleanSellerHtml), then held to the limit. The
+ * limit is on the cleaned text, so a stored description is never over it and saving it again is
+ * never refused.
+ */
+export function cleanedDescription(
+  description: string,
+  clean: (html: string) => string,
+): { ok: true; description: string } | { ok: false; status: 400; error: string; field: 'description' } {
+  const cleaned = clean(description)
+  if (cleaned.length > PRODUCT_LIMITS.descriptionMax) return { ok: false, status: 400, error: DESCRIPTION_TOO_LONG, field: 'description' }
+  return { ok: true, description: cleaned }
 }
 
 /** True for the address of a file uploaded here: it starts with /uploads/ and points nowhere else. */
 function ownUpload(v: unknown): v is string {
   if (typeof v !== 'string') return false
   if (!v.startsWith('/uploads/') || v.length > PRODUCT_LIMITS.imageAddressMax) return false
-  if (v.includes('..') || v.includes('\\')) return false
+  // No % at all: an encoded dot or slash (%2e%2e, %2f) would pass these checks and be decoded later.
+  if (v.includes('..') || v.includes('\\') || v.includes('%')) return false
   // No spaces, control characters, or anything that would end the address early in a page.
   return !/[\s\u0000-\u001f\u007f"'<>`]/.test(v)
 }
@@ -543,13 +565,30 @@ export function clearsReviewNote(plan: UpdatePlan, now: Date): boolean {
 /**
  * Staff approve. A never-approved product goes on sale as it is: nothing to apply. An approved
  * product's pending edit is applied, exactly the reviewed fields it holds. Either way the state
- * and the pending edit are cleared.
+ * and the pending edit are cleared. `clean` (cleanSellerHtml) is run on a description it applies,
+ * so a pending edit stored before cleaning existed, or written by hand, goes live clean.
  */
 export function planApprove(
   current: { reviewState: string | null; pendingEdit: unknown },
+  clean?: (html: string) => string,
 ): { apply: Partial<SellerProductInput>; reviewState: null; pendingEdit: null } {
   const approved = current.reviewState === null || current.reviewState === undefined
-  return { apply: approved ? readPendingEdit(current.pendingEdit) : {}, reviewState: null, pendingEdit: null }
+  const apply: Partial<SellerProductInput> = approved ? readPendingEdit(current.pendingEdit) : {}
+  if (clean && apply.description !== undefined) apply.description = clean(apply.description)
+  return { apply, reviewState: null, pendingEdit: null }
+}
+
+/**
+ * True when a shop's saves go live without review: products.autopublish is on, and the platform
+ * has nothing against the shop. While any of its products is blocked, or the shop or its seller is
+ * banned, a new product and a change to reviewed content wait for staff, who see the blocks in the
+ * queue. A block matches by id, SKU or Daraz id only, so a blocked product made again as a new
+ * one would otherwise go live unseen.
+ */
+export function publishesWithoutReview(
+  s: { autopublish: boolean; activeBlocks: number; shopBanned: boolean; vendorBanned: boolean },
+): boolean {
+  return s.autopublish === true && s.activeBlocks === 0 && !s.shopBanned && !s.vendorBanned
 }
 
 /**

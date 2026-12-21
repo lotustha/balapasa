@@ -274,7 +274,9 @@ test('the board marks products made here and their review states; Daraz rows kee
 
 test('the form gives a product a video link, sent only when it changed, and it counts as reviewed', () => {
   const form = code(FORM)
-  assert.match(form, /'videoUrl'/)
+  const list = form.match(/const SAVE_KEYS = \[([^\]]+)\] as const/)
+  assert.ok(list, 'the SAVE_KEYS list')
+  assert.ok([...list[1].matchAll(/'(\w+)'/g)].map(m => m[1]).includes('videoUrl'), 'videoUrl is one of the keys a save sends')
   assert.match(form, /useState\(draft\?\.videoUrl \?\? ''\)/)
   assert.match(form, /const videoChanged = videoUrl\.trim\(\) !== \(draft\?\.videoUrl \?\? ''\)/)
   assert.match(form, /videoUrl: videoChanged \? videoUrl\.trim\(\) \|\| null : undefined,/)
@@ -293,11 +295,17 @@ test('a refused change to a product on sale shows its note on the board and in t
   assert.match(form, /\{changeNote\}/)
 })
 
-test('the review queue lists every picture and link a description holds', () => {
+test('the review queue draws the lists descriptionLists gives, and the shop\'s blocks', () => {
+  // What is in the lists is tested on descriptionLists and shopBlocksHeading (product-review.test.mjs);
+  // here, that the queue draws every list it is given, each address as an item.
   const queue = code('src/components/admin/ProductReviewQueue.tsx')
-  assert.match(queue, /const \{ pictures, links \} = descriptionAddresses\(html\)/)
-  assert.ok(queue.includes("'Pictures in the description'"))
-  assert.ok(queue.includes("'Links in the description'"))
+  assert.match(queue, /const lists = descriptionLists\(html\)/)
+  assert.match(queue, /\{lists\.map\(\(\{ label, addresses \}\) => \(\n\s*<div key=\{label\}>\n\s*<p [^>]*>\{label\}<\/p>/)
+  assert.match(queue, /\{addresses\.map\(address => <li key=\{address\}[^>]*>\{address\}<\/li>\)\}/)
+  assert.match(queue, /const blocksHeading = shopBlocksHeading\(item\.shopBlocks \?\? \[\]\)/)
+  assert.match(queue, /\{blocksHeading && \(/)
+  assert.match(queue, /\{item\.shopBlocks\.map\(\(block, i\) => \(/)
+  assert.match(queue, /\{block\.name\}<\/span>: \{block\.reason\}/)
 })
 
 test('the editor screens use no em dash', () => {

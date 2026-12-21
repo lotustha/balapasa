@@ -58,3 +58,36 @@ test('a seller description keeps only pictures uploaded here', async () => {
   assert.equal(cleanSellerHtml(out), out)
   assert.equal(cleanSellerHtml(null), '')
 })
+
+test('a seller picture whose address holds a % is dropped: an encoded .. or / is no own upload', async () => {
+  const { cleanSellerHtml } = await import('./clean-html.mjs')
+  const out = cleanSellerHtml('<img src="/uploads/%2e%2e/secret.png"><img src="/uploads/images/a%2fb.webp"><img src="/uploads/images/a.webp">')
+  assert.equal(out, '<img src="/uploads/images/a.webp" />')
+})
+
+test('a seller description keeps the editor\'s text-align and nothing else of a style', async () => {
+  const { cleanSellerHtml } = await import('./clean-html.mjs')
+  const out = cleanSellerHtml('<p style="text-align: center; position: fixed; color: red">Mid</p><h2 style="text-align: right">Head</h2>'
+    + '<p style="text-align: expression(alert(1))">Bad</p><li style="text-align: left">Item</li><p style="background:url(x)">Plain</p>')
+  assert.equal(out, '<p style="text-align:center">Mid</p><h2 style="text-align:right">Head</h2><p>Bad</p><li>Item</li><p>Plain</p>')
+  assert.equal(cleanSellerHtml(out), out, 'cleaning it again changes nothing')
+})
+
+test('a seller picture\'s width and height are kept up to 2000, and dropped past it or when not a number', async () => {
+  const { cleanSellerHtml } = await import('./clean-html.mjs')
+  const out = cleanSellerHtml('<img src="/uploads/a.webp" width="2000" height="2001"><img src="/uploads/b.webp" width="99999999" height="300">'
+    + '<img src="/uploads/c.webp" width="50%" height="0"><img src="/uploads/d.webp" width=" 640 ">')
+  assert.equal(out, '<img src="/uploads/a.webp" width="2000" /><img src="/uploads/b.webp" height="300" /><img src="/uploads/c.webp" /><img src="/uploads/d.webp" width="640" />')
+  assert.equal(cleanSellerHtml(out), out, 'cleaning it again changes nothing')
+})
+
+test('pageDescription: a product made here keeps its own pictures; a Daraz one is cleaned by the Daraz rules', async () => {
+  const { pageDescription } = await import('./clean-html.mjs')
+  const html = '<p style="text-align:center">Soft</p><img src="/uploads/images/a.webp" /><img src="https://img.example.invalid/b.jpg" /><script>x()</script>'
+  assert.equal(pageDescription(html, { platform: false, master: 'SITE' }),
+    '<p style="text-align:center">Soft</p><img src="/uploads/images/a.webp" />')
+  assert.equal(pageDescription(html, { platform: false, master: 'DARAZ' }),
+    '<p>Soft</p><img src="https://img.example.invalid/b.jpg" />')
+  // The platform's own description is shown as written.
+  assert.equal(pageDescription(html, { platform: true, master: 'SITE' }), html)
+})

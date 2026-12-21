@@ -83,6 +83,46 @@ export function descriptionAddresses(html: string | null | undefined): { picture
   return { pictures: found('img', 'src'), links: found('a', 'href') }
 }
 
+/**
+ * What the queue draws under a description's text: a labelled list of the picture addresses and
+ * one of the link addresses, each only when it has any.
+ */
+export function descriptionLists(html: string | null | undefined): { label: string; addresses: string[] }[] {
+  const { pictures, links } = descriptionAddresses(html)
+  return [
+    { label: 'Pictures in the description', addresses: pictures },
+    { label: 'Links in the description', addresses: links },
+  ].filter(list => list.addresses.length > 0)
+}
+
+/** One active product block of a shop, as the queue shows it beside the shop's waiting products. */
+export type ShopBlockLine = { name: string; reason: string }
+
+/**
+ * The active product blocks read for the queue, grouped by shop: each shop's lines in the order
+ * read. A shop with none gets an empty list.
+ */
+export function shopBlocksByShop(
+  rows: { shopId: string | null; productName: string; reason: string }[],
+): (shopId: string) => ShopBlockLine[] {
+  const by = new Map<string, ShopBlockLine[]>()
+  for (const row of rows) {
+    if (!row.shopId) continue
+    const list = by.get(row.shopId) ?? []
+    list.push({ name: row.productName, reason: row.reason })
+    by.set(row.shopId, list)
+  }
+  return shopId => [...(by.get(shopId) ?? [])]
+}
+
+/** The heading over a waiting product's shop blocks, or null when the shop has none. */
+export function shopBlocksHeading(blocks: readonly ShopBlockLine[]): string | null {
+  if (blocks.length === 0) return null
+  return blocks.length === 1
+    ? 'This shop has 1 blocked product. Check this is not the same item listed again.'
+    : `This shop has ${blocks.length} blocked products. Check this is not one of them listed again.`
+}
+
 /** A seller's description (HTML from the rich text editor) as plain text, for staff to read safely. */
 export function plainText(html: string | null | undefined): string {
   return String(html ?? '')

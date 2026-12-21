@@ -10,7 +10,7 @@ import { getPublicShop } from '@/lib/catalog/shops'
 import { shopSeller, soldByShop } from '@/lib/catalog/shop-face'
 import { jsonLdText } from '@/lib/json-ld'
 import { getActiveTheme } from '@/lib/theme/server'
-import { cleanHtml } from '../../../scripts/daraz/clean-html.mjs'
+import { pageDescription } from '../../../scripts/daraz/clean-html.mjs'
 import { HOUSE_SHOP_SLUG } from '../../../scripts/daraz/catalog-rules.mjs'
 
 // The body of a product page: everything the page did, for the scope it is given.
@@ -32,6 +32,8 @@ export const readProduct = cache(async (slug: string) => {
         variants: { ...PUBLIC_DETAIL_SELECT.variants, where: { isActive: true } },
         // For canOpen only; getProduct takes it off before the row goes anywhere.
         blockedAt: true, reviewState: true,
+        // Which cleaner the description takes (pageDescription); taken off with the two above.
+        master: true,
       },
     })
   } catch { return null }
@@ -46,12 +48,12 @@ export const readProduct = cache(async (slug: string) => {
 // the hour, so it may be written into the cached page. A shop closed for the day is not.
 async function getProduct(slug: string, scope: ShopScope) {
   const product = await readProduct(slug)
-  if (!product) return { product: null, hidden: false, platform: true, ordering: 'open' as const }
-  if (!canOpen(scope, product)) return { product: null, hidden: true, platform: true, ordering: 'open' as const }
+  if (!product) return { product: null, hidden: false, platform: true, master: null, ordering: 'open' as const }
+  if (!canOpen(scope, product)) return { product: null, hidden: true, platform: true, master: null, ordering: 'open' as const }
   // blockedAt never reaches the page's props: the row is passed on without it.
-  const { blockedAt: _blocked, reviewState: _review, ...shown } = product
+  const { blockedAt: _blocked, reviewState: _review, master, ...shown } = product
   const platform = shown.shopId === null || scope.platformShopIds.includes(shown.shopId)
-  return { product: shown, hidden: false, platform, ordering: orderingFor(blockFor(scope, shown.shopId)) }
+  return { product: shown, hidden: false, platform, master, ordering: orderingFor(blockFor(scope, shown.shopId)) }
 }
 
 /**
@@ -65,7 +67,7 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
   linkBase?: string
   preview?: boolean
 }) {
-  const { product, hidden, platform, ordering } = await getProduct(slug, scope)
+  const { product, hidden, platform, master, ordering } = await getProduct(slug, scope)
   if (hidden) notFound()
   const { STORE_URL: appUrl, STORE_NAME } = await import('@/lib/config')
 
@@ -149,7 +151,9 @@ export default async function ProductView({ scope, slug, linkBase = '', preview 
     id: product.id, name: product.name, slug: product.slug,
     // A seller's description came from their Daraz shop: it is cleaned here, on the server,
     // before it can reach dangerouslySetInnerHTML. The platform's own is passed as written.
-    description: platform ? product.description : cleanHtml(product.description), price: product.price,
+    // One the seller wrote here (master SITE) is cleaned by the seller rules, which keep its
+    // /uploads/ pictures: the Daraz rules would drop every one (pageDescription).
+    description: pageDescription(product.description, { platform, master }), price: product.price,
     // For a bundle, `stock` is the derived availability so the existing
     // out-of-stock / add-to-cart gating works unchanged.
     salePrice: product.salePrice, stock: product.kind === 'BUNDLE' ? bundleStock : product.stock,

@@ -160,14 +160,27 @@ test('delete: a product Bala Pasa has blocked is refused before anything is remo
 test('a seller\'s description is cleaned before it is planned and stored', () => {
   const store = code(STORE)
   assert.match(store, /import \{ cleanSellerHtml \} from '\.\.\/\.\.\/\.\.\/scripts\/daraz\/clean-html\.mjs'/)
+  // cleanedDescription cleans and checks the limit on the cleaned text (product-edit.test.mjs).
   const create = fn(store, 'createSellerProduct')
-  const cleanAt = create.indexOf('input.description = cleanSellerHtml(input.description)')
+  const cleanAt = create.indexOf('const description = cleanedDescription(input.description, cleanSellerHtml)')
   assert.notEqual(cleanAt, -1)
+  assert.match(create, /if \(!description\.ok\) return description\n\s*input\.description = description\.description/)
   assert.ok(cleanAt < create.indexOf('planCreate('), 'create cleans before planning')
   const update = fn(store, 'updateSellerProduct')
-  const cleanUpdate = update.indexOf('if (input.description !== undefined) input.description = cleanSellerHtml(input.description)')
+  const cleanUpdate = update.indexOf('const description = cleanedDescription(input.description, cleanSellerHtml)')
   assert.notEqual(cleanUpdate, -1)
+  assert.match(update, /if \(!description\.ok\) return description\n\s*input\.description = description\.description/)
   assert.ok(cleanUpdate < update.indexOf('planUpdate('), 'update cleans before planning')
+})
+
+test('publishing without review is off while the shop has an active block or a ban', () => {
+  // The rule is publishesWithoutReview (product-edit.test.mjs); the store feeds it what it reads.
+  const store = code(STORE)
+  const auto = store.slice(store.indexOf('async function autopublishOf('), store.indexOf('\n}\n', store.indexOf('async function autopublishOf(')))
+  assert.ok(auto.length > 0)
+  assert.match(auto, /prisma\.productBlock\.count\(\{ where: \{ shopId, liftedAt: null \} \}\)/)
+  assert.match(auto, /select: \{ bannedAt: true, vendor: \{ select: \{ bannedAt: true \} \} \}/)
+  assert.match(auto, /return publishesWithoutReview\(\{\n\s*autopublish: true, activeBlocks, shopBanned: shop\.bannedAt !== null, vendorBanned: shop\.vendor\.bannedAt !== null,/)
 })
 
 test('a save that sends something new for review clears the reviewer\'s old note', () => {
@@ -243,7 +256,9 @@ test('decideReview runs in one transaction: shop locked, product read, stale che
 test('decideReview decides with Task 4\'s rules and writes no key from the request', () => {
   const store = code(REVIEW_STORE)
   const decide = fn(store, 'decideReview')
-  assert.match(decide, /planApprove\(/)
+  // Both approvals clean the description they apply (planApprove with the cleaner, product-edit.test.mjs).
+  assert.equal((decide.match(/planApprove\(/g) ?? []).length, 2)
+  assert.equal((decide.match(/planApprove\((before|p), cleanSellerHtml\)/g) ?? []).length, 2)
   assert.match(decide, /planReject\(/)
   assert.match(decide, /reviewedBy: actorId/)
   assert.match(decide, /reviewedAt: now/)
