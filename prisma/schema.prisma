@@ -155,6 +155,16 @@ model Product {
   rankScore            Float       @default(0) @map("rank_score") // written by the rank refresh job
   // Set while an active product block matches this row: a cache of product_blocks for the storefront.
   blockedAt            DateTime?   @map("blocked_at")
+  // Who owns the row: DARAZ (the Daraz copy writes it) or SITE (made here, by staff or a seller). The copy leaves SITE rows alone.
+  master               String      @default("DARAZ")
+  // NULL (approved, or never needed review), PENDING or REJECTED. Not NULL hides the product exactly as blocked_at does.
+  reviewState          String?     @map("review_state")
+  reviewNote           String?     @map("review_note") @db.Text
+  reviewedAt           DateTime?   @map("reviewed_at")
+  reviewedBy           String?     @map("reviewed_by")
+  submittedAt          DateTime?   @map("submitted_at")
+  // A change to reviewed content of an approved product, held here while the approved version stays on sale.
+  pendingEdit          Json?       @map("pending_edit")
   // The seller marked it sold out on the website: the catalog job keeps its stock at zero until cleared.
   soldOutHereAt        DateTime?   @map("sold_out_here_at")
   // The house shop's margin over Daraz (scripts/daraz/margin.mjs). Daraz's own prices as the last sync or
@@ -185,6 +195,7 @@ model Product {
   @@index([shopId, darazItemId])
   @@index([shopId, isActive])
   @@index([rankScore])
+  @@index([reviewState])
   @@map("products")
 }
 
@@ -1406,6 +1417,8 @@ model Shop {
   maintenanceUntil    DateTime? @map("maintenance_until") // a vendor's maintenance only; an admin hold has no end
   maintenanceBy       String?   @map("maintenance_by") // VENDOR | ADMIN
   maintenanceNote     String?   @map("maintenance_note") @db.Text
+  // How many products the shop may hold; NULL means 500.
+  productLimit        Int?      @map("product_limit")
   createdAt     DateTime   @default(now()) @map("created_at")
   updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at")
 

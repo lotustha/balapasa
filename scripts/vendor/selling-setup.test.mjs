@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import {
   planSetup, missingSchema, REQUIRED_SCHEMA, CHECKS, TRIGGER_NAME,
   VENDORS_WITHOUT_ACCOUNT_SQL, CREATE_ACCOUNTS_SQL, triggerSql,
+  SITE_MASTERS_COUNT_SQL, SITE_MASTERS_SQL,
 } from './selling-setup-plan.mjs'
 
 const fresh = { tables: { accounts: true, entries: true }, checks: [], trigger: false, vendorsWithoutAccount: 3 }
@@ -119,7 +120,9 @@ test('the required schema names the product video columns, and nothing else was 
   // Then 4 for chat bot stage 2 (conversations.wa_jid, conversations.wa_opt_out_at, orders.wa_told_status,
   // orders.wa_told_at).
   // Then 2 for the per-shop feature switches (shop_features, shop_feature_changes).
-  assert.equal(REQUIRED_SCHEMA.length, 74)
+  // Then 8 for the seller product editor (products.master, the five review columns, products.pending_edit,
+  // shops.product_limit).
+  assert.equal(REQUIRED_SCHEMA.length, 82)
 })
 
 test('the required schema names the chat bot columns and table', () => {
@@ -149,6 +152,72 @@ test('the required schema names the shop mode columns and tables, every column n
   }
   assert.match(text, /@@map\("shop_holidays"\)/)
   assert.match(text, /@@map\("shop_maintenances"\)/)
+})
+
+test('the required schema names who owns a product, the review columns and the shop\'s product limit', () => {
+  const names = REQUIRED_SCHEMA.map(r => r.column ? `${r.table}.${r.column}` : r.table)
+  const products = ['master', 'review_state', 'review_note', 'reviewed_at', 'reviewed_by', 'submitted_at', 'pending_edit']
+  for (const name of [...products.map(c => `products.${c}`), 'shops.product_limit']) assert.ok(names.includes(name), name)
+  // An additive push. Every column is nullable with no default, except master: NOT NULL with a constant
+  // default, which Postgres adds without rewriting a row and Prisma pushes without a question.
+  const text = fs.readFileSync(new URL('../../prisma/schema.prisma', import.meta.url), 'utf8')
+  const lineOf = re => text.split(/\r?\n/).find(l => re.test(l)) ?? ''
+  assert.match(lineOf(/^ {2}master /), /^ {2}master +String +@default\("DARAZ"\)$/)
+  assert.match(lineOf(/@map\("review_state"\)/), /^ {2}reviewState +String\? +@map\("review_state"\)$/)
+  assert.match(lineOf(/@map\("review_note"\)/), /^ {2}reviewNote +String\? +@map\("review_note"\) @db\.Text$/)
+  assert.match(lineOf(/@map\("reviewed_at"\)/), /^ {2}reviewedAt +DateTime\? +@map\("reviewed_at"\)$/)
+  assert.match(lineOf(/@map\("reviewed_by"\)/), /^ {2}reviewedBy +String\? +@map\("reviewed_by"\)$/)
+  assert.match(lineOf(/@map\("submitted_at"\)/), /^ {2}submittedAt +DateTime\? +@map\("submitted_at"\)$/)
+  assert.match(lineOf(/@map\("pending_edit"\)/), /^ {2}pendingEdit +Json\? +@map\("pending_edit"\)$/)
+  assert.match(lineOf(/@map\("product_limit"\)/), /^ {2}productLimit +Int\? +@map\("product_limit"\)$/)
+  assert.match(text, /^ {2}@@index\(\[reviewState\]\)$/m)
+})
+
+// ── Who owns a row (seller product editor, Task 1) ──────────────────────────
+
+test('site-masters is planned when rows need it, and not otherwise', () => {
+  assert.deepEqual(planSetup({ ...done, siteMasters: 7 }), [{ type: 'site-masters', count: 7 }])
+  assert.deepEqual(planSetup({ ...done, siteMasters: 0 }), [])
+  // A state read before the column exists carries no count: nothing is planned.
+  assert.deepEqual(planSetup(done), [])
+  // It comes last, after the credit setup.
+  const actions = planSetup({ ...fresh, siteMasters: 2 })
+  assert.equal(actions.length, 6)
+  assert.deepEqual(actions.at(-1), { type: 'site-masters', count: 2 })
+  // Before the schema is pushed nothing is planned at all.
+  assert.deepEqual(planSetup({ ...fresh, siteMasters: 2, tables: { accounts: false, entries: true } }).map(a => a.type), ['nothing'])
+})
+
+test('site-masters marks only rows the Daraz copy did not make', () => {
+  assert.equal(SITE_MASTERS_SQL.length, 2)
+  assert.equal(SITE_MASTERS_SQL[0],
+    "UPDATE products SET master = 'SITE' WHERE master = 'DARAZ' AND sku IS DISTINCT FROM NULL AND sku NOT LIKE 'DZ-%' AND daraz_item_id IS NULL")
+  assert.equal(SITE_MASTERS_SQL[1],
+    "UPDATE products SET master = 'SITE' WHERE master = 'DARAZ' AND sku IS NULL AND daraz_item_id IS NULL")
+  // Every statement, and the count, leaves a row with a Daraz item id alone and only ever turns DARAZ into SITE:
+  // a second run finds nothing, and a row made SITE is never turned back.
+  for (const sql of [...SITE_MASTERS_SQL, SITE_MASTERS_COUNT_SQL]) {
+    assert.match(sql, /master = 'DARAZ'/)
+    assert.match(sql, /daraz_item_id IS NULL/)
+    assert.doesNotMatch(sql, /SET master = 'DARAZ'/)
+    assert.doesNotMatch(sql, /review_state|is_active|blocked_at/)
+  }
+  assert.match(SITE_MASTERS_COUNT_SQL, /sku IS NULL OR sku NOT LIKE 'DZ-%'/)
+})
+
+test('the setup reports the rows that need site-masters only when it read the column', () => {
+  assert.deepEqual(setupReport({ ...done, siteMasters: 4 }).at(-1), 'missing: master SITE on 4 product(s) the Daraz copy did not make')
+  assert.deepEqual(setupReport({ ...done, siteMasters: 0 }).at(-1), 'present: master SITE on every product the Daraz copy did not make')
+  assert.equal(setupReport(done).length, 5)
+})
+
+test('the setup script reads the count only when products.master exists, and never stops a deploy', () => {
+  const script = fs.readFileSync(new URL('./selling-setup.mjs', import.meta.url), 'utf8')
+  assert.match(script, /column_name = 'master'/)
+  assert.match(script, /action\.type === 'site-masters'/)
+  assert.match(script, /for \(const sql of SITE_MASTERS_SQL\)/)
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /node scripts\/vendor\/selling-setup\.mjs --production \|\| echo "::warning::/)
 })
 
 test('the seeds remove the seed vendors\' credit rows before the vendors, under the cleanup setting, table by table', () => {

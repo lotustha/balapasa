@@ -46,13 +46,14 @@ export async function insertVariant(db, productId, v, extra = {}) {
 
 // extra: { shopId, orUnowned, contentHash, itemIdOf }. No shopId = a product with no shop: the bulk import, and a
 // house run on a database that has no house shop yet. itemIdOf(variantSku) → the Daraz item that SKU belongs to.
+// master is written as 'DARAZ' in the statement: a row this job makes is the Daraz copy's own, whatever the column's default.
 export async function insertProduct(db, m, categoryId, supplierId, extra = {}) {
   const productId = createId()
   await db.query(
     `INSERT INTO products (id, name, slug, description, price, sale_price, sale_price_starts_at, sale_price_expires_at,
        stock, images, category_id, supplier_id, tags, is_active, track_inventory, brand, sku, weight, length, width, height, created_at, updated_at,
-       shop_id, daraz_item_id, daraz_category_id, content_hash)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'{}',true,false,$13,$14,$15,$16,$17,$18,COALESCE($19, now()),now(),$20,$21,$22,$23)`,
+       shop_id, daraz_item_id, daraz_category_id, content_hash, master)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'{}',true,false,$13,$14,$15,$16,$17,$18,COALESCE($19, now()),now(),$20,$21,$22,$23,'DARAZ')`,
     [productId, m.name, m.slug, m.description, m.price, m.salePrice, m.salePriceStartsAt, m.salePriceExpiresAt,
       m.stock, m.images, categoryId, supplierId, m.brand, m.sku, m.weight, m.length, m.width, m.height, m.createdAt ?? null,
       extra.shopId ?? null, darazId(m.sku), m.darazCategoryId ?? null, extra.contentHash ?? null])

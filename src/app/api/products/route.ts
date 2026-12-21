@@ -294,6 +294,8 @@ export async function POST(req: NextRequest) {
       const created = await tx.product.create({
         data: {
           shopId: scope.houseShopId,
+          // Made here by staff, not by the Daraz copy: the copy leaves a SITE row alone.
+          master: 'SITE',
           name, slug, description,
           price:             Number(price),
           salePrice:         salePrice  ? Number(salePrice)  : null,

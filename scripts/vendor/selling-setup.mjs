@@ -4,6 +4,7 @@
  *   node scripts/vendor/selling-setup.mjs [--dry-run] [--production]
  *       The CHECK constraints on vendor_credit_accounts, the trigger that makes
  *       vendor_credit_entries append-only, and a credit account for every seller that exists today.
+ *       Then site-masters: products the Daraz copy did not make get master = 'SITE'.
  *       One transaction; safe to run any number of times ("nothing to do" when all is there).
  *       The store does not depend on any of it: the deploy runs it and never stops on its failure.
  *
@@ -21,7 +22,7 @@ import { useUtc } from '../daraz/utc.mjs'
 import { databaseUrl, localOnlyRefusal } from './local-only.mjs'
 import {
   planSetup, missingSchema, REQUIRED_SCHEMA, TRIGGER_NAME, triggerSql, requiredNames, setupReport,
-  VENDORS_WITHOUT_ACCOUNT_SQL, CREATE_ACCOUNTS_SQL,
+  VENDORS_WITHOUT_ACCOUNT_SQL, CREATE_ACCOUNTS_SQL, SITE_MASTERS_COUNT_SQL, SITE_MASTERS_SQL,
 } from './selling-setup-plan.mjs'
 
 config({ path: '.env.local', quiet: true })
@@ -76,7 +77,13 @@ async function readState() {
     `SELECT 1 FROM pg_trigger WHERE tgrelid = 'vendor_credit_entries'::regclass AND tgname = $1 AND NOT tgisinternal`,
     [TRIGGER_NAME])).rowCount > 0
   const vendorsWithoutAccount = Number((await db.query(VENDORS_WITHOUT_ACCOUNT_SQL)).rows[0].n)
-  return { tables, checks, trigger, vendorsWithoutAccount }
+  // products.master comes with a later push than the credit tables: on a database without it the count is
+  // not read (the statement would fail and take the whole setup with it), and site-masters is not planned.
+  const hasMaster = (await db.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'products' AND column_name = 'master'`)).rowCount > 0
+  const siteMasters = hasMaster ? Number((await db.query(SITE_MASTERS_COUNT_SQL)).rows[0].n) : undefined
+  return { tables, checks, trigger, vendorsWithoutAccount, siteMasters }
 }
 
 async function apply(action) {
@@ -91,6 +98,11 @@ async function apply(action) {
   if (action.type === 'create-accounts') {
     const { rowCount } = await db.query(CREATE_ACCOUNTS_SQL)
     return `created ${rowCount} credit account(s)`
+  }
+  if (action.type === 'site-masters') {
+    let changed = 0
+    for (const sql of SITE_MASTERS_SQL) changed += (await db.query(sql)).rowCount
+    return `site-masters: marked ${changed} product(s) the Daraz copy did not make as SITE`
   }
   throw new Error(`unknown action ${action.type}`)
 }
@@ -109,7 +121,7 @@ async function setup() {
       return 0
     }
     if (actions.length === 0) {
-      console.log('nothing to do: the checks, the trigger and every seller\'s account are there')
+      console.log('nothing to do: the checks, the trigger, every seller\'s account and every product\'s master are there')
       await db.query('ROLLBACK')
       return 0
     }

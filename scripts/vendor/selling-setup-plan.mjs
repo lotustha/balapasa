@@ -3,7 +3,8 @@
  *
  * Two jobs. The setup proper creates what Prisma cannot express: three CHECK constraints on the
  * credit account, a trigger that makes credit entries append-only, and an account row for every
- * seller that exists today. The schema check names the columns and tables the code of this commit
+ * seller that exists today. It also marks the products the Daraz copy did not make as the site's
+ * own (site-masters). The schema check names the columns and tables the code of this commit
  * cannot run without, so a deploy can stop before it builds new code on an old schema.
  */
 
@@ -46,8 +47,24 @@ export const CREATE_ACCOUNTS_SQL = `INSERT INTO vendor_credit_accounts (vendor_i
   ON CONFLICT (vendor_id) DO NOTHING`
 
 /**
- * @param {{ tables: { accounts: boolean, entries: boolean }, checks: string[], trigger: boolean, vendorsWithoutAccount: number }} state
- * @returns {Array<{ type: 'nothing', reason: string } | { type: 'add-check', name: string, sql: string } | { type: 'add-trigger' } | { type: 'create-accounts', count: number }>}
+ * Who owns a product row (seller product editor, Task 1). The column's default is 'DARAZ', so every row
+ * that existed before the push, and every row inserted without naming the column, starts as the Daraz
+ * copy's. A row is the copy's when its SKU starts with DZ- or it has a daraz_item_id; every other row is
+ * made here and becomes 'SITE'. Two statements: rows with a SKU of their own, then rows with no SKU.
+ * Safe on every deploy: they only ever turn DARAZ into SITE, and a second run matches nothing.
+ */
+export const SITE_MASTERS_SQL = [
+  "UPDATE products SET master = 'SITE' WHERE master = 'DARAZ' AND sku IS DISTINCT FROM NULL AND sku NOT LIKE 'DZ-%' AND daraz_item_id IS NULL",
+  "UPDATE products SET master = 'SITE' WHERE master = 'DARAZ' AND sku IS NULL AND daraz_item_id IS NULL",
+]
+
+/** How many rows the two statements above would change. */
+export const SITE_MASTERS_COUNT_SQL = "SELECT count(*) AS n FROM products WHERE master = 'DARAZ' AND (sku IS NULL OR sku NOT LIKE 'DZ-%') AND daraz_item_id IS NULL"
+
+/**
+ * siteMasters is the count above, or undefined when products.master is not pushed yet (then it is not planned).
+ * @param {{ tables: { accounts: boolean, entries: boolean }, checks: string[], trigger: boolean, vendorsWithoutAccount: number, siteMasters?: number }} state
+ * @returns {Array<{ type: 'nothing', reason: string } | { type: 'add-check', name: string, sql: string } | { type: 'add-trigger' } | { type: 'create-accounts', count: number } | { type: 'site-masters', count: number }>}
  */
 export function planSetup(state) {
   if (!state.tables.accounts || !state.tables.entries) {
@@ -58,6 +75,7 @@ export function planSetup(state) {
   const actions = CHECKS.filter(c => !have.has(c.name)).map(c => ({ type: 'add-check', name: c.name, sql: c.sql }))
   if (!state.trigger) actions.push({ type: 'add-trigger' })
   if (state.vendorsWithoutAccount > 0) actions.push({ type: 'create-accounts', count: state.vendorsWithoutAccount })
+  if (state.siteMasters > 0) actions.push({ type: 'site-masters', count: state.siteMasters })
   return actions
 }
 
@@ -160,6 +178,16 @@ export const REQUIRED_SCHEMA = [
   // shop_features, so a push that did not happen must stop the deploy before the build.
   { table: 'shop_features' },
   { table: 'shop_feature_changes' },
+  // The seller product editor (piece 3, Task 1): who owns a row, the review columns and a shop's product limit.
+  // Every storefront filter reads review_state and the Daraz copy's scope reads master.
+  { table: 'products', column: 'master' },
+  { table: 'products', column: 'review_state' },
+  { table: 'products', column: 'review_note' },
+  { table: 'products', column: 'reviewed_at' },
+  { table: 'products', column: 'reviewed_by' },
+  { table: 'products', column: 'submitted_at' },
+  { table: 'products', column: 'pending_edit' },
+  { table: 'shops', column: 'product_limit' },
 ]
 
 /**
@@ -182,7 +210,8 @@ export function requiredNames(required = REQUIRED_SCHEMA) {
 /**
  * One line per thing the setup creates, present or missing, so a dry run on a set-up database
  * shows the three checks, the trigger and the accounts by name. Nothing before the schema push.
- * @param {{ tables: { accounts: boolean, entries: boolean }, checks: string[], trigger: boolean, vendorsWithoutAccount: number }} state
+ * The site-masters line is there only when the state carries the count (products.master is pushed).
+ * @param {{ tables: { accounts: boolean, entries: boolean }, checks: string[], trigger: boolean, vendorsWithoutAccount: number, siteMasters?: number }} state
  */
 export function setupReport(state) {
   if (!state.tables.accounts || !state.tables.entries) return []
@@ -193,5 +222,8 @@ export function setupReport(state) {
     state.vendorsWithoutAccount > 0
       ? `missing: a credit account for ${state.vendorsWithoutAccount} seller(s)`
       : 'present: a credit account for every seller',
+    ...(state.siteMasters === undefined ? [] : [state.siteMasters > 0
+      ? `missing: master SITE on ${state.siteMasters} product(s) the Daraz copy did not make`
+      : 'present: master SITE on every product the Daraz copy did not make']),
   ]
 }
