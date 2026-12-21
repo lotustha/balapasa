@@ -22,7 +22,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import pino from 'pino'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits, createHourCap } from './bot-logic.mjs'
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits, createHourCap, staffJid } from './bot-logic.mjs'
 import * as baileysModule from '@whiskeysockets/baileys'
 
 // The package is CommonJS: depending on the Node version its exports arrive on the namespace or under `default`.
@@ -459,7 +459,7 @@ async function route(req, res) {
       const number = normalizeNumber(to)
       targets = number ? [{ jid: `${number}@s.whatsapp.net`, number }] : [null]
     } else {
-      targets = config.commanders.map(number => ({ jid: `${number}@s.whatsapp.net`, number, staff: true }))
+      targets = config.commanders.map(number => ({ jid: staffJid(number, config.lids), number, staff: true }))
     }
     if (targets.length === 0 || targets.includes(null)) return reply(res, 400, { error: 'No valid recipient: add a commanding number first' })
     // Commanding numbers (staff alerts) are never counted; every other recipient is.
@@ -515,7 +515,7 @@ setInterval(async () => {
   }
   if (!answer.text) return
   for (const number of config.commanders) {
-    try { await send(sock, `${number}@s.whatsapp.net`, answer.text.slice(0, MAX_TEXT)) }
+    try { await send(sock, staffJid(number, config.lids), answer.text.slice(0, MAX_TEXT)) }
     catch (err) { log(`daily summary to ${number} failed: ${err.message}`) }
   }
   log(`daily summary sent for ${date}`)

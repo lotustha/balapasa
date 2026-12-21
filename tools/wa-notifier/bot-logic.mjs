@@ -156,3 +156,13 @@ export function createHourCap(limit = 60) {
     },
   }
 }
+
+/**
+ * Where to send to a staff (commanding) number. WhatsApp now refuses some sends addressed by phone
+ * number ("bad-request") once an account has moved to privacy ids, so the privacy id is used when
+ * it is known, and the phone-number address only when it is not.
+ */
+export function staffJid(number, lids = {}) {
+  const lid = String(lids[number] ?? '').replace(/\D/g, '')
+  return lid ? `${lid}@lid` : `${number}@s.whatsapp.net`
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, unwrapMessage, lastDigits, createHourCap } from "./bot-logic.mjs"
+import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, unwrapMessage, lastDigits, createHourCap, staffJid } from "./bot-logic.mjs"
 
 test('a message splits into a lower-case command and the rest', () => {
   assert.deepEqual(parseMessage('  Order   DZ-12-0001 '), { command: 'order', arg: 'DZ-12-0001' })
@@ -194,4 +194,11 @@ test('number checks are capped per hour in total', () => {
   assert.equal(cap.take(2), false)
   assert.equal(cap.take(3600000), false, 'the use at 1 ms is still within the hour')
   assert.equal(cap.take(3600002), true)
+})
+
+test('a staff number is sent to by its privacy id when known, else by phone number', () => {
+  assert.equal(staffJid('9779843742374', { '9779843742374': '174440096776399' }), '174440096776399@lid')
+  assert.equal(staffJid('9779843742374', {}), '9779843742374@s.whatsapp.net')
+  assert.equal(staffJid('9779843742374'), '9779843742374@s.whatsapp.net')
+  assert.equal(staffJid('9779843742374', { '9779843742374': '' }), '9779843742374@s.whatsapp.net')
 })
