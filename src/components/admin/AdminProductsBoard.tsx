@@ -1,13 +1,13 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
   Package, Plus, Search, Filter, Edit2, Trash2, Eye,
   Download, Upload, Loader2, CheckCircle2, AlertTriangle, X,
   Building2, TrendingUp, TrendingDown,
-  Minus, History, Warehouse, CheckSquare, Square, Zap, Store, ShieldBan, ShieldOff,
+  Minus, History, Warehouse, CheckSquare, Square, Zap, Store, ShieldBan, ShieldOff, ClipboardCheck,
 } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { offerDarazPriceSync } from '@/lib/daraz-push-client'
@@ -15,6 +15,7 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import { askDarazPush, showDarazOutcome } from '@/components/admin/darazPriceDialogs'
 import { previewProductHref } from '@/lib/catalog/preview'
 import BlacklistDialog from '@/components/admin/BlacklistDialog'
+import ProductReviewQueue from '@/components/admin/ProductReviewQueue'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { BULK_BLOCK_MAX, PRODUCT_REASONS, type ProductReason } from '@/lib/catalog/blacklist'
 
@@ -126,7 +127,10 @@ export default function AdminProductsBoard({ role }: { role: string }) {
   const [logs,        setLogs]        = useState<Log[]>([])
   const [loading,     setLoading]     = useState(true)
   const [logsLoaded,  setLogsLoaded]  = useState(false)
-  const [tab,         setTab]         = useState<'products' | 'history'>('products')
+  const [tab,         setTab]         = useState<'products' | 'history' | 'reviews'>('products')
+  // Seller-made products waiting for review: the third tab's count, read when the board opens.
+  const [waitingCount, setWaitingCount] = useState(0)
+  const onWaitingCount = useCallback((n: number) => setWaitingCount(n), [])
 
   // Filter / sort / pagination
   const [search,       setSearch]       = useState('')
@@ -267,6 +271,10 @@ export default function AdminProductsBoard({ role }: { role: string }) {
       const vendors = (d.vendors ?? []) as { isPlatform: boolean; shops: { id: string; name: string }[] }[]
       setShops(vendors.flatMap(v => v.shops.map(sh => ({ id: sh.id, name: sh.name, platform: v.isPlatform }))))
     }).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    fetch('/api/admin/product-reviews').then(r => (r.ok ? r.json() : null)).then(d => { if (d) setWaitingCount(d.total ?? 0) }).catch(() => {})
   }, [])
 
   // Reload when filters change (debounce search)
@@ -627,7 +635,7 @@ export default function AdminProductsBoard({ role }: { role: string }) {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-white border border-slate-100 rounded-xl p-1 w-fit mb-4">
+      <div className="flex flex-wrap gap-1 bg-white border border-slate-100 rounded-xl p-1 w-fit max-w-full mb-4">
         <button onClick={() => setTab('products')}
           className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${tab === 'products' ? 'bg-primary text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
           Products {total > 0 && <span className="ml-1 opacity-70">({total})</span>}
@@ -636,7 +644,13 @@ export default function AdminProductsBoard({ role }: { role: string }) {
           className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${tab === 'history' ? 'bg-primary text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
           <History size={12} /> Stock History
         </button>
+        <button onClick={() => setTab('reviews')}
+          className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${tab === 'reviews' ? 'bg-primary text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+          <ClipboardCheck size={12} /> Waiting for review {waitingCount > 0 && <span className="opacity-70">({waitingCount})</span>}
+        </button>
       </div>
+
+      {tab === 'reviews' && <ProductReviewQueue onCount={onWaitingCount} />}
 
       {/* Search + Sort + Filter toolbar */}
       {tab === 'products' && (

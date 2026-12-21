@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  REVIEW_NOTE, STALE_REVIEW, readReviewDecision, sameSubmission, reviewKindLabel, changedFields, plainText, REVIEW_FIELD_LABELS,
+} from './product-review.ts'
+
+const SENT = '2026-12-21T06:00:00.000Z'
+
+test('approve: a boolean and the submittedAt the reviewer saw; a note is not needed and not kept', () => {
+  const r = readReviewDecision({ approve: true, submittedAt: SENT, note: 'fine' })
+  assert.deepEqual(r, { ok: true, decision: { approve: true, note: null, submittedAt: SENT } })
+})
+
+test('not approved needs a note of 3 to 500 characters, trimmed', () => {
+  assert.equal(REVIEW_NOTE.min, 3)
+  assert.equal(REVIEW_NOTE.max, 500)
+  assert.equal(readReviewDecision({ approve: false, submittedAt: SENT }).ok, false)
+  assert.equal(readReviewDecision({ approve: false, submittedAt: SENT, note: '  ab  ' }).ok, false)
+  assert.equal(readReviewDecision({ approve: false, submittedAt: SENT, note: 'x'.repeat(501) }).ok, false)
+  assert.deepEqual(readReviewDecision({ approve: false, submittedAt: SENT, note: '  Blurry  ' }),
+    { ok: true, decision: { approve: false, note: 'Blurry', submittedAt: SENT } })
+  assert.equal(readReviewDecision({ approve: false, submittedAt: SENT, note: 'x'.repeat(500) }).ok, true)
+})
+
+test('approve must be a boolean; submittedAt must be sent, as a date or null', () => {
+  assert.equal(readReviewDecision({ approve: 'yes', submittedAt: SENT }).ok, false)
+  assert.equal(readReviewDecision({ submittedAt: SENT }).ok, false)
+  assert.equal(readReviewDecision({ approve: true }).ok, false)
+  assert.equal(readReviewDecision({ approve: true, submittedAt: 'soon' }).ok, false)
+  assert.equal(readReviewDecision(null).ok, false)
+  assert.equal(readReviewDecision([]).ok, false)
+  assert.deepEqual(readReviewDecision({ approve: true, submittedAt: null }),
+    { ok: true, decision: { approve: true, note: null, submittedAt: null } })
+  // Any spelling of the same moment is that moment.
+  const r = readReviewDecision({ approve: true, submittedAt: '2026-12-21T11:45:00+05:45' })
+  assert.equal(r.ok && r.decision.submittedAt, SENT)
+})
+
+test('a decision is on what the reviewer saw: the same submittedAt, to the millisecond', () => {
+  assert.equal(sameSubmission(new Date(SENT), SENT), true)
+  assert.equal(sameSubmission(new Date('2026-12-21T06:00:00.001Z'), SENT), false)
+  assert.equal(sameSubmission(null, null), true)
+  assert.equal(sameSubmission(null, SENT), false)
+  assert.equal(sameSubmission(new Date(SENT), null), false)
+  assert.equal(STALE_REVIEW, 'This product changed. Load it again.')
+})
+
+test('the words of the queue', () => {
+  assert.equal(reviewKindLabel('new'), 'New product')
+  assert.equal(reviewKindLabel('edit'), 'Change')
+  assert.deepEqual(REVIEW_FIELD_LABELS, { name: 'Name', description: 'Description', images: 'Pictures', videoUrl: 'Video', categoryId: 'Category' })
+  for (const w of [...Object.values(REVIEW_FIELD_LABELS), reviewKindLabel('new'), reviewKindLabel('edit'), STALE_REVIEW]) {
+    assert.equal(/—/.test(w), false)
+  }
+})
+
+test('changedFields: the reviewed fields a change holds, in the form order; a new product shows all five', () => {
+  assert.deepEqual(changedFields({ images: ['/uploads/a.jpg'], name: 'B' }), ['name', 'images'])
+  assert.deepEqual(changedFields({ shopId: 'x', name: 'B' }), ['name'])
+  assert.deepEqual(changedFields(null), [])
+})
+
+test('plainText: a seller\'s description is shown as text, never as markup', () => {
+  assert.equal(plainText('<p>Soft <b>cotton</b></p><script>alert(1)</script><p>Two &amp; three</p>'), 'Soft cotton\nTwo & three')
+  assert.equal(plainText(null), '')
+})

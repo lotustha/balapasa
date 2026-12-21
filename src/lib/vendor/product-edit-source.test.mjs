@@ -152,3 +152,79 @@ test('a change customers see rebuilds the product page, as the staff PATCH does'
   assert.match(store, /import \{ revalidatePath \} from 'next\/cache'/)
   assert.match(store, /revalidatePath\(`\/products\/\$\{[^}]+\}`\)/)
 })
+
+// ── the review queue (staff) ─────────────────────────────────────────────────────────────────
+
+const REVIEW_LIST_ROUTE = 'src/app/api/admin/product-reviews/route.ts'
+const REVIEW_ONE_ROUTE = 'src/app/api/admin/product-reviews/[id]/route.ts'
+const REVIEW_STORE = 'src/lib/catalog/product-review-store.ts'
+
+/** The statements of a handler's body, from its opening brace. */
+function firstStatements(body) {
+  return body.slice(body.indexOf('{') + 1).trim().split('\n').map(l => l.trim()).filter(Boolean)
+}
+
+for (const [route, verb] of [[REVIEW_LIST_ROUTE, 'GET'], [REVIEW_ONE_ROUTE, 'POST']]) {
+  test(`${route} ${verb}: the first statement is requireRole('MANAGER'), refused at once`, () => {
+    const lines = firstStatements(fn(code(route), verb))
+    assert.match(lines[0], /^const (\w+) = await requireRole\('MANAGER'\)$/)
+    const name = lines[0].match(/^const (\w+)/)[1]
+    assert.equal(lines[1], `if ('error' in ${name}) return ${name}.error`)
+  })
+}
+
+test('the review routes write through the store and never call Prisma or spread the body', () => {
+  assert.match(fn(code(REVIEW_LIST_ROUTE), 'GET'), /listWaiting\(/)
+  const post = fn(code(REVIEW_ONE_ROUTE), 'POST')
+  assert.match(post, /readReviewDecision\(/)
+  assert.match(post, /decideReview\(id, [^)]*, guard\.user\.sub\)/)
+  for (const route of [REVIEW_LIST_ROUTE, REVIEW_ONE_ROUTE]) {
+    const text = code(route)
+    assert.equal(/\bprisma\./.test(text), false, route)
+    assert.equal(/\.\.\.\s*(body|input|raw|json|req|payload|data)\b/.test(text), false, route)
+    assert.equal(/export async function (PATCH|PUT|DELETE)\b/.test(text), false, route)
+  }
+})
+
+test('the review API is for managers in the middleware table too', async () => {
+  const { apiMinRole } = await import('../admin-access.ts')
+  assert.equal(apiMinRole('/api/admin/product-reviews'), 'MANAGER')
+  assert.equal(apiMinRole('/api/admin/product-reviews/abc'), 'MANAGER')
+})
+
+test('decideReview runs in one transaction: shop locked, product read, stale check, write, applyBlocks', () => {
+  const decide = fn(code(REVIEW_STORE), 'decideReview')
+  const tx = decide.indexOf('prisma.$transaction(')
+  assert.notEqual(tx, -1, 'one transaction')
+  assert.equal(decide.split('prisma.$transaction(').length, 2, 'exactly one transaction')
+  const inside = decide.slice(tx)
+  const lock = inside.search(/FROM shops WHERE id = \$\{[^}]+\} FOR NO KEY UPDATE/)
+  const read = inside.search(/tx\.product\.findUnique\(/)
+  const stale = inside.indexOf('sameSubmission(')
+  const write = inside.indexOf('tx.product.update(')
+  const blocks = inside.indexOf('applyBlocks(tx, ')
+  assert.ok(lock !== -1 && read !== -1 && stale !== -1 && write !== -1 && blocks !== -1)
+  assert.ok(lock < read && read < stale && stale < write && write < blocks, 'lock, read, check, write, applyBlocks')
+  assert.match(inside, /STALE_REVIEW/)
+})
+
+test('decideReview decides with Task 4\'s rules and writes no key from the request', () => {
+  const store = code(REVIEW_STORE)
+  const decide = fn(store, 'decideReview')
+  assert.match(decide, /planApprove\(/)
+  assert.match(decide, /planReject\(/)
+  assert.match(decide, /reviewedBy: actorId/)
+  assert.match(decide, /reviewedAt: now/)
+  assert.equal(/\.\.\.\s*(decision|body|input|raw|apply)\b/.test(store), false, 'nothing is spread into a write')
+  // An approved video goes through the video columns, as the seller's own save does.
+  assert.match(store, /videoColumnsFor\(/)
+  assert.match(store, /revalidatePath\(`\/products\/\$\{[^}]+\}`\)/)
+})
+
+test('listWaiting reads the seller-made products that wait: new ones, and approved ones with a change', () => {
+  const list = fn(code(REVIEW_STORE), 'listWaiting')
+  assert.match(list, /master: 'SITE'/)
+  assert.match(list, /reviewState: 'PENDING'/)
+  assert.match(list, /pendingEdit: \{ not: Prisma\.DbNull \}/)
+  assert.match(list, /hasPendingEdit\(/)
+})
