@@ -53,6 +53,7 @@ model ShopFeature {
   note    String?  @db.Text
   setBy   String?  @map("set_by") // profile id of the admin
   setAt   DateTime @default(now()) @map("set_at")
+  pausedReason String? @map("paused_reason") // null, or 'PLAN' (piece 7). Enabled but paused counts as off.
 
   shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
@@ -98,7 +99,7 @@ Expected: "Your database is now in sync", no data-loss warning.
   - `isFeatureKey(v: unknown): v is FeatureKey`
   - `LOCKED_SENTENCE: string`
   - `planChange(on: ReadonlySet<FeatureKey>, key: unknown, enabled: unknown): { ok: true; writes: { key: FeatureKey; enabled: boolean }[] } | { ok: false; error: string }`
-  - `effectiveFeatures(rows: { key: string; enabled: boolean }[], shop: { status: string; bannedAt: Date | null }): Record<FeatureKey, boolean>`
+  - `effectiveFeatures(rows: { key: string; enabled: boolean; pausedReason?: string | null }[], shop: { status: string; bannedAt: Date | null }): Record<FeatureKey, boolean>`
 
 Groups: Catalog = `products.edit`, `products.autopublish`; Daraz = `daraz.clone`, `daraz.publish`; Selling tools = `pos`, `stock`, `books`; Website = `site.subdomain`, `site.domain`.
 
@@ -135,6 +136,10 @@ test('a banned or archived shop has nothing on; an unknown stored key is ignored
   assert.equal(effectiveFeatures(rows, { status: 'ACTIVE', bannedAt: new Date() }).pos, false)
   assert.equal(effectiveFeatures(rows, { status: 'ARCHIVED', bannedAt: null }).pos, false)
   assert.equal('old.key' in effectiveFeatures(rows, { status: 'ACTIVE', bannedAt: null }), false)
+})
+test('an enabled row with a paused reason counts as off', () => {
+  const rows = [{ key: 'pos', enabled: true, pausedReason: 'PLAN' }]
+  assert.equal(effectiveFeatures(rows, { status: 'ACTIVE', bannedAt: null }).pos, false)
 })
 ```
 
@@ -174,7 +179,7 @@ test('a banned or archived shop has nothing on; an unknown stored key is ignored
 - Test: `scripts/vendor/features.test.mjs`
 
 **Interfaces:**
-- Produces: `shopFeatureOn(db, shopId, key): Promise<boolean>` (one SQL query joining `shops`: enabled, `banned_at IS NULL`, `status <> 'ARCHIVED'`); `JOB_FEATURE_KEYS: string[]`.
+- Produces: `shopFeatureOn(db, shopId, key): Promise<boolean>` (one SQL query joining `shops`: enabled, `paused_reason IS NULL`, `banned_at IS NULL`, `status <> 'ARCHIVED'`); `JOB_FEATURE_KEYS: string[]`.
 
 - [ ] **Step 1: Write the failing tests**: with a fake `db.query` returning no row → false, one row → true; the SQL text names `banned_at` and `ARCHIVED`; **agreement test**: every string in `JOB_FEATURE_KEYS` is a key in `src/lib/vendor/features.ts` (read as text, as `access.test.mjs` does for its twin rule).
 - [ ] **Step 2: Run** → FAIL
@@ -191,13 +196,14 @@ test('a banned or archived shop has nothing on; an unknown stored key is ignored
 **Interfaces:**
 - Consumes: Task 3 store functions; `requireRole` from `@/lib/auth`; `body` from `@/lib/vendor/http`.
 - Produces:
-  - `GET` → `{ features: { key, group, label, description, dependsOn, built, enabled, note, setByName, setAt }[], history: [...], canChange: boolean }`. Staff roles that may open the admin vendor page may read; `canChange` is true for `ADMIN` only.
-  - `PATCH { key, enabled, note? }` → `{ ok: true, features }` or `{ error }` with the store's status. `requireRole('ADMIN')` first.
+  - `GET` → `{ features: { key, group, label, description, dependsOn, built, enabled, pausedReason, note, setByName, setAt }[], history: [...] }`.
+  - `PATCH { key, enabled, note? }` → `{ ok: true, features }` or `{ error }` with the store's status.
+  - Both start with `requireRole('ADMIN')`. The middleware only holds `/api/admin/shops/*` to the STAFF floor (`src/lib/admin-access.ts`), so the route is the gate.
 
-- [ ] **Step 1: Extend the source test**: the route's `PATCH` calls `requireRole('ADMIN')` before reading the body; the file exports `dynamic = 'force-dynamic'`.
+- [ ] **Step 1: Extend the source test**: `GET` and `PATCH` each call `requireRole('ADMIN')` before anything else; the file exports `dynamic = 'force-dynamic'`.
 - [ ] **Step 2: Run** → FAIL
-- [ ] **Step 3: Implement**, following `src/app/api/admin/shops/[shopId]/modes/route.ts`. `GET` uses the same staff guard the admin vendor `GET` route uses (`src/app/api/admin/vendors/[id]/route.ts`).
-- [ ] **Step 4: Check by hand** on the dev server, signed in as an admin: `PATCH {"key":"pos","enabled":true}` → 400 "not built yet"; `PATCH {"key":"nope","enabled":true}` → 400; as a MANAGER profile → 403; `GET` → nine features, all off.
+- [ ] **Step 3: Implement**, following `src/app/api/admin/shops/[shopId]/modes/route.ts`.
+- [ ] **Step 4: Check by hand** on the dev server, signed in as an admin: `PATCH {"key":"pos","enabled":true}` → 400 "not built yet"; `PATCH {"key":"nope","enabled":true}` → 400; as a MANAGER profile → 403 on both `GET` and `PATCH`; as an admin `GET` → nine features, all off.
 - [ ] **Step 5: Commit** `Features: the admin route`
 
 ### Task 6: The admin card
@@ -209,7 +215,7 @@ test('a banned or archived shop has nothing on; an unknown stored key is ignored
 **Interfaces:**
 - Consumes: Task 5 route.
 
-- [ ] **Step 1: Build the card.** Heading "Features". Four groups in the order Catalog, Daraz, Selling tools, Website. Each row: label, the admin description, a switch (the page's existing `Switch`), and under it "Turned on by {name}, {date}" when on. A `built: false` row is greyed, its switch disabled, with the tag "Coming". A row whose dependency is off shows "Needs {dependency label}" and is disabled. When `canChange` is false every switch is disabled and one line reads "Only an admin can change these." A "History" disclosure lists the last 30 changes ("{name} turned {label} on, {date}"). After a change, show the store's message and reload the card; a switch that turned dependents off says so ("Counter sales (POS) and Send products to Daraz were turned off too.").
+- [ ] **Step 1: Build the card.** Heading "Features". Four groups in the order Catalog, Daraz, Selling tools, Website. Each row: label, the admin description, a switch (the page's existing `Switch`), and under it "Turned on by {name}, {date}" when on. A `built: false` row is greyed, its switch disabled, with the tag "Coming". A row whose dependency is off shows "Needs {dependency label}" and is disabled. A row with a `pausedReason` shows "Paused: plan not paid" beside its switch. A "History" disclosure lists the last 30 changes ("{name} turned {label} on, {date}"). After a change, show the store's message and reload the card; a switch that turned dependents off says so ("Counter sales (POS) and Send products to Daraz were turned off too.").
 - [ ] **Step 2: Check by hand** at 360 and 1440 wide in two themes: the card reads cleanly, nothing can be switched on (all "Coming"), the history is empty with "No changes yet."
 - [ ] **Step 3: Run** eslint on the two files and `npx tsc --noEmit` → clean
 - [ ] **Step 4: Commit** `Features: the admin's card`

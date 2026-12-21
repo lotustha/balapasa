@@ -113,7 +113,10 @@ is written with this design.
 leaves a trace:
 
 - `shop_features`: `id`, `shop_id`, `key`, `enabled`, `note` (admin's, optional),
-  `set_by` (profile id), `set_at`. Unique on (`shop_id`, `key`). No row means off.
+  `set_by` (profile id), `set_at`, `paused_reason` (null, or `PLAN` from piece 7). Unique on
+  (`shop_id`, `key`). No row means off. A row that is enabled but has a `paused_reason` counts
+  as off; clearing the reason brings it back without an admin (this is how a lapsed plan and a
+  paid one behave in piece 7, and the column is added now because it is cheapest here).
 - `shop_feature_changes`: `id`, `shop_id`, `key`, `enabled`, `note`, `actor_id`, `created_at`.
   Append-only history, shown under the switches.
 
@@ -134,8 +137,10 @@ say.
 **Admin.** A "Features" card per shop on the vendor page (`VendorDetail.tsx`), one switch per
 key, grouped (Catalog, Daraz, Selling tools, Website), each with its description, who set it and
 when, and a "History" disclosure. `GET` and `PATCH /api/admin/shops/[shopId]/features`. Admin
-role only: a MANAGER or STAFF profile can see the card but not change it. The owner app's
-vendor screen gets the same card through the same route.
+role only. The vendors page and its API are already ADMIN-only (`src/lib/admin-access.ts`), but
+`/api/admin/shops/*` falls to the STAFF floor in the middleware, so the new route checks ADMIN
+itself on both read and write. The owner app's vendor screen gets the same card through the
+same route.
 
 **Seller.** `GET /api/vendor/shops/[shopId]` gains `features: { key: boolean }`. The shop page
 in the vendor panel shows a "Tools for this shop" list: on ones as links, off ones as locked
@@ -167,9 +172,16 @@ What the owner already runs between his two firms, for any seller with two Daraz
 - **Safety, all kept or added:** the first run is a preview the seller must confirm ("212
   listings will be created on Daraz shop X; 3 cannot be copied, and why"); creates are capped
   per day (default 50); a source read less than half the target's size is treated as a fault,
-  not a mass delisting (exists: `MIN_CATALOG_RATIO`); price jumps over the hold percent wait for
-  a person (exists: `priceHoldPercent`); a failed run alerts the seller by email and the admin
-  as today.
+  not a mass delisting (exists: `MIN_CATALOG_RATIO`); a price change larger than the clone's hold
+  percent (default 20) is not sent and waits on the clone's screen for the seller to release or
+  drop it, and an admin can do the same from the vendor page (**new work**: today the hold
+  exists only for the house shop's website copy, in `catalog-rules.mjs`, and the mirror has
+  none); a failed run alerts the seller by email and the admin as today.
+- **Before anything else in this piece:** prove on one real outside seller's account that our
+  Daraz app may call `/product/create` and remove listings for a seller who authorized it.
+  Today those calls have only ever run between the owner's two shops. If Daraz allows outside
+  sellers price and stock writes only, pieces 2 and 4 stop here and the owner decides (question
+  7).
 - **The website.** A clone target shop never copies its catalog onto the website
   (`catalog_sync` is forced off and the switch disabled with the reason), so a seller's items
   appear here once. This is also why the owner's Bala Pasa shop stays unlisted.
@@ -183,8 +195,10 @@ This reverses "vendors get no product editor here" (2026-11-29) for shops with t
 
 - **Two kinds of product in one shop.** `products.master`: `DARAZ` (came from the catalog copy;
   read-only here, as today) or `SITE` (made here; the seller edits everything). The catalog copy
-  never touches a `SITE` product. Existing rows are `DARAZ` when they have a `daraz_item_id`,
-  else `SITE` (the house shop's non-Daraz products).
+  never touches a `SITE` product: its scope for a vendor shop is plain `shop_id` today
+  (`catalog-lib.mjs`), and gains `master = 'DARAZ'`. Existing rows are `DARAZ` when their SKU
+  is `DZ-<digits>` or they have a `daraz_item_id` (the copy marks itself by SKU and fills the
+  id in later), else `SITE` (the house shop's non-Daraz products).
 - **Editor.** The admin's product form, reused with a vendor-scoped API: name, description,
   pictures, video, category, options and variants, price, sale price and dates, stock, weight.
   `POST/PATCH/DELETE /api/vendor/products`, new ability `catalog.edit` (Owner and Manager).
@@ -206,7 +220,10 @@ The "shop to Daraz" half of the owner's clone: a product made here becomes a Dar
 - "Send to Daraz" creates the listing (`/product/create`, pictures through Daraz's image
   migration) and stores `daraz_item_id`. The product stays `SITE`: the website is its master.
   Price and stock changes made here go to Daraz (`/product/price_quantity/update`); Daraz is
-  never read back over it. Daraz orders for it still arrive through the orders copy.
+  never read back over it. Daraz orders for it still arrive through the orders copy, and
+  **the orders copy takes its sold units off the website stock, once per order line** (new: it
+  touches no stock today). Without that the next push would put the sold units back on Daraz.
+  A cancelled Daraz order returns them.
 - "Send all" queues every ready product, capped per day like the clone.
 - Daraz's answer (accepted, rejected with a reason, pending QC) is shown per product.
 - With piece 2 this completes the chain the owner asked for: Daraz to shop, shop to Daraz.
@@ -216,11 +233,18 @@ The "shop to Daraz" half of the owner's clone: a product made here becomes a Dar
 The store's own tools, given to a shop.
 
 - **Stock.** Stock in, stock out and corrections for `SITE` products with a reason, per shop,
-  written to `inventory_logs` (which already names the product, and so the shop). Low-stock
-  list. A `DARAZ` product's stock stays Daraz's.
+  written to `inventory_logs` (it names the product; a product with no shop is the house
+  shop's). Low-stock list. A `DARAZ` product's stock stays Daraz's.
 - **POS.** `/vendor/pos`: the admin POS screen scoped to one shop. Server-priced, stock taken
-  in product id order, as the house POS does since `831a097`. A counter sale is a `VendorOrder`
-  with channel `POS`, paid in cash or by the seller's own QR, with no courier.
+  in product id order, as the house POS does since `831a097`. A counter sale is what the house
+  POS writes: an `Order` with `source: 'POS'`, plus a new `orders.pos_shop_id`. It is **not** a
+  `VendorOrder`, so it never counts toward the shop's standing, tier score, daily order limit or
+  commission, and a seller cannot lift a ranking with invented sales. Paid in cash or by the
+  seller's own QR, with no courier.
+- **The till sells `DARAZ` products too** (most sellers have only those). Each such sale sends
+  the product's new quantity to Daraz at once (`/product/price_quantity/update`); if that fails
+  the sale stands, the row is marked "Daraz stock not updated" and it is retried. (The stored
+  `Shop.darazStockWriteback` flag is read by no job today; this is where it gets its meaning.)
 - **Books.** Expenses per shop (`expenses.shop_id`), a daybook (sales, expenses, commission,
   top-ups, withdrawals by day) and a printable invoice per order with the shop's own name, PAN
   and logo.
@@ -239,8 +263,14 @@ The store's own tools, given to a shop.
 - **How.** `src/middleware.ts` maps the host to a shop and rewrites to a `(shopsite)` route
   group that renders `ShopView` and the product, cart, checkout and account pages with a
   shop-site shell and a scope fixed to that one shop. The marketplace host is untouched.
-- **Sign-in.** Subdomains share the session cookie (`.balapasa.com.np`). An own domain has its
-  own session; the customer signs in there once. Orders land in the same tables either way.
+- **Sign-in.** The session cookie is host-only today (`src/lib/auth.ts` sets no `domain`).
+  Subdomains get a shared session by setting the cookie's domain to `.balapasa.com.np` (new
+  work, and existing sessions must survive it). An own domain has its own session; the customer
+  signs in there once. Orders land in the same tables either way.
+- **Which shops.** A shop's own site needs products of its own on the website. It does not need
+  the shop to be listed in the marketplace: a seller may want only their own site. So the
+  shop-site scope is its own rule (shop active, not banned, feature on) and does not reuse the
+  marketplace's visibility rules. A clone target shop has no website catalog and so no site.
 - **Server work the owner must do or approve:** a wildcard DNS record and wildcard certificate
   for subdomains, and a way to issue a certificate per own domain on the BT Panel server. This
   is the one piece that is not only code.
@@ -250,9 +280,10 @@ The store's own tools, given to a shop.
 - `shop_plans` (name, monthly price, the feature keys it covers) and `shop_plan_terms` (shop,
   plan, from, to, state). The monthly price is taken from the vendor's prepaid credit, the same
   ledger commission uses.
-- A plan never switches a feature on by itself: the admin still does. A plan says what the shop
-  is paying for, and when a term lapses (after a 7-day grace) the covered switches go off with
-  the reason recorded, and come back when it is paid.
+- A plan never switches on a feature the admin has not: the admin's switch stays the gate. A
+  plan says what the shop is paying for. When a term lapses (after a 7-day grace) the covered
+  switches get `paused_reason = 'PLAN'` and count as off; paying clears the reason and they are
+  on again, with no admin needed, because the admin's own decision never changed.
 - The existing `Plan`/`Subscription` tables stay as they are, for customers.
 
 ## Constraints
@@ -282,6 +313,9 @@ Everything else in this document is my proposal.
 4. Subdomains are under `balapasa.com.np`. Default: yes.
 5. The clone's daily cap on new Daraz listings. Default: 50 a day per clone.
 6. A seller's product limit. Default: 500 per shop, changeable per shop by an admin.
+7. **Needs the owner and Daraz, no default:** may our Daraz app create and remove listings on
+   another seller's account once they authorize it? Pieces 2 and 4 depend on the answer.
+   Pieces 1, 3, 5, 6 and 7 do not.
 
 ## Left to the builder
 
