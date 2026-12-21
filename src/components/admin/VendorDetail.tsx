@@ -11,6 +11,7 @@ import DarazResultNote from '@/components/vendor/DarazResultNote'
 import ShopModeControls, { type ShopModeView } from '@/components/admin/ShopModeControls'
 import HelloServiceSettings from '@/components/admin/HelloServiceSettings'
 import ShopPickndropAccount from '@/components/admin/ShopPickndropAccount'
+import ShopFeatures from '@/components/admin/ShopFeatures'
 import { LiftDialog } from '@/components/admin/BlacklistBoard'
 import { SHOP_REASONS, type ShopReason } from '@/lib/catalog/blacklist'
 import { previewStoreHref } from '@/lib/catalog/preview'
@@ -557,6 +558,7 @@ export default function VendorDetail({ id }: { id: string }) {
                         <>
                           <StoreControls shop={s} vendorId={vendor.id} isPlatform={vendor.isPlatform} busy={busy} onDelete={askDelete}
                             save={(shop, field, change, message) => saveCatalog(shop, field, change, message)} />
+                          {s.status !== 'ARCHIVED' && <ShopFeatures shopId={s.id} shopName={s.name} />}
                           <AppearanceControls shop={s} onAsk={(shop, action) => { setFailed(null); setLookAsk({ shop, action }) }} />
                           {!vendor.isPlatform && <SellingControls shop={s} busy={busy} patch={patch} />}
                           {s.status !== 'ARCHIVED' && s.modes && (
