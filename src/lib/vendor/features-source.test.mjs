@@ -70,3 +70,36 @@ test('the admin features route writes through setShopFeature with the admin as a
   const patch = handler(code(ADMIN_ROUTE), 'PATCH')
   assert.match(patch, /setShopFeature\(shopId, [^)]*, guard\.user\.sub\)/)
 })
+
+// The seller's view (read only): getShop carries the shop's features, ShopTools lists the built ones.
+
+test('getShop reads the features after the shop is found under the caller\'s vendor', () => {
+  const queries = code('src/lib/vendor/queries.ts')
+  const start = queries.indexOf('export async function getShop(')
+  assert.notEqual(start, -1)
+  const fn = queries.slice(start, queries.indexOf('\nexport ', start + 1))
+  const found = fn.indexOf('where: { id: shopId, vendorId: access.vendorId }')
+  const read = fn.indexOf('shopFeatures(')
+  assert.ok(found !== -1 && read > found, 'the features are read only after the vendor-scoped find')
+  assert.match(fn, /if \(!shop\) return null/)
+  assert.match(fn, /features: Record<FeatureKey, boolean>/)
+  assert.equal(/\bsetShopFeature\b/.test(queries), false, 'a vendor query never writes a switch')
+})
+
+test('ShopTools renders nothing when toolRows is empty, and says the locked sentence from features.ts', () => {
+  const tools = code('src/components/vendor/ShopTools.tsx')
+  assert.match(tools, /const rows = features \? toolRows\(features\) : \[\]/)
+  assert.match(tools, /if \(rows\.length === 0\) return null/)
+  assert.ok(tools.indexOf('if (rows.length === 0) return null') < tools.indexOf('<section'), 'the empty check comes before any markup')
+  assert.match(tools, /\{LOCKED_SENTENCE\}/)
+  assert.match(tools, />Tools for this shop</)
+  assert.equal(/Not switched on/.test(tools), false, 'the sentence is not retyped')
+  assert.equal(/—/.test(src('src/components/vendor/ShopTools.tsx')), false)
+  assert.equal(/\bfetch\(|\bapi[<(]|onClick|<button|<input/.test(tools), false, 'the list is read only')
+})
+
+test('the seller\'s shop page shows ShopTools once, from the features of its own load', () => {
+  const page = code('src/app/(vendor)/vendor/shops/[shopId]/page.tsx')
+  assert.equal(page.split('<ShopTools ').length - 1, 1)
+  assert.match(page, /<ShopTools features=\{shop\.features\} \/>/)
+})

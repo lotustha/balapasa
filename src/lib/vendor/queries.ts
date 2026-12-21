@@ -7,6 +7,8 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { VendorAccess } from '@/lib/vendor/access'
+import type { FeatureKey } from '@/lib/vendor/features'
+import { shopFeatures } from '@/lib/vendor/features-store'
 import { shopNameProblem, shopSlug } from '@/lib/vendor/slug'
 import { revalidatePath } from 'next/cache'
 import { isStale, shopState, whySelling, type ClosedReason } from '@/lib/catalog/shop-state'
@@ -175,10 +177,19 @@ export async function listShops(access: VendorAccess): Promise<VendorShop[]> {
   return withCounts(access, shops)
 }
 
-export async function getShop(access: VendorAccess, shopId: string): Promise<VendorShop | null> {
+/**
+ * One shop of the caller's, with what it can use of the per-shop features (features.ts): read
+ * only, a seller never writes a switch. The features are read after the shop is known to be the
+ * caller's, so nothing of another seller's shop is asked for.
+ */
+export async function getShop(access: VendorAccess, shopId: string):
+  Promise<(VendorShop & { features: Record<FeatureKey, boolean> }) | null> {
   if (!access.can('orders.view', shopId)) return null
   const shop = await prisma.shop.findFirst({ where: { id: shopId, vendorId: access.vendorId }, select: shopSelect })
-  return shop ? (await withCounts(access, [shop]))[0] : null
+  if (!shop) return null
+  const features = await shopFeatures(shop.id)
+  if (!features) return null
+  return { ...(await withCounts(access, [shop]))[0], features }
 }
 
 /**

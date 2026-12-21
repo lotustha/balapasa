@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FEATURES, isFeatureKey, LOCKED_SENTENCE, planChange, effectiveFeatures } from './features.ts'
+import { FEATURES, isFeatureKey, LOCKED_SENTENCE, planChange, effectiveFeatures, toolRows } from './features.ts'
 
 const LIVE = { status: 'ACTIVE', bannedAt: null }
 const allBuilt = { built: () => true }
@@ -81,10 +81,11 @@ test('no change is an empty plan, not an error', () => {
 })
 
 test('a banned or archived shop has nothing on; an unknown stored key is ignored', () => {
-  const rows = [{ key: 'pos', enabled: true }, { key: 'old.key', enabled: true }]
+  const rows = [{ key: 'products.edit', enabled: true }, { key: 'pos', enabled: true }, { key: 'old.key', enabled: true }]
   assert.equal(effectiveFeatures(rows, LIVE).pos, true)
   assert.equal(effectiveFeatures(rows, { status: 'ACTIVE', bannedAt: new Date() }).pos, false)
   assert.equal(effectiveFeatures(rows, { status: 'ARCHIVED', bannedAt: null }).pos, false)
+  assert.ok(Object.values(effectiveFeatures(rows, { status: 'ARCHIVED', bannedAt: null })).every(v => v === false))
   assert.equal('old.key' in effectiveFeatures(rows, LIVE), false)
 })
 
@@ -95,11 +96,66 @@ test('every key has an entry, false when there is no row or the row is off', () 
 })
 
 test('a paused shop keeps its features', () => {
-  assert.equal(effectiveFeatures([{ key: 'pos', enabled: true }], { status: 'PAUSED', bannedAt: null }).pos, true)
+  assert.equal(effectiveFeatures([{ key: 'books', enabled: true }], { status: 'PAUSED', bannedAt: null }).books, true)
 })
 
 test('an enabled row with a paused reason counts as off', () => {
-  const rows = [{ key: 'pos', enabled: true, pausedReason: 'PLAN' }]
-  assert.equal(effectiveFeatures(rows, LIVE).pos, false)
-  assert.equal(effectiveFeatures([{ key: 'pos', enabled: true, pausedReason: null }], LIVE).pos, true)
+  const rows = [{ key: 'books', enabled: true, pausedReason: 'PLAN' }]
+  assert.equal(effectiveFeatures(rows, LIVE).books, false)
+  assert.equal(effectiveFeatures([{ key: 'books', enabled: true, pausedReason: null }], LIVE).books, true)
+})
+
+test('a feature is on only when its dependency is on too', () => {
+  // The dependency's row is enabled but paused: the dependent is off although its own row is on.
+  const paused = effectiveFeatures([{ key: 'products.edit', enabled: true, pausedReason: 'PLAN' }, { key: 'pos', enabled: true }], LIVE)
+  assert.equal(paused['products.edit'], false)
+  assert.equal(paused.pos, false)
+  // No row for the dependency, or its row switched off (an orphaned dependent).
+  assert.equal(effectiveFeatures([{ key: 'pos', enabled: true }], LIVE).pos, false)
+  assert.equal(effectiveFeatures([{ key: 'products.edit', enabled: false }, { key: 'stock', enabled: true }], LIVE).stock, false)
+  assert.equal(effectiveFeatures([{ key: 'site.domain', enabled: true }], LIVE)['site.domain'], false)
+  // With the dependency on, each is on; the order of the rows does not matter.
+  const on = effectiveFeatures([{ key: 'daraz.publish', enabled: true }, { key: 'site.domain', enabled: true }, { key: 'site.subdomain', enabled: true }, { key: 'products.edit', enabled: true }], LIVE)
+  assert.equal(on['daraz.publish'], true)
+  assert.equal(on['site.domain'], true)
+  assert.equal(on['products.autopublish'], false)
+  // A dependency being off never switches off a feature that does not depend on it.
+  assert.equal(effectiveFeatures([{ key: 'books', enabled: true }, { key: 'daraz.clone', enabled: true }], LIVE).books, true)
+  assert.equal(effectiveFeatures([{ key: 'books', enabled: true }, { key: 'daraz.clone', enabled: true }], LIVE)['daraz.clone'], true)
+})
+
+test('switching off a key that is already off still switches off its dependents that are on', () => {
+  // An orphaned state: pos is on, the product editor it needs is not.
+  assert.deepEqual(planChange(new Set(['pos']), 'products.edit', false), { ok: true, writes: [{ key: 'pos', enabled: false }] })
+  const r = planChange(new Set(['pos', 'stock', 'books', 'site.domain']), 'products.edit', false)
+  assert.deepEqual(r.writes.map(w => w.key).sort(), ['pos', 'stock'])
+  assert.ok(r.writes.every(w => w.enabled === false))
+  assert.deepEqual(planChange(new Set(['site.domain']), 'site.subdomain', false), { ok: true, writes: [{ key: 'site.domain', enabled: false }] })
+  // Off, with no dependent on: still nothing to write.
+  assert.deepEqual(planChange(new Set(), 'products.edit', false), { ok: true, writes: [] })
+  assert.deepEqual(planChange(new Set(['books', 'site.subdomain']), 'products.edit', false), { ok: true, writes: [] })
+  assert.deepEqual(planChange(new Set(['products.edit']), 'pos', false), { ok: true, writes: [] })
+})
+
+const NONE = Object.fromEntries(FEATURES.map(f => [f.key, false]))
+
+test('toolRows leaves out every key that is not built: nothing is built, so the list is empty', () => {
+  assert.deepEqual(toolRows(NONE), [])
+  assert.deepEqual(toolRows(Object.fromEntries(FEATURES.map(f => [f.key, true]))), [])
+  assert.deepEqual(toolRows(NONE, { built: () => false }), [])
+})
+
+test('toolRows: a built key that is off is one locked row, with the seller\'s words', () => {
+  const rows = toolRows(NONE, { built: k => k === 'pos' })
+  assert.deepEqual(rows, [{ key: 'pos', label: 'Counter sales (POS)', forSeller: 'Record sales made in person at your counter.', state: 'locked' }])
+})
+
+test('toolRows: a built key that is on reads on; rows keep the order of the list', () => {
+  const rows = toolRows({ ...NONE, pos: true }, { built: k => k === 'pos' || k === 'books' || k === 'daraz.clone' })
+  assert.deepEqual(rows.map(r => [r.key, r.state]), [['daraz.clone', 'locked'], ['pos', 'on'], ['books', 'locked']])
+  assert.deepEqual(toolRows({ ...NONE, pos: true }, { built: () => true }).map(r => r.key), FEATURES.map(f => f.key))
+})
+
+test('toolRows: a missing entry reads locked, never on', () => {
+  assert.deepEqual(toolRows({}, { built: k => k === 'books' }).map(r => r.state), ['locked'])
 })

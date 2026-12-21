@@ -96,8 +96,10 @@ export type FeaturePlan =
 /**
  * What to write to move one feature on or off, given the keys now on. Switching on is refused
  * for a feature that is not built, or whose dependency is not on. Switching off is always
- * allowed and also switches off, transitively, every dependent that is on. Already in the asked
- * state is an empty plan. opts.built replaces the list's flag (for tests while nothing is built).
+ * allowed and also switches off, transitively, every dependent that is on: also when the feature
+ * itself is already off, so a dependent left on without its dependency is switched off too.
+ * Nothing to change is an empty plan. opts.built replaces the list's flag (for tests while
+ * nothing is built).
  */
 export function planChange(
   on: ReadonlySet<FeatureKey>,
@@ -108,9 +110,9 @@ export function planChange(
   if (!isFeatureKey(key)) return { ok: false, error: 'Unknown feature.' }
   if (typeof enabled !== 'boolean') return { ok: false, error: 'Say whether to switch it on or off.' }
   const def = DEF.get(key)!
-  if (on.has(key) === enabled) return { ok: true, writes: [] }
 
   if (enabled) {
+    if (on.has(key)) return { ok: true, writes: [] }
     const isBuilt = opts?.built ?? ((k: FeatureKey) => DEF.get(k)!.built)
     if (!isBuilt(key)) return { ok: false, error: `${def.label} is not built yet.` }
     if (def.dependsOn && !on.has(def.dependsOn)) {
@@ -119,7 +121,7 @@ export function planChange(
     return { ok: true, writes: [{ key, enabled: true }] }
   }
 
-  const writes: { key: FeatureKey; enabled: boolean }[] = [{ key, enabled: false }]
+  const writes: { key: FeatureKey; enabled: boolean }[] = on.has(key) ? [{ key, enabled: false }] : []
   const off = new Set<FeatureKey>([key])
   for (let grew = true; grew;) {
     grew = false
@@ -135,8 +137,9 @@ export function planChange(
 }
 
 /**
- * What a shop can really use: a row must be enabled and not paused, and the shop must not be
- * banned or archived. A paused shop keeps its features. Keys the list does not know are ignored.
+ * What a shop can really use: a row must be enabled and not paused, the feature it depends on
+ * (if any) must itself be usable, and the shop must not be banned or archived. A paused shop
+ * keeps its features. Keys the list does not know are ignored.
  */
 export function effectiveFeatures(
   rows: { key: string; enabled: boolean; pausedReason?: string | null }[],
@@ -144,8 +147,37 @@ export function effectiveFeatures(
 ): Record<FeatureKey, boolean> {
   const out = Object.fromEntries(FEATURES.map(f => [f.key, false])) as Record<FeatureKey, boolean>
   if (shop.bannedAt != null || shop.status === 'ARCHIVED') return out
+  const own = new Set<FeatureKey>()
   for (const r of rows) {
-    if (isFeatureKey(r.key) && r.enabled && !r.pausedReason) out[r.key] = true
+    if (isFeatureKey(r.key) && r.enabled && !r.pausedReason) own.add(r.key)
+  }
+  // Up the chain of dependencies: every link must have its own row on. The list has no cycle
+  // (features.test.mjs holds the dependencies), and the step count stops one written by mistake.
+  for (const f of FEATURES) {
+    let at: FeatureKey | null = f.key
+    let usable = true
+    for (let steps = 0; at && usable; steps++) {
+      usable = own.has(at) && steps < FEATURES.length
+      at = DEF.get(at)!.dependsOn
+    }
+    out[f.key] = usable
   }
   return out
+}
+
+export interface ToolRow { key: FeatureKey; label: string; forSeller: string; state: 'on' | 'locked' }
+
+/**
+ * The seller's list of tools for one shop, in the order of the list: every built feature, on or
+ * locked. A feature that is not built is left out, so while nothing is built the list is empty and
+ * the seller sees nothing. A missing entry reads locked. opts.built replaces the list's flag.
+ */
+export function toolRows(
+  features: Partial<Record<FeatureKey, boolean>>,
+  opts?: { built?: (key: FeatureKey) => boolean },
+): ToolRow[] {
+  const isBuilt = opts?.built ?? ((k: FeatureKey) => DEF.get(k)!.built)
+  return FEATURES.filter(f => isBuilt(f.key)).map(f => ({
+    key: f.key, label: f.label, forSeller: f.forSeller, state: features[f.key] === true ? 'on' : 'locked',
+  }))
 }
