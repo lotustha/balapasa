@@ -95,15 +95,6 @@ function StockLine({ d }: { d: ProductDetail }) {
   )
 }
 
-function Viewers({ d }: { d: ProductDetail }) {
-  // The live line, as plain text under the stock line; masked in the frozen pictures.
-  return (
-    <p className="mk-pd-viewers" data-mk-live="">
-      {d.viewers !== null && d.viewers > 1 ? `${d.viewers} people are viewing this` : ''}
-    </p>
-  )
-}
-
 function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
   const { images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, video, videoPoster,
     discount, wishMsg, wished, wishLoading, toggleWishlist, copied, copyToClipboard } = d
@@ -570,7 +561,6 @@ export default function MarketProductDetail({
             ) : (
               <p className="mk-pd-qrow"><StockLine d={d} /></p>
             )}
-            <Viewers d={d} />
 
             {/* The buy block. The closed notice and the subscription block stand at every width. */}
             {notTaking ? (

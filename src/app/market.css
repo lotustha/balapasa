@@ -2070,10 +2070,12 @@
   pointer-events: none;
 }
 /* With a shop, its own colour: a pale tint of it, the text darkened so it stays readable. */
+/* Mixed with the theme's card and text colours, so a dark theme gets a dark pill: half and half
+   keeps every one of the nine at 5.6:1 or more on Midnight, and 8.5:1 or more on white. */
 [data-shell="marketplace"] .mk-pd-shop .mk-pd-badge,
 [data-shell="marketplace"] .mk-pd-shop .mk-pd-off {
-  background: color-mix(in srgb, var(--shop) 12%, white);
-  color: color-mix(in srgb, var(--shop) 80%, black);
+  background: color-mix(in srgb, var(--shop) 12%, var(--th-surface));
+  color: color-mix(in srgb, var(--shop) 50%, var(--th-ink));
 }
 [data-shell="marketplace"] .mk-pd-dots { display: none; }
 [data-shell="marketplace"] .mk-pd-zoomhint { display: none; }
@@ -2202,7 +2204,6 @@
 [data-shell="marketplace"] .mk-pd-stock:not(.mk-pd-out) { color: var(--mk-accent-text); }
 [data-shell="marketplace"] .mk-pd-stock { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
 [data-shell="marketplace"] .mk-pd-out { color: var(--mk-danger); }
-[data-shell="marketplace"] .mk-pd-viewers { min-height: 18px; margin: 4px 0 0; color: var(--mk-muted); font-size: 13px; }
 [data-shell="marketplace"] .mk-pd-stepwrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 [data-shell="marketplace"] .mk-pd-cap { color: var(--mk-muted); font-size: 13px; font-weight: 600; }
 [data-shell="marketplace"] .mk-qty {
@@ -2424,6 +2425,8 @@
 [data-shell="marketplace"] .mk-rv-sum { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 20px; }
 [data-shell="marketplace"] .mk-rv-avg { display: flex; flex-direction: column; gap: 6px; }
 [data-shell="marketplace"] .mk-rv-avg b { font: 800 40px / 1 var(--th-font-heading); font-variant-numeric: tabular-nums; }
+[data-shell="marketplace"] .mk-rv-dist { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+[data-shell="marketplace"] .mk-rv-from { margin: 0; font-size: 13px; }
 [data-shell="marketplace"] .mk-rv-bars { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 [data-shell="marketplace"] .mk-rv-bars li { display: grid; grid-template-columns: 40px minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
 [data-shell="marketplace"] .mk-rv-cnt { display: none; }

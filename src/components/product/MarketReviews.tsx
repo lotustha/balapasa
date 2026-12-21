@@ -5,7 +5,7 @@ import { Check, Loader2, Pencil, Star, ThumbsUp, Trash2 } from 'lucide-react'
 import { Btn } from '@/components/market/ui'
 import { useReviews, type ReviewFilter, type ReviewSort } from '@/app/(shop)/products/[slug]/useReviews'
 import type { ClientReview } from '@/app/(shop)/products/[slug]/types'
-import { moreReviewsLabel, reviewSummary, starBreakdown, starChipLabel } from '@/lib/market/product-sections'
+import { barsCaption, moreReviewsLabel, reviewSummary, starBreakdown, starChipLabel } from '@/lib/market/product-sections'
 
 // The reviews card's body in the Marketplace arrangement: the average and the star bars, the
 // star filter chips, the list with "Show n more reviews", and "Write a review". The state and
@@ -38,6 +38,9 @@ export default function MarketReviews({ productId, rating, reviewCount, reviews 
   const ratings = reviews.map(x => x.rating)
   const { count, average } = reviewSummary(rating, reviewCount, ratings)
   const bars = starBreakdown(ratings)
+  // The bars, the chips and the list come from the listed reviews only (the latest 30 at most);
+  // the caption says so when the stored count is higher, so the numbers on the card agree.
+  const caption = barsCaption(count, ratings.length)
   const shown = r.reviewsExpanded ? r.filteredReviews : r.filteredReviews.slice(0, SHOWN)
   const more = r.reviewsExpanded ? null : moreReviewsLabel(r.filteredReviews.length, SHOWN)
 
@@ -82,7 +85,7 @@ export default function MarketReviews({ productId, rating, reviewCount, reviews 
     </p>
   )
 
-  if (reviews.length === 0) {
+  if (count === 0) {
     return (
       <div className="mk-rv">
         <div className="mk-rv-none">
@@ -104,90 +107,99 @@ export default function MarketReviews({ productId, rating, reviewCount, reviews 
           <Stars value={average} size={18} />
           <span className="mk-pd-muted">Based on {count} {count === 1 ? 'review' : 'reviews'}</span>
         </div>
-        <ul className="mk-rv-bars" aria-label="Reviews by stars">
-          {bars.map(b => (
-            <li key={b.stars}>
-              <span>{starChipLabel(b.stars)}</span>
-              <span className="mk-bar" aria-hidden="true"><i style={{ width: `${b.pct}%` }} /></span>
-              <span className="mk-rv-pct">{b.pct}%{b.count > 0 && <span className="mk-rv-cnt"> ({b.count})</span>}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="mk-rv-tools">
-        <div className="mk-rv-chips" role="group" aria-label="Show reviews with">
-          {CHIPS.map(n => (
-            <button key={n} type="button" aria-pressed={r.reviewFilter === n} className="mk-chip mk-chip-ctl mk-rv-chip"
-              onClick={() => { r.setReviewFilter(n); r.setReviewsExpanded(false) }}>
-              {r.reviewFilter === n && <Check size={14} strokeWidth={3} aria-hidden="true" />}
-              {starChipLabel(n)}
-            </button>
-          ))}
+        <div className="mk-rv-dist">
+          {caption && <p className="mk-pd-muted mk-rv-from">{caption}</p>}
+          {bars.length > 0 && (
+            <ul className="mk-rv-bars" aria-label="Reviews by stars">
+              {bars.map(b => (
+                <li key={b.stars}>
+                  <span>{starChipLabel(b.stars)}</span>
+                  <span className="mk-bar" aria-hidden="true"><i style={{ width: `${b.pct}%` }} /></span>
+                  <span className="mk-rv-pct">{b.pct}%{b.count > 0 && <span className="mk-rv-cnt"> ({b.count})</span>}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        <label className="mk-rv-sort">
-          <span className="mk-pd-muted">Sort by</span>
-          <select className="mk-input" value={r.reviewSort} onChange={e => r.setReviewSort(e.target.value as ReviewSort)}>
-            <option value="recent">Most recent</option>
-            <option value="helpful">Most helpful</option>
-            <option value="highest">Highest rating</option>
-            <option value="lowest">Lowest rating</option>
-          </select>
-        </label>
       </div>
 
-      {shown.length === 0 ? (
-        <p className="mk-rv-empty">No reviews with {r.reviewFilter} {r.reviewFilter === 1 ? 'star' : 'stars'} yet.</p>
-      ) : (
-        <ul className="mk-rv-list">
-          {shown.map(rv => {
-            const name = rv.user.name ?? 'Customer'
-            return (
-              <li key={rv.id}>
-                <article className="mk-rv-item">
-                  <header className="mk-rv-who">
-                    <span className="mk-rv-face" aria-hidden="true">
-                      {rv.user.avatar
-                        ? <Image src={rv.user.avatar} alt="" width={32} height={32} className="mk-rv-faceimg" />
-                        : name[0].toUpperCase()}
-                    </span>
-                    <span className="mk-rv-name"><b>{name}</b><time dateTime={rv.createdAt}>{day(rv.createdAt)}</time></span>
-                    {rv.source === 'daraz' && <span className="mk-rv-src">Bought on Daraz</span>}
-                  </header>
-                  <p className="mk-rv-rate"><Stars value={rv.rating} size={14} /><span className="mk-sr">{rv.rating} out of 5</span>
-                    {rv.variant && <span className="mk-pd-muted">{rv.variant}</span>}</p>
-                  {rv.comment && <p className="mk-rv-text">{rv.comment}</p>}
-                  {rv.images.length > 0 && (
-                    <div className="mk-rv-pics">
-                      {rv.images.map(src => (
-                        <a key={src} href={src} target="_blank" rel="noopener noreferrer">
-                          {/* Small, below the fold and from Daraz's image servers: a plain img. */}
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={src} alt="Photo from the buyer" loading="lazy" referrerPolicy="no-referrer" width={72} height={72} />
-                        </a>
-                      ))}
-                    </div>
-                  )}
-                  <div className="mk-rv-act">
-                    <button type="button" className="mk-btn mk-btn-quiet" aria-pressed={r.helpful.has(rv.id)} onClick={() => r.toggleHelpful(rv.id)}>
-                      <ThumbsUp size={16} aria-hidden="true" />Helpful
-                    </button>
-                    {r.myReviewIds.has(rv.id) && (
-                      <>
-                        <button type="button" className="mk-btn mk-btn-quiet" onClick={() => r.startEditReview(rv)}>
-                          <Pencil size={16} aria-hidden="true" />Edit
-                        </button>
-                        <button type="button" className="mk-btn mk-btn-quiet" onClick={() => r.deleteReview(rv.id)}>
-                          <Trash2 size={16} aria-hidden="true" />Delete
-                        </button>
-                      </>
+      {reviews.length > 0 && (
+        <>
+        <div className="mk-rv-tools">
+          <div className="mk-rv-chips" role="group" aria-label="Show reviews with">
+            {CHIPS.map(n => (
+              <button key={n} type="button" aria-pressed={r.reviewFilter === n} className="mk-chip mk-chip-ctl mk-rv-chip"
+                onClick={() => { r.setReviewFilter(n); r.setReviewsExpanded(false) }}>
+                {r.reviewFilter === n && <Check size={14} strokeWidth={3} aria-hidden="true" />}
+                {starChipLabel(n)}
+              </button>
+            ))}
+          </div>
+          <label className="mk-rv-sort">
+            <span className="mk-pd-muted">Sort by</span>
+            <select className="mk-input" value={r.reviewSort} onChange={e => r.setReviewSort(e.target.value as ReviewSort)}>
+              <option value="recent">Most recent</option>
+              <option value="helpful">Most helpful</option>
+              <option value="highest">Highest rating</option>
+              <option value="lowest">Lowest rating</option>
+            </select>
+          </label>
+        </div>
+
+        {shown.length === 0 ? (
+          <p className="mk-rv-empty">No reviews with {r.reviewFilter} {r.reviewFilter === 1 ? 'star' : 'stars'} yet.</p>
+        ) : (
+          <ul className="mk-rv-list">
+            {shown.map(rv => {
+              const name = rv.user.name ?? 'Customer'
+              return (
+                <li key={rv.id}>
+                  <article className="mk-rv-item">
+                    <header className="mk-rv-who">
+                      <span className="mk-rv-face" aria-hidden="true">
+                        {rv.user.avatar
+                          ? <Image src={rv.user.avatar} alt="" width={32} height={32} className="mk-rv-faceimg" />
+                          : name[0].toUpperCase()}
+                      </span>
+                      <span className="mk-rv-name"><b>{name}</b><time dateTime={rv.createdAt}>{day(rv.createdAt)}</time></span>
+                      {rv.source === 'daraz' && <span className="mk-rv-src">Bought on Daraz</span>}
+                    </header>
+                    <p className="mk-rv-rate"><Stars value={rv.rating} size={14} /><span className="mk-sr">{rv.rating} out of 5</span>
+                      {rv.variant && <span className="mk-pd-muted">{rv.variant}</span>}</p>
+                    {rv.comment && <p className="mk-rv-text">{rv.comment}</p>}
+                    {rv.images.length > 0 && (
+                      <div className="mk-rv-pics">
+                        {rv.images.map(src => (
+                          <a key={src} href={src} target="_blank" rel="noopener noreferrer">
+                            {/* Small, below the fold and from Daraz's image servers: a plain img. */}
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={src} alt="Photo from the buyer" loading="lazy" referrerPolicy="no-referrer" width={72} height={72} />
+                          </a>
+                        ))}
+                      </div>
                     )}
-                  </div>
-                </article>
-              </li>
-            )
-          })}
-        </ul>
+                    <div className="mk-rv-act">
+                      <button type="button" className="mk-btn mk-btn-quiet" aria-pressed={r.helpful.has(rv.id)} onClick={() => r.toggleHelpful(rv.id)}>
+                        <ThumbsUp size={16} aria-hidden="true" />Helpful
+                      </button>
+                      {r.myReviewIds.has(rv.id) && (
+                        <>
+                          <button type="button" className="mk-btn mk-btn-quiet" onClick={() => r.startEditReview(rv)}>
+                            <Pencil size={16} aria-hidden="true" />Edit
+                          </button>
+                          <button type="button" className="mk-btn mk-btn-quiet" onClick={() => r.deleteReview(rv.id)}>
+                            <Trash2 size={16} aria-hidden="true" />Delete
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </article>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        </>
       )}
 
       <div className="mk-rv-foot">

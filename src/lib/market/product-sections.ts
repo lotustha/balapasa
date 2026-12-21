@@ -45,6 +45,16 @@ export function starBreakdown(ratings: readonly number[]): Array<{ stars: number
   })
 }
 
+/**
+ * The line over the star bars. The bars count only the reviews listed on the page (the latest
+ * few), so when the stored count is higher they say so; with none listed there are no bars.
+ */
+export function barsCaption(count: number, listed: number): string | null {
+  if (listed === 0) return 'The reviews behind this rating are not listed here.'
+  if (count > listed) return `From the latest ${listed} ${listed === 1 ? 'review' : 'reviews'}`
+  return null
+}
+
 /** A filter chip's words: "All", or "5 star". */
 export function starChipLabel(stars: number): string {
   return stars === 0 ? 'All' : `${stars} star`
@@ -59,12 +69,22 @@ export function moreReviewsLabel(total: number, shown: number): string | null {
 
 /**
  * The tab to mark: the section whose top is the lowest one at or above the line under the bar.
- * Cards side by side start at the same height; the first of them wins.
+ * Cards side by side start at the same height; the first of them wins, unless the one already
+ * marked (`current`) is among them.
  */
-export function activeSection(tops: ReadonlyArray<{ id: string; top: number }>, line: number): string | null {
+export function activeSection(
+  tops: ReadonlyArray<{ id: string; top: number }>,
+  line: number,
+  current: string | null = null,
+): string | null {
   if (tops.length === 0) return null
   let at = tops[0].id
   let best = -Infinity
   for (const t of tops) if (t.top <= line && t.top > best) { at = t.id; best = t.top }
+  // A tie (tops within a few px): the tab already marked stays marked, so a click on the second
+  // of two cards side by side is not undone by the scroll it starts.
+  if (current && current !== at && tops.some(t => t.id === current && t.top <= line && Math.abs(t.top - best) <= TIE)) return current
   return at
 }
+
+const TIE = 4

@@ -56,7 +56,7 @@ export default function MarketStickyBar({ tabs, image, name, price, was, action,
         const el = document.getElementById(id)
         return el ? [{ id, top: el.getBoundingClientRect().top }] : []
       })
-      setActive(activeSection(tops, line))
+      setActive(prev => activeSection(tops, line, prev))
     }
     function onScroll() { if (!frame) frame = requestAnimationFrame(measure) }
     measure()
@@ -69,7 +69,8 @@ export default function MarketStickyBar({ tabs, image, name, price, was, action,
       <div className="mk-wrap"><div className="mk-pd-bar-in">
         <nav aria-label="Sections of this page" className="mk-pd-tabs">
           {tabs.map(t => (
-            <a key={t.id} href={`#${t.id}`} aria-current={active === t.id ? 'true' : undefined}>{t.label}</a>
+            <a key={t.id} href={`#${t.id}`} aria-current={active === t.id ? 'true' : undefined}
+              onClick={() => setActive(t.id)}>{t.label}</a>
           ))}
         </nav>
         {action.kind !== 'none' && (

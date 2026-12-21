@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  activeSection, hasDescription, moreReviewsLabel, reviewSummary, sectionTabs, starBreakdown, starChipLabel,
+  activeSection, barsCaption, hasDescription, moreReviewsLabel, reviewSummary, sectionTabs, starBreakdown, starChipLabel,
 } from './product-sections.ts'
 
 test('the tabs: description and specifications only when there is something in them', () => {
@@ -67,4 +67,17 @@ test('the active tab is the last section whose top has passed the line under the
   const duo = [{ id: 'desc', top: 300 }, { id: 'spec', top: 300 }, { id: 'rev', top: 1600 }]
   assert.equal(activeSection(duo, 500), 'desc')
   assert.equal(activeSection(duo, 1700), 'rev')
+  // Unless the second is the one already marked (its tab was clicked): a tie keeps it.
+  assert.equal(activeSection(duo, 500, 'spec'), 'spec')
+  assert.equal(activeSection([{ id: 'desc', top: 300 }, { id: 'spec', top: 302 }], 500, 'desc'), 'desc')
+  // Not a tie: the marked one gives way.
+  assert.equal(activeSection(duo, 1700, 'spec'), 'rev')
+  assert.equal(activeSection(duo, 500, 'rev'), 'desc')
+})
+
+test('the line over the star bars says when they cover fewer reviews than the count', () => {
+  assert.equal(barsCaption(9, 9), null)
+  assert.equal(barsCaption(45, 30), 'From the latest 30 reviews')
+  assert.equal(barsCaption(2, 1), 'From the latest 1 review')
+  assert.equal(barsCaption(12, 0), 'The reviews behind this rating are not listed here.')
 })
