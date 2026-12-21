@@ -16,7 +16,8 @@ export type ProductVideo = { state: 'none' | 'processing' | 'failed' | 'queued' 
 /** The products among `ids` whose video the caller may change: the one rule every function here goes through. */
 function ownProducts(access: VendorAccess, ids: string[]) {
   // blockedAt: null, banned shops and the vendor are all in the filter (product-video-rules.mjs).
-  const where = ownProductWhere({ vendorId: access.vendorId, editShopIds: access.shopsWith('shop.edit'), bannedShopIds: access.bannedShopIds }, ids)
+  // A seller's SITE product is not found here either: its video waits for review in the editor.
+  const where = ownProductWhere({ vendorId: access.vendorId, editShopIds: access.shopsWith('shop.edit'), bannedShopIds: access.bannedShopIds, isPlatform: access.isPlatform }, ids)
   if (!where) return Promise.resolve([])
   return prisma.product.findMany({
     // Said again here, beside the query: a product Bala Pasa has blocked is never found.

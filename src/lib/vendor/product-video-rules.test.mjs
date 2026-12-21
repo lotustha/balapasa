@@ -9,12 +9,12 @@ import { ownProductWhere, ownProductWrite } from './product-video-rules.mjs'
 const who = { vendorId: 'v1', editShopIds: ['s1', 's2'], bannedShopIds: [] }
 
 const rows = [
-  { id: 'mine', blockedAt: null, shopId: 's1', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
-  { id: 'mine-2', blockedAt: null, shopId: 's2', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
-  { id: 'packer-only', blockedAt: null, shopId: 's3', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },   // same vendor, a shop this member only packs for
-  { id: 'theirs', blockedAt: null, shopId: 's9', shop: { vendorId: 'v2', status: 'ACTIVE', bannedAt: null } },
-  { id: 'blocked', blockedAt: new Date(), shopId: 's1', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
-  { id: 'house', blockedAt: null, shopId: null, shop: null },
+  { id: 'mine', master: 'DARAZ', blockedAt: null, shopId: 's1', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
+  { id: 'mine-2', master: 'DARAZ', blockedAt: null, shopId: 's2', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
+  { id: 'packer-only', master: 'DARAZ', blockedAt: null, shopId: 's3', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },   // same vendor, a shop this member only packs for
+  { id: 'theirs', master: 'DARAZ', blockedAt: null, shopId: 's9', shop: { vendorId: 'v2', status: 'ACTIVE', bannedAt: null } },
+  { id: 'blocked', master: 'DARAZ', blockedAt: new Date(), shopId: 's1', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
+  { id: 'house', master: 'DARAZ', blockedAt: null, shopId: null, shop: null },
 ]
 
 /** The few Prisma operators the filter uses. */
@@ -60,13 +60,31 @@ test('with no shop to edit, or nothing asked, no query is made at all', () => {
 })
 
 test('the write names the shop and the vendor again', () => {
-  assert.deepEqual(ownProductWrite(who, { id: 'mine', shopId: 's1' }), { id: 'mine', shopId: 's1', shop: { vendorId: 'v1' } })
+  assert.deepEqual(ownProductWrite(who, { id: 'mine', shopId: 's1' }), { id: 'mine', shopId: 's1', master: 'DARAZ', shop: { vendorId: 'v1' } })
+  assert.deepEqual(ownProductWrite({ ...who, isPlatform: true }, { id: 'mine', shopId: 's1' }), { id: 'mine', shopId: 's1', shop: { vendorId: 'v1' } })
+})
+
+// videoUrl is reviewed content. This route writes it live at once, so a seller's own (SITE)
+// product is not found here: its video goes through the editor and its review.
+test("a seller's own SITE product is not found; the platform's own shops keep every row", () => {
+  const mixed = [
+    { id: 'daraz', master: 'DARAZ', blockedAt: null, shopId: 's1', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
+    { id: 'made-here', master: 'SITE', blockedAt: null, shopId: 's1', shop: { vendorId: 'v1', status: 'ACTIVE', bannedAt: null } },
+  ]
+  assert.equal(ownProductWhere(who, ['made-here']).master, 'DARAZ')
+  assert.deepEqual(found(who, ['daraz', 'made-here'], mixed), ['daraz'])
+  assert.deepEqual(found({ ...who, isPlatform: false }, ['made-here'], mixed), [])
+  // Only a real true opens it: a session that leaves the flag out is a seller.
+  assert.deepEqual(found({ ...who, isPlatform: 'yes' }, ['made-here'], mixed), [])
+  const platform = { ...who, isPlatform: true }
+  assert.equal('master' in ownProductWhere(platform, ['made-here']), false)
+  assert.deepEqual(found(platform, ['daraz', 'made-here'], mixed), ['daraz', 'made-here'])
 })
 
 test('every seller video action goes through that one filter', () => {
   const lib = readFileSync(new URL('./product-video.ts', import.meta.url), 'utf8')
   assert.equal(lib.match(/prisma\.product\.find/g).length, 1, 'one read')
-  assert.ok(lib.includes("ownProductWhere({ vendorId: access.vendorId, editShopIds: access.shopsWith('shop.edit'), bannedShopIds: access.bannedShopIds }, ids)"))
+  assert.ok(lib.includes("ownProductWhere({ vendorId: access.vendorId, editShopIds: access.shopsWith('shop.edit'), bannedShopIds: access.bannedShopIds, isPlatform: access.isPlatform }, ids)"))
   assert.equal(lib.match(/prisma\.product\.updateMany\(\{ where: ownProductWrite\(access, product\)/g).length, 2, 'both writes')
   assert.equal(lib.match(/prisma\.product\.update/g).length, 2)
   for (const name of ['videoShopOf', 'getProductVideo', 'setProductVideo', 'removeProductVideo']) {
