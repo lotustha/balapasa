@@ -42,3 +42,31 @@ test('no route under src/app/api/vendor/ imports setShopFeature', () => {
     assert.equal(/\bsetShopFeature\b/.test(readFileSync(file, 'utf8')), false, `${file} uses setShopFeature`)
   }
 })
+
+const ADMIN_ROUTE = 'src/app/api/admin/shops/[shopId]/features/route.ts'
+
+/** The body of an exported handler: from its declaration to the next export, or the end. */
+function handler(route, name) {
+  const start = route.indexOf(`export async function ${name}(`)
+  assert.notEqual(start, -1, `the route exports ${name}`)
+  const open = route.indexOf('{\n', start)
+  const next = route.indexOf('\nexport ', open)
+  return route.slice(open + 1, next === -1 ? undefined : next)
+}
+
+for (const name of ['GET', 'PATCH']) {
+  test(`the admin features route: ${name} calls requireRole('ADMIN') before anything else`, () => {
+    const lines = handler(code(ADMIN_ROUTE), name).split('\n').map(l => l.trim()).filter(Boolean)
+    assert.equal(lines[0], "const guard = await requireRole('ADMIN')")
+    assert.equal(lines[1], "if ('error' in guard) return guard.error")
+  })
+}
+
+test('the admin features route is never cached: dynamic = force-dynamic', () => {
+  assert.match(code(ADMIN_ROUTE), /^export const dynamic = 'force-dynamic'$/m)
+})
+
+test('the admin features route writes through setShopFeature with the admin as actor', () => {
+  const patch = handler(code(ADMIN_ROUTE), 'PATCH')
+  assert.match(patch, /setShopFeature\(shopId, [^)]*, guard\.user\.sub\)/)
+})
