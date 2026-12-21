@@ -4,6 +4,7 @@
 // getShop in queries.ts); setShopFeature is called by admin routes alone, and no /api/vendor route
 // may use it (features-source.test.mjs).
 import 'server-only'
+import { isTimeout } from '@/lib/vendor/price-save.mjs'
 import { prisma } from '@/lib/prisma'
 import { changeShopFeature, effectiveFeatures, type FeatureChangeResult, type FeatureKey } from '@/lib/vendor/features'
 
@@ -54,6 +55,9 @@ export async function shopFeatureHistory(shopId: string, take = 30): Promise<{
 }
 
 const isUniqueRace = (e: unknown) => (e as { code?: string } | null)?.code === 'P2002'
+/** How long a change waits for the shop's row and its own writes before it gives up whole. */
+const CHANGE_TIMEOUT_MS = 10_000
+const SHOP_BUSY_WORDS = 'This shop is being saved by someone else. Try again in a moment.'
 
 /**
  * Switch one feature on or off for a shop, with whatever that drags along (changeShopFeature in
@@ -88,11 +92,13 @@ export async function setShopFeature(
         data: { shopId: w.shopId, key: w.key, enabled: w.enabled, note: w.note, actorId: w.actorId, createdAt: w.at },
       })
     },
-  }, shopId, input, actorId, new Date()))
+  }, shopId, input, actorId, new Date()), { timeout: CHANGE_TIMEOUT_MS })
 
   try {
     return await attempt()
   } catch (e) {
+    // The shop's row is held by another save (a price rule can take a while): nothing was written.
+    if (isTimeout(e)) return { ok: false, status: 503, error: SHOP_BUSY_WORDS }
     if (!isUniqueRace(e)) throw e
     return await attempt()
   }

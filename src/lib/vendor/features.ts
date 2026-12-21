@@ -186,7 +186,7 @@ export interface FeatureDb {
 
 export type FeatureChangeResult =
   | { ok: true; features: Record<FeatureKey, boolean> }
-  | { ok: false; status: 400 | 404; error: string }
+  | { ok: false; status: 400 | 404 | 503; error: string }
 
 /**
  * One change to a shop's switches: lock the shop, read its rows, plan (planChange) and write.

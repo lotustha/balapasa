@@ -203,6 +203,12 @@ test('a refused change writes nothing: an unbuilt key is 400, an unknown key is 
     assert.equal(r.status, 400)
     assert.equal(db.writes.length, 0)
   }
+  // A non-boolean is refused for being one, even when the key is built and its dependency is on.
+  const strict = fakeFeatureDb([row('products.edit')])
+  const refused = await changeShopFeature(strict, 's1', { key: 'pos', enabled: 'yes' }, 'admin1', NOW, allBuilt)
+  assert.equal(refused.ok, false)
+  assert.equal(strict.writes.length, 0)
+  assert.doesNotMatch(refused.error, /not built|needs/i)
   // A missing dependency is refused the same way once the key is built.
   const db = fakeFeatureDb([])
   const r = await changeShopFeature(db, 's1', { key: 'pos', enabled: true }, 'admin1', NOW, allBuilt)

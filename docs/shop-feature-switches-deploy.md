@@ -20,7 +20,7 @@ Do not push to `master` to try it: a push to `master` deploys the site. Merging 
 
 Both sites have their own database, and both need the push before the new code serves a request: the seller's shop page and every shop save read `shop_features`, so without the table they answer 500 for every seller.
 
-Before the push, preview it against the production database with `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. The output must hold only the two `CREATE TABLE`s with their indexes and foreign keys. If `db push` asks a question about data loss, stop and answer no: something else differs.
+Before the push, preview it against the production database with `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`. The output must hold only the two `CREATE TABLE`s with their indexes and foreign keys. The deploy workflow runs `prisma db push --accept-data-loss`, so it never asks: this preview is the only safeguard. Run by hand, answer no to any data-loss question, because something else differs.
 
 The two tables are in `REQUIRED_SCHEMA` (`scripts/vendor/selling-setup-plan.mjs`, 74 entries), so `node scripts/vendor/selling-setup.mjs --production --check-schema` names them when the push was missed. The deploy workflow runs that check after `prisma generate` and before the build, and pushes the schema once more when it fails, so a re-run after a failed first push no longer builds against a database without the tables.
 
