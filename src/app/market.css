@@ -2479,7 +2479,11 @@
 /* The heading of all the products with the sort menu at its right. */
 [data-shell="marketplace"] .mk-sf-allhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 [data-shell="marketplace"] .mk-sf-allhead .mk-sf-all-h { margin: 0; }
-[data-shell="marketplace"] .mk-sf-allhead .mk-sf-tools { flex: 1 1 220px; max-width: 280px; }
+[data-shell="marketplace"] .mk-sf-allhead .mk-sf-tools { flex: 1 1 220px; }
+/* On a phone the menu takes its own line, as wide as the category button under it. */
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-sf-allhead .mk-sf-tools { max-width: 280px; }
+}
 [data-shell="marketplace"] .mk-sf-allhead .mk-sf-form { margin: 0; }
 [data-shell="marketplace"] .mk-sf-allhead .mk-sf-form-sort { grid-template-columns: minmax(0, 1fr); }
 [data-shell="marketplace"] .mk-sf-band {
@@ -2775,6 +2779,20 @@
     border-radius: var(--mk-r-lg);
     background: var(--th-surface);
   }
+  /* The rail is narrow: its search button sits inside the box, so the whole hint shows. */
+  [data-shell="marketplace"] .mk-sf-rail-find .mk-sf-find { position: relative; gap: 0; }
+  [data-shell="marketplace"] .mk-sf-rail-find .mk-sf-find .mk-input { padding-right: 48px; }
+  [data-shell="marketplace"] .mk-sf-rail-find .mk-sf-go {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    bottom: 4px;
+    width: 40px;
+    min-height: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  [data-shell="marketplace"] .mk-sf-rail-find .mk-sf-go:hover { background: var(--mk-sunk); }
 }
 
 @media (min-width: 1280px) {
