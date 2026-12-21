@@ -1,14 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ChevronRight, RotateCcw, Star, Truck } from 'lucide-react'
 import FollowButton, { type FollowState } from '@/components/shop/FollowButton'
 import ShopMark from '@/components/shop/ShopMark'
-import Awning from '@/components/shop/Awning'
 import {
   countText, joinedText, ratingText, readShopLive, storeHref, type ShopLive, type SoldByShop,
 } from '@/lib/catalog/shop-face'
+import { shopAccentHex } from '@/lib/catalog/shop-look'
 
 // The "Sold by" box under a product's buy buttons. The shop's standing facts arrive with the
 // cached page; whether it is taking orders, how many follow it and whether this viewer does
@@ -56,28 +56,28 @@ export default function SoldBy({ shop, linkBase, showFollow, onLive, follow, onF
   const joined = joinedText(shop.joined)
   const reviewed = shop.ratingCount > 0
 
-  // The Marketplace form: a thin awning in the shop's colour, the 56px mark, the name and when it
-  // joined, what the site measured, then Follow and "Visit store" side by side.
+  // The Marketplace form: "Sold by", the 56px mark ringed in the shop's colour beside the name and
+  // its rating, a line with what the site measured and when it joined, then Follow (in the shop's
+  // colour) and "Visit store" side by side.
   if (market) {
     return (
-      <section aria-label={`Sold by ${shop.name}`} data-sold-by={shop.slug} className="mk-sold">
-        <Awning accent={shop.accent} slug={shop.slug} size="thin" />
+      <section aria-labelledby={`mk-sold-${shop.slug}`} data-sold-by={shop.slug} className="mk-sold"
+        style={{ '--shop': shopAccentHex(shop.accent, shop.slug) } as CSSProperties}>
         <div className="mk-sold-in">
-          <p className="mk-sold-k">Sold by</p>
+          <h2 id={`mk-sold-${shop.slug}`} className="mk-sold-k">Sold by<span className="mk-sr"> {shop.name}</span></h2>
           <div className="mk-sign">
-            <ShopMark shop={shop} size={56} decorative />
+            <span className="mk-sold-mark"><ShopMark shop={shop} size={56} decorative /></span>
             <div className="mk-sign-text">
               <Link href={store} prefetch={false} className="mk-sign-name">{shop.name}</Link>
-              {joined && <span className="mk-sign-meta"><span>{joined}</span></span>}
+              <span className="mk-sign-meta">
+                <span>{reviewed && <Star size={14} aria-hidden="true" />}{ratingText(shop.ratingAvg, shop.ratingCount)}</span>
+              </span>
             </div>
           </div>
           <ul className="mk-sold-meta">
-            <li>
-              {reviewed && <Star size={14} aria-hidden="true" />}
-              {ratingText(shop.ratingAvg, shop.ratingCount)}
-            </li>
-            {follow && <li>{countText(follow.followers, 'follower')}</li>}
             <li>{countText(shop.productCount, 'product')}</li>
+            {follow && <li>{countText(follow.followers, 'follower')}</li>}
+            {joined && <li>{joined}</li>}
           </ul>
           {sells && <SellsLines sells={sells} market />}
           <div className={showFollow ? 'mk-sold-act' : 'mk-sold-act mk-sold-one'}>

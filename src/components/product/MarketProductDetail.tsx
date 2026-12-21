@@ -3,9 +3,10 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
+import { useEffect, useRef, type CSSProperties, type MouseEvent } from 'react'
 import {
   Banknote, Bell, Check, GitCompareArrows, Heart, Info, Link2, Loader2, MapPin, Minus, Play, Plus, Repeat, ShoppingCart, Star,
-  Store, Truck, X,
+  Share2, Store, Truck, X, Zap, ZoomIn,
 } from 'lucide-react'
 import DeferOnVisible from '@/components/ui/DeferOnVisible'
 import AdminProductEditButton from '@/components/admin/AdminProductEditButton'
@@ -29,6 +30,8 @@ import { getClaimedPercent } from '@/lib/sale-status'
 import { productHref, storeHref } from '@/lib/catalog/shop-face'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import { quantityCap, slimCard } from '@/lib/market/quantity'
+import { featureTags, mediaCounter, savedAmount } from '@/lib/market/product-top'
+import { shopAccentHex } from '@/lib/catalog/shop-look'
 import type { ClientProduct, ClientReview, ClientSlimProduct, ProductOrdering } from '@/app/(shop)/products/[slug]/types'
 
 // The product page in the Marketplace arrangement (the spec's "Product"). It uses the same hook
@@ -102,10 +105,37 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
   const { images, allMedia, activeImg, mediaMode, setMediaMode, activeVideo, setActiveVideo, switchImg, video, videoPoster,
     discount, wishMsg, wished, wishLoading, toggleWishlist, copied, copyToClipboard } = d
   const showingVideo = mediaMode === 'video' && activeVideo && video
-  const at = showingVideo ? allMedia.length : activeImg + 1
+  const counter = mediaCounter(showingVideo ? allMedia.length : activeImg + 1, allMedia.length)
+  const track = useRef<HTMLDivElement>(null)
+  const main = useRef<HTMLDivElement>(null)
+
+  // On a phone the photos are a row that swipes (the track scrolls); from 768px they are stacked
+  // and only the active one shows, so the track never scrolls there. A swipe chooses the photo;
+  // a photo chosen elsewhere (an option, a thumbnail) is scrolled into view.
+  useEffect(() => {
+    const el = track.current
+    if (!el || el.scrollWidth <= el.clientWidth) return
+    const left = activeImg * el.clientWidth
+    if (Math.abs(el.scrollLeft - left) > 2) el.scrollTo({ left, behavior: 'instant' })
+  }, [activeImg])
+  function onSwipe() {
+    const el = track.current
+    if (!el || el.clientWidth === 0) return
+    const i = Math.round(el.scrollLeft / el.clientWidth)
+    if (i >= 0 && i < images.length && i !== activeImg) switchImg(i)
+  }
+  // Zoom on hover (a mouse, from 1024px; market.css decides when it shows): the picture follows the pointer.
+  function onZoomMove(e: MouseEvent<HTMLDivElement>) {
+    const el = main.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    el.style.setProperty('--mk-zx', `${((e.clientX - r.left) / r.width) * 100}%`)
+    el.style.setProperty('--mk-zy', `${((e.clientY - r.top) / r.height) * 100}%`)
+  }
+
   return (
     <div className="mk-pd-gal">
-      <div className="mk-pd-main">
+      <div ref={main} className={showingVideo ? 'mk-pd-main' : 'mk-pd-main mk-pd-zoomable'} onMouseMove={showingVideo ? undefined : onZoomMove}>
         {showingVideo ? (
           <>
             <ProductVideo v={video} poster={videoPoster} title={p.name} />
@@ -113,13 +143,21 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
               <X size={16} aria-hidden="true" /> Back to photos
             </button>
           </>
-        ) : images.map((img, i) => (
-          <Image key={img} src={img} alt={`${p.name}, photo ${i + 1}`} fill priority={i === 0}
-            sizes="(max-width:768px) 100vw, (max-width:1280px) 50vw, 40vw"
-            className={i === activeImg ? 'mk-pd-img' : 'mk-pd-img mk-pd-img-off'} />
-        ))}
-        {!showingVideo && discount > 0 && <span className="mk-pc-badge mk-pd-badge">{discount}% off</span>}
-        <div className="mk-pd-tools">
+        ) : (
+          <div ref={track} className="mk-pd-track" onScroll={onSwipe}
+            {...(images.length > 1 ? { role: 'group', 'aria-label': 'Product photos, swipe for more', tabIndex: 0 } : {})}>
+            {images.map((img, i) => (
+              <div key={img} className={i === activeImg ? 'mk-pd-slide mk-pd-slide-on' : 'mk-pd-slide'}>
+                <Image src={img} alt={`${p.name}, photo ${i + 1}`} fill priority={i === 0}
+                  sizes="(max-width:768px) 100vw, (max-width:1280px) 50vw, 36vw"
+                  className={i === activeImg ? 'mk-pd-img' : 'mk-pd-img mk-pd-img-off'} />
+              </div>
+            ))}
+          </div>
+        )}
+        {!showingVideo && discount > 0 && <span className="mk-pd-badge">-{discount}%<span className="mk-sr"> off</span></span>}
+        {/* Phone and tablet: save and copy link on the picture. From 1024px they sit under the buy buttons. */}
+        <div className="mk-pd-tools mk-ph-only">
           <button type="button" className="mk-pd-tool" onClick={toggleWishlist} disabled={wishLoading}
             aria-pressed={wished} aria-label={wished ? 'Remove from wishlist' : 'Save to wishlist'}>
             <Heart size={20} aria-hidden="true" className={wished ? 'mk-pd-on' : ''} />
@@ -129,21 +167,28 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
             {copied === 'gallery-link' ? <Check size={20} aria-hidden="true" /> : <Link2 size={20} aria-hidden="true" />}
           </button>
         </div>
-        <span className="mk-pd-count" aria-hidden="true">{at} / {allMedia.length}</span>
+        {counter && <span className="mk-pd-count" aria-hidden="true">{counter}</span>}
+        {!showingVideo && images.length > 1 && (
+          <span className="mk-pd-dots" aria-hidden="true">
+            {images.map((img, i) => <i key={img} className={i === activeImg ? 'mk-pd-dot-on' : undefined} />)}
+          </span>
+        )}
+        {!showingVideo && <span className="mk-pd-zoomhint" aria-hidden="true"><ZoomIn size={14} />Hover to zoom</span>}
         <p role="status" aria-live="polite" className={wishMsg ? 'mk-pd-wishmsg' : 'mk-sr'}>{wishMsg ?? ''}</p>
       </div>
       {allMedia.length > 1 && (
-        <div className="mk-pd-thumbs" role="group" aria-label="Product photos">
+        <div className="mk-pd-thumbs" role="group" aria-label="Product photos"
+          style={{ '--mk-thumbs': Math.min(5, Math.max(3, allMedia.length)) } as CSSProperties}>
           {images.map((img, i) => (
             <button key={img} type="button" aria-pressed={!showingVideo && activeImg === i} aria-label={`Photo ${i + 1} of ${images.length}`}
               onClick={() => { switchImg(i); setMediaMode('image'); setActiveVideo(false) }}>
-              <Image src={img} alt="" fill sizes="56px" className="mk-pd-img" />
+              <Image src={img} alt="" fill sizes="(max-width:1280px) 20vw, 140px" className="mk-pd-img" />
             </button>
           ))}
           {video && (
             <button type="button" aria-pressed={!!showingVideo} aria-label="Show the product video" className="mk-pd-vthumb"
               onClick={() => { setMediaMode('video'); setActiveVideo(true) }}>
-              {videoPoster && <Image src={videoPoster} alt="" fill sizes="56px" className="mk-pd-img" />}
+              {videoPoster && <Image src={videoPoster} alt="" fill sizes="(max-width:1280px) 20vw, 140px" className="mk-pd-img" />}
               <span><Play size={18} aria-hidden="true" /></span>
             </button>
           )}
@@ -211,21 +256,27 @@ function Delivery({ d }: { d: ProductDetail }) {
   return (
     <section className="mk-pd-card mk-pd-pad" aria-labelledby="mk-pd-del-h">
       <h2 id="mk-pd-del-h" className="mk-pd-h">Delivery and payment</h2>
+      {/* Where to: the detected area with Change, or the area picker, in a tinted box. */}
+      <div className="mk-pd-dest">
+        <MapPin size={20} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          {mounted && geoStatus === 'on' && !showCityPicker ? (
+            <p className="mk-pd-dest-on">
+              <span><span className="mk-pd-dest-k">Deliver to</span><b>{geoInValley ? 'Kathmandu Valley' : 'Outside the valley'}</b></span>
+              <button type="button" className="mk-pd-link" onClick={() => setShowCityPicker(true)}>Change</button>
+            </p>
+          ) : (
+            <SelectField id="deliver-to" label="Deliver to" value={deliveryCity}
+              onChange={e => { changeDeliveryCity(e.target.value); setGeoEstimate(null); setShowCityPicker(false); if (geoStatus === 'on') setGeoStatus('idle') }}>
+              {DELIVERY_CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </SelectField>
+          )}
+        </div>
+      </div>
       <ul className="mk-pd-facts">
         <li>
-          <Truck size={20} aria-hidden="true" />
+          {mounted && effectiveEstimate?.sameDay ? <Zap size={20} aria-hidden="true" /> : <Truck size={20} aria-hidden="true" />}
           <div className="min-w-0 flex-1">
-            {mounted && geoStatus === 'on' && !showCityPicker ? (
-              <p>
-                Delivering to <b>{geoInValley ? 'Kathmandu Valley' : 'outside the valley'}</b>{' '}
-                <button type="button" className="mk-pd-link" onClick={() => setShowCityPicker(true)}>Change</button>
-              </p>
-            ) : (
-              <SelectField id="deliver-to" label="Deliver to" value={deliveryCity}
-                onChange={e => { changeDeliveryCity(e.target.value); setGeoEstimate(null); setShowCityPicker(false); if (geoStatus === 'on') setGeoStatus('idle') }}>
-                {DELIVERY_CITIES.map(c => <option key={c} value={c}>{c}</option>)}
-              </SelectField>
-            )}
             <p className="mk-pd-est">
               {mounted && effectiveEstimate ? <><b>{effectiveEstimate.primary}</b><span>{effectiveEstimate.note}</span></> : <span>Working out the delivery time</span>}
             </p>
@@ -243,6 +294,31 @@ function Delivery({ d }: { d: ProductDetail }) {
         <li><Info size={20} aria-hidden="true" /><span>Returns follow the <Link href="/refund-policy" prefetch={false} className="mk-pd-link">refund policy</Link></span></li>
       </ul>
     </section>
+  )
+}
+
+/** Save and share under the buy buttons, from 1024px. Share opens the device's own sheet where there is one, else copies the link. */
+function WishShare({ p, d }: { p: ClientProduct; d: ProductDetail }) {
+  const { wished, wishLoading, toggleWishlist, copied, copyToClipboard } = d
+  function share() {
+    const url = window.location.href
+    if (typeof navigator.share === 'function') {
+      navigator.share({ title: p.name, url }).catch(() => {})
+      return
+    }
+    copyToClipboard(url, 'buy-share')
+  }
+  return (
+    <div className="mk-pd-wish mk-dt-only">
+      <button type="button" className="mk-btn mk-btn-quiet" onClick={toggleWishlist} disabled={wishLoading} aria-pressed={wished}>
+        <Heart size={18} aria-hidden="true" className={wished ? 'mk-pd-on' : ''} />
+        {wished ? 'Saved to wishlist' : 'Add to wishlist'}
+      </button>
+      <button type="button" className="mk-btn mk-btn-quiet" onClick={share}>
+        {copied === 'buy-share' ? <Check size={18} aria-hidden="true" /> : <Share2 size={18} aria-hidden="true" />}
+        {copied === 'buy-share' ? 'Link copied' : 'Share'}
+      </button>
+    </div>
   )
 }
 
@@ -381,9 +457,12 @@ export default function MarketProductDetail({
   }
 
   const youMayLike = similarCards ?? similar.map(slimCard)
+  const tags = featureTags(p.tags)
+  // The shop's colour for its own touches (the discount tag and pill); the site's deal colours without a shop.
+  const shopStyle = shop ? ({ '--shop': shopAccentHex(shop.accent, shop.slug) } as CSSProperties) : undefined
 
   return (
-    <div className="mk-pd">
+    <div className={shop ? 'mk-pd mk-pd-shop' : 'mk-pd'} style={shopStyle}>
       <AdminProductEditButton productId={p.id} />
       <div className="mk-wrap">
         <Crumbs items={[
@@ -400,33 +479,45 @@ export default function MarketProductDetail({
             <h1 className="mk-pd-title">{p.name}</h1>
             <p className="mk-pd-rate">
               {p.reviewCount > 0 ? (
-                <><Star size={16} aria-hidden="true" /><b>{p.rating.toFixed(1)}</b><span className="mk-sr"> out of 5,</span>
+                <><span className="mk-pd-stars" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map(n => <Star key={n} size={16} className={n <= Math.round(p.rating) ? 'mk-pd-star-on' : undefined} />)}
+                </span><b>{p.rating.toFixed(1)}</b><span className="mk-sr"> out of 5,</span>
                   <a href="#reviews" className="mk-pd-link">{p.reviewCount} {p.reviewCount === 1 ? 'review' : 'reviews'}</a></>
               ) : <a href="#reviews" className="mk-pd-link">No reviews yet</a>}
             </p>
-            {p.brand && <p className="mk-pd-muted">Brand: {p.brand}</p>}
+            {(p.brand || p.sku) && (
+              <p className="mk-pd-muted mk-pd-ids">
+                {p.brand && <span>Brand: {p.brand}</span>}
+                {p.sku && <span>SKU {p.sku}</span>}
+              </p>
+            )}
 
-            <div className="mk-pd-price">
-              <span className="mk-pd-now">{formatPrice(d.effectivePrice)}</span>
-              {d.originalPrice > d.effectivePrice && <s className="mk-pd-was"><span className="mk-sr">Regular price </span>{formatPrice(d.originalPrice)}</s>}
-              {d.discount > 0 && <span className="mk-chip mk-chip-deal">Save {formatPrice(d.originalPrice - d.effectivePrice)}</span>}
+            {/* The price panel: a green tint from 1024px, plain on a phone. */}
+            <div className="mk-pd-pricebox">
+              <div className="mk-pd-price">
+                <span className="mk-pd-now">{formatPrice(d.effectivePrice)}</span>
+                {d.originalPrice > d.effectivePrice && <s className="mk-pd-was"><span className="mk-sr">Regular price </span>{formatPrice(d.originalPrice)}</s>}
+                {d.discount > 0 && <span className="mk-pd-off">{d.discount}% off</span>}
+              </div>
+              {savedAmount(d.originalPrice, d.effectivePrice) > 0 && (
+                <p className="mk-pd-saved">You save {formatPrice(savedAmount(d.originalPrice, d.effectivePrice))}</p>
+              )}
+              {p.isTaxable && <p className="mk-pd-muted">Incl. 13% VAT ({formatPrice(Math.round(d.effectivePrice - d.effectivePrice / 1.13))})</p>}
             </div>
-            {p.isTaxable && <p className="mk-pd-muted">Incl. 13% VAT ({formatPrice(Math.round(d.effectivePrice - d.effectivePrice / 1.13))})</p>}
 
             <SaleStrip p={p} d={d} />
             <Options d={d} />
 
-            {/* Phone and tablet: the quantity sits on the row that says "In stock"; the bar's buttons use it. */}
+            {/* The quantity sits on the row that says "In stock"; on a phone the bar's buttons use it. */}
             {buying && !soldOut ? (
-              <div className="mk-pd-qrow mk-ph-only">
-                <span id="mk-qty-ph-l" className="mk-label">Quantity</span>
-                <Stepper d={d} p={p} id="mk-qty-ph" />
+              <div className="mk-pd-qrow">
+                <span id="mk-qty-l" className="mk-label mk-pd-qlabel">Quantity</span>
+                <Stepper d={d} p={p} id="mk-qty" live />
                 <StockLine d={d} />
               </div>
             ) : (
-              <p className="mk-pd-qrow mk-ph-only"><StockLine d={d} /></p>
+              <p className="mk-pd-qrow"><StockLine d={d} /></p>
             )}
-            <p className="mk-pd-qrow mk-dt-only"><StockLine d={d} /></p>
             <Viewers d={d} />
 
             {/* The buy block. The closed notice and the subscription block stand at every width. */}
@@ -453,11 +544,18 @@ export default function MarketProductDetail({
               </div>
             ) : (
               <div className="mk-pd-buy mk-pd-buygrid mk-dt-only">
-                <span id="mk-qty-dt-l" className="mk-sr">Quantity</span>
-                <Stepper d={d} p={p} id="mk-qty-dt" live />
-                <Btn variant="secondary" size="lg" onClick={add} icon={<ShoppingCart size={18} />}>Add to cart</Btn>
-                <Btn variant="primary" size="lg" block onClick={d.handleBuyNow}>Buy now</Btn>
+                <Btn variant="primary" size="lg" onClick={add} icon={<ShoppingCart size={18} />}>Add to cart</Btn>
+                <Btn variant="secondary" size="lg" className="mk-pd-buynow" onClick={d.handleBuyNow}>Buy now</Btn>
               </div>
+            )}
+
+            {/* From 1024px: save and share under the buttons (on the picture below that). */}
+            <WishShare p={p} d={d} />
+
+            {tags.length > 0 && (
+              <ul className="mk-pd-feats" aria-label="Features">
+                {tags.map(t => <li key={t}><Check size={14} aria-hidden="true" />{t}</li>)}
+              </ul>
             )}
 
             {/* Kept from today, in this order under the buttons. */}
@@ -469,7 +567,8 @@ export default function MarketProductDetail({
             <div className="mk-pd-after"><BundleContents p={p} d={d} /></div>
           </div>
 
-          <aside className="mk-pd-side" aria-label="Seller and delivery">
+          <aside className="mk-pd-side" aria-label="Delivery and seller">
+            {!notTaking && <Delivery d={d} />}
             {shop && (
               <SoldBy market
                 shop={shop}
@@ -480,7 +579,6 @@ export default function MarketProductDetail({
                 onFollowChange={setFollow}
               />
             )}
-            {!notTaking && <Delivery d={d} />}
           </aside>
         </div>
 
