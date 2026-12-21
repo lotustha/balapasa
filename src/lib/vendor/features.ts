@@ -23,6 +23,8 @@ export interface FeatureDef {
   dependsOn: FeatureKey | null
   /** False until the feature itself exists. An unbuilt feature cannot be switched on. */
   built: boolean
+  /** The seller's page for the feature (the shop is added as ?shopId=), or null while it has none. */
+  href: string | null
 }
 
 export const LOCKED_SENTENCE = 'Not switched on for this shop. Ask Bala Pasa to turn it on.'
@@ -32,55 +34,55 @@ export const FEATURES: readonly FeatureDef[] = [
     key: 'products.edit', group: 'Catalog', label: 'Product editor',
     forAdmin: 'Lets the shop create and change its own products.',
     forSeller: 'Create and change the products of this shop.',
-    dependsOn: null, built: false,
+    dependsOn: null, built: true, href: '/vendor/products',
   },
   {
     key: 'products.autopublish', group: 'Catalog', label: 'Publish without review',
     forAdmin: 'New and changed products go live without waiting for a check.',
     forSeller: 'Your products go live as soon as you save them.',
-    dependsOn: 'products.edit', built: false,
+    dependsOn: 'products.edit', built: true, href: '/vendor/products',
   },
   {
     key: 'daraz.clone', group: 'Daraz', label: 'Clone to another Daraz shop',
     forAdmin: 'Lets the shop copy its Daraz products to another Daraz shop it owns.',
     forSeller: 'Copy your products from one Daraz shop to another.',
-    dependsOn: null, built: false,
+    dependsOn: null, built: false, href: null,
   },
   {
     key: 'daraz.publish', group: 'Daraz', label: 'Send products to Daraz',
     forAdmin: 'Lets the shop send products from the editor to its Daraz shop.',
     forSeller: 'Send your products to your Daraz shop.',
-    dependsOn: 'products.edit', built: false,
+    dependsOn: 'products.edit', built: false, href: null,
   },
   {
     key: 'pos', group: 'Selling tools', label: 'Counter sales (POS)',
     forAdmin: 'Gives the shop a till for sales made in person.',
     forSeller: 'Record sales made in person at your counter.',
-    dependsOn: 'products.edit', built: false,
+    dependsOn: 'products.edit', built: false, href: null,
   },
   {
     key: 'stock', group: 'Selling tools', label: 'Stock control',
     forAdmin: 'Lets the shop count and adjust its stock.',
     forSeller: 'Count and adjust the stock you hold.',
-    dependsOn: 'products.edit', built: false,
+    dependsOn: 'products.edit', built: false, href: null,
   },
   {
     key: 'books', group: 'Selling tools', label: 'Expenses and invoices',
     forAdmin: 'Lets the shop keep expenses and issue invoices.',
     forSeller: 'Keep your expenses and issue invoices.',
-    dependsOn: null, built: false,
+    dependsOn: null, built: false, href: null,
   },
   {
     key: 'site.subdomain', group: 'Website', label: 'Own website address',
     forAdmin: 'Gives the shop its own address under the Bala Pasa domain.',
     forSeller: 'Get your own website address.',
-    dependsOn: null, built: false,
+    dependsOn: null, built: false, href: null,
   },
   {
     key: 'site.domain', group: 'Website', label: 'Own domain',
     forAdmin: 'Lets the shop serve its website from a domain it owns.',
     forSeller: 'Use a domain you own for your website.',
-    dependsOn: 'site.subdomain', built: false,
+    dependsOn: 'site.subdomain', built: false, href: null,
   },
 ]
 
@@ -218,12 +220,13 @@ export async function changeShopFeature(
   return { ok: true, features: effectiveFeatures([...after.values()], shop) }
 }
 
-export interface ToolRow { key: FeatureKey; label: string; forSeller: string; state: 'on' | 'locked' }
+export interface ToolRow { key: FeatureKey; label: string; forSeller: string; state: 'on' | 'locked'; href: string | null }
 
 /**
  * The seller's list of tools for one shop, in the order of the list: every built feature, on or
  * locked. A feature that is not built is left out, so while nothing is built the list is empty and
- * the seller sees nothing. A missing entry reads locked. opts.built replaces the list's flag.
+ * the seller sees nothing. A missing entry reads locked. opts.built replaces the list's flag. Each
+ * row carries the feature's page (href), which ShopTools links only while the row is on.
  */
 export function toolRows(
   features: Partial<Record<FeatureKey, boolean>>,
@@ -231,6 +234,6 @@ export function toolRows(
 ): ToolRow[] {
   const isBuilt = opts?.built ?? ((k: FeatureKey) => DEF.get(k)!.built)
   return FEATURES.filter(f => isBuilt(f.key)).map(f => ({
-    key: f.key, label: f.label, forSeller: f.forSeller, state: features[f.key] === true ? 'on' : 'locked',
+    key: f.key, label: f.label, forSeller: f.forSeller, state: features[f.key] === true ? 'on' : 'locked', href: f.href,
   }))
 }

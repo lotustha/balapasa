@@ -36,8 +36,18 @@ test('a group with no row is left out', () => {
   assert.deepEqual(groups.map(g => g.group), ['Catalog', 'Selling tools', 'Website'])
 })
 
-test('with nothing built, every row is "Coming" and no switch can be pressed', () => {
+test('with the real flags and nothing on, only the product editor can be pressed; every row not built is "Coming"', () => {
   const list = fresh()
+  const editor = rowState(row(list, 'products.edit'), list)
+  assert.deepEqual({ coming: editor.coming, disabled: editor.disabled, needs: editor.needs }, { coming: false, disabled: false, needs: null })
+  const auto = rowState(row(list, 'products.autopublish'), list)
+  assert.deepEqual({ coming: auto.coming, disabled: auto.disabled, needs: auto.needs }, { coming: false, disabled: true, needs: 'Needs Product editor' })
+  const on = fresh().map(f => f.key === 'products.edit' ? { ...f, enabled: true } : f)
+  assert.equal(rowState(row(on, 'products.autopublish'), on).disabled, false)
+})
+
+test('with nothing built, every row is "Coming" and no switch can be pressed', () => {
+  const list = fresh().map(f => ({ ...f, built: false }))
   for (const f of list) {
     const s = rowState(f, list)
     assert.equal(s.coming, true, f.key)

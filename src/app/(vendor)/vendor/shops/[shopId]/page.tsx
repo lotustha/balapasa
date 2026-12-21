@@ -122,7 +122,8 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
           )}
 
           {/* The shop's tools, on or locked. Nothing at all while no tool is built, and nothing on a banned shop. */}
-          {!shop.ban && <ShopTools features={shop.features} />}
+          {/* Piece 1's decision, confirmed when the product editor was built: still hidden on a banned shop. */}
+          {!shop.ban && <ShopTools shopId={shop.id} features={shop.features} />}
 
           {/* A banned shop is read-only: no appearance, pause or remove. */}
           {!shop.ban && (shop.abilities.edit && (

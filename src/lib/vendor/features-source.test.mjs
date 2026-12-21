@@ -132,9 +132,19 @@ test('ShopTools renders nothing when toolRows is empty, and says the locked sent
   assert.equal(/\bfetch\(|\bapi[<(]|onClick|<button|<input/.test(tools), false, 'the list is read only')
 })
 
+test('ShopTools links a row that is on to its page for this shop, and a locked row to nothing', () => {
+  const tools = code('src/components/vendor/ShopTools.tsx')
+  assert.match(tools, /import Link from 'next\/link'/)
+  assert.match(tools, /row\.state === 'on' && row\.href &&/)
+  assert.match(tools, /href=\{`\$\{row\.href\}\?shopId=\$\{encodeURIComponent\(shopId\)\}`\}/)
+  assert.equal(tools.split('<Link ').length - 1, 1)
+})
+
 test('the seller\'s shop page shows ShopTools once, from the features of its own load', () => {
   const page = code('src/app/(vendor)/vendor/shops/[shopId]/page.tsx')
   assert.equal(page.split('<ShopTools ').length - 1, 1)
-  assert.match(page, /<ShopTools features=\{shop\.features\} \/>/)
+  assert.match(page, /<ShopTools shopId=\{shop\.id\} features=\{shop\.features\} \/>/)
+  // Piece 1's decision, confirmed with the first features built: no tools list on a banned shop.
+  assert.match(page, /\{!shop\.ban && <ShopTools /)
   assert.equal(/saved\.features \?\?/.test(page), false, 'a save answer carries the features itself (getShop)')
 })

@@ -5,9 +5,29 @@ import { FEATURES, isFeatureKey, LOCKED_SENTENCE, planChange, effectiveFeatures,
 const LIVE = { status: 'ACTIVE', bannedAt: null }
 const allBuilt = { built: () => true }
 
-test('the list holds exactly the nine keys, none built yet', () => {
+test('the list holds exactly the nine keys; the product editor and publishing without review are built', () => {
   assert.deepEqual(FEATURES.map(f => f.key).sort(), ['books', 'daraz.clone', 'daraz.publish', 'pos', 'products.autopublish', 'products.edit', 'site.domain', 'site.subdomain', 'stock'])
-  assert.ok(FEATURES.every(f => f.built === false))
+  assert.deepEqual(FEATURES.filter(f => f.built).map(f => f.key), ['products.edit', 'products.autopublish'])
+})
+
+test('a built feature names the seller\'s page for it; one that is not built names none', () => {
+  const by = Object.fromEntries(FEATURES.map(f => [f.key, f]))
+  assert.equal(by['products.edit'].href, '/vendor/products')
+  assert.equal(by['products.autopublish'].href, '/vendor/products')
+  for (const f of FEATURES.filter(f => !f.built)) assert.equal(f.href, null, f.key)
+})
+
+test('with the real flags, an admin can switch the product editor on, then publishing without review', () => {
+  assert.deepEqual(planChange(new Set(), 'products.edit', true), { ok: true, writes: [{ key: 'products.edit', enabled: true }] })
+  assert.deepEqual(planChange(new Set(['products.edit']), 'products.autopublish', true), { ok: true, writes: [{ key: 'products.autopublish', enabled: true }] })
+  assert.deepEqual(planChange(new Set(), 'products.autopublish', true), { ok: false, error: 'Publish without review needs Product editor switched on first.' })
+  assert.deepEqual(planChange(new Set(['products.edit', 'products.autopublish']), 'products.edit', false), {
+    ok: true, writes: [{ key: 'products.edit', enabled: false }, { key: 'products.autopublish', enabled: false }],
+  })
+})
+
+test('with the real flags, counter sales is still refused with the same words', () => {
+  assert.deepEqual(planChange(new Set(['products.edit']), 'pos', true), { ok: false, error: 'Counter sales (POS) is not built yet.' })
 })
 
 test('groups, dependencies, copy and the locked sentence', () => {
@@ -139,15 +159,22 @@ test('switching off a key that is already off still switches off its dependents 
 
 const NONE = Object.fromEntries(FEATURES.map(f => [f.key, false]))
 
-test('toolRows leaves out every key that is not built: nothing is built, so the list is empty', () => {
-  assert.deepEqual(toolRows(NONE), [])
-  assert.deepEqual(toolRows(Object.fromEntries(FEATURES.map(f => [f.key, true]))), [])
+test('toolRows leaves out every key that is not built', () => {
+  assert.deepEqual(toolRows(Object.fromEntries(FEATURES.map(f => [f.key, true]))).map(r => r.key), ['products.edit', 'products.autopublish'])
   assert.deepEqual(toolRows(NONE, { built: () => false }), [])
+})
+
+test('toolRows with the real flags: the product editor and publishing without review, locked while off', () => {
+  assert.deepEqual(toolRows(NONE), [
+    { key: 'products.edit', label: 'Product editor', forSeller: 'Create and change the products of this shop.', state: 'locked', href: '/vendor/products' },
+    { key: 'products.autopublish', label: 'Publish without review', forSeller: 'Your products go live as soon as you save them.', state: 'locked', href: '/vendor/products' },
+  ])
+  assert.deepEqual(toolRows({ ...NONE, 'products.edit': true }).map(r => [r.key, r.state]), [['products.edit', 'on'], ['products.autopublish', 'locked']])
 })
 
 test('toolRows: a built key that is off is one locked row, with the seller\'s words', () => {
   const rows = toolRows(NONE, { built: k => k === 'pos' })
-  assert.deepEqual(rows, [{ key: 'pos', label: 'Counter sales (POS)', forSeller: 'Record sales made in person at your counter.', state: 'locked' }])
+  assert.deepEqual(rows, [{ key: 'pos', label: 'Counter sales (POS)', forSeller: 'Record sales made in person at your counter.', state: 'locked', href: null }])
 })
 
 test('toolRows: a built key that is on reads on; rows keep the order of the list', () => {

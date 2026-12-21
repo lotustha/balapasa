@@ -4,7 +4,7 @@ The design is piece 3 of `docs/superpowers/specs/2026-12-21-seller-platform-desi
 
 Do not push to `master` to try it: a push to `master` deploys the site. Merging and deploying are the owner's steps.
 
-This note covers the database step (Task 1 of the plan). Later tasks add their own sections.
+This note covers the database step (Task 1 of the plan). Later tasks add their own sections; the last one says how the product editor is switched on.
 
 ## Database
 
@@ -76,3 +76,22 @@ A product staff create in the admin (`POST /api/products`) is written as `SITE` 
    ```
 
 4. `SELECT count(*) FROM products WHERE review_state IS NOT NULL;` returns 0: no existing product waits for review.
+
+## Switching the product editor on
+
+Two features of the shop switches (piece 1) are now built: `products.edit` (Product editor) and `products.autopublish` (Publish without review, which needs the editor on). The other seven still read `Coming` and cannot be switched on.
+
+Every shop starts with both switches off. The deploy turns nothing on, and no seller sees `Add product` until an admin switches the editor on for that shop.
+
+The order, on each site:
+
+1. The database push (section "Database" above). The deploy workflow does it.
+2. The site-masters step (section above). The deploy workflow runs it after the build.
+3. The new code goes live with the same deploy.
+4. Check the site as in "How to check" above.
+5. An admin opens the shop's vendor in the admin, finds the shop's `Features` card and switches `Product editor` on, with a note if wanted. The card shows a history row for the change.
+6. Only for a shop that is trusted to publish at once: switch `Publish without review` on as well. Without it, every new product, and every change to a product's name, description, pictures, video or category, waits in the admin products board's `Waiting for review` tab.
+
+What the seller sees: on their shop page, `Tools for this shop` lists both features, each `On` or `Locked` with the sentence `Not switched on for this shop. Ask Bala Pasa to turn it on.` A row that is on links to the shop's products, where `Add product` appears. The list is not shown on a banned shop.
+
+Switching the editor off also switches `Publish without review` off, in the same change. The seller's products stay on sale as they are; the seller can no longer add, change, hide or delete them, and a save from a form left open answers with the locked sentence. A product that waits for review keeps waiting, and staff can still decide it.
