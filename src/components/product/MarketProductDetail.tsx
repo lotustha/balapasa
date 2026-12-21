@@ -108,12 +108,15 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
   const counter = mediaCounter(showingVideo ? allMedia.length : activeImg + 1, allMedia.length)
   const track = useRef<HTMLDivElement>(null)
   const main = useRef<HTMLDivElement>(null)
+  const fromSwipe = useRef(false)
 
   // On a phone the photos are a row that swipes (the track scrolls); from 768px they are stacked
   // and only the active one shows, so the track never scrolls there. A swipe chooses the photo;
-  // a photo chosen elsewhere (an option, a thumbnail) is scrolled into view.
+  // a photo chosen elsewhere (an option, a thumbnail) is scrolled into view. A photo the swipe
+  // itself chose is not scrolled to, so the row never pulls against the finger.
   useEffect(() => {
     const el = track.current
+    if (fromSwipe.current) { fromSwipe.current = false; return }
     if (!el || el.scrollWidth <= el.clientWidth) return
     const left = activeImg * el.clientWidth
     if (Math.abs(el.scrollLeft - left) > 2) el.scrollTo({ left, behavior: 'instant' })
@@ -122,7 +125,7 @@ function Gallery({ p, d }: { p: ClientProduct; d: ProductDetail }) {
     const el = track.current
     if (!el || el.clientWidth === 0) return
     const i = Math.round(el.scrollLeft / el.clientWidth)
-    if (i >= 0 && i < images.length && i !== activeImg) switchImg(i)
+    if (i >= 0 && i < images.length && i !== activeImg) { fromSwipe.current = true; switchImg(i) }
   }
   // Zoom on hover (a mouse, from 1024px; market.css decides when it shows): the picture follows the pointer.
   function onZoomMove(e: MouseEvent<HTMLDivElement>) {
