@@ -28,7 +28,7 @@ export interface ShopFull {
   catalogStatus?: string | null; catalogNote?: string | null; connectOpen?: boolean
   /** The shop's active ban, as the seller may read it. */
   ban: (CardEntry & { banId: string; since: string }) | null
-  /** What the shop can use of the per-shop features. Only the page's own load carries it. */
+  /** What the shop can use of the per-shop features. The load and every save answer carry it (getShop). */
   features?: Record<FeatureKey, boolean>
 }
 
@@ -42,13 +42,10 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
   const [done, setDone] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
 
-  // A saved shop comes back without its features (no save here changes them): keep the loaded ones.
-  const keep = (saved: ShopFull) => setData({ ...saved, features: saved.features ?? shop?.features })
-
   async function setStatus(status: 'ACTIVE' | 'PAUSED') {
     setBusy('status'); setFailed(null); setDone(null)
     try {
-      keep(await api<ShopFull>(`/api/vendor/shops/${shopId}`, { method: 'PATCH', body: { status } }))
+      setData(await api<ShopFull>(`/api/vendor/shops/${shopId}`, { method: 'PATCH', body: { status } }))
       setDone(status === 'PAUSED' ? 'Paused. This shop\'s Daraz orders are no longer copied.' : 'Resumed. Orders are copied again from the next run.')
     } catch (e) { setFailed((e as Error).message) } finally { setBusy(null) }
   }
@@ -99,7 +96,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
           {!vendor.isPlatform && (shop.abilities.priceRule || shop.abilities.products) && (
             <section className={`${card} p-5`} aria-label="Prices against Daraz">
               {shop.abilities.priceRule
-                ? <PriceRuleForm<ShopFull> key={`${shop.id}:${shop.rule.mode}:${shop.rule.value}`} shop={shop} onSaved={saved => { keep(saved); setFailed(null) }} onFailed={reload} />
+                ? <PriceRuleForm<ShopFull> key={`${shop.id}:${shop.rule.mode}:${shop.rule.value}`} shop={shop} onSaved={saved => { setData(saved); setFailed(null) }} onFailed={reload} />
                 : <PriceRuleText rule={shop.rule} />}
             </section>
           )}
@@ -108,7 +105,7 @@ export default function ShopPage({ params }: { params: Promise<{ shopId: string 
             <h2 id="details-h" className="font-heading font-bold text-slate-900">Shop details</h2>
             <div className="mt-4">
               {!shop.ban && (shop.abilities.edit
-                ? <ShopForm<ShopFull> key={`${shop.id}:${shop.phone}:${shop.pickupAddress}`} shop={shop} onSaved={saved => { keep(saved); setFailed(null); setDone('Saved.') }} />
+                ? <ShopForm<ShopFull> key={`${shop.id}:${shop.phone}:${shop.pickupAddress}`} shop={shop} onSaved={saved => { setData(saved); setFailed(null); setDone('Saved.') }} />
                 : null)}
               {(shop.ban || !shop.abilities.edit) && (
                 <dl className="grid gap-4 sm:grid-cols-2 text-sm">

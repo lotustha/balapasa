@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FEATURES, isFeatureKey, LOCKED_SENTENCE, planChange, effectiveFeatures, toolRows } from './features.ts'
+import { FEATURES, isFeatureKey, LOCKED_SENTENCE, planChange, effectiveFeatures, toolRows, changeShopFeature, cleanNote, NOTE_MAX } from './features.ts'
 
 const LIVE = { status: 'ACTIVE', bannedAt: null }
 const allBuilt = { built: () => true }
@@ -158,4 +158,95 @@ test('toolRows: a built key that is on reads on; rows keep the order of the list
 
 test('toolRows: a missing entry reads locked, never on', () => {
   assert.deepEqual(toolRows({}, { built: k => k === 'books' }).map(r => r.state), ['locked'])
+})
+
+// One change, start to end, on a database that only records what it is asked.
+function fakeFeatureDb(stored, shop = LIVE) {
+  const calls = []
+  const writes = []
+  return {
+    calls, writes,
+    lockShop: async id => { calls.push(`lock ${id}`); return shop },
+    rows: async id => { calls.push(`rows ${id}`); return stored },
+    write: async w => { calls.push(`write ${w.key}`); writes.push(w) },
+  }
+}
+const NOW = new Date('2026-12-21T04:00:00.000Z')
+const row = (key, enabled = true, pausedReason = null) => ({ key, enabled, pausedReason })
+
+test('a change locks the shop before it reads the rows, and reads before it writes', async () => {
+  const db = fakeFeatureDb([row('books')])
+  await changeShopFeature(db, 's1', { key: 'books', enabled: false }, 'admin1', NOW)
+  assert.deepEqual(db.calls, ['lock s1', 'rows s1', 'write books'])
+})
+
+test('switching off a dependency writes it and its dependents with one actor, note and time', async () => {
+  const db = fakeFeatureDb([row('products.edit'), row('pos'), row('daraz.publish'), row('books'), row('stock', false)])
+  const r = await changeShopFeature(db, 's1', { key: 'products.edit', enabled: false, note: '  left the plan  ' }, 'admin1', NOW)
+  assert.equal(r.ok, true)
+  assert.deepEqual(db.writes.map(w => w.key).sort(), ['daraz.publish', 'pos', 'products.edit'])
+  for (const w of db.writes) {
+    assert.deepEqual({ ...w, key: null }, { shopId: 's1', key: null, enabled: false, note: 'left the plan', actorId: 'admin1', at: NOW })
+    assert.equal(w.at, NOW, 'every write of the change carries the same time')
+  }
+  assert.equal(r.features['products.edit'], false)
+  assert.equal(r.features.pos, false)
+  assert.equal(r.features['daraz.publish'], false)
+  assert.equal(r.features.books, true)
+})
+
+test('a refused change writes nothing: an unbuilt key is 400, an unknown key is 400', async () => {
+  for (const input of [{ key: 'pos', enabled: true }, { key: 'nope', enabled: true }, { key: 'pos', enabled: 'yes' }]) {
+    const db = fakeFeatureDb([row('products.edit')])
+    const r = await changeShopFeature(db, 's1', input, 'admin1', NOW)
+    assert.equal(r.ok, false)
+    assert.equal(r.status, 400)
+    assert.equal(db.writes.length, 0)
+  }
+  // A missing dependency is refused the same way once the key is built.
+  const db = fakeFeatureDb([])
+  const r = await changeShopFeature(db, 's1', { key: 'pos', enabled: true }, 'admin1', NOW, allBuilt)
+  assert.deepEqual({ ok: r.ok, status: r.status }, { ok: false, status: 400 })
+  assert.equal(db.writes.length, 0)
+})
+
+test('no such shop is 404 before anything is read or written', async () => {
+  const db = fakeFeatureDb([row('books')], null)
+  const r = await changeShopFeature(db, 'gone', { key: 'books', enabled: false }, 'admin1', NOW)
+  assert.deepEqual(r, { ok: false, status: 404, error: 'Shop not found' })
+  assert.deepEqual(db.calls, ['lock gone'])
+})
+
+test('a change that is already in place writes nothing and leaves no history', async () => {
+  const db = fakeFeatureDb([row('books')])
+  const r = await changeShopFeature(db, 's1', { key: 'books', enabled: true }, 'admin1', NOW)
+  assert.equal(r.ok, true)
+  assert.equal(db.writes.length, 0)
+  assert.equal(r.features.books, true)
+})
+
+test('switching on writes one row; a paused row stays paused; a banned shop reads all off', async () => {
+  const db = fakeFeatureDb([row('products.edit')])
+  const r = await changeShopFeature(db, 's1', { key: 'pos', enabled: true }, 'admin1', NOW, allBuilt)
+  assert.deepEqual(db.writes, [{ shopId: 's1', key: 'pos', enabled: true, note: null, actorId: 'admin1', at: NOW }])
+  assert.equal(r.features.pos, true)
+
+  const paused = fakeFeatureDb([row('products.edit', true, 'PLAN')])
+  assert.equal((await changeShopFeature(paused, 's1', { key: 'pos', enabled: true }, 'admin1', NOW, allBuilt)).features.pos, false)
+
+  const banned = fakeFeatureDb([row('books')], { status: 'ACTIVE', bannedAt: new Date() })
+  const off = await changeShopFeature(banned, 's1', { key: 'daraz.clone', enabled: true }, 'admin1', NOW, allBuilt)
+  assert.equal(banned.writes.length, 1)
+  assert.ok(Object.values(off.features).every(v => v === false))
+})
+
+test('cleanNote: trimmed, cut to the limit, and null when nothing is left', () => {
+  assert.equal(cleanNote('  paid late  '), 'paid late')
+  assert.equal(cleanNote(''), null)
+  assert.equal(cleanNote('   \n\t '), null)
+  assert.equal(cleanNote(undefined), null)
+  assert.equal(cleanNote(42), null)
+  assert.equal(NOTE_MAX, 500)
+  assert.equal(cleanNote('x'.repeat(600)).length, 500)
+  assert.equal(cleanNote(' '.repeat(10) + 'y'.repeat(600)).length, 500)
 })

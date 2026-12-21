@@ -124,7 +124,9 @@ leaves a trace:
 of keys with a label, a one-line description for the admin, a one-line "what it is" for the
 seller, and `dependsOn` (for example `daraz.publish` depends on `products.edit`). Turning a
 switch on with a dependency off is refused with a sentence naming it; turning a dependency off
-turns its dependents off in the same write. A key not in the list is refused. A plain `.mjs`
+turns its dependents off in the same write. A feature counts as on only while everything it
+depends on is on: a dependent whose dependency is off or paused reads off, on the website and in
+the jobs alike, whatever its own row says. A key not in the list is refused. A plain `.mjs`
 twin is not needed: jobs read the table directly with SQL and the key as a string, and an
 agreement test holds the job's key strings equal to the list.
 

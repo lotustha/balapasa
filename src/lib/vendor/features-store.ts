@@ -1,11 +1,11 @@
 // Per-shop feature switches in the database. The rules (what may be switched on, what switching
 // off takes with it, what a shop can really use) are the pure functions in features.ts; this file
-// only reads and writes. Written by admin routes alone: no /api/vendor route may import it.
+// only reads and writes. The vendor side may read through shopFeatures (the gate in context.ts,
+// getShop in queries.ts); setShopFeature is called by admin routes alone, and no /api/vendor route
+// may use it (features-source.test.mjs).
 import 'server-only'
 import { prisma } from '@/lib/prisma'
-import { effectiveFeatures, planChange, isFeatureKey, type FeatureKey } from '@/lib/vendor/features'
-
-const NOTE_MAX = 500
+import { changeShopFeature, effectiveFeatures, type FeatureChangeResult, type FeatureKey } from '@/lib/vendor/features'
 
 /** What a shop can use now, or null when there is no such shop. */
 export async function shopFeatures(shopId: string): Promise<Record<FeatureKey, boolean> | null> {
@@ -55,43 +55,40 @@ export async function shopFeatureHistory(shopId: string, take = 30): Promise<{
 
 const isUniqueRace = (e: unknown) => (e as { code?: string } | null)?.code === 'P2002'
 
-type SetResult =
-  | { ok: true; features: Record<FeatureKey, boolean> }
-  | { ok: false; status: 400 | 404; error: string }
-
 /**
- * Switch one feature on or off for a shop, with whatever that drags along (planChange). Reads the
- * rows, plans and writes in one transaction; every planned write is upserted on (shopId, key) and
- * leaves one change row. A unique-constraint race with a concurrent first write is retried once.
+ * Switch one feature on or off for a shop, with whatever that drags along (changeShopFeature in
+ * features.ts holds the steps). One transaction: the shop's row is locked first, so two admins
+ * changing one shop go one after the other and the second plans from what the first wrote. Every
+ * planned write is upserted on (shopId, key) and leaves one change row with the same time.
+ * The upsert is a single INSERT ... ON CONFLICT here, so the retry on a unique-constraint race is
+ * only a backstop for an upsert Prisma does not send that way.
  */
 export async function setShopFeature(
   shopId: string,
   input: { key: unknown; enabled: unknown; note?: unknown },
   actorId: string,
-): Promise<SetResult> {
-  const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { status: true, bannedAt: true } })
-  if (!shop) return { ok: false, status: 404, error: 'Shop not found' }
-  const note = typeof input.note === 'string' ? input.note.trim().slice(0, NOTE_MAX) : null
-
-  const attempt = (): Promise<SetResult> => prisma.$transaction(async tx => {
-    const rows = await tx.shopFeature.findMany({ where: { shopId }, select: { key: true, enabled: true, pausedReason: true } })
-    const on = new Set<FeatureKey>(rows.filter(r => r.enabled && isFeatureKey(r.key)).map(r => r.key as FeatureKey))
-    const plan = planChange(on, input.key, input.enabled)
-    if (!plan.ok) return { ok: false, status: 400, error: plan.error } as const
-
-    const now = new Date()
-    const after = new Map(rows.map(r => [r.key, { key: r.key, enabled: r.enabled, pausedReason: r.pausedReason }]))
-    for (const w of plan.writes) {
+): Promise<FeatureChangeResult> {
+  const attempt = (): Promise<FeatureChangeResult> => prisma.$transaction(tx => changeShopFeature({
+    // FOR NO KEY UPDATE: holds off another change to this shop's switches (and a ban or an archive)
+    // until this one ends, without making writes that only point at the shop (an order) wait.
+    lockShop: async id => {
+      const found = await tx.$queryRaw<{ status: string; bannedAt: Date | null }[]>`
+        SELECT status::text AS status, banned_at AS "bannedAt" FROM shops WHERE id = ${id} FOR NO KEY UPDATE`
+      return found[0] ?? null
+    },
+    rows: id => tx.shopFeature.findMany({ where: { shopId: id }, select: { key: true, enabled: true, pausedReason: true } }),
+    write: async w => {
       await tx.shopFeature.upsert({
-        where: { shopId_key: { shopId, key: w.key } },
-        create: { shopId, key: w.key, enabled: w.enabled, note, setBy: actorId, setAt: now },
-        update: { enabled: w.enabled, note, setBy: actorId, setAt: now },
+        where: { shopId_key: { shopId: w.shopId, key: w.key } },
+        create: { shopId: w.shopId, key: w.key, enabled: w.enabled, note: w.note, setBy: w.actorId, setAt: w.at },
+        update: { enabled: w.enabled, note: w.note, setBy: w.actorId, setAt: w.at },
       })
-      await tx.shopFeatureChange.create({ data: { shopId, key: w.key, enabled: w.enabled, note, actorId } })
-      after.set(w.key, { key: w.key, enabled: w.enabled, pausedReason: after.get(w.key)?.pausedReason ?? null })
-    }
-    return { ok: true, features: effectiveFeatures([...after.values()], shop) } as const
-  })
+      // createdAt is given: left to @default(now()), Prisma stamps each query with its own time.
+      await tx.shopFeatureChange.create({
+        data: { shopId: w.shopId, key: w.key, enabled: w.enabled, note: w.note, actorId: w.actorId, createdAt: w.at },
+      })
+    },
+  }, shopId, input, actorId, new Date()))
 
   try {
     return await attempt()

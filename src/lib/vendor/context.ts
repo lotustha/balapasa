@@ -78,7 +78,8 @@ export async function requireVendor(ability?: Ability, shopId?: string):
  */
 export async function requireShopFeature(access: VendorAccess, shopId: string, key: FeatureKey):
   Promise<{ ok: true } | { error: Response }> {
-  if (!access.shopIds.includes(shopId)) return { error: notFound() }
+  // The rule of getShop: a shop the caller holds nothing on, or any shop of a vendor that is not active.
+  if (!access.can('orders.view', shopId)) return { error: notFound() }
   const features = await shopFeatures(shopId)
   if (!features) return { error: notFound() }
   if (!features[key]) return { error: deny(403, { error: LOCKED_SENTENCE, feature: key, locked: true }) }

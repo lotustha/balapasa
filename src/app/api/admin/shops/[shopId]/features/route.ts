@@ -14,6 +14,7 @@ export async function GET(_req: Request, ctx: Ctx) {
   const guard = await requireRole('ADMIN')
   if ('error' in guard) return guard.error
   const { shopId } = await ctx.params
+  // Only asked to learn whether the shop exists.
   if (!(await shopFeatures(shopId))) return Response.json({ error: 'Shop not found' }, { status: 404 })
 
   const [rows, history] = await Promise.all([shopFeatureRows(shopId), shopFeatureHistory(shopId)])

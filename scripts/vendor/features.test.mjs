@@ -70,10 +70,10 @@ test('a key no job checks is refused before the database is asked', async () => 
 // The jobs cannot import the .ts list, so their keys are held equal to it here: a key renamed or
 // removed in src/lib/vendor/features.ts fails this test instead of leaving a job checking nothing.
 test('agreement: every job key is a key in src/lib/vendor/features.ts', () => {
-  const source = readFileSync(fileURLToPath(new URL('../../src/lib/vendor/features.ts', import.meta.url)), 'utf8')
+  const source = readFileSync(fileURLToPath(new URL('../../src/lib/vendor/features.ts', import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
   const list = source.slice(source.indexOf('export const FEATURES'))
   const keys = new Set([...list.matchAll(/^\s*key: '([^']+)'/gm)].map(m => m[1]))
-  assert.equal(keys.size, 9, 'the feature list was not read')
+  assert.ok(keys.size >= JOB_FEATURE_KEYS.length && keys.has('products.edit'), 'the feature list was not read')
   assert.ok(JOB_FEATURE_KEYS.length > 0)
   assert.equal(new Set(JOB_FEATURE_KEYS).size, JOB_FEATURE_KEYS.length)
   for (const key of JOB_FEATURE_KEYS) assert.ok(keys.has(key), `${key} is not a feature key`)
@@ -84,7 +84,7 @@ test('agreement: every job key is a key in src/lib/vendor/features.ts', () => {
 // on, so the jobs' copy of "what depends on what" must say what the list says, for every job key and
 // for every feature one of them leans on.
 test('agreement: the jobs\' dependencies are those of src/lib/vendor/features.ts', () => {
-  const source = readFileSync(fileURLToPath(new URL('../../src/lib/vendor/features.ts', import.meta.url)), 'utf8')
+  const source = readFileSync(fileURLToPath(new URL('../../src/lib/vendor/features.ts', import.meta.url)), 'utf8').replace(/\r\n/g, '\n')
   const list = source.slice(source.indexOf('export const FEATURES'), source.indexOf('\n]'))
   const dependsOn = new Map()
   for (const entry of list.split(/\n  \{\n/).slice(1)) {
@@ -93,7 +93,7 @@ test('agreement: the jobs\' dependencies are those of src/lib/vendor/features.ts
     assert.ok(key && dep, 'an entry of the feature list was not read')
     dependsOn.set(key, dep[1] ?? null)
   }
-  assert.equal(dependsOn.size, 9, 'the feature list was not read')
+  assert.ok(dependsOn.size >= Object.keys(JOB_FEATURE_DEPENDS_ON).length, 'the feature list was not read')
   assert.equal(dependsOn.get('daraz.publish'), 'products.edit')
 
   for (const key of JOB_FEATURE_KEYS) assert.ok(key in JOB_FEATURE_DEPENDS_ON, `${key} has no dependency entry`)

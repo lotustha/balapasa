@@ -1,5 +1,7 @@
 // Per-shop feature switches: which named features an admin has turned on for a shop. Pure and
-// import-free, like access.ts: the rules live here, the database reads and writes live elsewhere.
+// import-free, like access.ts: the rules live here, the database reads and writes live elsewhere
+// (features-store.ts), handed to changeShopFeature as a FeatureDb so the steps of a change run
+// under node:test without a database.
 
 export type FeatureKey =
   | 'products.edit' | 'products.autopublish'
@@ -163,6 +165,57 @@ export function effectiveFeatures(
     out[f.key] = usable
   }
   return out
+}
+
+/** The longest note kept with a change. */
+export const NOTE_MAX = 500
+
+/** A note as it is stored: trimmed, cut to NOTE_MAX, and null when nothing is left. */
+export function cleanNote(note: unknown): string | null {
+  return typeof note === 'string' ? note.trim().slice(0, NOTE_MAX).trim() || null : null
+}
+
+/** The database as one change needs it, inside one transaction (features-store.ts gives it). */
+export interface FeatureDb {
+  /** Lock the shop until the transaction ends, so two changes to one shop never plan from the same rows. Null: no such shop. */
+  lockShop(shopId: string): Promise<{ status: string; bannedAt: Date | null } | null>
+  rows(shopId: string): Promise<{ key: string; enabled: boolean; pausedReason: string | null }[]>
+  /** Store one switch and its history row, both stamped `at`. */
+  write(w: { shopId: string; key: FeatureKey; enabled: boolean; note: string | null; actorId: string; at: Date }): Promise<void>
+}
+
+export type FeatureChangeResult =
+  | { ok: true; features: Record<FeatureKey, boolean> }
+  | { ok: false; status: 400 | 404; error: string }
+
+/**
+ * One change to a shop's switches: lock the shop, read its rows, plan (planChange) and write.
+ * Every write of the plan carries the same actor, note and time, so the history rows of a cascade
+ * can be told as one change. A refused plan writes nothing. Answers what the shop can use after.
+ */
+export async function changeShopFeature(
+  db: FeatureDb,
+  shopId: string,
+  input: { key: unknown; enabled: unknown; note?: unknown },
+  actorId: string,
+  now: Date,
+  opts?: { built?: (key: FeatureKey) => boolean },
+): Promise<FeatureChangeResult> {
+  const shop = await db.lockShop(shopId)
+  if (!shop) return { ok: false, status: 404, error: 'Shop not found' }
+  const rows = await db.rows(shopId)
+  const on = new Set<FeatureKey>()
+  for (const r of rows) if (r.enabled && isFeatureKey(r.key)) on.add(r.key)
+  const plan = planChange(on, input.key, input.enabled, opts)
+  if (!plan.ok) return { ok: false, status: 400, error: plan.error }
+
+  const note = cleanNote(input.note)
+  const after = new Map(rows.map(r => [r.key, { key: r.key, enabled: r.enabled, pausedReason: r.pausedReason }]))
+  for (const w of plan.writes) {
+    await db.write({ shopId, key: w.key, enabled: w.enabled, note, actorId, at: now })
+    after.set(w.key, { key: w.key, enabled: w.enabled, pausedReason: after.get(w.key)?.pausedReason ?? null })
+  }
+  return { ok: true, features: effectiveFeatures([...after.values()], shop) }
 }
 
 export interface ToolRow { key: FeatureKey; label: string; forSeller: string; state: 'on' | 'locked' }

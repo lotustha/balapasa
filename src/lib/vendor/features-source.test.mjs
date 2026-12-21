@@ -25,14 +25,41 @@ test('context.ts exports requireShopFeature', () => {
   assert.match(code('src/lib/vendor/context.ts'), /export async function requireShopFeature\(/)
 })
 
-test('features-store.ts plans with planChange and writes inside prisma.$transaction', () => {
+test('features-store.ts plans and writes inside prisma.$transaction, through changeShopFeature', () => {
   const store = code('src/lib/vendor/features-store.ts')
-  assert.match(store, /\bplanChange\(/)
-  assert.match(store, /prisma\.\$transaction\(/)
-  const tx = store.slice(store.indexOf('prisma.$transaction('))
-  assert.match(tx, /\bplanChange\(/, 'the plan is made inside the transaction')
-  assert.match(tx, /shopFeature\.upsert\(/)
-  assert.match(tx, /shopFeatureChange\.create\(/)
+  const start = store.indexOf('prisma.$transaction(tx => changeShopFeature(')
+  assert.notEqual(start, -1, 'the change runs inside the transaction')
+  const end = store.indexOf('\n  try {', start)
+  assert.notEqual(end, -1)
+  const tx = store.slice(start, end)
+  assert.match(tx, /tx\.shopFeature\.findMany\(/)
+  assert.match(tx, /tx\.shopFeature\.upsert\(/)
+  assert.match(tx, /tx\.shopFeatureChange\.create\(/)
+  assert.equal(/\bprisma\./.test(tx.slice('prisma.$transaction('.length)), false, 'nothing in the change goes around the transaction')
+  // The plan itself is made by changeShopFeature, between the lock and the writes (features.test.mjs runs it).
+  const rules = code('src/lib/vendor/features.ts')
+  const fn = rules.slice(rules.indexOf('export async function changeShopFeature('))
+  assert.ok(fn.indexOf('db.lockShop(') < fn.indexOf('db.rows(') && fn.indexOf('db.rows(') < fn.indexOf('planChange(') && fn.indexOf('planChange(') < fn.indexOf('db.write('))
+})
+
+test('a change locks the shop row, and its history row carries the time of the change', () => {
+  const store = code('src/lib/vendor/features-store.ts')
+  assert.match(store, /FROM shops WHERE id = \$\{id\} FOR NO KEY UPDATE/)
+  // Left to @default(now()), each row of a cascade would get its own time.
+  assert.match(store, /tx\.shopFeatureChange\.create\(\{\s*data: \{[^}]*\bcreatedAt: w\.at\b[^}]*\}/)
+  assert.match(store, /create: \{[^}]*\bsetAt: w\.at\b[^}]*\}/)
+  assert.match(store, /update: \{[^}]*\bsetAt: w\.at\b[^}]*\}/)
+  assert.match(store, /changeShopFeature\(\{[\s\S]*\}, shopId, input, actorId, new Date\(\)\)/, 'one time for the whole change')
+})
+
+test('the vendor gate: an unseen shop is 404 by getShop\'s rule, a feature that is off is 403 with the locked sentence', () => {
+  const context = code('src/lib/vendor/context.ts')
+  const start = context.indexOf('export async function requireShopFeature(')
+  const gate = context.slice(start, context.indexOf('\nexport ', start + 1))
+  assert.match(gate, /if \(!access\.can\('orders\.view', shopId\)\) return \{ error: notFound\(\) \}/)
+  assert.match(gate, /if \(!features\) return \{ error: notFound\(\) \}/)
+  assert.match(gate, /deny\(403, \{ error: LOCKED_SENTENCE, feature: key, locked: true \}\)/)
+  assert.ok(gate.indexOf("access.can('orders.view', shopId)") < gate.indexOf('shopFeatures('), 'nothing is read for a shop the caller cannot see')
 })
 
 test('no route under src/app/api/vendor/ imports setShopFeature', () => {
@@ -54,7 +81,14 @@ function handler(route, name) {
   return route.slice(open + 1, next === -1 ? undefined : next)
 }
 
-for (const name of ['GET', 'PATCH']) {
+// Every handler the file exports, so a verb added later must open with the ADMIN guard too.
+const HANDLERS = [...code(ADMIN_ROUTE).matchAll(/^export async function (\w+)\(/gm)].map(m => m[1])
+
+test('the admin features route exports GET and PATCH', () => {
+  assert.ok(HANDLERS.includes('GET') && HANDLERS.includes('PATCH'))
+})
+
+for (const name of HANDLERS) {
   test(`the admin features route: ${name} calls requireRole('ADMIN') before anything else`, () => {
     const lines = handler(code(ADMIN_ROUTE), name).split('\n').map(l => l.trim()).filter(Boolean)
     assert.equal(lines[0], "const guard = await requireRole('ADMIN')")
@@ -102,4 +136,5 @@ test('the seller\'s shop page shows ShopTools once, from the features of its own
   const page = code('src/app/(vendor)/vendor/shops/[shopId]/page.tsx')
   assert.equal(page.split('<ShopTools ').length - 1, 1)
   assert.match(page, /<ShopTools features=\{shop\.features\} \/>/)
+  assert.equal(/saved\.features \?\?/.test(page), false, 'a save answer carries the features itself (getShop)')
 })

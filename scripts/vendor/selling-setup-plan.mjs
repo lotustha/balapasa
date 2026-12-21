@@ -156,6 +156,10 @@ export const REQUIRED_SCHEMA = [
   { table: 'bot_usage' },
   // The website chat bubble's own message id: every customer message write reads and writes it.
   { table: 'messages', column: 'client_id' },
+  // Per-shop feature switches (seller platform, piece 1): the seller's shop page and every shop save read
+  // shop_features, so a push that did not happen must stop the deploy before the build.
+  { table: 'shop_features' },
+  { table: 'shop_feature_changes' },
 ]
 
 /**

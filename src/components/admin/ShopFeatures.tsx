@@ -51,7 +51,7 @@ export default function ShopFeatures({ shopId, shopName }: { shopId: string; sho
       {done && <div className="mt-3"><OkNote>{done}</OkNote></div>}
       {failed && <div className="mt-3"><ErrorNote>{failed}</ErrorNote></div>}
 
-      {!data && error && <div className="mt-3"><ErrorNote onRetry={reload}>{error}</ErrorNote></div>}
+      {error && <div className="mt-3"><ErrorNote onRetry={reload}>{error}</ErrorNote></div>}
       {!data && !error && <p aria-busy="true" className="mt-3 text-sm text-slate-500">Loading features.</p>}
 
       {data && (
@@ -59,7 +59,7 @@ export default function ShopFeatures({ shopId, shopName }: { shopId: string; sho
           <div className="mt-3 grid gap-x-10 gap-y-4 lg:grid-cols-2">
             {groupFeatures(data.features).map(({ group, rows }) => (
               <div key={group} className="min-w-0">
-                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">{group}</h4>
+                <h4 className="text-xs font-bold text-slate-500">{group}</h4>
                 <ul className="mt-1 divide-y divide-slate-100">
                   {rows.map(row => {
                     const state = rowState(row, data.features)

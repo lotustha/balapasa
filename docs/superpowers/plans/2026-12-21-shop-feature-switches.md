@@ -24,6 +24,15 @@
 - Tests: pure logic in `src/lib/**` with node:test `.test.mjs` importing the `.ts` file. Full suite `node --test "src/**/*.test.mjs" "scripts/**/*.test.mjs" "tools/**/*.test.mjs"`, then `npx next typegen && npx tsc --noEmit`, eslint on touched files.
 - Local dev server: `npx next dev --webpack`.
 
+## Decisions recorded after the final review
+
+- A feature counts as on only while everything it depends on is on (`effectiveFeatures`, and `neededKeys` in `scripts/vendor/features.mjs`). This is stricter than the Task 2 test in this plan, which had `pos` on with no `products.edit` row. Switching off a key that is already off still switches off dependents left on. Pieces 2 to 7 are written against this rule.
+- One change is one transaction that first locks the shop's row (`FOR NO KEY UPDATE`), so two admins changing one shop go one after the other. Every row of a change, in `shop_features` and in `shop_feature_changes`, carries the same actor, note and time; a cascaded row takes the note of the change that switched it off. The steps are `changeShopFeature` in `features.ts`, tested without a database.
+- `getShop` carries `features`, and every shop save answers with `getShop`, so the save answers of `PATCH /api/vendor/shops/[shopId]`, its price rule and its selling routes carry `features` too, not only the `GET`.
+- The admin's card is not shown for an `ARCHIVED` shop (nor inside a banned shop's block), like the other controls there. Such a shop has no feature on. Its stored rows are kept, so they count again if the shop comes back.
+- The seller's tools list is not shown on a banned shop. To confirm before the first key is set to `built: true`.
+- `shop_features` and `shop_feature_changes` are in `REQUIRED_SCHEMA`; the deployment note is `docs/shop-feature-switches-deploy.md`.
+
 ## Review Focus
 
 - An admin turns off `products.edit` while `pos` and `daraz.publish` are on: all three go off in one write, and the history shows three rows with the same actor and time.

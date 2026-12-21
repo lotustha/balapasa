@@ -155,6 +155,8 @@ test('the card is a client component that reads and writes the admin route only'
   assert.match(card, />Features</)
   assert.equal(/Only an admin can change these/.test(card), false)
   assert.equal(/\u2014/.test(card), false, 'no em dash in screen copy')
+  assert.equal(/\buppercase\b/.test(card), false, 'headings read in sentence case')
+  assert.match(card, /\{error && <div[^>]*><ErrorNote onRetry=\{reload\}>/, 'a failed reload is said even with switches on screen')
 })
 
 test('the vendor page renders the card in each shop block, after StoreControls', () => {
