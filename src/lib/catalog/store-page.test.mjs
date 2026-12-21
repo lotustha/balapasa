@@ -178,8 +178,9 @@ test('nothing private and no tier is named in the store pages', () => {
 
 test('the Marketplace store page parts name nothing private and no tier either', () => {
   for (const file of [
-    'src/components/shop/StoreFront.tsx', 'src/components/shop/templates/Front.tsx', 'src/components/shop/templates/Catalogue.tsx',
-    'src/components/shop/templates/Collections.tsx', 'src/components/shop/templates/DealsFirst.tsx', 'src/lib/catalog/store-sections.ts',
+    'src/components/shop/StoreFront.tsx', 'src/components/shop/templates/Modern.tsx', 'src/components/shop/templates/Classic.tsx',
+    'src/components/shop/templates/Market.tsx', 'src/components/shop/templates/Editorial.tsx', 'src/components/shop/templates/AllProducts.tsx',
+    'src/components/shop/DealCard.tsx', 'src/lib/catalog/store-sections.ts',
   ]) {
     assert.doesNotMatch(code(file), /\btier\b|TIER_LABELS|pickupAddress|pricePercent|dailyOrderLimit|\bphone\b/i, file)
   }
@@ -190,7 +191,7 @@ test('the store sections read through the visible filter and the shop, never the
   assert.match(text, /visibleWhere\(scope\)/)
   assert.match(text, /within: 'visible'/)
   assert.doesNotMatch(text, /\blistWhere\(|\blistSql\(|listShopIds|noShop\.listable/)
-  for (const fn of ['shopOnSale', 'shopNewest', 'shopCollections']) assert.match(text, new RegExp(`export async function ${fn}\\(\\s*scope`), fn)
+  for (const fn of ['shopOnSale', 'shopBestDeals', 'shopNewest', 'shopCollections', 'shopCategoryPictures']) assert.match(text, new RegExp(`export async function ${fn}\\(\\s*scope`), fn)
 })
 
 test('only the seller preview page passes a shell to ShopView', () => {

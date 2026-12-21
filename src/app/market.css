@@ -2444,6 +2444,7 @@
 /* The places the tabs go to stop clear of the sticky site header. */
 [data-shell="marketplace"] #sf-all,
 [data-shell="marketplace"] #sf-chips,
+[data-shell="marketplace"] #sf-rail,
 [data-shell="marketplace"] #sf-categories { scroll-margin-top: calc(var(--mk-head) + 12px); }
 /* A logo in the round mark sits inside the circle, so its corners are not cut off. */
 [data-shell="marketplace"] .mk-sf-card .mk-mark-img { padding: 12%; }
@@ -2454,7 +2455,6 @@
 [data-shell="marketplace"] .mk-sf-soon span { min-width: 0; overflow-wrap: anywhere; }
 [data-shell="marketplace"] .mk-sf-body { min-width: 0; }
 [data-shell="marketplace"] .mk-sf-body > * { min-width: 0; }
-[data-shell="marketplace"] .mk-sf-cat-main > * { min-width: 0; }
 
 /* Search in the shop and the sort. */
 [data-shell="marketplace"] .mk-sf-form { display: grid; gap: 8px; margin-bottom: 4px; }
@@ -2470,24 +2470,204 @@
 [data-shell="marketplace"] .mk-sf-count { margin: 10px 0 8px; color: var(--mk-muted); font-size: 13.5px; }
 [data-shell="marketplace"] .mk-sf-pager { margin-top: 16px; }
 
-/* Catalogue: rows under 1024px, a dense grid with the category rail from 1024px. */
-[data-shell="marketplace"] .mk-sf-rows { display: grid; gap: 8px; }
-[data-shell="marketplace"] .mk-sf-dense { display: none; }
-[data-shell="marketplace"] .mk-sf-rail { display: none; }
-
-/* Deals first and Collections. */
-[data-shell="marketplace"] .mk-sf-sale { margin-top: 6px; padding: 12px; border-radius: var(--mk-r-lg); background: var(--mk-deal-bg); }
-[data-shell="marketplace"] .mk-sf-sale .mk-sec-title { color: var(--mk-deal-fg); }
-[data-shell="marketplace"] .mk-sf-sale .mk-timer { background: var(--th-surface); }
+/* The four designs' bodies (templates/*): sections, deals bands, category tiles, the rail.
+   Rows of cards scroll sideways under 1024px and are exactly 5 (4 beside Editorial's rail, 3 in a
+   band's second line) across from 1024px, so no card sits alone on a line. */
 [data-shell="marketplace"] .mk-sf-sec { padding-top: 18px; }
-[data-shell="marketplace"] .mk-sf-all-h { margin-bottom: 10px; }
-[data-shell="marketplace"] .mk-sf-coll { padding-block: 14px; border-top: 1px solid var(--mk-line); }
-[data-shell="marketplace"] .mk-sf-coll:first-child { margin-top: 12px; }
-[data-shell="marketplace"] .mk-sf-coll-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-[data-shell="marketplace"] .mk-sf-coll-grid > :first-child { grid-column: 1 / -1; }
+[data-shell="marketplace"] .mk-sf-allsec { padding-top: 18px; }
+[data-shell="marketplace"] .mk-sf-all-h { margin-bottom: 4px; }
+/* The heading of all the products with the sort menu at its right. */
+[data-shell="marketplace"] .mk-sf-allhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+[data-shell="marketplace"] .mk-sf-allhead .mk-sf-all-h { margin: 0; }
+[data-shell="marketplace"] .mk-sf-allhead .mk-sf-tools { flex: 1 1 220px; max-width: 280px; }
+[data-shell="marketplace"] .mk-sf-allhead .mk-sf-form { margin: 0; }
+[data-shell="marketplace"] .mk-sf-allhead .mk-sf-form-sort { grid-template-columns: minmax(0, 1fr); }
+[data-shell="marketplace"] .mk-sf-band {
+  margin-top: 18px;
+  padding: 8px 16px 16px;
+  border-radius: var(--mk-r-lg);
+}
+[data-shell="marketplace"] .mk-sf-band .mk-shelf { --mk-gutter: 16px; }
+/* Modern: a dark band; the words on it in white. */
+[data-shell="marketplace"] .mk-sf-band-dark { background: color-mix(in srgb, var(--th-ink) 92%, black); }
+/* Market: the darkest shade of the shop's colour. */
+[data-shell="marketplace"] .mk-sf-band-deep {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--shop) 42%, black), color-mix(in srgb, var(--shop) 18%, black));
+}
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sec-title,
+[data-shell="marketplace"] .mk-sf-band-deep .mk-sec-title { color: white; }
+[data-shell="marketplace"] .mk-sf-band-dark .mk-more,
+[data-shell="marketplace"] .mk-sf-band-deep .mk-more { color: white; }
+/* Classic and Editorial: a light tint of the shop's colour, the heading in a dark shade of it. */
+[data-shell="marketplace"] .mk-sf-band-tint {
+  border: 1px solid color-mix(in srgb, var(--shop) 22%, var(--th-surface));
+  background: color-mix(in srgb, var(--shop) 9%, var(--th-surface));
+}
+[data-shell="marketplace"] .mk-sf-band-tint .mk-sec-title { color: color-mix(in srgb, var(--shop) 80%, black); }
+[data-shell="marketplace"] .mk-sf-band .mk-timer { background: var(--th-surface); }
+
+/* A deals band's wide card: the picture on the left, the rest on the right. */
+[data-shell="marketplace"] .mk-sf-deal-wide { display: grid; gap: 10px; margin-bottom: 10px; }
+[data-shell="marketplace"] .mk-sf-deal {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  color: var(--th-ink);
+}
+[data-shell="marketplace"] .mk-sf-deal-pic { position: relative; align-self: start; }
+[data-shell="marketplace"] .mk-sf-deal-pic .mk-pc-media { border-radius: var(--mk-r-sm); }
+[data-shell="marketplace"] .mk-sf-deal-pic .mk-pc-badge { left: 6px; top: 6px; }
+[data-shell="marketplace"] .mk-sf-deal-b { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+[data-shell="marketplace"] .mk-sf-deal-b .mk-pc-name { font-size: 15px; font-weight: 600; }
+[data-shell="marketplace"] .mk-sf-deal-f {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--mk-line);
+}
+[data-shell="marketplace"] .mk-sf-deal-add { min-height: 40px; padding-inline: 14px; gap: 6px; font-size: 14px; }
+/* On Modern's dark band the wide cards are dark too. */
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sf-deal {
+  border-color: color-mix(in srgb, white 14%, transparent);
+  background: color-mix(in srgb, white 6%, transparent);
+  color: white;
+}
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sf-deal .mk-pc-name,
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sf-deal .mk-pc-now { color: white; }
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sf-deal .mk-pc-was,
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sf-deal .mk-pc-rate { color: color-mix(in srgb, white 78%, transparent); }
+[data-shell="marketplace"] .mk-sf-band-dark .mk-sf-deal-f { border-top-color: color-mix(in srgb, white 14%, transparent); }
+/* Market's three rows under its two large cards. */
+[data-shell="marketplace"] .mk-sf-deal-rows { display: grid; gap: 10px; }
+
+/* Category tiles: photo (Modern), thumb (Classic, Editorial), round (Market). */
+[data-shell="marketplace"] .mk-sf-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+[data-shell="marketplace"] .mk-sf-tiles > li { min-width: 0; }
+[data-shell="marketplace"] .mk-sf-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+  color: var(--th-ink);
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-sf-tile:hover { border-color: color-mix(in srgb, var(--shop) 45%, var(--mk-line)); }
+[data-shell="marketplace"] .mk-sf-tile-pic { position: relative; display: block; overflow: hidden; background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-sf-tile-img { object-fit: cover; }
+[data-shell="marketplace"] .mk-sf-tile-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--shop) 14%, var(--th-surface));
+  color: color-mix(in srgb, var(--shop) 80%, black);
+  font: 800 22px / 1 var(--th-font-heading);
+}
+[data-shell="marketplace"] .mk-sf-tile-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* A name takes two lines at most (a phone's half-width tile has room for one short word a line). */
+[data-shell="marketplace"] .mk-sf-tile-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+[data-shell="marketplace"] .mk-sf-tiles-round .mk-sf-tile-name { display: block; white-space: nowrap; }
+[data-shell="marketplace"] .mk-sf-tile-n { color: var(--mk-muted); font-size: 13px; }
+[data-shell="marketplace"] .mk-sf-tile-go { margin-right: 12px; color: var(--mk-muted); }
+[data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-pic { grid-column: 1 / -1; aspect-ratio: 4 / 3; }
+[data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-t { padding: 10px 12px 12px; }
+[data-shell="marketplace"] .mk-sf-tiles-thumb .mk-sf-tile { grid-template-columns: 48px minmax(0, 1fr); gap: 10px; padding: 8px; border-radius: var(--mk-r-md); }
+[data-shell="marketplace"] .mk-sf-tiles-thumb .mk-sf-tile-pic { width: 48px; height: 48px; border-radius: var(--mk-r-sm); }
+[data-shell="marketplace"] .mk-sf-tiles-round {
+  --mk-gutter: 16px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: calc(var(--mk-gutter) * -1);
+  padding: 4px var(--mk-gutter);
+}
+[data-shell="marketplace"] .mk-sf-tiles-round::-webkit-scrollbar { display: none; }
+[data-shell="marketplace"] .mk-sf-tiles-round > li { flex: none; }
+[data-shell="marketplace"] .mk-sf-tiles-round .mk-sf-tile { grid-template-columns: 40px auto; gap: 10px; padding: 5px 16px 5px 5px; border-radius: 999px; }
+[data-shell="marketplace"] .mk-sf-tiles-round .mk-sf-tile-pic { width: 40px; height: 40px; border-radius: 50%; }
+[data-shell="marketplace"] .mk-sf-tiles-round .mk-sf-tile-name { font-size: 13.5px; }
+[data-shell="marketplace"] .mk-sf-tiles-round .mk-sf-tile-n { font-size: 12px; }
+
+/* Market: the quick filters and the sort on one bar. */
+[data-shell="marketplace"] .mk-sf-qbar {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+[data-shell="marketplace"] .mk-sf-qbar .mk-chip { white-space: nowrap; }
+
+/* Editorial: under 1024px the rail is a bar (the search, then a button that opens the links). */
+[data-shell="marketplace"] .mk-sf-rail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 4px; }
+[data-shell="marketplace"] .mk-sf-rail > * { min-width: 0; }
+[data-shell="marketplace"] .mk-sf-dt { display: none; }
+[data-shell="marketplace"] .mk-sf-sheet > summary { width: 100%; justify-content: space-between; list-style: none; cursor: pointer; }
+[data-shell="marketplace"] .mk-sf-sheet > summary::-webkit-details-marker { display: none; }
+[data-shell="marketplace"] .mk-sf-sheet[open] > summary svg { transform: rotate(180deg); }
+[data-shell="marketplace"] .mk-sf-sheet-body {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--mk-r-lg);
+  background: var(--th-surface);
+}
+[data-shell="marketplace"] .mk-sf-rail-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+[data-shell="marketplace"] .mk-sf-rail-list a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--mk-r-sm);
+  color: var(--th-ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+[data-shell="marketplace"] .mk-sf-rail-list a > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-shell="marketplace"] .mk-sf-rail-list a:hover { background: var(--mk-sunk); }
+[data-shell="marketplace"] .mk-sf-rail-list a[aria-current="page"] {
+  background: color-mix(in srgb, var(--shop) 10%, var(--th-surface));
+  color: color-mix(in srgb, var(--shop) 80%, black);
+  font-weight: 700;
+}
+[data-shell="marketplace"] .mk-sf-rail-cats a { min-height: 40px; font-size: 14px; }
+[data-shell="marketplace"] .mk-sf-rail-h { margin: 12px 10px 4px; color: var(--mk-muted); font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; }
 
 @media (max-width: 639.98px) {
   [data-shell="marketplace"] .mk-sf-head-overlap .mk-sf-cover { margin-inline: -16px; border-radius: 0; }
+  /* A phone: the wide deal card's buttons go under its rating when they do not fit beside it. */
+  [data-shell="marketplace"] .mk-sf-deal { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 10px; }
+  [data-shell="marketplace"] .mk-sf-deal-f { flex-wrap: wrap; row-gap: 4px; }
+  [data-shell="marketplace"] .mk-sf-deal-f .mk-pl-act { margin-left: auto; }
+  [data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-go { display: none; }
   /* A phone: a smaller mark, and the standing wraps without dots (a dot would start a line). */
   [data-shell="marketplace"] .mk-sf-card .mk-mark { --mk-mark: 56px; }
   [data-shell="marketplace"] .mk-sf-head-band.mk-sf-has-cover .mk-sf-card .mk-mark { margin-top: -28px; }
@@ -2499,12 +2679,6 @@
   [data-shell="marketplace"] .mk-sf-form { grid-template-columns: minmax(0, 1fr) 240px; gap: 10px; }
   [data-shell="marketplace"] .mk-sf-form-sort { grid-template-columns: 240px; justify-content: end; }
   [data-shell="marketplace"] .mk-sf-form-search { grid-template-columns: minmax(0, 1fr); }
-  [data-shell="marketplace"] .mk-sf-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  [data-shell="marketplace"] .mk-sf-coll-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  [data-shell="marketplace"] .mk-sf-coll-grid > :first-child { grid-column: span 2; grid-row: span 2; }
-  [data-shell="marketplace"] .mk-sf-coll-few > :first-child { grid-row: auto; }
-  /* One row tall and two wide: a wide picture keeps it near the height of the cards beside it. */
-  [data-shell="marketplace"] .mk-sf-coll-few > :first-child .mk-pc-media { aspect-ratio: 2 / 1; }
 }
 @media (min-width: 768px) {
   [data-shell="marketplace"] .mk-sf-card { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -2538,34 +2712,71 @@
   [data-shell="marketplace"] .mk-sf-tabfind { flex: 0 1 360px; min-width: 0; }
   [data-shell="marketplace"] .mk-sf-tabfind .mk-input { min-height: 44px; }
   [data-shell="marketplace"] .mk-sf-tabfind .mk-sf-go { width: 44px; min-height: 44px; }
-  [data-shell="marketplace"] .mk-sf-rows { display: none; }
-  [data-shell="marketplace"] .mk-sf-dense { display: grid; }
   [data-shell="marketplace"] .mk-sf-ph-tab { display: none; }
-  [data-shell="marketplace"] .mk-sf-cat { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: start; }
-  [data-shell="marketplace"] .mk-sf-rail {
+  [data-shell="marketplace"] .mk-sf-sec { padding-top: 32px; }
+  [data-shell="marketplace"] .mk-sf-allsec { padding-top: 32px; }
+  [data-shell="marketplace"] .mk-sf-band { margin-top: 32px; padding: 12px 24px 24px; }
+  [data-shell="marketplace"] .mk-sf-band .mk-sec-title { font-size: 22px; }
+  [data-shell="marketplace"] .mk-sf-sec .mk-sec-title,
+  [data-shell="marketplace"] .mk-sf-all-h { font-size: 22px; }
+  /* Rows: exactly as many across as the class says, the rest of the list left out. */
+  [data-shell="marketplace"] .mk-shelf.mk-sf-row-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-shelf.mk-sf-row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-shelf.mk-sf-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-shelf.mk-sf-row-5 > :nth-child(n+6),
+  [data-shell="marketplace"] .mk-shelf.mk-sf-row-4 > :nth-child(n+5),
+  [data-shell="marketplace"] .mk-shelf.mk-sf-row-3 > :nth-child(n+4) { display: none; }
+  [data-shell="marketplace"] .mk-sf-deal-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+  [data-shell="marketplace"] .mk-sf-deal { grid-template-columns: 144px minmax(0, 1fr); gap: 16px; padding: 14px; }
+  [data-shell="marketplace"] .mk-sf-deal-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  [data-shell="marketplace"] .mk-sf-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  [data-shell="marketplace"] .mk-sf-tiles-thumb .mk-sf-tile { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 12px; }
+  [data-shell="marketplace"] .mk-sf-tiles-thumb .mk-sf-tile-pic { width: 64px; height: 64px; }
+  [data-shell="marketplace"] .mk-sf-tiles-thumb .mk-sf-tile-name { font-size: 15px; }
+  [data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-t { padding: 12px 14px 14px; }
+  [data-shell="marketplace"] .mk-sf-tiles-photo .mk-sf-tile-name { font-size: 15px; }
+  [data-shell="marketplace"] .mk-sf-tiles-round { display: flex; margin-inline: 0; padding-inline: 0; }
+  [data-shell="marketplace"] .mk-sf-qbar {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 0;
+    padding: 6px 12px;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--mk-r-lg);
+    background: var(--th-surface);
+  }
+  [data-shell="marketplace"] .mk-sf-qbar .mk-sf-quick { padding-block: 4px; }
+  [data-shell="marketplace"] .mk-sf-qbar .mk-sf-tools { flex: 0 0 240px; }
+  [data-shell="marketplace"] .mk-sf-qbar .mk-sf-form { margin: 0; }
+  [data-shell="marketplace"] .mk-sf-qbar .mk-sf-form-sort { grid-template-columns: 240px; }
+  /* Editorial: the rail beside the body; a grid of four (three under 1280px) beside it. */
+  [data-shell="marketplace"] .mk-sf-ed { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 24px; align-items: start; }
+  [data-shell="marketplace"] .mk-sf-ed-main { min-width: 0; }
+  [data-shell="marketplace"] .mk-sf-ed-main > :first-child { margin-top: 0; padding-top: 0; }
+  [data-shell="marketplace"] .mk-sf-ed-main .mk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-shell="marketplace"] .mk-sf-dt { display: block; }
+  [data-shell="marketplace"] .mk-sf-ph { display: none; }
+  [data-shell="marketplace"] .mk-sf-rail {
     position: sticky;
     top: calc(var(--mk-head) + 12px);
+    max-height: calc(100vh - var(--mk-head) - 24px);
+    overflow-y: auto;
+    gap: 12px;
+    margin: 0;
+    scrollbar-width: thin;
+  }
+  [data-shell="marketplace"] .mk-sf-rail-nav {
     padding: 8px;
     border: 1px solid var(--mk-line);
     border-radius: var(--mk-r-lg);
     background: var(--th-surface);
   }
-  [data-shell="marketplace"] .mk-sf-rail a {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 10px;
-    border-radius: var(--mk-r-sm);
-    color: var(--th-ink);
-    font-weight: 500;
-    text-decoration: none;
-  }
-  [data-shell="marketplace"] .mk-sf-rail a:hover { background: var(--mk-sunk); }
-  [data-shell="marketplace"] .mk-sf-rail a[aria-current="page"] { background: var(--mk-sunk); font-weight: 700; }
+}
+
+@media (min-width: 1280px) {
+  [data-shell="marketplace"] .mk-sf-ed-main .mk-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* The shops list (src/app/(shop)/shops/page.tsx) and its full tile (ShopTileFull.tsx). */

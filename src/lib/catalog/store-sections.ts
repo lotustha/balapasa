@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { PUBLIC_CARD_SELECT, toCard, type CardProduct, type CardRow } from '@/lib/catalog/public-product'
 import { visibleWhere } from '@/lib/catalog/scope'
 import type { ShopScope } from '@/lib/catalog/shop-state'
-import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
+import { inOrderOf, rankedIds, storeDealIds } from '@/lib/catalog/listing'
 import { storeCollections } from '@/lib/catalog/store-page'
 
 // The section reads of a Marketplace store page (Deals first's "On sale now" and "New from this
@@ -12,7 +12,8 @@ import { storeCollections } from '@/lib/catalog/store-page'
 // "things already held" one (visibleWhere plus the shop), so a closed shop's sections still list
 // its products, as its grid does. ShopView calls them only for an unfiltered first page of a
 // template that shows them. The store page is rendered per request, so the time of the request
-// decides which sales are live.
+// decides which sales are live. The four designs (shop/templates) read the same: the deals band from
+// shopOnSale, "New in store" from shopNewest, and the category tiles' pictures.
 
 function shopProducts(scope: ShopScope, shopId: string): Prisma.ProductWhereInput {
   return { isActive: true, AND: [visibleWhere(scope), { shopId }] }
@@ -48,6 +49,21 @@ export async function shopOnSale(scope: ShopScope, shopId: string, take: number,
   return { products, endsAt }
 }
 
+/**
+ * The shop's products on a live sale, biggest share off first (the deals band picks from these),
+ * and the soonest real end time among them.
+ */
+export async function shopBestDeals(scope: ShopScope, shopId: string, take: number, now: Date): Promise<{ products: CardProduct[]; endsAt: string | null }> {
+  const ids = await storeDealIds(shopId, { scope, take, now })
+  const rows = ids.length
+    ? await prisma.product.findMany({ where: { AND: [shopProducts(scope, shopId), { id: { in: ids } }] }, select: PUBLIC_CARD_SELECT })
+    : []
+  // A sale price at or above the price is no sale.
+  const products = inOrderOf(ids, rows).map(storeCard(scope, now)).filter(p => typeof p.salePrice === 'number' && p.salePrice < p.price)
+  const endsAt = products.map(p => p.saleEndsAt).filter((e): e is string => typeof e === 'string').sort()[0] ?? null
+  return { products, endsAt }
+}
+
 /** The shop's newest products. */
 export async function shopNewest(scope: ShopScope, shopId: string, take: number, now: Date): Promise<CardProduct[]> {
   const rows = await prisma.product.findMany({
@@ -57,6 +73,24 @@ export async function shopNewest(scope: ShopScope, shopId: string, take: number,
     take,
   })
   return rows.map(storeCard(scope, now))
+}
+
+/**
+ * A picture for each of the given categories of this shop: the first picture of its best-ranked
+ * product there that has one. A category with no pictured product is left out (its tile then
+ * draws its letter).
+ */
+export async function shopCategoryPictures(scope: ShopScope, shopId: string, slugs: readonly string[]): Promise<Record<string, string>> {
+  if (slugs.length === 0) return {}
+  const rows = await prisma.product.findMany({
+    where: { AND: [shopProducts(scope, shopId), { category: { slug: { in: [...slugs] } } }, { images: { isEmpty: false } }] },
+    select: { images: true, category: { select: { slug: true } } },
+    orderBy: [{ rankScore: 'desc' }, { id: 'asc' }],
+    distinct: ['categoryId'],
+  })
+  const out: Record<string, string> = {}
+  for (const r of rows) if (r.category && r.images[0] && !out[r.category.slug]) out[r.category.slug] = r.images[0]
+  return out
 }
 
 export interface StoreCollection { name: string; slug: string; count: number; products: CardProduct[] }

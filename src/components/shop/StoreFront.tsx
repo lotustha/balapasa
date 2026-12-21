@@ -1,21 +1,26 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
-import { CalendarDays, PackageOpen, PauseCircle } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronDown, PackageOpen, PauseCircle } from 'lucide-react'
 import ProductCard from '@/components/ui/ProductCard'
+import ProductRow from '@/components/market/ProductRow'
 import Countdown from '@/components/market/Countdown'
 import Shelf from '@/components/market/Shelf'
 import { Btn, Chip, EmptyState, Notice, Pager, SectionHead } from '@/components/market/ui'
 import ShopSearch from '@/components/shop/ShopSearch'
+import DealCard from '@/components/shop/DealCard'
 import StoreHead, { type StoreHeadForm, type StoreHeadShop } from '@/components/shop/StoreHead'
-import Front from '@/components/shop/templates/Front'
-import Catalogue from '@/components/shop/templates/Catalogue'
-import Collections from '@/components/shop/templates/Collections'
-import DealsFirst from '@/components/shop/templates/DealsFirst'
+import Modern from '@/components/shop/templates/Modern'
+import Classic from '@/components/shop/templates/Classic'
+import Market from '@/components/shop/templates/Market'
+import Editorial from '@/components/shop/templates/Editorial'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import type { ChipCategory } from '@/components/ui/CategoryChips'
-import type { ShopTemplate, StoreBlock } from '@/lib/catalog/shop-look'
+import { shopAccentHex, type ShopTemplate, type StoreBlock } from '@/lib/catalog/shop-look'
 import { NOT_TAKING_TITLE, notTakingLine, countText, type NotTakingReason } from '@/lib/catalog/shop-face'
-import { STORE_ANCHORS, storeEmptyText, storePageHref, storeTabs, type StoreParams } from '@/lib/catalog/store-page'
+import {
+  STORE_ANCHORS, storeDeal, storeEmptyText, storePageHref, storeQuickFilters, storeTabs, storeUnder, type StoreDeal, type StoreParams,
+} from '@/lib/catalog/store-page'
 import { hasTimer } from '@/lib/market/time'
 
 // A Marketplace store page: exactly the blocks storeBlocks gave, in that order. The header (the
@@ -46,8 +51,13 @@ export interface StoreFrontProps {
   totalPages: number
   categories: ChipCategory[]
   allCount: number
-  sale: { products: CardProduct[]; endsAt: string | null } | null
+  /** The deals band (dealsBand): its five or three products, the soonest real end, its title and the deal its "See all" sets. */
+  sale: { products: CardProduct[]; endsAt: string | null; title?: string; deal?: StoreDeal } | null
   newest: CardProduct[] | null
+  /** Best sellers: the first five of the ranking, on the unfiltered first page only. */
+  best?: CardProduct[] | null
+  /** The category tiles (tileCount of them, most products first), each with a picture of one of its products or none. */
+  categoryTiles?: (ChipCategory & { picture: string | null })[]
 }
 
 /** What a template is handed: the body blocks in order and how to draw each one. */
@@ -56,11 +66,15 @@ export interface TemplateProps {
   part: (block: StoreBlock) => ReactNode
 }
 
-// Until the four designs have their own files (Modern, Classic, Market, Editorial), each new value
-// is drawn by the old arrangement nearest to it.
 const TEMPLATES: Record<ShopTemplate, (p: TemplateProps) => ReactNode> = {
-  modern: Front, classic: Collections, market: DealsFirst, editorial: Catalogue,
+  modern: Modern, classic: Classic, market: Market, editorial: Editorial,
 }
+
+/**
+ * How many cards a row holds from 1024px in each design: five, four beside Editorial's rail.
+ * Under 1024px every row scrolls sideways (Shelf).
+ */
+const ROW: Record<ShopTemplate, 4 | 5> = { modern: 5, classic: 5, market: 5, editorial: 4 }
 
 const HEAD_BLOCKS: StoreBlock[] = ['cover', 'tint', 'head-overlap', 'head-band', 'head-compact', 'head-split', 'notice']
 
@@ -76,19 +90,26 @@ export default function StoreFront(p: StoreFrontProps) {
   const cover = blocks.includes('cover') ? 'cover' : blocks.includes('tint') ? 'tint' : null
   const head = blocks.find(b => b.startsWith('head-'))
   const form = (head && HEAD_FORMS[head]) ?? 'overlap'
-  // Only the blocks part() draws: the categories section is not drawn yet (the four new templates
-  // draw it), so until then the Categories tab goes to the chips.
-  const drawn = blocks.filter(b => b !== 'categories')
-  const tabs = storeTabs({ linkBase, slug: shop.slug, params, allCount: p.allCount, blocks: drawn })
+  // Editorial draws no chips (its rail is the category filter), so its places never point at them.
+  const tabs = storeTabs({ linkBase, slug: shop.slug, params, allCount: p.allCount, blocks: p.template === 'editorial' ? blocks.filter(b => b !== 'chips') : blocks })
   // The search sits in the tabs row when there is one (every form but Editorial's split, whose
   // search stays in the body beside its rail); the body's tools then keep only the sort menu.
   const searchInHead = form !== 'split' && tabs.length > 0
+  // Editorial's rail holds the search, so its tools keep only the sort menu too.
+  const searchInRail = !searchInHead && blocks.includes('rail')
+  const row = ROW[p.template]
+  const home = storePageHref(linkBase, shop.slug, {})
+  const toAll = (overrides: Partial<Record<keyof StoreParams, string>>) => `${storePageHref(linkBase, shop.slug, {}, overrides)}#${STORE_ANCHORS.all}`
   const searchProps = { slug: shop.slug, shopName: shop.name, params, market: true, ...(linkBase ? { linkBase } : {}) }
   const filteredWords = params.q && p.shopHasProducts
-  const empty = storeEmptyText({ shopHasProducts: p.shopHasProducts, filtered: !!(params.q || params.category) })
+  const empty = storeEmptyText({ shopHasProducts: p.shopHasProducts, filtered: !!(params.q || params.category || storeDeal(params.deal) || storeUnder(params.under)) })
 
   const card = (product: CardProduct, i: number, priority = false) => (
     <ProductCard key={product.id} product={product} priority={priority && i < 4} noShop viewOnly={viewOnly} {...cardLink} />
+  )
+  // A row of cards: sideways under 1024px, then exactly `cols` across, so no card sits alone on a line.
+  const cardRow = (label: string, list: CardProduct[], cols: number) => (
+    <Shelf label={label} className={`mk-sf-row mk-sf-row-${cols}`}>{list.map((product, i) => card(product, i))}</Shelf>
   )
   const chips = (
     <nav className="mk-chips mk-sf-chips" aria-label="Categories in this shop">
@@ -114,32 +135,146 @@ export default function StoreFront(p: StoreFrontProps) {
     </EmptyState>
   )
 
+  const sale = p.sale && p.sale.products.length >= 3 ? p.sale : null
+  const deals = (): ReactNode => {
+    if (!sale) return null
+    const items = sale.products
+    const five = items.length >= 5
+    const title = sale.title ?? 'On sale now'
+    const style = p.template === 'modern' ? 'dark' : p.template === 'market' ? 'deep' : 'tint'
+    const timer = sale.endsAt && hasTimer(sale.endsAt) ? <Countdown endsAt={sale.endsAt} /> : undefined
+    // Modern and Market lead with two wide cards (Market's with "Add to cart"), then three.
+    const wide = five && (p.template === 'modern' || p.template === 'market')
+    const rest = wide ? items.slice(2, 5) : items
+    return (
+      <section key="deals" className={`mk-sf-band mk-sf-band-${style}`} aria-labelledby="sf-deals-h">
+        <SectionHead id="sf-deals-h" title={title} aside={timer}
+          href={toAll({ deal: sale.deal ?? 'sale' })} linkLabel="See all deals" />
+        {wide && (
+          <div className="mk-sf-deal-wide">
+            {items.slice(0, 2).map(product => (
+              <DealCard key={product.id} product={product} viewOnly={viewOnly} labelled={p.template === 'market'} {...cardLink} />
+            ))}
+          </div>
+        )}
+        {wide && p.template === 'market' ? (
+          <div className="mk-sf-deal-rows">
+            {rest.map(product => <ProductRow key={product.id} product={product} noShop viewOnly={viewOnly} {...cardLink} />)}
+          </div>
+        ) : cardRow(title, rest, wide ? 3 : Math.min(rest.length, row))}
+      </section>
+    )
+  }
+
+  const tiles = p.categoryTiles ?? []
+  const categoriesSection = (): ReactNode => {
+    if (tiles.length < 2) return null
+    const form = p.template === 'modern' ? 'photo' : p.template === 'market' ? 'round' : 'thumb'
+    const allCats = p.categories.length
+    const target = p.template === 'editorial' ? STORE_ANCHORS.rail : STORE_ANCHORS.chips
+    return (
+      <section key="categories" id={STORE_ANCHORS.categories} className="mk-sf-sec" aria-labelledby="sf-cats-h">
+        <SectionHead id="sf-cats-h" title="Shop by category"
+          href={allCats > tiles.length ? `${home}#${target}` : undefined} linkLabel={`All ${allCats.toLocaleString('en-US')} categories`} />
+        <ul className={`mk-sf-tiles mk-sf-tiles-${form}`} data-count={tiles.length}>
+          {tiles.map(c => (
+            <li key={c.slug}>
+              <Link href={toAll({ category: c.slug })} prefetch={false} className="mk-sf-tile">
+                <span className="mk-sf-tile-pic">
+                  {c.picture
+                    ? <Image src={c.picture} alt="" fill sizes={form === 'photo' ? '(max-width:1024px) 50vw, 300px' : '64px'} className="mk-sf-tile-img" />
+                    : <span className="mk-sf-tile-ph" aria-hidden="true">{c.name.slice(0, 1).toUpperCase()}</span>}
+                </span>
+                <span className="mk-sf-tile-t">
+                  <span className="mk-sf-tile-name">{c.name}</span>
+                  <span className="mk-sf-tile-n">{countText(c.count, 'product')}</span>
+                </span>
+                {form === 'photo' && <ArrowRight size={18} className="mk-sf-tile-go" aria-hidden="true" />}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  // Editorial's rail: the store's places with their counts, then its categories, most products first.
+  const railLinks = (
+    <>
+      <ul className="mk-sf-rail-list">
+        {tabs.length > 0 ? tabs.map(t => (
+          <li key={t.key}>
+            <Link href={t.href} prefetch={false} aria-current={t.current ? 'page' : undefined}>
+              <span>{t.label}</span>
+              {t.key === 'all' && <span className="mk-sf-n">{t.count}</span>}
+              {t.key === 'categories' && <span className="mk-sf-n">{p.categories.length.toLocaleString('en-US')}</span>}
+            </Link>
+          </li>
+        )) : (
+          <li>
+            <Link href={home} prefetch={false}><span>Home</span></Link>
+          </li>
+        )}
+      </ul>
+      {p.categories.length > 0 && (
+        <>
+          <p className="mk-sf-rail-h">Top categories</p>
+          <ul className="mk-sf-rail-list mk-sf-rail-cats">
+            {[...p.categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).map(c => (
+              <li key={c.slug}>
+                <Link href={href({ category: c.slug })} prefetch={false} aria-current={params.category === c.slug ? 'page' : undefined}>
+                  <span>{c.name}</span><span className="mk-sf-n">{c.count.toLocaleString('en-US')}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  )
+
   const part = (block: StoreBlock): ReactNode => {
     switch (block) {
       case 'tools':
         return (
           <div key={block} className="mk-sf-tools">
-            <ShopSearch {...searchProps} parts={searchInHead ? 'sort' : 'both'} />
+            <ShopSearch {...searchProps} parts={searchInHead || searchInRail ? 'sort' : 'both'} />
           </div>
         )
-      case 'chips':
-        return <div key={block} id={STORE_ANCHORS.chips} className={blocks.includes('rail') ? 'mk-sf-chipwrap mk-sf-ph-tab' : 'mk-sf-chipwrap'}>{chips}</div>
-      case 'rail':
+      case 'filters':
         return (
-          <nav key={block} className="mk-sf-rail" aria-label="Categories in this shop, list">
-            <Link href={href({ category: '' })} prefetch={false} aria-current={!params.category ? 'page' : undefined}>
-              <span>All products</span><span className="mk-sf-n">{p.allCount.toLocaleString('en-US')}</span>
-            </Link>
-            {p.categories.map(c => (
-              <Link key={c.slug} href={href({ category: c.slug })} prefetch={false} aria-current={params.category === c.slug ? 'page' : undefined}>
-                <span>{c.name}</span><span className="mk-sf-n">{c.count.toLocaleString('en-US')}</span>
-              </Link>
+          <nav key={block} className="mk-chips mk-sf-quick" aria-label="Quick filters">
+            {storeQuickFilters({ linkBase, slug: shop.slug, params }).map(f => (
+              <Chip key={f.key} href={f.href} current={f.current}>{f.label}</Chip>
             ))}
           </nav>
         )
+      case 'best':
+        return p.best && p.best.length >= 3 ? (
+          <section key={block} className="mk-sf-sec" aria-labelledby="sf-best-h">
+            <SectionHead id="sf-best-h" title="Best sellers" href={toAll({})} />
+            {cardRow('Best sellers', p.best, Math.min(p.best.length, row))}
+          </section>
+        ) : null
+      case 'categories':
+        return categoriesSection()
+      case 'chips':
+        return <div key={block} id={STORE_ANCHORS.chips} className={blocks.includes('rail') ? 'mk-sf-chipwrap mk-sf-ph-tab' : 'mk-sf-chipwrap'}>{chips}</div>
+      case 'rail':
+        // From 1024px a side column; under it a bar with the search and a sheet that opens with the same links.
+        return (
+          <aside key={block} id={STORE_ANCHORS.rail} className="mk-sf-rail" aria-label={`${shop.name} store`}>
+            {searchInRail && <div className="mk-sf-rail-find"><ShopSearch {...searchProps} parts="search" /></div>}
+            <nav className="mk-sf-rail-nav mk-sf-dt" aria-label="Store sections and categories">{railLinks}</nav>
+            <details className="mk-sf-sheet mk-sf-ph">
+              <summary className="mk-btn mk-btn-sec">Browse this shop <ChevronDown size={16} aria-hidden="true" /></summary>
+              <nav className="mk-sf-sheet-body" aria-label="Store sections and categories, list">{railLinks}</nav>
+            </details>
+          </aside>
+        )
       case 'grid':
         return (
-          <div key={block} id={STORE_ANCHORS.all} className="mk-sf-gridwrap">
+          <div key={block} className="mk-sf-gridwrap">
             {p.products.length === 0 ? noMatch : (
               <>
                 {count}
@@ -157,18 +292,12 @@ export default function StoreFront(p: StoreFrontProps) {
           </div>
         )
       case 'deals':
-        return p.sale && p.sale.products.length > 0 ? (
-          <section key={block} className="mk-sf-sale" aria-labelledby="sf-sale-h">
-            <SectionHead id="sf-sale-h" title="On sale now"
-              aside={p.sale.endsAt && hasTimer(p.sale.endsAt) ? <Countdown endsAt={p.sale.endsAt} /> : undefined} />
-            <div className="mk-grid">{p.sale.products.map((product, i) => card(product, i, true))}</div>
-          </section>
-        ) : null
+        return deals()
       case 'new':
-        return p.newest && p.newest.length > 0 ? (
+        return p.newest && p.newest.length >= 3 ? (
           <section key={block} className="mk-sf-sec" aria-labelledby="sf-new-h">
-            <SectionHead id="sf-new-h" title="New from this shop" />
-            <Shelf label="New from this shop">{p.newest.map((product, i) => card(product, i))}</Shelf>
+            <SectionHead id="sf-new-h" title="New in store" href={toAll({ sort: 'newest' })} />
+            {cardRow('New in store', p.newest, Math.min(p.newest.length, row))}
           </section>
         ) : null
       case 'empty':
@@ -183,8 +312,10 @@ export default function StoreFront(p: StoreFrontProps) {
   }
 
   const Template = TEMPLATES[p.template]
+  // The shop's colour for the body too (the deals bands, the rail), not only the head.
+  const shopStyle = { '--shop': shopAccentHex(shop.accent, shop.slug) } as CSSProperties
   return (
-    <div className="mk-sf" data-store-template={p.template}>
+    <div className="mk-sf" data-store-template={p.template} style={shopStyle}>
       <StoreHead
         shop={shop}
         form={form}

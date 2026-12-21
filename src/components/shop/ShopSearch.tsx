@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import { ChevronDown, Loader2, Search, X } from 'lucide-react'
-import { STORE_SORTS, storePageHref, storeSort, type StoreParams } from '@/lib/catalog/store-page'
+import { STORE_SORTS, storeDeal, storePageHref, storeSort, storeUnder, type StoreParams } from '@/lib/catalog/store-page'
 
 // The search box and the sort menu of a shop's store page. Both only change the page's
 // address; the page itself does the search. It is a plain form, so it also works before the
@@ -64,6 +64,9 @@ export default function ShopSearch({ slug, shopName, params, linkBase, market = 
         </div>
         )}
         {params.category && <input type="hidden" name="category" value={params.category} />}
+        {/* Market's quick filters ride along, so a search or a sort keeps them. */}
+        {storeDeal(params.deal) && <input type="hidden" name="deal" value={storeDeal(params.deal)!} />}
+        {storeUnder(params.under) && <input type="hidden" name="under" value={String(storeUnder(params.under))} />}
         {parts === 'search' ? (storeSort(params.sort) !== 'best' && <input type="hidden" name="sort" value={storeSort(params.sort)} />) : (
         <div className="mk-sf-sort">
           <label htmlFor="shop-sort" className="mk-sr">Sort the products</label>

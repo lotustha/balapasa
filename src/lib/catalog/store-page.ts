@@ -32,8 +32,29 @@ export function storePageCount(total: number): number {
   return Math.max(1, Math.ceil((Number(total) || 0) / STORE_PAGE_SIZE))
 }
 
-/** What a store page reads from its address. */
-export interface StoreParams { q?: string; category?: string; sort?: string; page?: string }
+/**
+ * What a store page reads from its address. `deal` and `under` are set by Market's quick filters
+ * and by the deals band's "See all": `deal` is "half" (50% off and more) or "sale" (any live
+ * sale), `under` a price ceiling in whole rupees (the price the card shows, below it).
+ */
+export interface StoreParams { q?: string; category?: string; sort?: string; page?: string; deal?: string; under?: string }
+
+export type StoreDeal = 'half' | 'sale'
+
+/** The deal filter an address names, or null. */
+export function storeDeal(raw: string | null | undefined): StoreDeal | null {
+  return raw === 'half' || raw === 'sale' ? raw : null
+}
+
+/** The highest price ceiling an address may set. */
+const UNDER_MAX = 10_000_000
+
+/** The price ceiling an address names: a whole number of rupees from 1, or null. */
+export function storeUnder(raw: string | null | undefined): number | null {
+  if (typeof raw !== 'string' || !/^[1-9][0-9]*$/.test(raw)) return null
+  const n = Number(raw)
+  return n <= UNDER_MAX ? n : null
+}
 
 /**
  * The address of a store page with the filters it has now and `overrides` applied (an empty
@@ -52,6 +73,10 @@ export function storePageHref(
   if (next.q) sp.set('q', next.q)
   if (next.category) sp.set('category', next.category)
   if (next.sort && storeSort(next.sort) !== 'best') sp.set('sort', next.sort)
+  const deal = storeDeal(next.deal)
+  if (deal) sp.set('deal', deal)
+  const under = storeUnder(next.under)
+  if (under) sp.set('under', String(under))
   if (storePageNumber(next.page) > 1) sp.set('page', String(storePageNumber(next.page)))
   const query = sp.toString()
   return `${linkBase ?? ''}/shop/${slug}${query ? `?${query}` : ''}`
@@ -78,15 +103,77 @@ export function storeEmptyText(v: { shopHasProducts: boolean; filtered: boolean 
 
 /**
  * Whether a store page shows the plain filtered grid (the Marketplace templates' rule): the
- * address carries words, a category, a sort other than the default, or a page past the first.
- * Sections are only for the unfiltered first page.
+ * address carries words, a category, a deal or a price ceiling, a sort other than the default,
+ * or a page past the first. Sections are only for the unfiltered first page.
  */
 export function storeFiltered(params: StoreParams): boolean {
-  return !!(params.q || params.category) || storeSort(params.sort) !== 'best' || storePageNumber(params.page) > 1
+  return !!(params.q || params.category) || storeDeal(params.deal) !== null || storeUnder(params.under) !== null
+    || storeSort(params.sort) !== 'best' || storePageNumber(params.page) > 1
+}
+
+// ── The bodies of the four designs (shop/templates) ─────────────────────────────
+
+export interface QuickFilter { key: 'all' | 'under' | 'half' | 'rated' | 'newest'; label: string; href: string; current: boolean }
+
+/** The price of Market's "Under Rs 200" chip. */
+export const QUICK_UNDER = 200
+
+/**
+ * Market's quick filters, each a real value of the address. All clears them (never the words or
+ * the category); each other chip adds its value to what is chosen, and takes it off when chosen.
+ */
+export function storeQuickFilters(v: { linkBase: string | null | undefined; slug: string; params: StoreParams }): QuickFilter[] {
+  const p = v.params
+  const href = (o: Partial<Record<keyof StoreParams, string>>) => storePageHref(v.linkBase, v.slug, p, o)
+  const under = storeUnder(p.under) === QUICK_UNDER
+  const half = storeDeal(p.deal) === 'half'
+  const sort = storeSort(p.sort)
+  return [
+    { key: 'all', label: 'All', href: href({ deal: '', under: '', sort: '' }),
+      current: storeDeal(p.deal) === null && storeUnder(p.under) === null && sort === 'best' },
+    { key: 'under', label: `Under Rs ${QUICK_UNDER}`, href: href({ under: under ? '' : String(QUICK_UNDER) }), current: under },
+    { key: 'half', label: '50% off and more', href: href({ deal: half ? '' : 'half' }), current: half },
+    { key: 'rated', label: 'Top rated', href: href({ sort: sort === 'rating' ? '' : 'rating' }), current: sort === 'rating' },
+    { key: 'newest', label: 'New arrivals', href: href({ sort: sort === 'newest' ? '' : 'newest' }), current: sort === 'newest' },
+  ]
+}
+
+export const DEALS_HALF_TITLE = 'Deals over 50% off'
+export const DEALS_SALE_TITLE = 'On sale now'
+
+/** The share off a price, 0 to 100; 0 for no sale (none, or a sale price at or above the price). */
+function shareOff(p: { price: number; salePrice?: number | null }): number {
+  if (typeof p.salePrice !== 'number' || !(p.price > 0) || !(p.salePrice < p.price)) return 0
+  return ((p.price - p.salePrice) / p.price) * 100
+}
+
+/**
+ * The deals band of a store page, from the shop's products on a live sale: those over 50% off
+ * when three or more are, else every one on sale, biggest share first. Five when there are five,
+ * else three, so the band is never half empty; null with fewer than three. `kind` is the deal
+ * filter its "See all" sets.
+ */
+export function dealsBand<T extends { price: number; salePrice?: number | null }>(products: readonly T[]):
+  { kind: StoreDeal; title: string; items: T[] } | null {
+  const onSale = products
+    .map((p, i) => ({ p, i, off: shareOff(p) }))
+    .filter(x => x.off > 0)
+    .sort((a, b) => b.off - a.off || a.i - b.i)
+  const half = onSale.filter(x => x.off > 50)
+  const [kind, list] = half.length >= 3 ? ['half' as const, half] : ['sale' as const, onSale]
+  if (list.length < 3) return null
+  const take = list.length >= 5 ? 5 : 3
+  return { kind, title: kind === 'half' ? DEALS_HALF_TITLE : DEALS_SALE_TITLE, items: list.slice(0, take).map(x => x.p) }
+}
+
+/** How many category tiles a section draws of `n` categories: eight, four or two (rows of four, two on a phone). */
+export function tileCount(n: number): number {
+  const c = Math.floor(Number(n) || 0)
+  return c >= 8 ? 8 : c >= 4 ? 4 : c >= 2 ? 2 : 0
 }
 
 /** The ids of the places on a store page the tabs row links to. */
-export const STORE_ANCHORS = { all: 'sf-all', categories: 'sf-categories', chips: 'sf-chips' } as const
+export const STORE_ANCHORS = { all: 'sf-all', categories: 'sf-categories', chips: 'sf-chips', rail: 'sf-rail' } as const
 
 export interface StoreTab { key: 'home' | 'all' | 'categories'; label: string; count?: string; href: string; current: boolean }
 

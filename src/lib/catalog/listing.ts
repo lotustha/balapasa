@@ -25,6 +25,10 @@ export interface ListingFilters {
   minPrice?: number
   maxPrice?: number
   search?: string
+  /** A store page's deal filter: 'sale' is any live sale below the price, 'half' one of 50% off and more. */
+  deal?: 'half' | 'sale'
+  /** A store page's price ceiling: the price a card shows (the live sale price, else the price) is below it. */
+  under?: number
 }
 
 interface RankedRow {
@@ -57,6 +61,15 @@ function conditions(filters: ListingFilters, shop: Prisma.Sql, now: Date): Prism
       Prisma.sql`(p.sale_price_expires_at IS NULL OR p.sale_price_expires_at > ${at})`,
       Prisma.sql`(p.sale_price_starts_at IS NULL OR p.sale_price_starts_at <= ${at})`,
     )
+  }
+  // A live sale: a sale price, started, not yet ended (the window toCard's saleWindow reads).
+  const live = Prisma.sql`(p.sale_price IS NOT NULL AND (p.sale_price_expires_at IS NULL OR p.sale_price_expires_at > ${at}) AND (p.sale_price_starts_at IS NULL OR p.sale_price_starts_at <= ${at}))`
+  if (filters.deal) {
+    and.push(live, Prisma.sql`p.sale_price < p.price`)
+    if (filters.deal === 'half') and.push(Prisma.sql`p.sale_price <= p.price * 0.5`)
+  }
+  if (filters.under != null && Number.isFinite(filters.under)) {
+    and.push(Prisma.sql`(CASE WHEN ${live} AND p.sale_price < p.price THEN p.sale_price ELSE p.price END) < ${filters.under}`)
   }
   if (filters.minPrice != null && Number.isFinite(filters.minPrice)) and.push(Prisma.sql`p.price >= ${filters.minPrice}`)
   if (filters.maxPrice != null && Number.isFinite(filters.maxPrice)) and.push(Prisma.sql`p.price <= ${filters.maxPrice}`)
@@ -118,6 +131,33 @@ export async function rankedIds(
     prisma.$queryRaw<{ total: number }[]>`SELECT COUNT(*)::int AS total FROM products p WHERE ${where}`,
   ])
   return { ids: rows.map(r => r.id), total: Number(count[0]?.total) || 0 }
+}
+
+/**
+ * Every id a shop's store page's filters match, unordered, for the sorts the database orders by
+ * a column (the store page's deal and price ceiling are SQL only). Words are not looked at here:
+ * the caller narrows by its own search. Like rankedIds' 'visible', it exists for a shop's own
+ * store page only, so it needs `filters.shopId`.
+ */
+export async function storeMatchIds(filters: ListingFilters, opts: { scope: ShopScope; now?: Date }): Promise<string[]> {
+  if (!filters.shopId) throw new Error('storeMatchIds: needs filters.shopId')
+  const where = conditions({ ...filters, search: undefined }, visibleSql(opts.scope, 'p'), opts.now ?? new Date())
+  const rows = await prisma.$queryRaw<{ id: string }[]>`SELECT p.id FROM products p WHERE ${where}`
+  return rows.map(r => r.id)
+}
+
+/**
+ * The ids of a shop's products on a live sale below the price, biggest share off first, at most
+ * `take`: the candidates of its store page's deals band. Like storeMatchIds, for a shop's own
+ * store page only.
+ */
+export async function storeDealIds(shopId: string, opts: { scope: ShopScope; take: number; now?: Date }): Promise<string[]> {
+  const where = conditions({ shopId, deal: 'sale' }, visibleSql(opts.scope, 'p'), opts.now ?? new Date())
+  const take = Math.max(1, Math.floor(opts.take) || 1)
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT p.id FROM products p WHERE ${where}
+     ORDER BY (p.price - p.sale_price) / NULLIF(p.price, 0) DESC, p.id LIMIT ${take}`
+  return rows.map(r => r.id)
 }
 
 /**

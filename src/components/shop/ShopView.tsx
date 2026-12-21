@@ -13,15 +13,15 @@ import { searchMatches, logSearch } from '@/lib/product-search'
 import { PUBLIC_CARD_SELECT, toCard, type CardProduct, type CardRow } from '@/lib/catalog/public-product'
 import { visibleWhere } from '@/lib/catalog/scope'
 import { shopTaking, type ShopScope } from '@/lib/catalog/shop-state'
-import { inOrderOf, rankedIds } from '@/lib/catalog/listing'
+import { inOrderOf, rankedIds, storeMatchIds } from '@/lib/catalog/listing'
 import { followerCount, getPublicShop, type PublicShopPage, upcomingHoliday } from '@/lib/catalog/shops'
 import { NOT_TAKING_TITLE, notTakingLine, countText } from '@/lib/catalog/shop-face'
 import {
   STORE_PAGE_SIZE, storeEmptyText, storeFiltered, storePageCount, storePageHref, storePageNumber, storeSort,
-  type StoreParams, type StoreSort, closedForMode } from '@/lib/catalog/store-page'
+  type StoreParams, type StoreSort, closedForMode, storeDeal, storeUnder, dealsBand, tileCount, type StoreDeal } from '@/lib/catalog/store-page'
 import { shopTemplate, shopThemeNamed, storeBlocks } from '@/lib/catalog/shop-look'
 import { shopThemeCss } from '@/lib/theme/css'
-import { shopNewest, shopOnSale } from '@/lib/catalog/store-sections'
+import { shopBestDeals, shopCategoryPictures, shopNewest } from '@/lib/catalog/store-sections'
 import { getActiveTheme } from '@/lib/theme/server'
 import type { Shell } from '@/lib/theme/presets'
 import StoreFront from '@/components/shop/StoreFront'
@@ -50,7 +50,7 @@ const ORDER_BY: Record<Exclude<StoreSort, 'best'>, Prisma.ProductOrderByWithRela
 }
 
 async function getProducts(
-  scope: ShopScope, shopId: string, v: { q: string; category: string; sort: StoreSort; page: number },
+  scope: ShopScope, shopId: string, v: { q: string; category: string; sort: StoreSort; page: number; deal?: StoreDeal | null; under?: number | null },
   /** The Marketplace page's request time: its cards then carry a live sale's end (a timer line). */
   now?: Date,
 ): Promise<{ products: CardProduct[]; total: number }> {
@@ -70,8 +70,8 @@ async function getProducts(
     // The ranking, within this one shop. Every match is of the same shop, so there is no
     // follower lift to apply.
     const { ids, total } = await rankedIds(
-      { shopId, search: v.q || undefined, category: v.category || undefined },
-      { scope, within: 'visible', page: v.page, pageSize: STORE_PAGE_SIZE },
+      { shopId, search: v.q || undefined, category: v.category || undefined, deal: v.deal ?? undefined, under: v.under ?? undefined },
+      { scope, within: 'visible', page: v.page, pageSize: STORE_PAGE_SIZE, now },
     )
     const rows = ids.length
       ? await prisma.product.findMany({ where: { ...shopProducts(scope, shopId), id: { in: ids } }, select })
@@ -85,6 +85,13 @@ async function getProducts(
   if (v.q) {
     const matches = await searchMatches(v.q, { shopIds: scope.pageShopIds, noShop: scope.noShop.visible, shopId })
     where.id = { in: matches.map(m => m.id) }
+  }
+  // Market's quick filters and the deals band's "See all": a deal or a price ceiling, matched in
+  // SQL (a share off compares two columns), then kept to the words' matches when there are any.
+  if (v.deal || v.under) {
+    const offer = await storeMatchIds({ shopId, deal: v.deal ?? undefined, under: v.under ?? undefined }, { scope, now })
+    const words = where.id && typeof where.id === 'object' && 'in' in where.id ? new Set(where.id.in as string[]) : null
+    where.id = { in: words ? offer.filter(id => words.has(id)) : offer }
   }
   const [rows, total] = await prisma.$transaction([
     prisma.product.findMany({ where, select, orderBy: ORDER_BY[v.sort], skip: (v.page - 1) * STORE_PAGE_SIZE, take: STORE_PAGE_SIZE }),
@@ -277,10 +284,14 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
     category: searchParams.category || undefined,
     sort: searchParams.sort || undefined,
     page: searchParams.page || undefined,
+    deal: storeDeal(searchParams.deal) ?? undefined,
+    under: storeUnder(searchParams.under) ? String(storeUnder(searchParams.under)) : undefined,
   }
   const sort = storeSort(params.sort)
   const page = storePageNumber(params.page)
-  const narrowed = !!(params.q || params.category)
+  const deal = storeDeal(params.deal)
+  const under = storeUnder(params.under)
+  const narrowed = !!(params.q || params.category || deal || under)
   const filtered = storeFiltered(params)
   // This page is rendered per request: the request's time decides which sales are live.
   const now = new Date()
@@ -291,7 +302,7 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
   const banner = localFile(look ? look.banner : shop.banner)
 
   const [{ products, total }, categories, followers] = await Promise.all([
-    getProducts(scope, shop.id, { q: params.q ?? '', category: params.category ?? '', sort, page }, now),
+    getProducts(scope, shop.id, { q: params.q ?? '', category: params.category ?? '', sort, page, deal, under }, now),
     getCategories(scope, shop.id),
     followerCount(shop.id),
   ])
@@ -302,14 +313,20 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
   const announcement = await upcomingHoliday(scope, shop, closedReason, now)
 
   const sections = !filtered && shopTotal > 0
-  const [sale, newest] = await Promise.all([
-    sections ? shopOnSale(scope, shop.id, 8, now) : null,
-    sections ? shopNewest(scope, shop.id, 6, now) : null,
+  // The categories with the most of the shop's products, as many as the tiles draw.
+  const topCategories = [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+  const tiles = topCategories.slice(0, tileCount(categories.length))
+  // The products on sale with the biggest shares off, for the deals band to pick from.
+  const [sale, newest, pictures] = await Promise.all([
+    sections ? shopBestDeals(scope, shop.id, 20, now) : null,
+    sections ? shopNewest(scope, shop.id, 5, now) : null,
+    sections && tiles.length > 0 ? shopCategoryPictures(scope, shop.id, tiles.map(c => c.slug)) : null,
   ])
+  const band = sale ? dealsBand(sale.products) : null
 
   const blocks = storeBlocks({
     template, hasBanner: !!banner, closed: !!closedReason, filtered,
-    products: shopTotal, onSale: sale?.products.length ?? 0, categories: categories.length,
+    products: shopTotal, onSale: band ? band.items.length : 0, categories: tiles.length,
   })
 
   // A shop that is not taking orders lists its products with no add button on any card.
@@ -339,8 +356,10 @@ async function MarketStore({ scope, shop, searchParams, linkBase, preview, look,
       totalPages={storePageCount(total)}
       categories={categories}
       allCount={categories.reduce((sum, c) => sum + c.count, 0)}
-      sale={sale ? { products: held(sale.products), endsAt: sale.endsAt } : null}
+      sale={sale && band ? { products: held(band.items), endsAt: band.items.map(p => p.saleEndsAt).filter((e): e is string => typeof e === 'string').sort()[0] ?? null, title: band.title, deal: band.kind } : null}
       newest={newest ? held(newest) : null}
+      best={!filtered ? held(products.slice(0, 5)) : null}
+      categoryTiles={sections ? tiles.map(c => ({ ...c, picture: pictures?.[c.slug] ?? null })) : []}
     />
   )
 }
