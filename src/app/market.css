@@ -186,6 +186,8 @@
   font-size: 12px;
   letter-spacing: -0.04em;
 }
+/* A logo at 18px is a square picture, not the widening letter chip. */
+[data-shell="marketplace"] .mk-mark-18.mk-mark-img { width: 18px; padding: 0; border-radius: 50%; }
 [data-shell="marketplace"] .mk-mark-32 { --mk-mark: 32px; border-radius: var(--mk-r-sm); }
 [data-shell="marketplace"] .mk-mark-56 { --mk-mark: 56px; }
 [data-shell="marketplace"] .mk-mark-80 { --mk-mark: 80px; border-radius: var(--mk-r-lg); }
@@ -2327,6 +2329,45 @@
 [data-shell="marketplace"] .mk-sf-cover-img { object-fit: cover; }
 [data-shell="marketplace"] .mk-sf-tint {
   background: linear-gradient(120deg, color-mix(in srgb, var(--shop) 34%, var(--th-surface)), color-mix(in srgb, var(--shop) 12%, var(--th-surface)));
+}
+/* No banner: a welcome on the left, pictures of the shop's own products fanned on the right. */
+[data-shell="marketplace"] .mk-sf-tint { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px; }
+[data-shell="marketplace"] .mk-sf-tint-text { position: relative; z-index: 1; min-width: 0; max-width: 60%; }
+[data-shell="marketplace"] .mk-sf-tint-title {
+  margin: 0;
+  color: color-mix(in srgb, var(--shop) 70%, var(--th-ink));
+  font: 800 18px / 1.2 var(--th-font-heading);
+  letter-spacing: -0.01em;
+}
+[data-shell="marketplace"] .mk-sf-tint-line { margin: 4px 0 0; color: var(--th-ink-2, var(--th-ink)); font-size: 13px; opacity: 0.8; }
+[data-shell="marketplace"] .mk-sf-tint-art { display: flex; flex: none; gap: 8px; }
+[data-shell="marketplace"] .mk-sf-tint-pic {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: var(--mk-r-md);
+  background: var(--th-surface);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--th-ink) 14%, transparent);
+}
+[data-shell="marketplace"] .mk-sf-tint-pic:nth-child(odd) { transform: rotate(-4deg); }
+[data-shell="marketplace"] .mk-sf-tint-pic:nth-child(even) { transform: rotate(3deg) translateY(10px); }
+[data-shell="marketplace"] .mk-sf-tint-pic:nth-child(n+3) { display: none; }
+[data-shell="marketplace"] .mk-sf-head-split .mk-sf-tint { justify-content: center; align-items: center; }
+@media (min-width: 640px) {
+  [data-shell="marketplace"] .mk-sf-tint { padding: 24px 28px; }
+  [data-shell="marketplace"] .mk-sf-tint-title { font-size: 24px; }
+  [data-shell="marketplace"] .mk-sf-tint-line { font-size: 14px; }
+  [data-shell="marketplace"] .mk-sf-tint-pic { width: 104px; height: 104px; }
+  [data-shell="marketplace"] .mk-sf-tint-pic:nth-child(3) { display: block; }
+}
+@media (min-width: 1024px) {
+  [data-shell="marketplace"] .mk-sf-tint { padding: 36px 44px; }
+  [data-shell="marketplace"] .mk-sf-tint-title { font-size: 34px; }
+  [data-shell="marketplace"] .mk-sf-tint-line { font-size: 16px; }
+  [data-shell="marketplace"] .mk-sf-tint-art { gap: 14px; }
+  [data-shell="marketplace"] .mk-sf-tint-pic { width: 150px; height: 150px; border-radius: var(--mk-r-lg); }
+  [data-shell="marketplace"] .mk-sf-tint-pic:nth-child(4) { display: block; }
 }
 /* Classic: the shop's colour washes over the left of the photo, as in its design. */
 [data-shell="marketplace"] .mk-sf-cover-shade {

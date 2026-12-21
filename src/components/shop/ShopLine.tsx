@@ -13,7 +13,7 @@ import { storeHref } from '@/lib/catalog/shop-face'
 // there is no name, so the cards of a row stay aligned.
 //
 // Marketplace, given the shop itself (`shop`, which only the Marketplace card passes, outside its
-// links): the shop's 18px letter mark (never its logo) and the name, a 44px-high link to the
+// links): the shop's 18px mark (its logo when that is a file of this site, else its letters) and the name, a 44px-high link to the
 // store. Given only a name (the hand-drawn tiles of the product page and the wishlist, which
 // still sit inside a link until their own tasks) it stays the text below in both layouts.
 

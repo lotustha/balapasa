@@ -311,7 +311,7 @@ export default async function LookKitPage() {
         <KitDemos />
       </Block>
 
-      <Block id="kit-marks" title="Shop marks" note="At 18px a mark is always the two letters. A broken picture falls back to the letters in the same box.">
+      <Block id="kit-marks" title="Shop marks" note="At 18px a mark shows a logo only when it is a file of this site. A broken picture falls back to the letters in the same box.">
         <div className="mk:flex mk:flex-col mk:gap-4">
           {marks.map(m => (
             <div key={m.title}>

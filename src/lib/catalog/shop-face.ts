@@ -214,3 +214,24 @@ export function shopSeller(
   if (!shop) return { '@type': 'Organization', name: storeName, url: storeUrl }
   return { '@type': 'Organization', name: shop.name, url: `${storeUrl}/shop/${shop.slug}` }
 }
+
+/**
+ * The pictures of a shop's cover when it has no banner of its own: the first picture of each of
+ * its products, in the order given, each once, at most `max`. Real pictures of what it sells.
+ */
+export function coverPictures(products: readonly { images: readonly string[] }[] | null | undefined, max = 4): string[] {
+  const out: string[] = []
+  for (const p of products ?? []) {
+    const src = p.images?.[0]?.trim()
+    if (src && !out.includes(src)) out.push(src)
+    if (out.length >= max) break
+  }
+  return out
+}
+
+/** The cover's line under the shop's name: "329 products in 22 categories"; null for an empty shop. */
+export function coverLine(products: number, categories: number): string | null {
+  if (!(products > 0)) return null
+  const what = countText(products, 'product')
+  return categories > 0 ? `${what} in ${countText(categories, 'category').replace(/categorys$/, 'categories')}` : what
+}

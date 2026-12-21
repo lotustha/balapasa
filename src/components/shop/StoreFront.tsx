@@ -17,7 +17,7 @@ import Editorial from '@/components/shop/templates/Editorial'
 import type { CardProduct } from '@/lib/catalog/public-product'
 import type { ChipCategory } from '@/components/ui/CategoryChips'
 import { shopAccentHex, type ShopTemplate, type StoreBlock } from '@/lib/catalog/shop-look'
-import { NOT_TAKING_TITLE, notTakingLine, countText, type NotTakingReason } from '@/lib/catalog/shop-face'
+import { NOT_TAKING_TITLE, notTakingLine, countText, coverPictures, coverLine, type NotTakingReason } from '@/lib/catalog/shop-face'
 import {
   STORE_ANCHORS, storeDeal, storeEmptyText, storePageHref, storeQuickFilters, storeTabs, storeUnder, type StoreDeal, type StoreParams,
 } from '@/lib/catalog/store-page'
@@ -341,6 +341,10 @@ export default function StoreFront(p: StoreFrontProps) {
         form={form}
         cover={cover}
         banner={shop.banner}
+        art={cover === 'tint' ? {
+          pictures: coverPictures((p.best?.length ? p.best : p.products).filter(x => x.images[0]?.startsWith('/'))),
+          line: coverLine(shop.productCount, p.categories.length),
+        } : undefined}
         followers={p.followers}
         follow={!p.preview && !viewOnly}
         tabs={tabs}

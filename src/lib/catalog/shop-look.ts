@@ -220,14 +220,16 @@ export const MARK_SIZES = [18, 32, 44, 56, 80] as const
 export type MarkSize = (typeof MARK_SIZES)[number]
 
 /**
- * What a shop's mark shows at a size. At 18px it is always the two letters: a seller's logo is a
- * smudge that small, and it would be one picture request per card. From 32px a file of this site
+ * What a shop's mark shows at a size. At 18px (the card's "Sold by" line) only a logo that is a
+ * file of this site is drawn: one small optimised picture per shop, cached across every card; an
+ * outside logo stays the two letters there, so no card asks another host. From 32px a file of this site
  * is drawn as a local picture, an https address as an outside one, and anything else (none, a
  * protocol-relative or plain-http address, data:) as the two letters.
  */
 export function markFace(logo: string | null | undefined, size: number): 'letters' | 'local' | 'remote' {
-  if (size <= 18 || typeof logo !== 'string' || !logo) return 'letters'
+  if (typeof logo !== 'string' || !logo) return 'letters'
   if (logo.startsWith('/') && !logo.startsWith('//')) return 'local'
+  if (size <= 18) return 'letters'
   return /^https:\/\//i.test(logo) ? 'remote' : 'letters'
 }
 

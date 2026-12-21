@@ -260,9 +260,11 @@ test('the mark has five sizes', async () => {
   assert.deepEqual([...MARK_SIZES], [18, 32, 44, 56, 80])
 })
 
-test('at 18px the mark is always the two letters, logo or not', async () => {
+test('at 18px a logo of this site is drawn, an outside or unusable one is the two letters', async () => {
   const { markFace } = await import('./shop-look.ts')
-  for (const logo of [LOGO, 'https://cdn.example.invalid/logo.png', '/logo.png', null, '', 'javascript:x']) {
+  assert.equal(markFace(LOGO, 18), 'local')
+  assert.equal(markFace('/logo.png', 18), 'local')
+  for (const logo of ['https://cdn.example.invalid/logo.png', '//host.example.invalid/x.png', null, '', 'javascript:x']) {
     assert.equal(markFace(logo, 18), 'letters', String(logo))
   }
 })

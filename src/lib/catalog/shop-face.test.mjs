@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import {
   NOT_TAKING_TITLE, NOT_TAKING_TAG, notTakingLine, readShopLive, notTakingReason,
   joinedText, ratingText, countText, shopSeller, productHref, storeHref, soldByShop,
+  coverPictures, coverLine,
 } from './shop-face.ts'
 import { toCard } from './public-product.ts'
 import { TIER_LABELS } from './shop-state.ts'
@@ -307,4 +308,24 @@ test("the follow tag names the holiday's last day in day-and-month form", () => 
   for (const reason of ['maintenance', 'limit', 'paused', 'stale', 'busy', 'not-open', null, undefined]) {
     assert.equal(modeTag(reason, '2027-10-17', in2027), NOT_TAKING_TAG)
   }
+})
+
+test('coverPictures: the first picture of each product, no repeats, at most four', () => {
+  const list = [
+    { images: ['/uploads/a.jpg', '/uploads/a2.jpg'] }, { images: [] }, { images: ['/uploads/a.jpg'] },
+    { images: ['/uploads/b.jpg'] }, { images: ['  '] }, { images: ['/uploads/c.jpg'] },
+    { images: ['/uploads/d.jpg'] }, { images: ['/uploads/e.jpg'] },
+  ]
+  assert.deepEqual(coverPictures(list), ['/uploads/a.jpg', '/uploads/b.jpg', '/uploads/c.jpg', '/uploads/d.jpg'])
+  assert.deepEqual(coverPictures([]), [])
+  assert.deepEqual(coverPictures(null), [])
+  assert.deepEqual(coverPictures(list, 2), ['/uploads/a.jpg', '/uploads/b.jpg'])
+})
+
+test('coverLine: what the shop holds, in plain words', () => {
+  assert.equal(coverLine(329, 22), '329 products in 22 categories')
+  assert.equal(coverLine(1, 1), '1 product in 1 category')
+  assert.equal(coverLine(5, 0), '5 products')
+  assert.equal(coverLine(1500, 3), '1,500 products in 3 categories')
+  assert.equal(coverLine(0, 4), null)
 })

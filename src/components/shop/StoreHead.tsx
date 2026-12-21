@@ -36,13 +36,15 @@ export interface StoreHeadShop {
 
 export type StoreHeadForm = 'overlap' | 'band' | 'compact' | 'split'
 
-export default function StoreHead({ shop, form, cover, banner, followers, follow, tabs, search }: {
+export default function StoreHead({ shop, form, cover, banner, art, followers, follow, tabs, search }: {
   shop: StoreHeadShop
   form: StoreHeadForm
   /** What the head draws as its cover: the photo, the tinted band, or nothing. */
   cover: 'cover' | 'tint' | null
   /** The cover's address (a file of this site), when `cover` is 'cover'. */
   banner: string | null
+  /** For a shop with no banner: pictures of its own products and the line under its name, drawn on the tinted band. */
+  art?: { pictures: string[]; line: string | null }
   followers: number
   /** False in the seller's and the admin's previews: nothing can be followed or shared there. */
   follow: boolean
@@ -64,7 +66,25 @@ export default function StoreHead({ shop, form, cover, banner, followers, follow
       {form === 'band' && <span className="mk-sf-cover-shade" aria-hidden="true" />}
     </div>
   ) : cover === 'tint' ? (
-    <div className="mk-sf-cover mk-sf-tint" aria-hidden="true" />
+    // No banner: the shop's colour, a welcome with what it holds, and pictures of its own products,
+    // so the cover is never an empty band. Editorial prints the name large beside it: pictures only.
+    <div className={`mk-sf-cover mk-sf-tint${art?.pictures.length ? ' mk-sf-tint-has-art' : ''}`}>
+      {form !== 'split' && (
+        <div className="mk-sf-tint-text">
+          <p className="mk-sf-tint-title">Welcome to {shop.name}</p>
+          {art?.line && <p className="mk-sf-tint-line">{art.line}</p>}
+        </div>
+      )}
+      {art && art.pictures.length > 0 && (
+        <div className="mk-sf-tint-art" aria-hidden="true">
+          {art.pictures.map(src => (
+            <span key={src} className="mk-sf-tint-pic">
+              <Image src={src} alt="" fill sizes="(min-width: 1024px) 200px, 120px" className="mk-sf-cover-img" />
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   ) : null
 
   const shopAll = all && (form === 'compact' || form === 'split') ? (
