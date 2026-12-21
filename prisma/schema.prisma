@@ -735,9 +735,16 @@ model Conversation {
   // WhatsApp chat id of the customer (phone or privacy id) and when they sent STOP.
   waJid         String?   @map("wa_jid")
   waOptOutAt    DateTime? @map("wa_opt_out_at")
+  // Website chat hand-off: the address from the details step, a one-use link code with its expiry,
+  // and, on a WEB/APP thread, the id of the customer's WHATSAPP thread it now shares.
+  customerAddress   String?   @map("customer_address")
+  linkCode          String?   @unique @map("link_code")
+  linkCodeExpiresAt DateTime? @map("link_code_expires_at")
+  linkedToId        String?   @map("linked_to_id")
   messages      Message[]
 
   @@unique([platform, customerId])
+  @@index([linkedToId])
   @@map("conversations")
 }
 

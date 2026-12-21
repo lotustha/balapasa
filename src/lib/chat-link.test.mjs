@@ -1,0 +1,48 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { newLinkCode, parseVerify, verifyText, waMeUrl, codeUsable, linkFresh, chatDetails, sameMobile } from './chat-link.ts'
+const norm = (s) => (/^9[78]\d{8}$/.test(s) ? s : null)
+
+test('newLinkCode makes BP- plus 6 safe characters', () => {
+  const c = newLinkCode(new Uint8Array([0, 1, 31, 32, 255, 100]))
+  assert.match(c, /^BP-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/)
+  assert.equal(c, 'BP-AB9A9E')
+})
+test('parseVerify reads the code in any case and spacing', () => {
+  assert.equal(parseVerify('  verify   bp-ab9a9e '), 'BP-AB9A9E')
+  assert.equal(parseVerify('Verify BP-AB9A9E please'), null)
+  assert.equal(parseVerify('BP-AB9A9E'), null)
+  assert.equal(parseVerify('Verify BP-AB9A9'), null)
+})
+test('verifyText and waMeUrl', () => {
+  assert.equal(verifyText('BP-AB9A9E'), 'Verify BP-AB9A9E')
+  assert.equal(waMeUrl('9779765346535', 'BP-AB9A9E'), 'https://wa.me/9779765346535?text=Verify%20BP-AB9A9E')
+})
+test('code expires after 15 minutes', () => {
+  const now = new Date('2026-12-21T10:00:00Z')
+  assert.equal(codeUsable(new Date('2026-12-21T10:00:01Z'), now), true)
+  assert.equal(codeUsable(new Date('2026-12-21T10:00:00Z'), now), false)
+  assert.equal(codeUsable(null, now), false)
+})
+test('link ends 30 days after last message', () => {
+  const now = new Date('2026-12-31T00:00:00Z')
+  assert.equal(linkFresh(new Date('2026-12-01T00:00:01Z'), now), true)
+  assert.equal(linkFresh(new Date('2026-12-01T00:00:00Z'), now), false)
+  assert.equal(linkFresh(null, now), false)
+})
+test('chatDetails trims, caps and checks', () => {
+  assert.deepEqual(chatDetails({ name: ' Ram ', phone: '9812345678', address: ' Lakeside, Pokhara ' }, norm),
+    { ok: true, name: 'Ram', phone: '9812345678', address: 'Lakeside, Pokhara' })
+  assert.equal(chatDetails({ name: 'x'.repeat(80), phone: '9812345678', address: 'abc' }, norm).name.length, 60)
+  assert.equal(chatDetails({ name: 'R', phone: '9812345678', address: 'a'.repeat(300) }, norm).address.length, 200)
+  assert.deepEqual(chatDetails({ name: '', phone: '9812345678', address: 'abc' }, norm), { ok: false, error: 'Enter your name' })
+  assert.deepEqual(chatDetails({ name: 'R', phone: '12', address: 'abc' }, norm), { ok: false, error: 'Enter your mobile number (98XXXXXXXX)' })
+  assert.deepEqual(chatDetails({ name: 'R', phone: '9812345678', address: 'ab' }, norm), { ok: false, error: 'Enter your address (area, city)' })
+  assert.equal(chatDetails(null, norm).ok, false)
+})
+test('sameMobile matches the 977 form only', () => {
+  assert.equal(sameMobile('9843742374', '9779843742374'), true)
+  assert.equal(sameMobile('9843742374', '9779843742375'), false)
+  assert.equal(sameMobile(null, '9779843742374'), false)
+  assert.equal(sameMobile('9843742374', null), false)
+})
