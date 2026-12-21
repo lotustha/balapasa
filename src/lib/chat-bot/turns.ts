@@ -56,18 +56,42 @@ function cleanName(name: string | null): string {
     .trim()
 }
 
+// The address is customer-written form text too: one plain line, with the punctuation an address needs.
+function cleanAddress(address: string | null): string {
+  return (address ?? '')
+    .replace(/[\s\p{Cc}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N} .,'/#()-]/gu, '')
+    .trim()
+    .slice(0, 200)
+    .trim()
+}
+
+// Digits and a leading plus only, so the mobile can carry no other text.
+function cleanPhone(phone: string | null): string {
+  const p = (phone ?? '').trim()
+  return ((p.startsWith('+') ? '+' : '') + p.replace(/\D/g, '')).slice(0, 16)
+}
+
 // Everything above the final line is identical for every customer, so the prompt cache can reuse it.
 export function systemPrompt(
   s: BotSettings,
-  who: { signedIn: boolean; name: string | null; platform: string },
+  who: { signedIn: boolean; name: string | null; platform: string; phone: string | null; address: string | null },
 ): string {
   const where = who.platform === 'APP' ? 'in the app' : 'on the website'
   const name = cleanName(who.name) || 'a customer'
-  const line = who.platform === 'WHATSAPP'
+  const base = who.platform === 'WHATSAPP'
     ? 'Customer: a customer, on WhatsApp.'
     : who.signedIn
       ? `Customer: ${name}, signed in, ${where}.`
       : `Customer: website visitor, not signed in, ${where}.`
+  // The details form gave a name and an address: tell the bot, so it does not ask for them again.
+  const formName = cleanName(who.name)
+  const address = cleanAddress(who.address)
+  const phone = cleanPhone(who.phone).replace(/^\+$/, '')
+  const details = formName && address
+    ? ` Name: ${formName}.${phone ? ` Mobile: ${phone}.` : ''} Delivery address: ${address}. Do not ask for these again.`
+    : ''
+  const line = base + details
   const lines = [
     `You are ${s.name}, the shop assistant for Bala Pasa, an online shop in Nepal. You speak for Bala Pasa and help customers with products, prices, delivery and orders.`,
     'Answer only from the results of your tools and from the shop facts below. Never guess a price, a stock level or a delivery date. If you do not know, say so plainly.',

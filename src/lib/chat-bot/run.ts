@@ -161,7 +161,8 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
     } else {
       const app = conv.platform === CHAT_PLATFORM
       const ctx: ToolCtx = { conversationId: id, platform: conv.platform, userId: app ? conv.customerId : null, phone: conv.customerPhone }
-      const system = systemPrompt(s, { signedIn: app, name: conv.customerName, platform: conv.platform })
+      const system = systemPrompt(s, { signedIn: app, name: conv.customerName, platform: conv.platform,
+        phone: conv.customerPhone, address: conv.customerAddress })
       try {
         const result = await converse(ask, botTools(), system, turns, ctx, { deadline, now: () => clock().getTime() })
         spend.usage = result.usage

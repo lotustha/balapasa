@@ -272,3 +272,47 @@ test('on WhatsApp the customer line says WhatsApp, not the website', () => {
   assert.equal(w.split('\n').at(-1), 'Customer: a customer, on WhatsApp.')
   assert.ok(!w.includes('website visitor'))
 })
+
+const DETAILS = ' Name: Ram. Mobile: 9812345678. Delivery address: Lakeside, Pokhara. Do not ask for these again.'
+
+test('systemPrompt includes the form details', () => {
+  const who = { signedIn: false, name: 'Ram', phone: '9812345678', address: 'Lakeside, Pokhara' }
+  const w = systemPrompt(settings, { ...who, platform: 'WHATSAPP' })
+  assert.equal(w.split('\n').at(-1), 'Customer: a customer, on WhatsApp.' + DETAILS)
+  const web = systemPrompt(settings, { ...who, platform: 'WEB' })
+  assert.equal(web.split('\n').at(-1), 'Customer: website visitor, not signed in, on the website.' + DETAILS)
+  const app = systemPrompt(settings, { ...who, signedIn: true, platform: 'APP' })
+  assert.equal(app.split('\n').at(-1), 'Customer: Ram, signed in, in the app.' + DETAILS)
+  // Still only the final line differs, so the prompt cache keeps covering the rest.
+  const bare = systemPrompt(settings, { signedIn: false, name: null, phone: null, address: null, platform: 'WEB' })
+  assert.deepEqual(web.split('\n').slice(0, -1), bare.split('\n').slice(0, -1))
+})
+
+test('form details need both a name and an address', () => {
+  const noAddr = systemPrompt(settings, { signedIn: false, name: 'Ram', phone: '9812345678', address: null, platform: 'WEB' })
+  assert.ok(!noAddr.includes('Delivery address'))
+  const noName = systemPrompt(settings, { signedIn: false, name: null, phone: '9812345678', address: 'Lakeside', platform: 'WEB' })
+  assert.ok(!noName.includes('Delivery address'))
+  const blank = systemPrompt(settings, { signedIn: false, name: 'Ram', phone: '9812345678', address: ' \n ', platform: 'WEB' })
+  assert.ok(!blank.includes('Delivery address'))
+})
+
+test('address newlines are flattened', () => {
+  const p = systemPrompt(settings, { signedIn: false, name: 'Ram', phone: '9812345678', address: 'A\nB', platform: 'WEB' })
+  const plain = systemPrompt(settings, { signedIn: false, name: null, phone: null, address: null, platform: 'WEB' })
+  assert.equal(p.split('\n').length, plain.split('\n').length)
+  assert.ok(p.split('\n').at(-1).includes('Delivery address: A B.'))
+})
+
+test('address is cleaned and capped at 200', () => {
+  const p = systemPrompt(settings, { signedIn: false, name: 'Ram', phone: '9812345678', address: 'Ward 5\u0000\r\n<b>' + 'x'.repeat(300), platform: 'WEB' })
+  const addr = p.split('\n').at(-1).split('Delivery address: ')[1].split('. Do not ask')[0]
+  assert.ok(addr.length <= 200, String(addr.length))
+  assert.ok(!/[\p{Cc}<>]/u.test(addr), addr)
+  assert.ok(addr.startsWith('Ward 5 b'), addr)
+})
+
+test('a missing mobile is left out of the details', () => {
+  const p = systemPrompt(settings, { signedIn: false, name: 'Ram', phone: null, address: 'Lakeside, Pokhara', platform: 'WEB' })
+  assert.ok(p.split('\n').at(-1).endsWith(' Name: Ram. Delivery address: Lakeside, Pokhara. Do not ask for these again.'))
+})
