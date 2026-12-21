@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 
 /**
  * Renders nothing (just a sized placeholder) until the wrapper is within
@@ -16,6 +16,10 @@ import { useEffect, useRef, useState } from 'react'
  * - `minHeight` reserves layout space so subsequent sections don't shift
  *   when this one mounts.
  * - On older browsers without IntersectionObserver, mounts immediately.
+ * - The children sit in their own Suspense boundary. They are often a `dynamic()` component whose
+ *   code downloads only now; without a boundary here that wait would reach the route's
+ *   loading.tsx, which swaps the whole page for its skeleton for a moment: the page shrinks and
+ *   the reader is thrown back to the top while scrolling down.
  */
 export default function DeferOnVisible({
   children,
@@ -49,7 +53,7 @@ export default function DeferOnVisible({
 
   return (
     <div ref={ref} style={!visible ? { minHeight } : undefined}>
-      {visible ? children : null}
+      {visible ? <Suspense fallback={<div style={{ minHeight }} />}>{children}</Suspense> : null}
     </div>
   )
 }
