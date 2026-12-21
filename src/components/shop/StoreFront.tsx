@@ -76,7 +76,10 @@ export default function StoreFront(p: StoreFrontProps) {
   const cover = blocks.includes('cover') ? 'cover' : blocks.includes('tint') ? 'tint' : null
   const head = blocks.find(b => b.startsWith('head-'))
   const form = (head && HEAD_FORMS[head]) ?? 'overlap'
-  const tabs = storeTabs({ linkBase, slug: shop.slug, params, allCount: p.allCount, blocks })
+  // Only the blocks part() draws: the categories section is not drawn yet (the four new templates
+  // draw it), so until then the Categories tab goes to the chips.
+  const drawn = blocks.filter(b => b !== 'categories')
+  const tabs = storeTabs({ linkBase, slug: shop.slug, params, allCount: p.allCount, blocks: drawn })
   // The search sits in the tabs row when there is one (every form but Editorial's split, whose
   // search stays in the body beside its rail); the body's tools then keep only the sort menu.
   const searchInHead = form !== 'split' && tabs.length > 0

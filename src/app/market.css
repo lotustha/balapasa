@@ -2441,6 +2441,12 @@
 [data-shell="marketplace"] .mk-sf-tabs a[aria-current] { color: var(--th-ink); font-weight: 700; border-bottom-color: var(--shop); }
 [data-shell="marketplace"] .mk-sf-tabs :focus-visible { outline-offset: -3px; }
 [data-shell="marketplace"] .mk-sf-tabs .mk-sf-n { font-size: 13px; }
+/* The places the tabs go to stop clear of the sticky site header. */
+[data-shell="marketplace"] #sf-all,
+[data-shell="marketplace"] #sf-chips,
+[data-shell="marketplace"] #sf-categories { scroll-margin-top: calc(var(--mk-head) + 12px); }
+/* A logo in the round mark sits inside the circle, so its corners are not cut off. */
+[data-shell="marketplace"] .mk-sf-card .mk-mark-img { padding: 12%; }
 [data-shell="marketplace"] .mk-sf-notice { margin-bottom: 12px; }
 /* A holiday that starts within a week: one plain line under the head. */
 [data-shell="marketplace"] .mk-sf-soon { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--th-ink); font-size: 14px; font-weight: 600; line-height: 1.5; }
