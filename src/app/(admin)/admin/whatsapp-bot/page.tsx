@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { useConfirm } from '@/components/ui/useConfirm'
 import {
   Bot, CheckCircle2, Loader2, Plus, QrCode, Send, Smartphone, Trash2, Unplug, AlertTriangle, Terminal,
 } from 'lucide-react'
@@ -71,6 +72,7 @@ function QrImage({ payload }: { payload: string }) {
 
 export default function WhatsAppBotPage() {
   const [status, setStatus] = useState<Status | null>(null)
+  const { confirm, dialog } = useConfirm()
   const [loadError, setLoadError] = useState<string | null>(null)
   const [number, setNumber] = useState('')
   const [newCommander, setNewCommander] = useState('')
@@ -101,8 +103,24 @@ export default function WhatsAppBotPage() {
 
   const pair = () => act<{ code: string; number: string }>('pair', '/pair', { method: 'POST', body: JSON.stringify({ number }) }, () => refresh())
   const showQr = () => act<{ qr: string }>('qr', '/qr', { method: 'POST' }, () => refresh())
-  const logout = () => {
-    if (!confirm('Disconnect this WhatsApp account? Alerts and commands stop until an account is connected again.')) return
+  const logout = async () => {
+    const ok = await confirm({
+      tone: 'danger',
+      title: 'Disconnect WhatsApp?',
+      message: (
+        <>
+          <p>{status?.me ? <><span className="font-semibold text-slate-700">{prettyNumber(status.me)}</span> will be signed out of the store.</> : 'This device will be signed out of the store.'}</p>
+          <ul className="mt-3 space-y-1.5 list-disc pl-4">
+            <li>Order alerts stop being sent.</li>
+            <li>Commands sent to the store number are not answered.</li>
+          </ul>
+          <p className="mt-3">You can link an account again at any time with a pairing code or QR.</p>
+        </>
+      ),
+      confirmLabel: 'Disconnect',
+      cancelLabel: 'Keep connected',
+    })
+    if (!ok) return
     act<Status>('logout', '/logout', { method: 'POST' }, data => { setStatus(data); setNotice({ kind: 'ok', text: 'Account disconnected.' }) })
   }
   const saveCommanders = (numbers: string[], done: string) =>
@@ -111,6 +129,7 @@ export default function WhatsAppBotPage() {
 
   return (
     <div className="p-4 sm:p-8 max-w-3xl">
+      {dialog}
       <div className="mb-6">
         <h1 className="font-heading font-extrabold text-2xl text-slate-900 flex items-center gap-2"><Bot size={24} className="text-primary" /> WhatsApp Bot</h1>
         <p className="text-slate-500 text-sm mt-0.5">Sends sync alerts over WhatsApp and answers commands from the numbers you trust.</p>
