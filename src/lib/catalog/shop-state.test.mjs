@@ -566,6 +566,20 @@ test('a blocked product does not open, a house product included', () => {
   assert.equal(canOpen(legacy, { shopId: null, isActive: true, blockedAt }), false)
 })
 
+test('a product waiting for review does not open, a house product included', () => {
+  const scope = buildScope([house(), seller('v1')], { live: true, now })
+  const legacy = buildScope([], { live: true, now })
+  for (const reviewState of ['PENDING', 'REJECTED']) {
+    assert.equal(canOpen(scope, { shopId: 'v1', isActive: true, blockedAt: null, reviewState }), false, `v1 ${reviewState}`)
+    assert.equal(canOpen(scope, { shopId: 'house', isActive: true, blockedAt: null, reviewState }), false, `house ${reviewState}`)
+    assert.equal(canOpen(scope, { shopId: null, isActive: true, blockedAt: null, reviewState }), false, `no shop ${reviewState}`)
+    assert.equal(canOpen(legacy, { shopId: null, isActive: true, blockedAt: null, reviewState }), false, `legacy ${reviewState}`)
+  }
+  // Approved, or never needed review: the same answer as a row without the key.
+  assert.equal(canOpen(scope, { shopId: 'v1', isActive: true, blockedAt: null, reviewState: null }), true)
+  assert.equal(canOpen(scope, { shopId: 'v1', isActive: true, blockedAt: null }), true)
+})
+
 test('a product with no blockedAt key opens exactly as before', () => {
   const scope = buildScope([house(), seller('v1'), seller('v2', { listed: false })], { live: true, now })
   const hidden = buildScope([house({ listed: false })], { live: true, now })

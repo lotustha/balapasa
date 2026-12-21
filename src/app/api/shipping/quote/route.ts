@@ -99,7 +99,7 @@ export async function POST(req: Request) {
 
   const products = await prisma.product.findMany({
     // priceOrderLines already refused a blocked line; the filter keeps the blacklist audit plain.
-    where:  { id: { in: [...new Set(house.lines.map(l => l.id))] }, blockedAt: null },
+    where:  { id: { in: [...new Set(house.lines.map(l => l.id))] }, blockedAt: null, reviewState: null },
     select: { id: true, weight: true, length: true, width: true, height: true, freeDelivery: true },
   })
   const byId = new Map(products.map(p => [p.id, p]))

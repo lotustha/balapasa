@@ -343,9 +343,9 @@ const isUniqueViolation = (e: unknown) => e instanceof Prisma.PrismaClientKnownR
 
 /** Today's stock sentence for a seller's line that could not be taken. */
 async function stockSentence(tx: Prisma.TransactionClient, line: PricedLine): Promise<string> {
-  const p = await tx.product.findUnique({ where: { id: line.id }, select: { name: true, stock: true, isActive: true, blockedAt: true } })
+  const p = await tx.product.findUnique({ where: { id: line.id }, select: { name: true, stock: true, isActive: true, blockedAt: true, reviewState: true } })
   if (!p) return `Sorry — "${line.name}" is no longer available. Please remove it from your cart.`
-  if (!p.isActive || p.blockedAt) return `Sorry — "${p.name}" was just taken off sale. Please remove it from your cart.`
+  if (!p.isActive || p.blockedAt || p.reviewState) return `Sorry — "${p.name}" was just taken off sale. Please remove it from your cart.`
   if (line.variantId) {
     const v = await tx.productVariant.findUnique({ where: { id: line.variantId }, select: { stock: true, isActive: true } })
     if (!v || !v.isActive) return `Sorry — "${line.name}" is no longer available. Please remove it from your cart.`
@@ -414,6 +414,7 @@ export async function writeVendorPackages(tx: Prisma.TransactionClient, plan: Ve
            AND shop_id = ${pkg.shopId}
            AND is_active = true
            AND blocked_at IS NULL
+           AND review_state IS NULL
            AND (track_inventory = false OR stock >= ${line.quantity})
         RETURNING id, stock, track_inventory`
       if (rows.length === 0) throw new ShopRefusal('STOCK', pkg.shopName, await stockSentence(tx, line))

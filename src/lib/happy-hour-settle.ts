@@ -74,7 +74,7 @@ export async function settleHappyHour(now: Date = new Date(), opts: { force?: bo
       where: {
         AND: [
           platformProductWhere(scope),
-          { isActive: true, blockedAt: null, variants: { none: {} } },
+          { isActive: true, blockedAt: null, reviewState: null, variants: { none: {} } },
           cfg.categoryIds.length ? { categoryId: { in: cfg.categoryIds } } : {},
           { OR: [{ salePrice: null }, { salePriceExpiresAt: { lte: now } }] },
         ],
@@ -95,6 +95,7 @@ export async function settleHappyHour(now: Date = new Date(), opts: { force?: bo
              sale_price_starts_at = ${window.start}, sale_price_expires_at = ${window.end}, updated_at = NOW()
        WHERE id = ANY(${rows.map(r => r.id)}::text[])
          AND blocked_at IS NULL
+         AND review_state IS NULL
          AND (sale_price IS NULL OR sale_price_expires_at <= ${now})
          AND GREATEST(1, FLOOR(price * (100 - ${pct}) / 100)) < price`
     if (applied > 0) revalidatePath('/', 'layout')

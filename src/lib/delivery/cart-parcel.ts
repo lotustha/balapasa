@@ -25,7 +25,7 @@ export async function cartPackage(items: unknown): Promise<{ pkg: PackageSize; q
   if (lines.length === 0) return null
   // A blocked product cannot be ordered, so its size never shapes a quote.
   const products = await prisma.product.findMany({
-    where:  { id: { in: [...new Set(lines.map(l => l.productId))] }, blockedAt: null },
+    where:  { id: { in: [...new Set(lines.map(l => l.productId))] }, blockedAt: null, reviewState: null },
     select: { id: true, weight: true, length: true, width: true, height: true },
   })
   const byId = new Map(products.map(p => [p.id, p]))

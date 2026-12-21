@@ -178,7 +178,7 @@ export async function buyBooking(access: VendorAccess, raw: unknown, now: Date =
   let categoryId: string | null = null
   if (parsed.target === 'product') {
     const product = await prisma.product.findFirst({
-      where: { id: parsed.productId as string, shopId: { in: own }, isActive: true, blockedAt: null },
+      where: { id: parsed.productId as string, shopId: { in: own }, isActive: true, blockedAt: null, reviewState: null },
       select: { id: true, shopId: true, categoryId: true },
     })
     if (!product || !product.shopId) return { ok: false, error: 'Not found', status: 404 }
@@ -206,12 +206,12 @@ export async function buyBooking(access: VendorAccess, raw: unknown, now: Date =
       // and then cancels it with its hook. A booking that can never show is never left charged.
       await tx.$executeRawUnsafe('SELECT id FROM vendors WHERE id = $1 FOR SHARE', access.vendorId)
       await tx.$executeRawUnsafe('SELECT id FROM shops WHERE id = $1 FOR SHARE', shopId)
-      if (productId) await tx.$executeRawUnsafe('SELECT id FROM products WHERE id = $1 AND blocked_at IS NULL FOR SHARE', productId)
+      if (productId) await tx.$executeRawUnsafe('SELECT id FROM products WHERE id = $1 AND blocked_at IS NULL AND review_state IS NULL FOR SHARE', productId)
       const live = await tx.shop.count({
         where: { id: shopId, vendorId: access.vendorId, status: { not: 'ARCHIVED' }, bannedAt: null, vendor: { status: 'ACTIVE' } },
       })
       if (live !== 1) throw new Refusal('Not found', 404)
-      if (productId && await tx.product.count({ where: { id: productId, shopId, isActive: true, blockedAt: null } }) !== 1) {
+      if (productId && await tx.product.count({ where: { id: productId, shopId, isActive: true, blockedAt: null, reviewState: null } }) !== 1) {
         throw new Refusal('Not found', 404)
       }
       const slot = await takeCapacity(tx, { slotKey, startDay: parsed.startDay, endDay: parsed.endDay, categoryId, productId, shopId })
@@ -260,7 +260,7 @@ export async function houseBooking(adminId: string, raw: unknown, now: Date = ne
   let categoryId: string | null = null
   if (parsed.target === 'product') {
     const product = await prisma.product.findFirst({
-      where: { id: parsed.productId as string, isActive: true, blockedAt: null, OR: [{ shopId: { in: scope.platformShopIds } }, { shopId: null }] },
+      where: { id: parsed.productId as string, isActive: true, blockedAt: null, reviewState: null, OR: [{ shopId: { in: scope.platformShopIds } }, { shopId: null }] },
       select: { id: true, shopId: true, categoryId: true },
     })
     if (!product) return { ok: false, error: 'A product of the website\'s own shops, active, is needed.', status: 404 }
@@ -536,7 +536,7 @@ export async function recordSponsoredTick(now: Date, previousTickAt: string | nu
     const productIds = [...new Set(running.map(b => b.productId).filter((id): id is string => Boolean(id)))]
     // A blocked product is not read: it cannot show, and that is never the platform's brake.
     const products = productIds.length ? await prisma.product.findMany({
-      where: { id: { in: productIds }, blockedAt: null },
+      where: { id: { in: productIds }, blockedAt: null, reviewState: null },
       select: { id: true, shopId: true, isActive: true, stock: true, trackInventory: true },
     }) : []
     const byId = new Map(products.map(p => [p.id, p]))
@@ -654,7 +654,7 @@ export async function promotePage(access: VendorAccess, now: Date = new Date()):
   const productIds = [...new Set(rows.map(r => r.productId).filter((id): id is string => Boolean(id)))]
   const shopNames = new Map((await prisma.shop.findMany({ where: { id: { in: [...new Set(rows.map(r => r.shopId))] }, vendorId: access.vendorId }, select: { id: true, name: true } })).map(s => [s.id, s.name]))
   const products = productIds.length ? await prisma.product.findMany({
-    where: { id: { in: productIds }, shopId: { in: [...shopNames.keys()] }, blockedAt: null },
+    where: { id: { in: productIds }, shopId: { in: [...shopNames.keys()] }, blockedAt: null, reviewState: null },
     select: { id: true, name: true, isActive: true, stock: true, trackInventory: true },
   }) : []
   const byId = new Map(products.map(p => [p.id, p]))
@@ -685,7 +685,7 @@ export async function promoteProducts(access: VendorAccess, q: string): Promise<
   const own = access.shopIds.filter(id => !access.bannedShopIds.includes(id))
   const words = q.trim().slice(0, 80)
   const rows = await prisma.product.findMany({
-    where: { shopId: { in: own }, isActive: true, blockedAt: null, ...(words ? { name: { contains: words, mode: 'insensitive' as const } } : {}) },
+    where: { shopId: { in: own }, isActive: true, blockedAt: null, reviewState: null, ...(words ? { name: { contains: words, mode: 'insensitive' as const } } : {}) },
     select: { id: true, name: true, shopId: true, category: { select: { name: true } } },
     orderBy: { name: 'asc' },
     take: 20,
@@ -712,7 +712,7 @@ export async function adminSponsored(now: Date = new Date()): Promise<{ slots: S
     prisma.vendor.findMany({ where: { id: { in: [...new Set(rows.map(r => r.vendorId))] } }, select: { id: true, name: true } }),
     prisma.shop.findMany({ where: { id: { in: [...new Set(rows.map(r => r.shopId))] } }, select: { id: true, name: true } }),
     // The admin sees a blocked product's booking by name too.
-    prisma.product.findMany({ where: { id: { in: [...new Set(rows.map(r => r.productId).filter((id): id is string => Boolean(id)))] }, blockedAt: null }, select: { id: true, name: true } }),
+    prisma.product.findMany({ where: { id: { in: [...new Set(rows.map(r => r.productId).filter((id): id is string => Boolean(id)))] }, blockedAt: null, reviewState: null }, select: { id: true, name: true } }),
   ])
   const v = new Map(vendors.map(x => [x.id, x.name]))
   const s = new Map(shops.map(x => [x.id, x.name]))

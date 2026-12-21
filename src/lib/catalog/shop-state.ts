@@ -625,9 +625,12 @@ export function shopTaking(
  * opens, a house product included. Otherwise its shop must be visible; a product of a shop
  * that is not the platform's must also be active. A platform product opens whether active
  * or not, as it does today. `blockedAt` missing at run time is read as not blocked.
+ * A product waiting for review, or refused by it (`reviewState` set), never opens either;
+ * `reviewState` missing at run time is read as approved.
  */
-export function canOpen(scope: ShopScope, product: { shopId: string | null; isActive: boolean; blockedAt: Date | null }): boolean {
+export function canOpen(scope: ShopScope, product: { shopId: string | null; isActive: boolean; blockedAt: Date | null; reviewState: string | null }): boolean {
   if (product.blockedAt) return false
+  if (product.reviewState) return false
   if (product.shopId === null) return scope.noShop.visible
   if (!scope.pageShopIds.includes(product.shopId)) return false
   if (!scope.platformShopIds.includes(product.shopId)) return product.isActive

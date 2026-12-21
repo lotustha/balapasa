@@ -42,7 +42,8 @@ const SCOPE = 'src/lib/catalog/scope.ts'
 
 test('every scope filter excludes blocked products', () => {
   const text = src(SCOPE)
-  assert.match(text, /export const NOT_BLOCKED: Prisma\.ProductWhereInput = \{ blockedAt: null \}/)
+  // A product waiting for review (products.review_state) leaves through the same constant.
+  assert.match(text, /export const NOT_BLOCKED: Prisma\.ProductWhereInput = \{ blockedAt: null, reviewState: null \}/)
   for (const name of ['listWhere', 'listShopWhere', 'visibleWhere', 'pageWhere', 'orderableWhere']) {
     assert.match(body(text, name), /\.\.\.NOT_BLOCKED\b/, `${name} does not carry NOT_BLOCKED`)
   }
@@ -55,11 +56,11 @@ test('the raw list and visible twins exclude blocked products, the staff twins d
   }
   // Staff tools must still see a blocked house product; houseSql also runs on price_history.
   for (const name of ['platformSql', 'houseSql', 'platformProductWhere']) {
-    assert.doesNotMatch(body(text, name), /notBlockedSql|NOT_BLOCKED|blocked/i, `${name} must not change`)
+    assert.doesNotMatch(body(text, name), /notBlockedSql|NOT_BLOCKED|blocked|review/i, `${name} must not change`)
   }
   // The alias is checked the same way as shopSql's, so nothing but a plain name reaches the SQL.
   assert.match(body(text, 'notBlockedSql'), /\/\^\[A-Za-z_\]\[A-Za-z0-9_\]\*\$\/\.test\(alias\)/)
-  assert.match(body(text, 'notBlockedSql'), /\.blocked_at` : 'blocked_at'\)\} IS NULL\)`/)
+  assert.match(body(text, 'notBlockedSql'), /\(\$\{Prisma\.raw\(alias \? `\$\{alias\}\.blocked_at` : 'blocked_at'\)\} IS NULL AND \$\{Prisma\.raw\(alias \? `\$\{alias\}\.review_state` : 'review_state'\)\} IS NULL\)`/)
 })
 
 test('every caller of listSql and visibleSql reads products', () => {
@@ -94,15 +95,20 @@ const CAN_OPEN_CALLERS = [
   'src/app/(shop)/products/[slug]/layout.tsx',
 ]
 
-test('every canOpen caller selects blockedAt', () => {
+test('every canOpen caller selects blockedAt and reviewState', () => {
   for (const file of CAN_OPEN_CALLERS) {
     const text = src(file)
     assert.match(text, /\b(canOpen|callerCanOpen)\(/, `${file} no longer calls canOpen`)
     // The product page's metadata reads through ProductView's readProduct, which selects it.
-    const reads = file === 'src/app/(shop)/products/[slug]/page.tsx' ? /await readProduct\(slug\)/ : /blockedAt: true/
-    assert.match(text, reads, `${file} does not select blockedAt`)
+    const viaReader = file === 'src/app/(shop)/products/[slug]/page.tsx'
+    assert.match(text, viaReader ? /await readProduct\(slug\)/ : /blockedAt: true/, `${file} does not select blockedAt`)
+    assert.match(text, viaReader ? /await readProduct\(slug\)/ : /reviewState: true/, `${file} does not select reviewState`)
+    // Every select that feeds the gate carries both columns: one without the other fails here.
+    assert.equal([...text.matchAll(/blockedAt: true/g)].length, [...text.matchAll(/blockedAt: true, reviewState: true/g)].length, `${file}: a select carries blockedAt without reviewState beside it`)
   }
-  assert.match(body(src('src/components/shop/ProductView.tsx').replace('export const readProduct = cache(async', 'export function readProduct'), 'readProduct'), /blockedAt: true/)
+  const reader = body(src('src/components/shop/ProductView.tsx').replace('export const readProduct = cache(async', 'export function readProduct'), 'readProduct')
+  assert.match(reader, /blockedAt: true/)
+  assert.match(reader, /reviewState: true/)
   // No other file calls them: a new caller must be added to the list above.
   const callers = [...walk('src')].filter(f => f !== SCOPE && f !== 'src/lib/catalog/shop-state.ts' && /\b(canOpen|callerCanOpen)\(/.test(src(f)))
   assert.deepEqual(callers.sort(), [...CAN_OPEN_CALLERS].sort())
@@ -111,8 +117,10 @@ test('every canOpen caller selects blockedAt', () => {
 test('canOpen refuses a blocked product before any other rule', () => {
   const fn = body(src('src/lib/catalog/shop-state.ts'), 'canOpen')
   assert.match(fn, /blockedAt: Date \| null/)
-  assert.match(fn, /\{\n\s*if \(product\.blockedAt\) return false\n/)
+  assert.match(fn, /reviewState: string \| null/)
+  assert.match(fn, /\{\n\s*if \(product\.blockedAt\) return false\n\s*if \(product\.reviewState\) return false\n/)
   assert.match(body(src(SCOPE), 'callerCanOpen'), /blockedAt: Date \| null/)
+  assert.match(body(src(SCOPE), 'callerCanOpen'), /reviewState: string \| null/)
 })
 
 test('the scope reads the ban', () => {
@@ -127,14 +135,14 @@ test('the scope reads the ban', () => {
   assert.match(body(state, 'buildScope'), /!facts\[id\]\.banned/)
 })
 
-test('no public select carries blockedAt', () => {
+test('no public select carries blockedAt or reviewState', () => {
   const text = src('src/lib/catalog/public-product.ts')
   const starts = [...text.matchAll(/export const (PUBLIC_\w+) = /g)]
   assert.ok(starts.length >= 6, 'the public selects were found')
   for (const m of starts) {
     // Each constant runs to the next export.
     const next = text.indexOf('\nexport ', m.index + 1)
-    assert.doesNotMatch(text.slice(m.index, next < 0 ? undefined : next), /blockedAt/, `${m[1]} carries blockedAt`)
+    assert.doesNotMatch(text.slice(m.index, next < 0 ? undefined : next), /blockedAt|reviewState/, `${m[1]} carries blockedAt or reviewState`)
   }
   // A reader whose row goes into a response or the page's props strips it right after the
   // gate. The metadata and the share card build their answers field by field, so need not.
@@ -143,7 +151,7 @@ test('no public select carries blockedAt', () => {
     'src/app/api/products/slug/[slug]/route.ts',
     'src/components/shop/ProductView.tsx',
   ]) {
-    assert.match(src(file), /const \{ blockedAt: _blocked, \.\.\.shown \} = /, `${file} does not strip blockedAt`)
+    assert.match(src(file), /const \{ blockedAt: _blocked, reviewState: _review, \.\.\.shown \} = /, `${file} does not strip blockedAt and reviewState`)
   }
 })
 
@@ -273,7 +281,14 @@ function closeOf(lexed, open) {
 
 const inLiteral = (lexed, at) => lexed.literals.some(l => at > l.start && at < l.end)
 
-const FILTER = /\b(listWhere|listShopWhere|visibleWhere|pageWhere|orderableWhere|listSql|visibleSql|NOT_BLOCKED|notBlockedSql)\b|blocked_at IS NULL|blockedAt: null/
+// A filter function carries both conditions (the tests above pin that). A literal counts only when
+// the same statement names both: the block alone would show a product still waiting for review.
+const FILTER_NAME = /\b(listWhere|listShopWhere|visibleWhere|pageWhere|orderableWhere|listSql|visibleSql|NOT_BLOCKED|notBlockedSql)\b/
+const FILTER = {
+  test: text => FILTER_NAME.test(text)
+    || (/blocked_at IS NULL/.test(text) && /review_state IS NULL/.test(text))
+    || (/blockedAt: null/.test(text) && /reviewState: null/.test(text)),
+}
 
 /** Every call of a Prisma model method in the file: its model, method, span and text. */
 function modelCalls(lexed) {
@@ -287,9 +302,9 @@ function modelCalls(lexed) {
   return out
 }
 
-/** A gate lookup: it selects blockedAt and its result goes to canOpen or callerCanOpen. */
+/** A gate lookup: it selects blockedAt and reviewState and its result goes to canOpen or callerCanOpen. */
 function isGateLookup(lexed, call) {
-  if (!/blockedAt: true/.test(call.bare)) return false
+  if (!/blockedAt: true/.test(call.bare) || !/reviewState: true/.test(call.bare)) return false
   const before = lexed.code.slice(Math.max(0, call.start - 120), call.start)
   let name = /(?:const|let)\s+(\w+)(?::[^=]+)?\s*=\s*(?:await\s+)?$/.exec(before)?.[1]
   let after = lexed.code.slice(call.end)
@@ -459,6 +474,7 @@ function checkCounts(report, allowed, what) {
 }
 
 // Each file here reads products without the blacklist on purpose. The count is exact.
+// The same holds for the review gate: a reader here sees a product waiting for review too.
 const ALLOWED = {
   'src/lib/admin-analytics.ts': { unfiltered: 3, reason: 'staff analytics (page and app route) count and rank every product, blocked or not' },
   'src/lib/admin-suppliers.ts': { unfiltered: 1, reason: 'staff supplier board lists low stock of every product' },
@@ -469,14 +485,15 @@ const ALLOWED = {
   'src/lib/restore-stock.ts': { unfiltered: 1, reason: 'gives stock back for an order already placed, blocked or not' },
   'src/lib/print/order-documents.ts': { unfiltered: 1, reason: 'prints an order already placed' },
   'src/lib/catalog/shop-day.ts': { unfiltered: 1, reason: 'counts the shops of an order already placed' },
-  'src/lib/order-pricing.ts': { unfiltered: 1, reason: 'the order gate itself: it selects blockedAt and refuses the line' },
-  'src/lib/vendor-orders/place.ts': { unfiltered: 1, reason: "the stock sentence after a seller's stock UPDATE (which carries blocked_at IS NULL) found no row; it selects blockedAt and says taken off sale" },
-  'src/app/api/orders/route.ts': { unfiltered: 5, reason: 'free delivery, caps, bundle kinds, the stock message and the supplier note, all after priceOrderLines; the stock UPDATE carries blocked_at IS NULL' },
+  'src/lib/order-pricing.ts': { unfiltered: 1, reason: 'the order gate itself: it selects blockedAt and reviewState and refuses the line' },
+  'src/lib/vendor-orders/place.ts': { unfiltered: 1, reason: "the stock sentence after a seller's stock UPDATE (which carries blocked_at IS NULL and review_state IS NULL) found no row; it selects blockedAt and reviewState and says taken off sale" },
+  'src/app/api/orders/route.ts': { unfiltered: 5, reason: 'free delivery, caps, bundle kinds, the stock message and the supplier note, all after priceOrderLines; the stock UPDATE carries blocked_at IS NULL and review_state IS NULL' },
   // Staff and admin readers.
   'src/lib/bot-commands.ts': { unfiltered: 2, reason: 'the staff bot: reads by id after searchProductIds (which hides blocked products) and the most-viewed report' },
   'src/lib/daraz-admin.ts': { unfiltered: 1, reason: 'admin held prices on the house Daraz shop' },
   'src/lib/daraz-price.ts': { unfiltered: 5, reason: "admin Daraz price card and default margin (the fifth reads the SKUs of the default's followers, to take their held prices out of the queue when the default changes): a blocked house product still follows Daraz's price and stays hidden" },
-  'src/lib/vendor/queries.ts': { unfiltered: 4, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden' },
+  'src/lib/vendor/queries.ts': { unfiltered: 6, reason: 'the vendor panel counts its own products (all, and blocked apart), and reads the block of each blocked row; listProducts shows blocked rows on purpose and leaves them out of visible and hidden. Its count and its page (the fifth and sixth) read by blockedAt alone: a seller must still see their products that wait for review' },
+  'src/lib/vendor/product-video.ts': { unfiltered: 1, reason: "the seller's own video tool finds the seller's product by blockedAt alone: a product waiting for review is still the seller's to work on, and stays hidden from customers" },
   'src/lib/vendor/product-price.ts': { unfiltered: 4, reason: "a seller's own prices against Daraz (the shop's followers, one product read twice around its save) and the admin's count of products with their own rule: a blocked row keeps its rule, still follows Daraz and stays hidden" },
   'src/lib/vendor/site-orders.ts': { unfiltered: 1, reason: 'the SKUs of the lines of a website order already placed, blocked or not' },
   'src/lib/vendor/site-print.ts': { unfiltered: 1, reason: 'the SKUs printed on the pick list of website orders already placed, blocked or not' },
@@ -490,7 +507,7 @@ const ALLOWED = {
   // The Daraz and catalog jobs.
   'scripts/daraz/store.mjs': { unfiltered: 1, reason: "the sync's own rows; Task 5 pins the creation skip" },
   'scripts/daraz/connections.mjs': { unfiltered: 1, reason: 'refuseOnOtherShops, a single-shop safety check' },
-  'scripts/daraz/catalog-lib.mjs': { unfiltered: 6, reason: "the sync's own reads (existing rows, SKU owners, and each shop's product price rules and stored Daraz prices): a blocked row still follows Daraz and stays hidden" },
+  'scripts/daraz/catalog-lib.mjs': { unfiltered: 7, reason: "the sync's own reads (existing rows, SKU owners, and each shop's product price rules and stored Daraz prices): a blocked row still follows Daraz and stays hidden. The seventh is refreshFlags, which reads by blocked_at alone: its scope is master = 'DARAZ', and the copy's rows never wait for review" },
   'scripts/daraz/stock-plan.mjs': { unfiltered: 2, reason: "a vendor shop's two stock statements over the sync's own rows: a blocked row still follows Daraz and stays hidden" },
   // One-off import, seed or check tools run by staff, never serving customers.
   'scripts/check_variants.mjs': { unfiltered: 1, reason: 'one-off check tool run by staff' },
@@ -560,8 +577,8 @@ test('every product insert applies the blocks', () => {
 
 test('the order gate refuses a blocked line', () => {
   const text = src('src/lib/order-pricing.ts')
-  assert.match(text, /isActive: true, images: true, shopId: true, blockedAt: true,/)
-  assert.match(text, /if \(!p \|\| !p\.isActive \|\| p\.blockedAt\) return fail\(409, ITEM_UNAVAILABLE\)/)
+  assert.match(text, /isActive: true, images: true, shopId: true, blockedAt: true, reviewState: true,/)
+  assert.match(text, /if \(!p \|\| !p\.isActive \|\| p\.blockedAt \|\| p\.reviewState\) return fail\(409, ITEM_UNAVAILABLE\)/)
 })
 
 test('stock is never taken from a blocked product', () => {
@@ -570,9 +587,9 @@ test('stock is never taken from a blocked product', () => {
   // One statement serves both branches: a product line and each part of a bundle.
   const updates = [...fn.matchAll(/UPDATE products[\s\S]*?RETURNING/g)]
   assert.equal(updates.length, 1)
-  assert.match(updates[0][0], /AND blocked_at IS NULL/)
-  assert.match(fn, /select: \{ name: true, stock: true, trackInventory: true, isActive: true, shopId: true, blockedAt: true \}/)
-  assert.match(fn, /if \(!present\.isActive \|\| present\.blockedAt\)/)
+  assert.match(updates[0][0], /AND blocked_at IS NULL\n\s+AND review_state IS NULL/)
+  assert.match(fn, /select: \{ name: true, stock: true, trackInventory: true, isActive: true, shopId: true, blockedAt: true, reviewState: true \}/)
+  assert.match(fn, /if \(!present\.isActive \|\| present\.blockedAt \|\| present\.reviewState\)/)
   const loop = text.slice(text.indexOf('for (const item of itemList)'))
   assert.match(loop, /await deductStock\(comp\.componentProductId, comp\.quantity \* item\.quantity, item\.name, true\)/)
   assert.match(loop, /await deductStock\(item\.id, item\.quantity, item\.name, false\)/)
@@ -580,8 +597,8 @@ test('stock is never taken from a blocked product', () => {
 
 test('search excludes blocked products in both branches', () => {
   const text = src('src/lib/product-search.ts')
-  assert.match(text, /WHERE is_active\n\s+AND \$\{shopSql\}\n\s+AND blocked_at IS NULL\n/)
-  assert.match(text, /isActive: true,\n\s+\.\.\.shopWhere,\n\s+blockedAt: null,\n/)
+  assert.match(text, /WHERE is_active\n\s+AND \$\{shopSql\}\n\s+AND blocked_at IS NULL\n\s+AND review_state IS NULL\n/)
+  assert.match(text, /isActive: true,\n\s+\.\.\.shopWhere,\n\s+blockedAt: null,\n\s+reviewState: null,\n/)
 })
 
 test('the till and add-item refuse a blocked product with a product check, not a mode check', () => {
@@ -630,9 +647,29 @@ test('a comment or a string inside a query does not filter it', () => {
     "export const b = prisma.product.findMany({ where: { name: 'visibleWhere' } })",
     'export const c = prisma.product.findMany({ /* blockedAt: null */ where: { isActive: true } })',
     // A SQL statement is read as SQL: its own filter counts.
-    'export const d = db.query(`SELECT id FROM products WHERE blocked_at IS NULL`)',
+    'export const d = db.query(`SELECT id FROM products WHERE blocked_at IS NULL AND review_state IS NULL`)',
   ].join('\n')
   assert.deepEqual(unfilteredProductQueriesIn(sample).length, 3)
+})
+
+test('a literal that names the block alone does not filter the query', () => {
+  // A product waiting for review is hidden like a blocked one: half the pair is no filter.
+  const sample = [
+    'export const a = prisma.product.findMany({ where: { isActive: true, blockedAt: null } })',
+    'export const b = prisma.product.findMany({ where: { isActive: true, reviewState: null } })',
+    'export const c = prisma.product.findMany({ where: { isActive: true, blockedAt: null, reviewState: null } })',
+    'export const d = db.query(`SELECT id FROM products WHERE blocked_at IS NULL`)',
+    'export const e = db.query(`SELECT id FROM products p WHERE p.blocked_at IS NULL AND p.review_state IS NULL`)',
+    // The other half in a second statement of the file lends nothing.
+    'export const f = db.query(`SELECT id FROM products WHERE review_state IS NULL`)',
+    'export const g = prisma.product.count({ where: { ...NOT_BLOCKED } })',
+  ].join('\n')
+  assert.deepEqual(unfilteredProductQueriesIn(sample), [
+    'prisma.product.findMany({ where: { isActive: true, blockedAt: null } })',
+    'prisma.product.findMany({ where: { isActive: true, reviewState: null } })',
+    '`SELECT id FROM products WHERE blocked_at IS NULL`',
+    '`SELECT id FROM products WHERE review_state IS NULL`',
+  ])
 })
 
 // ── The Daraz jobs (Task 5) ──────────────────────────────────────────────────
@@ -647,12 +684,12 @@ function inner(text, name) {
 test('refreshFlags, the rank job, the reviews job and category art leave out blocked products', () => {
   assert.match(inner(src('scripts/daraz/catalog-lib.mjs'), 'refreshFlags'), /FROM products WHERE \$\{scope\.sql\('', 1\)\} AND is_active AND blocked_at IS NULL`/)
   const rank = src('scripts/catalog/rank-refresh-lib.mjs')
-  assert.match(rank, /LEFT JOIN vendors vn ON vn\.id = s\.vendor_id\n\s+WHERE p\.is_active AND p\.blocked_at IS NULL`/, 'the score input counts blocked products')
-  assert.match(rank, /LEFT JOIN products p ON p\.is_active AND p\.blocked_at IS NULL AND COALESCE\(p\.shop_id, \$1::text\) = s\.id/, 'the shop counts count blocked products')
-  assert.match(src('scripts/daraz/reviews-sync.mjs'), /WHERE p\.sku ~ '\^DZ-\[0-9\]\+\$' AND p\.is_active AND p\.blocked_at IS NULL AND \$\{LISTED_SHOP_SQL\}/)
+  assert.match(rank, /LEFT JOIN vendors vn ON vn\.id = s\.vendor_id\n\s+WHERE p\.is_active AND p\.blocked_at IS NULL AND p\.review_state IS NULL`/, 'the score input counts blocked or waiting products')
+  assert.match(rank, /LEFT JOIN products p ON p\.is_active AND p\.blocked_at IS NULL AND p\.review_state IS NULL AND COALESCE\(p\.shop_id, \$1::text\) = s\.id/, 'the shop counts count blocked or waiting products')
+  assert.match(src('scripts/daraz/reviews-sync.mjs'), /WHERE p\.sku ~ '\^DZ-\[0-9\]\+\$' AND p\.is_active AND p\.blocked_at IS NULL AND p\.review_state IS NULL AND \$\{LISTED_SHOP_SQL\}/)
   const art = src('scripts/daraz/category-art.mjs')
   const visible = /const VISIBLE_PRODUCT_SQL = `([^`]*)`/.exec(art)?.[1] ?? ''
-  assert.ok(visible.includes('AND p.blocked_at IS NULL AND (p.shop_id IS NULL OR (s.banned_at IS NULL AND v.banned_at IS NULL))'), 'category art can take a blocked or banned picture')
+  assert.ok(visible.includes('AND p.blocked_at IS NULL AND p.review_state IS NULL AND (p.shop_id IS NULL OR (s.banned_at IS NULL AND v.banned_at IS NULL))'), 'category art can take a blocked, waiting or banned picture')
 })
 
 test('the catalog run reconciles and never adds blocked skus to skip', () => {

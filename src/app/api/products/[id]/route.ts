@@ -27,10 +27,10 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
     // website uses, so a value that is no product's id is tried as a slug. Same gate either way.
     const product = await prisma.product.findUnique({
       where: { id },
-      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true },
+      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true, reviewState: true },
     }) ?? await prisma.product.findUnique({
       where: { slug: id },
-      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true },
+      select: { ...PUBLIC_DETAIL_SELECT, reviews: PUBLIC_REVIEWS_SELECT, blockedAt: true, reviewState: true },
     })
     if (!product) return Response.json({ error: 'Not found' }, { status: 404 })
     // One load for the whole answer: a route handler has no per-request cache.
@@ -38,7 +38,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<'/api/products/[i
     // A product of a shop the public cannot see is answered like a missing one. Staff get it.
     if (!(await callerCanOpen(product, scope))) return Response.json({ error: 'Product not found' }, { status: 404 })
     // blockedAt is for the gate only: everything below answers from `shown`, which has no such key.
-    const { blockedAt: _blocked, ...shown } = product
+    const { blockedAt: _blocked, reviewState: _review, ...shown } = product
     // canReview: logged-in (bearer/cookie) customer who has had an order for this
     // product delivered. Lets the mobile app gate the rating UI from one call.
     const me = await getCurrentUser().catch(() => null)

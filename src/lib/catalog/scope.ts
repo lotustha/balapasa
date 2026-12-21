@@ -168,9 +168,10 @@ export const getShopScope: () => Promise<ShopScope> = cache(() => loadShopScope(
 // Each is an addition: callers put it beside the `where` they already have with AND.
 // `shopId: null` is in the OR exactly when a product with no shop gets that answer.
 // Each also leaves out a product the admin has blocked (NOT_BLOCKED), a house product included.
+// A product waiting for review, or refused by it (products.review_state), leaves with it.
 
 /** Not blocked by the admin. Already inside every storefront filter below; staff filters leave it out. */
-export const NOT_BLOCKED: Prisma.ProductWhereInput = { blockedAt: null }
+export const NOT_BLOCKED: Prisma.ProductWhereInput = { blockedAt: null, reviewState: null }
 
 function shopIn(ids: string[], noShop: boolean): Prisma.ProductWhereInput[] {
   const or: Prisma.ProductWhereInput[] = [{ shopId: { in: ids } }]
@@ -231,7 +232,8 @@ function shopSql(ids: string[], noShop: boolean, alias?: string): Prisma.Sql {
 /** The raw twin of NOT_BLOCKED, in brackets. Only products has the column. */
 export function notBlockedSql(alias?: string): Prisma.Sql {
   if (alias !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw new Error(`Bad table alias: ${alias}`)
-  return Prisma.sql`(${Prisma.raw(alias ? `${alias}.blocked_at` : 'blocked_at')} IS NULL)`
+  // Not waiting for review either: the same two conditions as NOT_BLOCKED.
+  return Prisma.sql`(${Prisma.raw(alias ? `${alias}.blocked_at` : 'blocked_at')} IS NULL AND ${Prisma.raw(alias ? `${alias}.review_state` : 'review_state')} IS NULL)`
 }
 
 /**
@@ -278,7 +280,7 @@ export async function shopNameFor(scope: ShopScope, shopId: string | null): Prom
  * holds the scope passes it: React's cache() does not memoise there, so each getShopScope()
  * would be a fresh load.
  */
-export async function callerCanOpen(product: { shopId: string | null; isActive: boolean; blockedAt: Date | null }, scope?: ShopScope): Promise<boolean> {
+export async function callerCanOpen(product: { shopId: string | null; isActive: boolean; blockedAt: Date | null; reviewState: string | null }, scope?: ShopScope): Promise<boolean> {
   if (canOpen(scope ?? await getShopScope(), product)) return true
   return hasRole((await getCurrentUser().catch(() => null))?.role, 'STAFF')
 }

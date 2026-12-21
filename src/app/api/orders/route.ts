@@ -439,6 +439,7 @@ export async function POST(req: NextRequest) {
             AND (track_inventory = false OR stock >= ${qty})
             AND ${platformSql(scope)}
             AND blocked_at IS NULL
+            AND review_state IS NULL
           RETURNING id, stock, track_inventory, name
         `
         if (rows.length === 0) {
@@ -449,13 +450,14 @@ export async function POST(req: NextRequest) {
           // vs. inactive vs. out of stock all get tailored copy.
           const present = await tx.product.findUnique({
             where: { id: productId },
-            select: { name: true, stock: true, trackInventory: true, isActive: true, shopId: true, blockedAt: true },
+            select: { name: true, stock: true, trackInventory: true, isActive: true, shopId: true, blockedAt: true, reviewState: true },
           })
           if (!present) {
             throw new StockRaceError(`Sorry — "${label}" is no longer available. Please remove it from your cart.`)
           }
           // A blacklisted product is answered like one taken off sale.
-          if (!present.isActive || present.blockedAt) {
+          // So is one waiting for review.
+          if (!present.isActive || present.blockedAt || present.reviewState) {
             throw new StockRaceError(`Sorry — "${present.name}" was just taken off sale. Please remove it from your cart.`)
           }
           // Nothing of a seller's shop is sold here (a bundle part, or a product that changed hands mid-checkout).
