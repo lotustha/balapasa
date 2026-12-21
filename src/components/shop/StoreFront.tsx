@@ -233,6 +233,18 @@ export default function StoreFront(p: StoreFrontProps) {
     </>
   )
 
+  // A row of filter chips: as it is from 1024px; on a phone or tablet under a button that opens
+  // it as a sheet, the button saying what is chosen (the plan's "filters under a button").
+  const underButton = (row: ReactNode, label: string) => (
+    <>
+      <div className="mk-sf-dt">{row}</div>
+      <details className="mk-sf-sheet mk-sf-ph">
+        <summary className="mk-btn mk-btn-sec"><span className="mk-sf-sheet-label">{label}</span> <ChevronDown size={16} aria-hidden="true" /></summary>
+        <div className="mk-sf-sheet-body">{row}</div>
+      </details>
+    </>
+  )
+
   const part = (block: StoreBlock): ReactNode => {
     switch (block) {
       case 'tools':
@@ -241,14 +253,16 @@ export default function StoreFront(p: StoreFrontProps) {
             <ShopSearch {...searchProps} parts={searchInHead || searchInRail ? 'sort' : 'both'} />
           </div>
         )
-      case 'filters':
-        return (
-          <nav key={block} className="mk-chips mk-sf-quick" aria-label="Quick filters">
-            {storeQuickFilters({ linkBase, slug: shop.slug, params }).map(f => (
-              <Chip key={f.key} href={f.href} current={f.current}>{f.label}</Chip>
-            ))}
+      case 'filters': {
+        const quick = storeQuickFilters({ linkBase, slug: shop.slug, params })
+        const on = quick.filter(f => f.current && f.key !== 'all').map(f => f.label)
+        const nav = (
+          <nav className="mk-chips mk-sf-quick" aria-label="Quick filters">
+            {quick.map(f => <Chip key={f.key} href={f.href} current={f.current}>{f.label}</Chip>)}
           </nav>
         )
+        return <div key={block} className="mk-sf-quickwrap">{underButton(nav, on.length ? `Filters: ${on.join(', ')}` : 'Filters')}</div>
+      }
       case 'best':
         return p.best && p.best.length >= 3 ? (
           <section key={block} className="mk-sf-sec" aria-labelledby="sf-best-h">
@@ -258,8 +272,14 @@ export default function StoreFront(p: StoreFrontProps) {
         ) : null
       case 'categories':
         return categoriesSection()
-      case 'chips':
-        return <div key={block} id={STORE_ANCHORS.chips} className={blocks.includes('rail') ? 'mk-sf-chipwrap mk-sf-ph-tab' : 'mk-sf-chipwrap'}>{chips}</div>
+      case 'chips': {
+        const chosen = p.categories.find(c => c.slug === params.category)
+        return (
+          <div key={block} id={STORE_ANCHORS.chips} className="mk-sf-chipwrap">
+            {underButton(chips, chosen ? `Category: ${chosen.name}` : 'All categories')}
+          </div>
+        )
+      }
       case 'rail':
         // From 1024px a side column; under it a bar with the search and a sheet that opens with the same links.
         return (

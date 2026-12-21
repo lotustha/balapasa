@@ -35,8 +35,8 @@ export default function DealCard({ product: p, priority = false, linkBase, viewO
             {soldOut && <span className="mk-pc-note">Sold out</span>}
             {!card.preview && <WishButton name={p.name} saved={card.saved} onPress={card.toggleSaved} className="mk-pc-wish mk-pc-wish-row" />}
             {card.addable && (labelled ? (
-              <button type="button" className="mk-btn mk-btn-pri mk-sf-deal-add" onClick={card.add} aria-label={`Add ${p.name} to cart`}>
-                <ShoppingCart size={16} aria-hidden="true" /> Add to cart
+              <button type="button" className="mk-btn mk-btn-pri mk-sf-deal-add" onClick={card.add}>
+                <ShoppingCart size={16} aria-hidden="true" /> Add to cart<span className="mk-sr"> {p.name}</span>
               </button>
             ) : (
               <AddButton name={p.name} onPress={card.add} className="mk-pc-add mk-pc-add-row" />

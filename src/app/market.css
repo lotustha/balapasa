@@ -2638,6 +2638,9 @@
   border-radius: var(--mk-r-lg);
   background: var(--th-surface);
 }
+/* Chips inside a sheet wrap instead of scrolling. */
+[data-shell="marketplace"] .mk-sf-sheet-body .mk-chips { flex-wrap: wrap; overflow: visible; margin-inline: 0; padding-inline: 0; }
+[data-shell="marketplace"] .mk-sf-sheet-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-shell="marketplace"] .mk-sf-rail-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 [data-shell="marketplace"] .mk-sf-rail-list a {
   display: flex;
@@ -2712,7 +2715,6 @@
   [data-shell="marketplace"] .mk-sf-tabfind { flex: 0 1 360px; min-width: 0; }
   [data-shell="marketplace"] .mk-sf-tabfind .mk-input { min-height: 44px; }
   [data-shell="marketplace"] .mk-sf-tabfind .mk-sf-go { width: 44px; min-height: 44px; }
-  [data-shell="marketplace"] .mk-sf-ph-tab { display: none; }
   [data-shell="marketplace"] .mk-sf-sec { padding-top: 32px; }
   [data-shell="marketplace"] .mk-sf-allsec { padding-top: 32px; }
   [data-shell="marketplace"] .mk-sf-band { margin-top: 32px; padding: 12px 24px 24px; }
