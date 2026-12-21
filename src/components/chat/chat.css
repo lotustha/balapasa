@@ -303,7 +303,7 @@ a.bp-chat-card:hover { border-color: var(--clr-primary); }
   padding: 0.375rem 1rem;
   font-size: 0.8125rem;
   font-weight: 600;
-  background: var(--clr-primary-bg);
+  background: rgba(var(--th-ink-rgb), 0.06);
   color: var(--th-ink);
   border-bottom: 1px solid rgba(var(--th-ink-rgb), 0.1);
 }
