@@ -10,19 +10,33 @@ interface Props {
   max?:     number
   /** Product name — stored files are named after it for SEO/searchability. */
   productName?: string
+  /**
+   * Where the files go. Today's staff route takes a form; any other address (the seller's form
+   * passes /api/upload/image) is sent the file itself as the body. Both answer { url }.
+   */
+  uploadUrl?: string
+  /** The media library and "Add image by URL". Staff only: the seller's form turns them off. */
+  library?: boolean
 }
 
-async function uploadFile(file: File, productName?: string): Promise<string | null> {
-  const form = new FormData()
-  form.append('file', file)
-  if (productName?.trim()) form.append('name', productName.trim())
-  const res  = await fetch('/api/admin/upload', { method: 'POST', body: form })
-  const data = await res.json()
+const STAFF_UPLOAD = '/api/admin/upload'
+
+async function uploadFile(file: File, productName: string | undefined, uploadUrl: string): Promise<string | null> {
+  let res: Response
+  if (uploadUrl === STAFF_UPLOAD) {
+    const form = new FormData()
+    form.append('file', file)
+    if (productName?.trim()) form.append('name', productName.trim())
+    res = await fetch(uploadUrl, { method: 'POST', body: form })
+  } else {
+    res = await fetch(uploadUrl, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file })
+  }
+  const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error ?? 'Upload failed')
   return data.url
 }
 
-export default function ImageUploader({ images, onChange, max = 10, productName }: Props) {
+export default function ImageUploader({ images, onChange, max = 10, productName, uploadUrl = '/api/admin/upload', library = true }: Props) {
   const [isDragging,  setIsDragging]  = useState(false)
   const [uploading,   setUploading]   = useState(false)
   const [uploadError, setUploadError] = useState('')
@@ -37,7 +51,7 @@ export default function ImageUploader({ images, onChange, max = 10, productName 
     if (!files.length) return
     setUploading(true); setUploadError('')
     try {
-      const urls = await Promise.all(files.slice(0, max - images.length).map(f => uploadFile(f, productName)))
+      const urls = await Promise.all(files.slice(0, max - images.length).map(f => uploadFile(f, productName, uploadUrl)))
       onChange([...images, ...urls.filter(Boolean) as string[]])
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : 'Upload failed')
@@ -199,6 +213,7 @@ export default function ImageUploader({ images, onChange, max = 10, productName 
       )}
 
       {/* Library + URL options */}
+      {library && (
       <div className="flex items-center gap-4 flex-wrap">
         {canAdd && (
           <button type="button" onClick={() => setPickerOpen(true)}
@@ -226,6 +241,7 @@ export default function ImageUploader({ images, onChange, max = 10, productName 
           </div>
         )}
       </div>
+      )}
 
       {images.length > 0 && (
         <p className="text-[10px] text-slate-400">
@@ -233,6 +249,7 @@ export default function ImageUploader({ images, onChange, max = 10, productName 
         </p>
       )}
 
+      {library && (
       <GalleryPickerModal
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
@@ -244,6 +261,7 @@ export default function ImageUploader({ images, onChange, max = 10, productName 
         kind="image"
         maxSelect={Math.max(0, max - images.length)}
       />
+      )}
     </div>
   )
 }

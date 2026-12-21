@@ -25,7 +25,8 @@ import {
 
 type Tx = Prisma.TransactionClient
 
-export type SellerWriteResult = { ok: true; id: string; waiting: boolean } | { ok: false; status: 400 | 404 | 409; error: string }
+// `field` names the refused field when the rules refused one (readProductInput), so the form can say it there.
+export type SellerWriteResult = { ok: true; id: string; waiting: boolean } | { ok: false; status: 400; error: string; field?: string } | { ok: false; status: 404 | 409; error: string }
 export type SellerDeleteResult = { ok: true } | { ok: false; status: 404 | 409; error: string }
 
 const NOT_FOUND = 'Not found'
@@ -117,7 +118,7 @@ export async function createSellerProduct(shopId: string, body: unknown, actorId
   // No column records who made a product yet; the routes pass the actor so one can be added here alone.
   void actorId
   const read = readProductInput(body, { partial: false })
-  if (!read.ok) return { ok: false, status: 400, error: read.error }
+  if (!read.ok) return { ok: false, status: 400, error: read.error, field: read.field }
   const input = read.input as SellerProductInput
   const badVideo = videoRefusal(input)
   if (badVideo) return badVideo
@@ -232,7 +233,7 @@ export async function updateSellerProduct(shopId: string, productId: string, bod
   // No column records who changed a product yet; the routes pass the actor so one can be added here alone.
   void actorId
   const read = readProductInput(body, { partial: true })
-  if (!read.ok) return { ok: false, status: 400, error: read.error }
+  if (!read.ok) return { ok: false, status: 400, error: read.error, field: read.field }
   const input = read.input
   const badVideo = videoRefusal(input)
   if (badVideo) return badVideo

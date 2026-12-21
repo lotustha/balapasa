@@ -31,6 +31,6 @@ export async function POST(req: Request) {
   const feature = await requireShopFeature(gate.access, shopId, 'products.edit')
   if ('error' in feature) return feature.error
   const out = await createSellerProduct(shopId, input, gate.user.sub)
-  if (!out.ok) return Response.json({ error: out.error }, { status: out.status })
+  if (!out.ok) return Response.json({ error: out.error, ...('field' in out && out.field ? { field: out.field } : {}) }, { status: out.status })
   return Response.json({ id: out.id, waiting: out.waiting }, { status: 201 })
 }

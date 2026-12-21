@@ -228,3 +228,14 @@ test('listWaiting reads the seller-made products that wait: new ones, and approv
   assert.match(list, /pendingEdit: \{ not: Prisma\.DbNull \}/)
   assert.match(list, /hasPendingEdit\(/)
 })
+
+test('a refused field travels from the rules to the answer, so the form can put the sentence beside it', () => {
+  const store = code(STORE)
+  // The two writes hand back the field readProductInput named.
+  assert.match(store, /status: 400; error: string; field\?: string \}/)
+  assert.equal((store.match(/if \(!read\.ok\) return \{ ok: false, status: 400, error: read\.error, field: read\.field \}/g) ?? []).length, 2)
+  for (const [route, verb] of [[LIST_ROUTE, 'POST'], [ONE_ROUTE, 'PATCH']]) {
+    const body = fn(code(route), verb)
+    assert.match(body, /Response\.json\(\{ error: out\.error, \.\.\.\('field' in out && out\.field \? \{ field: out\.field \} : \{\}\) \}, \{ status: out\.status \}\)/, `${route} ${verb}`)
+  }
+})

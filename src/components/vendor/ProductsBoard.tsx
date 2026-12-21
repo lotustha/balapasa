@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Eye, EyeOff, ImageOff, MessageSquareReply, Package, Search, ShieldAlert, Tag } from 'lucide-react'
+import Link from 'next/link'
+import { ChevronLeft, ChevronRight, Clock, Eye, EyeOff, Hammer, ImageOff, MessageSquareReply, Package, Pencil, Plus, Search, ShieldAlert, Tag } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import CatalogSummary, { type SummaryShop } from '@/components/vendor/CatalogSummary'
 import { api, Button, card, ErrorNote, inputClass, Loading, OkNote, PageHeader, Pill, Select, Switch, useLoad } from '@/components/vendor/ui'
@@ -12,6 +13,7 @@ import { REVIEW_BATCH_MAX } from '@/lib/catalog/blacklist'
 import { useVendor } from '@/components/vendor/VendorShell'
 import ProductVideoField, { type ProductVideoState } from '@/components/vendor/ProductVideoField'
 import { NOT_COPIED_TO_SITE, PRODUCT_STATES, shownPrice, stockText } from '@/lib/vendor/catalog-view'
+import { LOCKED_SENTENCE } from '@/lib/vendor/features'
 
 interface Shop extends SummaryShop { abilities: { products: boolean; priceRule: boolean; edit?: boolean } }
 interface Product {
@@ -27,10 +29,20 @@ interface Product {
   video?: ProductVideoState
   /** The block that hides it, as the seller may read it. */
   blocked: (CardEntry & { blockId: string; since: string }) | null
+  /** DARAZ (copied from Daraz) or SITE (made here, in the product editor). */
+  master?: string
+  /** The one word for it in the seller's list: blocked, rejected, pending, visible or hidden. */
+  state?: 'pending' | 'rejected' | 'blocked' | 'visible' | 'hidden'
+  /** The reviewer's note on a product that was not approved. */
+  reviewNote?: string | null
+  /** A change to what customers read waits for review; the approved version is on sale. */
+  hasPendingEdit?: boolean
 }
 interface Page { products: Product[]; total: number; page: number; totalPages: number }
 
 const INTRO = 'What the website holds for your shop, copied from Daraz every morning. To change a product, change it in Daraz Seller Center.'
+// With the product editor on: the shop also has products made here.
+const INTRO_EDIT = 'What the website holds for your shop. Products copied from Daraz change in Daraz Seller Center. Products made here change with Edit.'
 const chip = (active: boolean) =>
   `shrink-0 min-h-11 px-4 rounded-xl text-sm font-bold cursor-pointer transition-colors duration-200 ${active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'}`
 const pageButton = 'inline-flex items-center gap-1 min-h-11 px-3 rounded-xl text-sm font-bold text-slate-700 cursor-pointer hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed'
@@ -72,6 +84,11 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
   if (query) params.set('q', query)
   params.set('page', String(page))
   const { data, error, reload, setData } = useLoad<Page>(shop ? `/api/vendor/products?${params}` : null)
+  // The chosen shop with its feature switches (the shop list does not carry them).
+  const { data: shopFull } = useLoad<{ id: string; features: Record<string, boolean> }>(shop ? `/api/vendor/shops/${encodeURIComponent(shop.id)}` : null)
+  const editOn = shopFull?.id === shop?.id && shopFull?.features['products.edit'] === true
+  // The product made here whose Edit was pressed while the editor is switched off.
+  const [lockedRow, setLockedRow] = useState<string | null>(null)
 
   async function setSoldOut(id: string, soldOut: boolean) {
     setSwitching(id); setSwitchError(null)
@@ -94,11 +111,21 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
 
   return (
     <div className="p-4 md:p-8 max-w-5xl space-y-5">
-      <PageHeader title="Products" sub={INTRO}
-        action={shops.length > 1 && shop
-          ? <Select id="products-shop" label="Shop" compact className="w-full sm:w-64" value={shop.id} onChange={e => pickShop(e.target.value)}
-              options={shops.map(s => ({ value: s.id, label: s.name }))} />
-          : undefined} />
+      <PageHeader title="Products" sub={editOn ? INTRO_EDIT : INTRO}
+        action={shop && (shops.length > 1 || editOn) ? (
+          <div className="flex w-full sm:w-auto flex-col sm:flex-row gap-2">
+            {shops.length > 1 && (
+              <Select id="products-shop" label="Shop" compact className="w-full sm:w-64" value={shop.id} onChange={e => pickShop(e.target.value)}
+                options={shops.map(s => ({ value: s.id, label: s.name }))} />
+            )}
+            {editOn && (
+              <Link href={`/vendor/products/new?shopId=${encodeURIComponent(shop.id)}`}
+                className="inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl text-sm font-bold bg-primary text-white hover:bg-primary-dark transition-colors duration-200">
+                <Plus size={16} aria-hidden="true" />Add product
+              </Link>
+            )}
+          </div>
+        ) : undefined} />
 
       {shopError && <ErrorNote onRetry={reloadShops}>{shopError}</ErrorNote>}
       {!shopData && !shopError && <Loading rows={3} />}
@@ -157,6 +184,7 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
             <p className="px-5 py-12 text-center text-sm text-slate-600">
               {query ? `No products match "${query}".`
                 : state ? `No ${PRODUCT_STATES.find(s => s.value === state)?.label.toLowerCase()} products.`
+                  : editOn ? 'No products yet. Add one, or they appear here after the next copy from Daraz.'
                   : shop.catalogSync ? 'No products yet. They appear here after the next copy from Daraz.' : NOT_COPIED_TO_SITE}
             </p>
           ) : (
@@ -166,6 +194,10 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                 const stock = stockText(p)
                 const block = p.blocked
                 const isTicked = block ? ticked.includes(block.blockId) : false
+                // Made here, in the product editor: its price, stock and video change there, not with the Daraz tools.
+                const made = p.master === 'SITE'
+                const waiting = p.state === 'pending'
+                const refused = p.state === 'rejected'
                 return (
                   <li key={p.id} className="flex items-start gap-3 px-4 sm:px-5 py-3.5">
                     {block && isOwner && (
@@ -183,6 +215,9 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                     <div className="flex-1 min-w-0 sm:grid sm:grid-cols-[minmax(0,1fr)_8.5rem_7.5rem_5.5rem] sm:items-center sm:gap-4">
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900 line-clamp-2 break-words">{p.name}</p>
+                        {made && (
+                          <p className="mt-1"><Pill tone="info" icon={Hammer}>Made here</Pill></p>
+                        )}
                         <p className="mt-0.5 text-sm text-slate-600 break-all">
                           {[p.sku && `SKU ${p.sku}`, p.variants > 0 && `${p.variants} variant${p.variants === 1 ? '' : 's'}`].filter(Boolean).join(', ') || 'No SKU'}
                         </p>
@@ -198,17 +233,43 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                         </p>
                         <p className={`text-sm tabular-nums ${stock === 'Sold out' || p.soldOutHereAt ? 'font-bold text-red-700' : 'text-slate-700'}`}>{stock}</p>
                         <p className="sm:justify-self-end">
-                          {block ? null : p.isActive ? <Pill tone="ok" icon={Eye}>Visible</Pill> : <Pill tone="muted" icon={EyeOff}>Hidden</Pill>}
+                          {block ? null
+                            : waiting ? <Pill tone="warn" icon={Clock}>Waiting for review</Pill>
+                            : refused ? <Pill tone="bad" icon={ShieldAlert}>Not approved</Pill>
+                            : p.isActive ? <Pill tone="ok" icon={Eye}>Visible</Pill> : <Pill tone="muted" icon={EyeOff}>Hidden</Pill>}
                         </p>
                       </div>
-                      {canSoldOut && !block && (
+                      {made && !block && (
+                        <div className="mt-2 sm:mt-0 sm:col-span-4 space-y-1.5">
+                          {refused && p.reviewNote && <p className="text-sm text-slate-800 break-words"><span className="font-bold">Note from Bala Pasa: </span>{p.reviewNote}</p>}
+                          {p.hasPendingEdit && !waiting && !refused && (
+                            <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                              <Pill tone="info" icon={Clock}>Change waiting for review</Pill>
+                              The store shows the approved version until then.
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                            {editOn ? (
+                              <Link href={`/vendor/products/${encodeURIComponent(p.id)}/edit?shopId=${encodeURIComponent(shop.id)}`} aria-label={`Edit ${p.name}`}
+                                className="inline-flex items-center justify-center gap-2 min-h-11 px-4 rounded-xl text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-colors duration-200">
+                                <Pencil size={16} aria-hidden="true" />Edit
+                              </Link>
+                            ) : (
+                              <Button variant="quiet" icon={Pencil} aria-label={`Edit ${p.name}`} aria-expanded={lockedRow === p.id}
+                                onClick={() => setLockedRow(lockedRow === p.id ? null : p.id)}>Edit</Button>
+                            )}
+                            {!editOn && lockedRow === p.id && <p role="status" className="text-sm text-slate-600">{LOCKED_SENTENCE}</p>}
+                          </div>
+                        </div>
+                      )}
+                      {canSoldOut && !block && !made && (
                         <div className="mt-1 sm:mt-0 sm:col-span-4">
                           <Switch label="Sold out on the website" checked={Boolean(p.soldOutHereAt)} busy={switching === p.id}
                             hint={p.soldOutHereAt ? 'Customers cannot order it here. Turning this off brings the stock back with the next copy from Daraz.' : undefined}
                             onChange={next => setSoldOut(p.id, next)} />
                         </div>
                       )}
-                      {canPrice && !block && (
+                      {canPrice && !block && !made && (
                         <div className="mt-1 sm:mt-0 sm:col-span-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
                           <p className="text-sm text-slate-600">
                             {p.ownRule ? <>This product&apos;s own price: <span className="font-bold text-slate-800">{p.ownRule}</span></> : 'Price follows your shop rule'}
@@ -218,7 +279,7 @@ export default function ProductsBoard({ initialShopId }: { initialShopId: string
                         </div>
                       )}
                       {/* The product's one video: owners and managers of the shop. */}
-                      {shop.abilities.edit && !block && (
+                      {shop.abilities.edit && !block && !made && (
                         <div className="mt-2 sm:mt-0 sm:col-span-4">
                           <ProductVideoField key={p.id} productId={p.id} name={p.name} initial={p.video ?? { state: 'none', url: null, poster: null }} />
                         </div>

@@ -165,3 +165,115 @@ test('vendor me never returns the private note', () => {
   assert.doesNotMatch(me.replace(/decisionNote|vendorNote/g, ''), /\bnote\b/)
   assert.match(me, /vendorBanned: access\.vendorBanned/)
 })
+
+// ── The seller's product editor (seller product editor, Task 7) ─────────────
+
+const FORM = 'src/components/vendor/SellerProductForm.tsx'
+const PRODUCTS_BOARD = 'src/components/vendor/ProductsBoard.tsx'
+const UPLOADER = 'src/components/admin/ImageUploader.tsx'
+
+/** The keys of SellerProductInput, read from its type in the rules file. */
+function sellerInputKeys() {
+  const rules = code('src/lib/vendor/product-edit.ts')
+  const at = rules.indexOf('export type SellerProductInput = {')
+  assert.ok(at >= 0, 'the rules file declares SellerProductInput')
+  const block = rules.slice(at, rules.indexOf('\n}', at))
+  return [...block.matchAll(/^\s+(\w+)\??:/gm)].map(m => m[1])
+}
+
+test('the add and edit pages are server components that await their address and render the form', () => {
+  const add = code('src/app/(vendor)/vendor/products/new/page.tsx')
+  assert.equal(/^\s*['"]use client['"]/m.test(add), false)
+  assert.match(add, /await searchParams/)
+  assert.match(add, /<SellerProductForm shopId=\{/)
+  const edit = code('src/app/(vendor)/vendor/products/[id]/edit/page.tsx')
+  assert.equal(/^\s*['"]use client['"]/m.test(edit), false)
+  assert.match(edit, /await params/)
+  assert.match(edit, /await searchParams/)
+  assert.match(edit, /<SellerProductForm shopId=\{[^}]+\} productId=\{id\}/)
+})
+
+test('the form saves only keys of SellerProductInput, plus the shop', () => {
+  const form = code(FORM)
+  assert.match(form, /^'use client'\n/)
+  const list = form.match(/const SAVE_KEYS = \[([^\]]+)\] as const satisfies readonly \(keyof SellerProductInput\)\[\]/)
+  assert.ok(list, 'one named list of the keys a save sends, checked against the type')
+  const keys = [...list[1].matchAll(/'(\w+)'/g)].map(m => m[1])
+  const allowed = sellerInputKeys()
+  assert.ok(keys.length >= 10)
+  for (const key of keys) assert.ok(allowed.includes(key), `${key} is not a key of SellerProductInput`)
+  // The body is built from that list one key at a time, never spread from the loaded product.
+  const save = form.slice(form.indexOf('function saveBody('), form.indexOf('\n  }\n', form.indexOf('function saveBody(')))
+  assert.match(save, /const out: Record<string, unknown> = \{ shopId \}/)
+  assert.match(save, /for \(const key of SAVE_KEYS\) out\[key\] = /)
+  assert.equal(/\.\.\./.test(save), false, 'nothing is spread into the body')
+  // Every body the form sends is the save or the shop alone.
+  const bodies = [...form.matchAll(/JSON\.stringify\(([^)]*\)?)\)/g)].map(m => m[1])
+  assert.ok(bodies.length >= 1)
+  for (const b of bodies) assert.ok(b === 'saveBody()' || b === '{ shopId }', `the form sends ${b}`)
+})
+
+test('the form reaches no staff route', () => {
+  const form = code(FORM)
+  assert.equal(/from ['"][^'"]*app\/api\/admin/.test(form), false, 'imports nothing from src/app/api/admin')
+  assert.equal(form.includes('/api/admin/'), false, 'fetches no /api/admin/ address')
+  // The staff pickers that fetch the media library are not used.
+  for (const staffOnly of ['GalleryPickerModal', 'VariantsEditor', 'VideoUploader']) {
+    assert.equal(form.includes(staffOnly), false, `${FORM} uses ${staffOnly}`)
+  }
+  // Pictures go to the signed-in upload route, without the library or an outside address.
+  assert.match(form, /<ImageUploader[^>]*uploadUrl="\/api\/upload\/image"/)
+  assert.match(form, /<ImageUploader[^>]*library=\{false\}/)
+  assert.match(form, /<ImageUploader[^>]*max=\{PRODUCT_LIMITS\.imagesMax\}/)
+  const uploader = code(UPLOADER)
+  assert.match(uploader, /uploadUrl = '\/api\/admin\/upload'/, 'the staff form keeps today\'s address')
+  const shown = withoutGuarded(uploader, 'library')
+  for (const marker of ['setPickerOpen(true)', 'setShowUrl(true)', '<GalleryPickerModal']) {
+    assert.ok(uploader.includes(marker), `${UPLOADER} has no ${marker}`)
+    assert.equal(shown.includes(marker), false, `${UPLOADER}: ${marker} shows without the library`)
+  }
+})
+
+test('the form names its button for what the save does, and shows the locked sentence', () => {
+  const form = code(FORM)
+  assert.match(form, /'Send for review'/)
+  assert.match(form, /'Save'/)
+  assert.match(form, /features\['products\.autopublish'\] === true/)
+  assert.match(form, /LOCKED_SENTENCE/)
+  assert.match(form, /fieldErrors\[/)
+  assert.match(form, /Show on the store/)
+  // The editor opens the reviewed fields as the seller last saved them, not the approved ones.
+  assert.match(form, /const draft = product\?\.draft\n/)
+  assert.match(form, /useState\(draft\?\.name \?\? ''\)/)
+})
+
+test('the board offers Add product only when the shop has the product editor', () => {
+  const board = code(PRODUCTS_BOARD)
+  assert.match(board, /const editOn = [^\n]*features\['products\.edit'\] === true\n/)
+  assert.match(board, /useLoad<.+>\(shop \? `\/api\/vendor\/shops\/\$\{encodeURIComponent\(shop\.id\)\}` : null\)/)
+  assert.ok(board.includes('Add product'))
+  assert.equal(withoutGuarded(board, 'editOn').includes('Add product'), false, 'Add product shows without the switch')
+})
+
+test('the board marks products made here and their review states; Daraz rows keep their tools', () => {
+  const board = code(PRODUCTS_BOARD)
+  assert.match(board, /const made = p\.master === 'SITE'/)
+  for (const words of ['>Made here<', '>Waiting for review<', '>Not approved<', '>Change waiting for review<', 'p.reviewNote']) {
+    assert.ok(board.includes(words), `the board has no ${words}`)
+  }
+  // Edit opens the form when the switch is on, else says the locked sentence.
+  const madeBlock = withoutGuarded(board, 'made')
+  assert.equal(madeBlock.includes('>Made here<'), false, 'Made here is only on rows made here')
+  assert.match(board, /\/vendor\/products\/\$\{encodeURIComponent\(p\.id\)\}\/edit\?shopId=/)
+  assert.match(board, /\{LOCKED_SENTENCE\}/)
+  // The Daraz-only tools are not on a product made here (its video and price go through the editor).
+  assert.match(board, /\{canSoldOut && !block && !made && \(/)
+  assert.match(board, /\{canPrice && !block && !made && \(/)
+  assert.match(board, /\{shop\.abilities\.edit && !block && !made && \(/)
+})
+
+test('the editor screens use no em dash', () => {
+  for (const file of [FORM, PRODUCTS_BOARD, 'src/app/(vendor)/vendor/products/new/page.tsx', 'src/app/(vendor)/vendor/products/[id]/edit/page.tsx']) {
+    assert.equal(src(file).includes('\u2014'), false, `${file} has an em dash`)
+  }
+})

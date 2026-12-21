@@ -40,7 +40,7 @@ export async function PATCH(req: Request, ctx: RouteContext<'/api/vendor/product
   const feature = await requireShopFeature(gate.access, shopId, 'products.edit')
   if ('error' in feature) return feature.error
   const out = await updateSellerProduct(shopId, id, input, gate.user.sub)
-  if (!out.ok) return Response.json({ error: out.error }, { status: out.status })
+  if (!out.ok) return Response.json({ error: out.error, ...('field' in out && out.field ? { field: out.field } : {}) }, { status: out.status })
   return Response.json({ id: out.id, waiting: out.waiting })
 }
 
