@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "description": "Sends balapasa alert messages over WhatsApp from a linked device session.",
-  "scripts": { "start": "node server.mjs" },
+  "scripts": {
+    "start": "node server.mjs"
+  },
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.18",
+    "@whiskeysockets/baileys": "^7.2.4",
     "pino": "^9.6.0"
   }
 }

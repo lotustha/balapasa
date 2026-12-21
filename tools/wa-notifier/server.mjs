@@ -25,7 +25,7 @@ import pino from 'pino'
 import { parseMessage, createPending, summaryDue, createSentStore, customerMessage, typingDelayMs, createSendLimits, lastDigits, createHourCap, staffJid } from './bot-logic.mjs'
 import * as baileysModule from '@whiskeysockets/baileys'
 
-// The package is CommonJS: depending on the Node version its exports arrive on the namespace or under `default`.
+// 6.x was CommonJS and 7.x is ESM: depending on the version its exports arrive on the namespace or under `default`.
 const baileys = baileysModule.useMultiFileAuthState ? baileysModule : baileysModule.default
 const makeWASocket = baileys.makeWASocket ?? baileys.default?.default ?? baileys.default
 const { useMultiFileAuthState, DisconnectReason, Browsers, fetchLatestBaileysVersion } = baileys
@@ -182,10 +182,13 @@ async function resolveLids({ force = false } = {}) {
   for (const number of config.commanders) {
     if (config.lids[number] && !force) continue
     try {
-      const [found] = await sock.onWhatsApp(number)
-      const lid = String(found?.lid ?? '').split('@')[0].split(':')[0].replace(/\D/g, '')
+      // Baileys 7 keeps the number -> privacy id map itself and asks WhatsApp when it does not know one.
+      // onWhatsApp stopped returning the id in 7.x; its `lid` field is read only as a fallback.
+      const mapped = await sock.signalRepository?.lidMapping?.getLIDForPN?.(`${number}@s.whatsapp.net`, { useUSync: true })
+      const found = mapped ? null : (await sock.onWhatsApp(number))?.[0]
+      const lid = String(mapped ?? found?.lid ?? '').split('@')[0].split(':')[0].replace(/\D/g, '')
       if (lid) { if (config.lids[number] !== lid) changed = true; config.lids[number] = lid; log(`resolved privacy id for ${number}`) }
-      else log(`no privacy id returned for ${number}${found ? '' : ' (number is not on WhatsApp?)'}`)
+      else log(`no privacy id returned for ${number}${mapped || found ? '' : ' (number is not on WhatsApp?)'}`)
     } catch (err) {
       log(`could not resolve privacy id for ${number}: ${err.message}`)
     }
