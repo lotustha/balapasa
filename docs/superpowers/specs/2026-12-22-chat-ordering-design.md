@@ -150,3 +150,27 @@ max order value, max orders per phone per day.
 - Live, switched on for a test: place one order per channel; double-tap Confirm (one order); change
   a price between summary and confirm (refused, new summary); third order in a day (refused);
   another seller's product (refused); compare the chat order's totals with the same cart on the website.
+
+## Settled after the builder check (our calls, 2026-12-22)
+
+- **Phone on WhatsApp.** The draft's phone defaults to the chat's own number when that is a Nepal
+  mobile. The customer may give another Nepal mobile as the delivery contact (and must, on a
+  privacy-id or foreign-number chat). This replaces "cannot be changed" above. The per-day limit
+  counts orders for the draft phone and for the chat's own number.
+- **`set_delivery` writes only the draft**, never `conv.customerPhone` (that field scopes order
+  lookups). Its fields are nullable, since tools are strict.
+- **A website/app chat linked to a WhatsApp thread** uses the WhatsApp thread's draft. Both the
+  Confirm button and `CONFIRM <code>` work. The order goes to the account when the confirm arrives
+  in a signed-in request, otherwise it is a guest order; that split is accepted.
+- **Summary total.** The orders handler has no dry run, so the summary and the "total changed"
+  check build the total from the same shared functions the handler uses (`priceOrderLines`, the
+  quote, `computeAutoDiscounts`, `computeBogoDiscount`); no new pricing maths. The card shows a
+  discount line when there is one. `subtotal` is passed to the handler so its own `PRICE_CHANGED`
+  check also applies.
+- **Every summary carries both forms**: the text with "Reply CONFIRM <code>" and
+  `meta.orderSummary` (extend `chatMeta` in `src/lib/app-chat.ts`), because app and website share
+  one thread. The confirm-text matcher sits in `recordIncoming`, which all three entry points use.
+- **Order card** reads the order row (the handler returns only id and code). The per-day count
+  matches phone plus the "Ordered in chat" delivery note (orders have no source column).
+- In-process calls work on every path (the WhatsApp message arrives inside a request), so the
+  localhost fallback is not needed.
