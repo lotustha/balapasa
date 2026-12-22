@@ -107,3 +107,12 @@ test('the bot shows as typing only while a recent reply is owed in a bot chat', 
   // A server clock a little ahead still counts.
   assert.equal(botTyping({ botState: 'BOT', botPendingAt: ago(-2_000) }, now), true)
 })
+
+test('meta: an order summary keeps only a four-digit code, an order only a code and a /track link', () => {
+  assert.deepEqual(chatMeta({ orderSummary: { code: '4821', total: 1 } }), { orderSummary: { code: '4821' } })
+  for (const bad of [{ code: '48211' }, { code: 4821 }, { code: 'abcd' }, null, 'x']) assert.equal(chatMeta({ orderSummary: bad }), null)
+  assert.deepEqual(chatMeta({ order: { code: 'BLP-AIRP-0001', url: '/track?code=BLP-AIRP-0001' } }), { order: { code: 'BLP-AIRP-0001', url: '/track?code=BLP-AIRP-0001' } })
+  for (const bad of [{ code: 'BLP-1', url: 'https://evil.example/track' }, { code: 'BLP-1', url: '//evil.example' }, { code: 'blp 1', url: '/track' }, { code: 'BLP-1', url: '/admin' }, { code: 'BLP-1', url: '/track"onclick=' }]) {
+    assert.equal(chatMeta({ order: bad }), null, JSON.stringify(bad))
+  }
+})

@@ -741,6 +741,9 @@ model Conversation {
   linkCode          String?   @unique @map("link_code")
   linkCodeExpiresAt DateTime? @map("link_code_expires_at")
   linkedToId        String?   @map("linked_to_id")
+  // Chat ordering: what the customer is about to order (lines, delivery details, the summary shown
+  // with its confirm code). Written by the bot's tools; an order is placed only by a CONFIRM message.
+  draftOrder        Json?     @map("draft_order")
   messages      Message[]
 
   @@unique([platform, customerId])

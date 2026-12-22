@@ -8,11 +8,12 @@ test('defaults when nothing is set', () => {
     greeting: 'Hi! Ask me about products, delivery or your order.',
     facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-haiku-5-5',
     wa: false, orderUpdates: false, orderUpdatesSince: null,
+    orders: false, orderMaxTotal: 10000, orderMaxPerDay: 2,
   })
 })
 
 test('keys list', () => {
-  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_WA', 'CHATBOT_WEB', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
+  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_ORDERS', 'CHATBOT_WA', 'CHATBOT_WEB', 'CHAT_ORDER_MAX_PER_DAY', 'CHAT_ORDER_MAX_TOTAL', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
 })
 
 test('on/off values', () => {
@@ -70,4 +71,17 @@ test('WhatsApp switches and the order-update start time', () => {
   assert.equal(off.wa, false)
   assert.equal(off.orderUpdates, false)
   assert.equal(off.orderUpdatesSince, null)
+})
+
+test('chat ordering is off by default, with limits kept in range', () => {
+  const d = parseBotSettings({})
+  assert.equal(d.orders, false)
+  assert.equal(d.orderMaxTotal, 10000)
+  assert.equal(d.orderMaxPerDay, 2)
+  const s = parseBotSettings({ CHATBOT_ORDERS: 'true', CHAT_ORDER_MAX_TOTAL: '5', CHAT_ORDER_MAX_PER_DAY: '99' })
+  assert.equal(s.orders, true)
+  assert.equal(s.orderMaxTotal, 100)
+  assert.equal(s.orderMaxPerDay, 10)
+  assert.equal(parseBotSettings({ CHAT_ORDER_MAX_TOTAL: '2500.6', CHAT_ORDER_MAX_PER_DAY: 'x' }).orderMaxTotal, 2501)
+  assert.equal(parseBotSettings({ CHAT_ORDER_MAX_PER_DAY: 'x' }).orderMaxPerDay, 2)
 })

@@ -66,6 +66,10 @@ export interface ChatMessage {
 export interface MessageMeta {
   products?: { slug: string; name: string; price: number; image: string | null; url: string }[]
   quickReplies?: string[]
+  /** Chat ordering: the message is an order summary; the code is what CONFIRM must carry. */
+  orderSummary?: { code: string }
+  /** Chat ordering: the message says an order was placed; its code and tracking page. */
+  order?: { code: string; url: string }
 }
 
 /** Cards and quick replies a bot message carries; anything malformed is dropped. */
@@ -89,7 +93,12 @@ export function chatMeta(raw: unknown): MessageMeta | null {
     const q = r.quickReplies.filter((x): x is string => typeof x === 'string').slice(0, 3)
     if (q.length) out.quickReplies = q
   }
-  return out.products || out.quickReplies ? out : null
+  const sum = r.orderSummary as Record<string, unknown> | null | undefined
+  if (sum && typeof sum === 'object' && typeof sum.code === 'string' && /^\d{4}$/.test(sum.code)) out.orderSummary = { code: sum.code }
+  const ord = r.order as Record<string, unknown> | null | undefined
+  if (ord && typeof ord === 'object' && typeof ord.code === 'string' && /^[A-Z0-9-]{1,80}$/.test(ord.code)
+    && typeof ord.url === 'string' && /^\/track[A-Za-z0-9\/?=&%._-]*$/.test(ord.url)) out.order = { code: ord.code, url: ord.url }
+  return out.products || out.quickReplies || out.orderSummary || out.order ? out : null
 }
 
 export function chatMessageJson(m: ChatRow): ChatMessage {

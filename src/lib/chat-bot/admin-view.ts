@@ -111,6 +111,9 @@ const FIELDS: [keyof BotSettings, string, 'bool' | 'text' | 'num'][] = [
   ['model', 'CHATBOT_MODEL', 'text'],
   ['wa', 'CHATBOT_WA', 'bool'],
   ['orderUpdates', 'WA_ORDER_UPDATES', 'bool'],
+  ['orders', 'CHATBOT_ORDERS', 'bool'],
+  ['orderMaxTotal', 'CHAT_ORDER_MAX_TOTAL', 'num'],
+  ['orderMaxPerDay', 'CHAT_ORDER_MAX_PER_DAY', 'num'],
 ]
 
 /** Settings as the stored strings. */

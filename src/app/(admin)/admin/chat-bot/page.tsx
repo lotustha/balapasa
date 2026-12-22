@@ -154,6 +154,30 @@ export default function ChatBotPage() {
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6 space-y-5">
+          <Switch id="bot-orders" label="Take cash-on-delivery orders in chat"
+            help="The assistant collects the product and delivery details and shows a summary. The order is placed only when the customer confirms it."
+            note={[
+              'Your own products only, cash on delivery only. Prices, stock and the delivery charge come from the shop, never from the assistant.',
+              'Works wherever the assistant answers: website, app and WhatsApp.',
+            ]}
+            checked={form.orders} onChange={v => set({ orders: v })} />
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="bot-order-max" className={labelCls}>Largest chat order (Rs)</label>
+              <input id="bot-order-max" type="number" inputMode="numeric" min={100} max={100000} step="1" value={form.orderMaxTotal}
+                onChange={e => set({ orderMaxTotal: Number(e.target.value) || 0 })} className={inputCls} />
+              <p className={helpCls}>A bigger order is sent to the website checkout. Between 100 and 100,000.</p>
+            </div>
+            <div>
+              <label htmlFor="bot-order-day" className={labelCls}>Chat orders per phone per day</label>
+              <input id="bot-order-day" type="number" inputMode="numeric" min={1} max={10} step="1" value={form.orderMaxPerDay}
+                onChange={e => set({ orderMaxPerDay: Number(e.target.value) || 0 })} className={inputCls} />
+              <p className={helpCls}>Stops one number placing many unpaid orders. Between 1 and 10.</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6 space-y-5">
           <div>
             <label htmlFor="bot-name" className={labelCls}>Name</label>
             <input id="bot-name" value={form.name} maxLength={40} onChange={e => set({ name: e.target.value })} className={inputCls} />
