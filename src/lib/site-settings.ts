@@ -1,11 +1,12 @@
 import 'server-only'
 import { cache } from 'react'
 import { prisma } from '@/lib/prisma'
+import { getReturnWindowDays } from '@/lib/return-eligibility'
 import {
   HERO_DEFAULTS, SITE_DEFAULTS, SEO_DEFAULTS,
   LEGAL_DEFAULTS, ABOUT_DEFAULTS, CONTACT_DEFAULTS,
   HERO_SETTING_KEYS, SITE_SETTING_KEYS,
-  parseBadges, parseFaq, parseBanner, parsePopup, parseSpotlight, parseMaintenance, splitBrandName, cleanBrandName,
+  parseBadges, parseFaq, parseBanner, parsePopup, parseSpotlight, parseMaintenance, splitBrandName, cleanBrandName, fillPolicy,
   type SiteSettings,
 } from '@/lib/site-settings-shared'
 
@@ -68,7 +69,7 @@ export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
         legal: {
           privacy:      map.LEGAL_PRIVACY_BODY      || LEGAL_DEFAULTS.privacy,
           terms:        map.LEGAL_TERMS_BODY        || LEGAL_DEFAULTS.terms,
-          refund:       map.LEGAL_REFUND_BODY       || LEGAL_DEFAULTS.refund,
+          refund:       fillPolicy(map.LEGAL_REFUND_BODY || LEGAL_DEFAULTS.refund, await getReturnWindowDays()),
           shipping:     map.LEGAL_SHIPPING_BODY     || LEGAL_DEFAULTS.shipping,
           cancellation: map.LEGAL_CANCELLATION_BODY || LEGAL_DEFAULTS.cancellation,
         },

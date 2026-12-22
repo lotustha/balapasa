@@ -12,7 +12,7 @@ test('defaults when nothing is set', () => {
 })
 
 test('keys list', () => {
-  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_FACTS', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_WA', 'CHATBOT_WEB', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
+  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_WA', 'CHATBOT_WEB', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
 })
 
 test('on/off values', () => {

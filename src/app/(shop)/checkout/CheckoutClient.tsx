@@ -29,6 +29,7 @@ import type { PrefillValues } from '@/lib/delivery/prefill-token'
 import { cartNotice } from '@/lib/catalog/shop-state'
 import { ORDERS_PAUSED_TITLE, ORDERS_PAUSED_FALLBACK_MESSAGE, HOLIDAY_CART_SAVED } from '@/lib/site-mode'
 import OrdersPausedNotice from '@/components/checkout/OrdersPausedNotice'
+import ReturnPolicyNote from '@/components/checkout/ReturnPolicyNote'
 import { useTheme } from '@/components/theme/ThemeProvider'
 import { cartArrangement, MARKET_PACKAGES_BUILT, lineKey } from '@/lib/market/cart'
 import {
@@ -59,6 +60,8 @@ interface CheckoutClientProps {
   prefill?: PrefillValues | null
   /** During a site holiday that takes orders: "<title>: orders placed now are sent from <day>." */
   dispatchNote?: string | null
+  /** RETURN_WINDOW_DAYS, for the return terms shown above Place Order. */
+  returnDays?: number
 }
 
 const ALL_PAYMENT_OPTS: { value: KnownPaymentMethod; label: string; sub: string; borderCls: string; bgCls: string }[] = [
@@ -69,7 +72,7 @@ const ALL_PAYMENT_OPTS: { value: KnownPaymentMethod; label: string; sub: string;
 // The actual list of methods OFFERED to the customer is fetched at runtime
 // from /api/store-config (which reads admin toggles in app_settings).
 
-export default function CheckoutClient({ user, initialAddresses, prefill = null, dispatchNote = null }: CheckoutClientProps) {
+export default function CheckoutClient({ user, initialAddresses, prefill = null, dispatchNote = null, returnDays = 7 }: CheckoutClientProps) {
   const router = useRouter()
   const {
     items: wholeCart, subtotal: cartSubtotal, clearCart, buyNowItem, clearBuyNow, syncPrices,
@@ -1338,6 +1341,8 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
                     {dispatchNote}
                   </p>
                 )}
+
+                <ReturnPolicyNote returnDays={returnDays} />
 
                 <button
                   type="submit"

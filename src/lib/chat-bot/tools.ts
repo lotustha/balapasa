@@ -11,7 +11,9 @@ import { ACTIVE_STATES } from '@/lib/tracking-shared'
 import { providers, quoteAllWith } from '@/lib/delivery/registry'
 import { buildParcel } from '@/lib/delivery/parcel'
 import { isKtmValley } from '@/lib/delivery-zone'
-import { parseBotSettings, BOT_KEYS } from './settings'
+import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
+import { getReturnWindowDays } from '@/lib/return-eligibility'
+import { DEFAULT_FREE_THRESHOLD } from '@/lib/delivery/rules'
 import { orderScope, mayView, recognisedQuote } from './tool-rules'
 import type { BotTool, ToolCtx } from './loop'
 
@@ -20,7 +22,7 @@ type StrictTool = BotTool & { strict: true }
 const MAX_RESULTS = 6
 const MAX_ORDERS = 5
 const DESCRIPTION_CHARS = 600
-const POLICY_CHARS = 1200
+const POLICY_CHARS = 4000
 
 /** Plain text of a stored description (many are Daraz HTML), cut to `max`. */
 function plain(html: string, max: number): string {
@@ -201,12 +203,42 @@ async function orderStatus(input: unknown, ctx: ToolCtx) {
 
 // ── Shop info ────────────────────────────────────────────────────────────────
 
-async function shopInfo() {
-  const [site, raw] = await Promise.all([
+const PAYMENT_NAMES: Record<string, string> = { COD: 'Cash on delivery', ESEWA: 'eSewa', KHALTI: 'Khalti' }
+
+/** What the shop's own settings say, for the prompt and for shop_info: nothing here is typed by hand. */
+async function storeData() {
+  const [site, methods, returnDays, mode, threshold] = await Promise.all([
     getSiteSettings(),
-    Promise.all(BOT_KEYS.map(async k => [k, await getSetting(k)] as const)),
+    getEnabledPaymentMethods(),
+    getReturnWindowDays(),
+    getSetting('DELIVERY_MODE'),
+    getSetting('FREE_DELIVERY_THRESHOLD'),
   ])
-  const bot = parseBotSettings(Object.fromEntries(raw))
+  const over = Number(threshold)
+  const freeDeliveryOver = mode === 'FREE' ? 0 : Number.isFinite(over) && over > 0 ? over : DEFAULT_FREE_THRESHOLD
+  return { site, payment: methods.map(m => PAYMENT_NAMES[m] ?? m), returnDays, freeDeliveryOver }
+}
+
+/**
+ * The shop facts in the bot's prompt, built from the shop's settings every run: payment methods that are
+ * switched on, free delivery, the return window, contact details and hours. Policies come from shop_info.
+ */
+export async function storeFacts(): Promise<string> {
+  const { site, payment, returnDays, freeDeliveryOver } = await storeData()
+  const lines = [
+    `Payment methods available now: ${payment.join(', ')}. No other payment method is accepted.`,
+    freeDeliveryOver === 0 ? 'Delivery is free on every order.' : `Delivery is free on orders of Rs ${freeDeliveryOver} or more; below that the charge depends on the address.`,
+    `Change-of-mind return window: ${returnDays} days from delivery. For every return, refund, exchange, warranty or cancellation question, call shop_info and answer from its policies.`,
+    site.storePhone ? `Shop phone: ${site.storePhone}.` : '',
+    site.storeEmail ? `Shop email: ${site.storeEmail}.` : '',
+    site.storeAddress ? `Shop address: ${site.storeAddress}.` : '',
+    site.content.contact.hours ? `Opening hours: ${plain(site.content.contact.hours, 200)}.` : '',
+  ]
+  return lines.filter(Boolean).join('\n')
+}
+
+async function shopInfo() {
+  const { site, payment, returnDays, freeDeliveryOver } = await storeData()
   const cut = (s: string) => plain(s, POLICY_CHARS)
   return {
     name: site.siteName,
@@ -214,10 +246,12 @@ async function shopInfo() {
     email: site.storeEmail,
     address: site.storeAddress,
     hours: site.content.contact.hours,
+    paymentMethods: payment,
+    freeDeliveryOver: freeDeliveryOver === 0 ? 'every order' : freeDeliveryOver,
+    returnWindowDays: returnDays,
     returnPolicy: cut(site.content.legal.refund),
     deliveryPolicy: cut(site.content.legal.shipping),
     cancellationPolicy: cut(site.content.legal.cancellation),
-    facts: bot.facts,
   }
 }
 
@@ -265,7 +299,7 @@ export function botTools(): BotTool[] {
     },
     {
       name: 'shop_info', strict: true,
-      description: 'Get the shop name, phone, email, address, opening hours, return and refund policy, delivery policy, cancellation policy and other facts the owner wants customers told. Call it before answering any question about returns, refunds, exchanges, warranty, cancellation, payment or delivery times, and answer only from what it says.',
+      description: 'Get the shop name, phone, email, address, opening hours, payment methods, free delivery threshold, return window, and the full return and refund, delivery and cancellation policies. Call it before answering any question about returns, refunds, exchanges, warranty, cancellation, payment or delivery times, and answer only from what it says.',
       input_schema: schema({}),
       run: () => shopInfo(),
     },

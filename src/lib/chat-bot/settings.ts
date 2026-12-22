@@ -5,6 +5,7 @@ export interface BotSettings {
   web: boolean
   name: string
   greeting: string
+  /** Shop facts for the prompt: built from the shop's settings at run time (tools.ts storeFacts), never stored. */
   facts: string
   dailyCapUsd: number
   idleHours: number
@@ -19,7 +20,6 @@ export const BOT_KEYS: readonly string[] = [
   'CHATBOT_WEB',
   'CHATBOT_NAME',
   'CHATBOT_GREETING',
-  'CHATBOT_FACTS',
   'CHATBOT_DAILY_CAP_USD',
   'CHATBOT_IDLE_HOURS',
   'CHATBOT_MODEL',

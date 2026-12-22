@@ -29,7 +29,13 @@ export function invalidateReturnWindowCache(): void { _cachedWindow = null }
  * the window starts when the parcel arrived, not when the order was placed.
  * Falls back to `order.createdAt` if no delivered log row exists.
  */
-export async function isOrderReturnable(orderId: string): Promise<{ ok: true; deadline: Date } | { ok: false; reason: string }> {
+/** Reasons the policy accepts at any time: the item is not what was sold (Electronic Commerce Act 2081 s.10). */
+export const FAULT_REASONS: ReadonlySet<string> = new Set(['DAMAGED', 'WRONG_ITEM', 'NOT_AS_DESCRIBED'])
+
+export async function isOrderReturnable(
+  orderId: string,
+  reason?: string,
+): Promise<{ ok: true; deadline: Date; faultOnly: boolean } | { ok: false; reason: string }> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     select: { status: true, createdAt: true },
@@ -50,7 +56,13 @@ export async function isOrderReturnable(orderId: string): Promise<{ ok: true; de
   deadline.setDate(deadline.getDate() + windowDays)
 
   if (new Date() > deadline) {
-    return { ok: false, reason: `The ${windowDays}-day return window has passed.` }
+    // The window is for change-of-mind returns only. A wrong, damaged or not-as-described item is
+    // taken back after it too, as the refund policy says.
+    if (reason === undefined || FAULT_REASONS.has(reason)) return { ok: true, deadline, faultOnly: true }
+    return {
+      ok: false,
+      reason: `The ${windowDays}-day window for change-of-mind returns has passed. A wrong, damaged or not-as-described item can still be returned.`,
+    }
   }
-  return { ok: true, deadline }
+  return { ok: true, deadline, faultOnly: false }
 }

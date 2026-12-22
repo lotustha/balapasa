@@ -289,7 +289,7 @@ function Delivery({ d }: { d: ProductDetail }) {
           </div>
         </li>
         <li><Banknote size={20} aria-hidden="true" /><span>Cash on delivery available</span></li>
-        <li><Info size={20} aria-hidden="true" /><span>Returns follow the <Link href="/refund-policy" prefetch={false} className="mk-pd-link">refund policy</Link></span></li>
+        <li><Info size={20} aria-hidden="true" /><span>Wrong or damaged item: exchange or full refund. Easy returns, see the <Link href="/refund-policy" prefetch={false} className="mk-pd-link">refund policy</Link></span></li>
       </ul>
     </section>
   )

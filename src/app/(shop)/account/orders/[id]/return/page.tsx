@@ -43,7 +43,7 @@ export default async function ReturnRequestPage({ params }: PageProps) {
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary mb-1">Return request</p>
           <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-slate-900">Order {code}</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Pick the items you&apos;d like to return. Window: {window} days from delivery.
+            Pick the items you&apos;d like to return. Change-of-mind returns: {window} days from delivery. A wrong, damaged or not-as-described item can be returned after that too.
           </p>
         </div>
 
@@ -62,7 +62,7 @@ export default async function ReturnRequestPage({ params }: PageProps) {
                 items:         existing.items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity })),
               }
             : null}
-          eligibility={eligibility.ok ? { ok: true } : { ok: false, reason: eligibility.reason }}
+          eligibility={eligibility.ok ? { ok: true, faultOnly: eligibility.faultOnly } : { ok: false, reason: eligibility.reason }}
         />
       </div>
     </div>

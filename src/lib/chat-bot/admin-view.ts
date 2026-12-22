@@ -106,7 +106,6 @@ const FIELDS: [keyof BotSettings, string, 'bool' | 'text' | 'num'][] = [
   ['web', 'CHATBOT_WEB', 'bool'],
   ['name', 'CHATBOT_NAME', 'text'],
   ['greeting', 'CHATBOT_GREETING', 'text'],
-  ['facts', 'CHATBOT_FACTS', 'text'],
   ['dailyCapUsd', 'CHATBOT_DAILY_CAP_USD', 'num'],
   ['idleHours', 'CHATBOT_IDLE_HOURS', 'num'],
   ['model', 'CHATBOT_MODEL', 'text'],

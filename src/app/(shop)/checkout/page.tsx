@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import CheckoutClient from './CheckoutClient'
 import type { SavedAddress } from '@/components/checkout/SavedAddressPicker'
 import { getSiteSettings } from '@/lib/site-settings'
+import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { hasRole } from '@/lib/admin-access'
 import { effectiveSiteMode, checkoutBlock } from '@/lib/site-mode'
 import OrdersPausedNotice from '@/components/checkout/OrdersPausedNotice'
@@ -78,6 +79,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       prefill={prefill}
       // During a holiday that takes orders: "orders placed now are sent from <day>".
       dispatchNote={mode.dispatchFrom ? mode.strip : null}
+      returnDays={await getReturnWindowDays()}
     />
   )
 }

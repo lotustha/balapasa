@@ -9,7 +9,7 @@ import { parseBotSettings, BOT_KEYS, BOT_MODELS } from './settings.ts'
 import { pricePerMillion, botOn } from './rules.ts'
 
 const CURRENT = {
-  app: true, web: false, name: 'Asha', greeting: 'Hello', facts: 'Open 10-6',
+  app: true, web: false, name: 'Asha', greeting: 'Hello', facts: '',
   dailyCapUsd: 2, idleHours: 8, model: 'claude-sonnet-5-5',
   wa: true, orderUpdates: false, orderUpdatesSince: new Date('2026-12-15T00:00:00.000Z'),
 }
@@ -121,7 +121,7 @@ test('a saved body keeps only bot settings, merged onto what is saved', () => {
   assert.equal(raw.CHATBOT_DAILY_CAP_USD, '3')
   assert.equal(raw.CHATBOT_APP, 'true', 'CHATBOT_* keys in the body are not fields; the current value stays')
   assert.equal(raw.CHATBOT_MODEL, 'claude-sonnet-5-5')
-  assert.equal(raw.CHATBOT_FACTS, 'Open 10-6')
+  assert.equal(raw.CHATBOT_FACTS, undefined, 'shop facts come from the shop settings, never from the form')
 })
 
 test('body values of the wrong type keep the saved value', () => {

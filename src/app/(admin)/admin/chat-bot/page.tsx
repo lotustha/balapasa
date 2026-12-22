@@ -14,7 +14,6 @@ interface State { settings: BotSettings; keySet: boolean; canSaveKey?: boolean; 
 type Form = Omit<BotSettings, 'dailyCapUsd' | 'idleHours'> & { dailyCapUsd: string; idleHours: string }
 
 const MODELS = modelOptions(pricePerMillion)
-const FACTS_MAX = 4000
 const inputCls = 'w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-white text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10'
 const labelCls = 'block text-xs font-bold text-slate-700 mb-1.5'
 const helpCls = 'text-xs text-slate-500 mt-1.5 leading-relaxed'
@@ -166,12 +165,11 @@ export default function ChatBotPage() {
             <p className={helpCls}>The first message a customer sees when they open the chat.</p>
           </div>
           <div>
-            <label htmlFor="bot-facts" className={labelCls}>What the bot may tell customers</label>
-            <textarea id="bot-facts" value={form.facts} maxLength={FACTS_MAX} rows={7} onChange={e => set({ facts: e.target.value })}
-              className={`${inputCls} resize-y leading-relaxed`} placeholder="For example: open 10am to 7pm, Sunday to Friday. Delivery inside Kathmandu valley in 1 to 2 days." />
-            <p className={`${helpCls} flex justify-between gap-4`}>
-              <span>Opening hours, delivery, returns and anything else it may say. It answers from this and your products only.</span>
-              <span className="shrink-0 tabular-nums">{form.facts.length} / {FACTS_MAX}</span>
+            <p className={labelCls}>What the bot knows about the shop</p>
+            <p className={helpCls}>
+              Nothing to type: it reads your products, prices and stock, the payment methods switched on in Settings → Payments,
+              free delivery, the return window, your contact details and hours, and the refund, delivery and cancellation
+              policies in Settings → Content. Change those and the bot follows on its next reply.
             </p>
           </div>
         </section>

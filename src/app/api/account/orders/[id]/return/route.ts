@@ -51,9 +51,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     )
   }
 
-  const eligibility = await isOrderReturnable(order.id)
-  if (!eligibility.ok) return Response.json({ error: eligibility.reason }, { status: 409 })
-
   // Reject if a non-terminal request already exists.
   const open = await prisma.returnRequest.findFirst({
     where:  { orderId: order.id, status: { notIn: Array.from(TERMINAL_STATUSES) as never[] } },
@@ -68,6 +65,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const reason = typeof body.reason === 'string' ? body.reason.toUpperCase() : ''
   if (!VALID_REASONS.has(reason)) return Response.json({ error: 'Pick a return reason.' }, { status: 400 })
+
+  // After the change-of-mind window only a wrong, damaged or not-as-described item is taken back.
+  const eligibility = await isOrderReturnable(order.id, reason)
+  if (!eligibility.ok) return Response.json({ error: eligibility.reason }, { status: 409 })
 
   if (!Array.isArray(body.items) || body.items.length === 0) {
     return Response.json({ error: 'Pick at least one item to return.' }, { status: 400 })

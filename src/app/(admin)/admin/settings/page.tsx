@@ -20,6 +20,7 @@ import {
   SPOTLIGHT_DEFAULTS, SPOTLIGHT_MAX_CUSTOM, parseSpotlight, safeSpotlightUrl, type HomeSpotlight, type SpotlightCustom,
   MAINTENANCE_DEFAULTS, parseMaintenance, MAINTENANCE_FALLBACK_TITLE, MAINTENANCE_FALLBACK_MESSAGE, ORDERS_PAUSED_FALLBACK_MESSAGE,
   type HeroBadge, type FaqItem, type StoreBanner, type StorePopup, type Maintenance, type SiteHoliday,
+  LEGAL_DEFAULTS as SHARED_LEGAL_DEFAULTS,
 } from '@/lib/site-settings-shared'
 import {
   effectiveSiteMode, siteModeSummary, clearMaintenance, dropEndedWindow, checkoutBlock, saturdayAfter, nepalInstant, addDays, normalizeNepalTime,
@@ -2751,23 +2752,8 @@ Please refer to our Refund & Return Policy for details.
 ## Governing Law
 These terms are governed by the laws of Nepal.`,
 
-  LEGAL_REFUND_BODY: `## Refund & Return Policy
-
-We want you to be happy with your purchase. If you are not satisfied, you may request a return within the return window stated in your order confirmation.
-
-## Eligibility
-- Item must be unused, in original packaging, and in the same condition as received
-- Return request must be submitted within the allowed return window
-- Sale items and digital products are non-refundable
-
-## Process
-1. Submit a return request from your account's order page
-2. Our team will review and approve within 1–2 business days
-3. Ship the item back to us (return shipping cost is borne by the customer unless the item was defective)
-4. Refund is issued within 5–7 business days after we receive the item
-
-## Defective or Wrong Items
-If you received a defective or incorrect item, contact us immediately. We will arrange a replacement or full refund including return shipping.`,
+  // The shop's Nepal-law policy; {{RETURN_DAYS}} is filled from the return window setting when shown.
+  LEGAL_REFUND_BODY: SHARED_LEGAL_DEFAULTS.refund,
 
   LEGAL_SHIPPING_BODY: `## Shipping Policy
 

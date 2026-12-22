@@ -199,22 +199,56 @@ See our **Shipping Policy** for delivery times and zones.
 ### Returns
 See our **Refund Policy** for the return window and process.`,
 
-  refund: `We want you to love what you buy. If something isn't right, here's how to fix it.
+  refund: `**छोटकरीमा:** गलत, बिग्रिएको वा विवरणसँग नमिल्ने सामान आएमा हामी साटिदिन्छौं वा भ्याट र डेलिभरी शुल्कसहित पूरा पैसा फिर्ता गर्छौं। मन परिवर्तन भएमा डेलिभरी भएको {{RETURN_DAYS}} दिनभित्र प्रयोग नगरिएको सामान फिर्ता गर्न सकिन्छ। स्वीकृत भएको ७ दिनभित्र पैसा फिर्ता हुन्छ।
 
-### Return window
-You have **7 days from delivery** to request a return. Some categories
-(electronics, opened beauty products) may have shorter windows — see the
-product page.
+This policy follows Nepal's Electronic Commerce Act, 2081 and the Consumer Protection Act, 2075. Nothing in it takes away a right those laws give you.
 
-### How to return
-1. Sign in and open the order from **My Orders**.
-2. Tap **Request Return** and choose a reason.
-3. We'll arrange a pickup or share a drop-off point.
-4. Once we receive and inspect the item, your refund is processed.
+### 1. Wrong, damaged, defective or not as described
+If the item you receive is not the one you ordered, arrives damaged, does not work, or does not match the description, photos, size or specification on its product page, we take it back.
 
-### Refund timeline
-- COD orders: refunded via bank transfer or wallet within 3–5 business days.
-- eSewa / Khalti: refunded to your wallet within 3–5 business days.`,
+- You choose: an **exchange** for the same or an equivalent item, or a **full refund**.
+- A full refund covers the price you paid, including VAT, **and the delivery charge**.
+- We arrange the pickup, or pay the return delivery.
+- This applies to sale and discounted items too.
+- Please tell us as soon as you can, ideally within {{RETURN_DAYS}} days of delivery, so we can check the item and the courier's records quickly.
+- The item should be unused apart from opening it to check it, with its accessories and freebies. An unboxing photo or video helps us settle your claim faster, but it is not required.
+
+### 2. Changed your mind
+You may return an item you no longer want within **{{RETURN_DAYS}} days of delivery** if:
+
+- it is unused and undamaged, with its original packaging, tags, accessories and any free gift;
+- it is not in the list of items that cannot be returned (section 3).
+
+We refund the item price. The original delivery charge and the cost of sending it back are paid by you.
+
+### 3. Items that cannot be returned for a change of mind
+For hygiene and safety, these can be returned **only if they are wrong, damaged, defective or not as described**:
+
+- innerwear, socks, period and personal care products once the seal or packaging is opened;
+- opened cosmetics, skincare and fragrances;
+- food, and anything perishable;
+- items made or altered to your order;
+- digital products, gift cards and top-ups.
+
+### 4. How to request a return
+1. Sign in, open the order in **My Orders** and tap **Request return**, choosing the reason. Or contact us by phone, WhatsApp, chat or email (see the Contact page) with your order code.
+2. We reply within **2 working days**: we approve the return and arrange the pickup or drop-off, or explain why we cannot.
+3. We check the item when it reaches us, within 2 working days.
+
+### 5. Refunds
+- We pay an approved refund **within 7 days** of approving it.
+- **eSewa or Khalti:** back to the same wallet.
+- **Cash on delivery:** to your eSewa, Khalti or bank account, whichever you choose.
+- We never take a fee from a refund you are owed. If we offer store credit, it is your choice: you can always ask for money instead.
+
+### 6. Warranty
+Where a product has a brand or seller warranty, its period and terms are shown on the product page. Claims go through us or the brand's service centre, as stated there. A warranty does not reduce your rights in section 1.
+
+### 7. Orders from other sellers
+Some items are sold by other shops on Bala Pasa. The seller's name is shown on the product page. The same rules apply. If the seller does not resolve your return, contact us and we will step in.
+
+### 8. Complaints
+If you are not happy with how we handled a return or refund, contact us. We answer within 2 working days and aim to resolve it within 15 days. If it is still not resolved, you may complain to the Department of Commerce, Supplies and Consumer Protection, Government of Nepal.`,
 
   shipping: `### Coverage
 - **Inside Ring Road, Kathmandu:** same-day delivery via Pathao.
@@ -444,7 +478,8 @@ export const SITE_DEFAULTS: SiteSettings = {
   hero:       HERO_DEFAULTS,
   seo:        SEO_DEFAULTS,
   content: {
-    legal:   LEGAL_DEFAULTS,
+    // The fallback when settings cannot be read: never show a raw {{RETURN_DAYS}}.
+    legal:   { ...LEGAL_DEFAULTS, refund: fillPolicy(LEGAL_DEFAULTS.refund, 7) },
     about:   ABOUT_DEFAULTS,
     contact: CONTACT_DEFAULTS,
     faq:     FAQ_DEFAULTS,
@@ -551,4 +586,9 @@ export function parseFaq(raw: string | undefined): FaqItem[] {
   } catch {
     return FAQ_DEFAULTS
   }
+}
+
+/** The policy text with its {{RETURN_DAYS}} placeholder filled from the RETURN_WINDOW_DAYS setting. */
+export function fillPolicy(text: string, returnDays: number): string {
+  return text.replace(/\{\{RETURN_DAYS\}\}/g, String(returnDays))
 }

@@ -20,6 +20,9 @@ interface ExistingReturn {
   items:        Array<{ orderItemId: string; quantity: number }>
 }
 
+// Past the change-of-mind window only these are offered (the server checks the same).
+const FAULT_ONLY = new Set(['DAMAGED', 'WRONG_ITEM', 'NOT_AS_DESCRIBED'])
+
 const REASONS = [
   { value: 'DAMAGED',          label: 'Damaged or defective' },
   { value: 'WRONG_ITEM',       label: 'Received the wrong item' },
@@ -41,7 +44,8 @@ interface Props {
   orderId:     string
   items:       OrderItem[]
   existing:    ExistingReturn | null
-  eligibility: { ok: true } | { ok: false; reason: string }
+  /** faultOnly: past the change-of-mind window, so only a wrong, damaged or not-as-described item. */
+  eligibility: { ok: true; faultOnly?: boolean } | { ok: false; reason: string }
 }
 
 export default function ReturnForm({ orderId, items, existing, eligibility }: Props) {
@@ -225,7 +229,7 @@ export default function ReturnForm({ orderId, items, existing, eligibility }: Pr
           <label className="block text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400 mb-2">Reason</label>
           <select value={reason} onChange={e => setReason(e.target.value as typeof reason)}
             className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-surface text-sm font-medium text-slate-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 cursor-pointer">
-            {REASONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+            {REASONS.filter(r => !(eligibility.ok && eligibility.faultOnly) || FAULT_ONLY.has(r.value)).map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
         </div>
         <div>

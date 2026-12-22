@@ -7,7 +7,7 @@ import { botMayAnswer, wantsPerson, claimable, requestTimeout, HANDOVER_LINE, RU
 import { parseBotSettings, BOT_KEYS, type BotSettings } from './settings'
 import { toTurns, systemPrompt, HISTORY_ROWS } from './turns'
 import { converse, BotFailed, type Ask, type ToolCtx, type Usage } from './loop'
-import { botTools } from './tools'
+import { botTools, storeFacts } from './tools'
 import { deliver } from './senders'
 import { alertStaff } from './handover'
 import { makeAsk, recordUsage, spentToday } from './client'
@@ -168,7 +168,8 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
         ? (await prisma.profile.findUnique({ where: { id: conv.customerId }, select: { phone: true } }))?.phone ?? null
         : conv.customerPhone
       const ctx: ToolCtx = { conversationId: id, platform: conv.platform, userId: app ? conv.customerId : null, phone }
-      const system = systemPrompt(s, { signedIn: app, name: conv.customerName, platform: conv.platform,
+      // The shop facts come from the shop's own settings, never from a hand-written box.
+      const system = systemPrompt({ ...s, facts: await storeFacts().catch(() => '') }, { signedIn: app, name: conv.customerName, platform: conv.platform,
         phone: conv.customerPhone, address: conv.customerAddress })
       try {
         const result = await converse(ask, botTools(), system, turns, ctx, { deadline, now: () => clock().getTime() })
