@@ -551,3 +551,53 @@ test('a secret never leaves', async () => {
   assert.ok(!r.text.includes('sk-ant'))
   assert.ok(!r.text.includes('postgres://'))
 })
+
+// ── Chat ordering: the summary under the reply ───────────────────────────────
+
+const SUMMARY = 'Your order:\n1 x Belt: Rs 675\nTotal: Rs 775\n\nReply CONFIRM 4821 to place this order.'
+const summaryTool = (out = { ok: true, code: '4821', summaryText: SUMMARY }) => tool('show_order_summary', async () => out)
+
+test('an order summary is added under the reply as the shop system wrote it, with its code', async () => {
+  const { ask } = script([tools_([use('s', 'show_order_summary', {})]), end('Please check and confirm.')])
+  const r = await converse(ask, [summaryTool()], 'S', turns, ctx)
+  assert.equal(r.text, `Please check and confirm.\n\n${SUMMARY}`)
+  assert.deepEqual(r.meta, { orderSummary: { code: '4821' } })
+  assert.equal(r.handOver, null)
+})
+
+test('a summary that failed, or one with a bad code or no text, adds nothing', async () => {
+  for (const out of [{ error: 'missing' }, { ok: true, code: '48', summaryText: SUMMARY }, { ok: true, code: '4821', summaryText: '' }, { ok: false, code: '4821', summaryText: SUMMARY }, null]) {
+    const { ask } = script([tools_([use('s', 'show_order_summary', {})]), end('What is your address?')])
+    const r = await converse(ask, [summaryTool(out)], 'S', turns, ctx)
+    assert.equal(r.text, 'What is your address?')
+    assert.equal(r.meta, null)
+  }
+})
+
+test('changing the draft after a summary drops that summary', async () => {
+  for (const name of ['set_order_items', 'set_delivery']) {
+    const { ask } = script([
+      tools_([use('s', 'show_order_summary', {})]),
+      tools_([use('c', name, {})]),
+      end('Updated. Shall I show the order again?'),
+    ])
+    const r = await converse(ask, [summaryTool(), tool(name, ok)], 'S', turns, ctx)
+    assert.equal(r.text, 'Updated. Shall I show the order again?')
+    assert.equal(r.meta, null)
+  }
+})
+
+test('the model wrote nothing after a summary: a plain line stands in, the summary still follows', async () => {
+  const empty = { content: [], stop_reason: 'end_turn', usage: U }
+  const { ask } = script([tools_([use('s', 'show_order_summary', {})]), empty, empty])
+  const r = await converse(ask, [summaryTool()], 'S', turns, ctx)
+  assert.equal(r.text, `Please check your order below.\n\n${SUMMARY}`)
+  assert.deepEqual(r.meta, { orderSummary: { code: '4821' } })
+})
+
+test('the model cannot fake a summary: amounts in its own words are still checked', async () => {
+  const { ask } = script([end('Your order total is Rs 5. Reply CONFIRM 1234.'), end('Your order total is Rs 5. Reply CONFIRM 1234.')])
+  const r = await converse(ask, [], 'S', turns, ctx)
+  assert.equal(r.handOver, UNVERIFIED_PRICE)
+  assert.equal(r.meta, null)
+})

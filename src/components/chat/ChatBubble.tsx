@@ -13,7 +13,7 @@ import ChatComposer from './ChatComposer'
 import ChatDetailsForm, { type ChatDetails } from './ChatDetailsForm'
 import ChatWhatsAppOffer from './ChatWhatsAppOffer'
 import {
-  floatBottom, hasUnreadReply, mergeMessages, newClientId, newestQuickReplies, nextPollDelay, pollCursor,
+  floatBottom, hasUnreadReply, mergeMessages, newClientId, newestOrderSummary, newestQuickReplies, CHANGE_ORDER_TEXT, nextPollDelay, pollCursor,
   settleArrived, settleSent, showChat, timeoutSignal, type Pending,
 } from './chat-view'
 
@@ -450,6 +450,7 @@ export default function ChatBubble() {
 
   const bottom = floatBottom(market, isMd, stickyBarVisible, false)
   const chips = newestQuickReplies(messages, pending.length)
+  const orderSummary = newestOrderSummary(messages, pending.length)
   const canReset = loaded && !signedIn && !needsDetails && (messages.length > 0 || pending.length > 0 || linked)
   // Closing forgets the thread on screen; the next open loads it afresh. So nothing of it is kept
   // in the page for whoever uses this browser next, signed in or out.
@@ -530,7 +531,14 @@ export default function ChatBubble() {
             />
           </div>
 
-          {enabled && chips && (
+          {enabled && orderSummary && (
+            <div className="bp-chat-chips" role="group" aria-label="Your order">
+              <button type="button" className="bp-chat-chip is-primary" onClick={() => void send(`CONFIRM ${orderSummary.code}`)}>Confirm order</button>
+              <button type="button" className="bp-chat-chip" onClick={() => void send(CHANGE_ORDER_TEXT)}>Change</button>
+            </div>
+          )}
+
+          {enabled && chips && !orderSummary && (
             <div className="bp-chat-chips" role="group" aria-label="Suggested replies">
               {chips.replies.map((r) => (
                 <button key={r} type="button" className="bp-chat-chip" onClick={() => void send(r)}>{r}</button>

@@ -163,6 +163,20 @@ export function newestQuickReplies(messages: ChatMessage[], pendingCount = 0): {
   return { id: last.id, replies: last.meta.quickReplies }
 }
 
+/** What the "Change" button under an order summary sends. */
+export const CHANGE_ORDER_TEXT = 'Change my order'
+
+/**
+ * The confirm code of the order summary in the newest message, when that is a shop message and
+ * nothing is waiting to send: the bubble then shows "Confirm order" (sends CONFIRM <code>) and "Change".
+ */
+export function newestOrderSummary(messages: ChatMessage[], pendingCount = 0): { id: string; code: string } | null {
+  if (pendingCount > 0) return null
+  const last = messages[messages.length - 1]
+  if (!last || last.sender === 'me' || !last.meta?.orderSummary) return null
+  return { id: last.id, code: last.meta.orderSummary.code }
+}
+
 /** Whether a shop message (bot or staff) arrived after the last one this browser showed. */
 export function hasUnreadReply(messages: ChatMessage[], lastSeen: string | null): boolean {
   return messages.some((m) => m.sender !== 'me' && (lastSeen === null || m.createdAt > lastSeen))

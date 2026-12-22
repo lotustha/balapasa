@@ -79,6 +79,7 @@ function MessageRow({ m, onCardTap }: { m: ChatMessage; onCardTap: () => void })
       )}
       {m.text && <p className="bp-chat-text">{m.text}</p>}
       {m.meta?.products && <Cards products={m.meta.products} onCardTap={onCardTap} />}
+      {m.meta?.order && <Link href={m.meta.order.url} prefetch={false} className="bp-chat-track" onClick={onCardTap}>Track order {m.meta.order.code}</Link>}
       <span className="bp-chat-meta"><time dateTime={m.createdAt}>{nepalTime(m.createdAt)}</time></span>
     </div>
   )

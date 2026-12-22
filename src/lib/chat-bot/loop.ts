@@ -67,6 +67,8 @@ export function nudgePrice(amounts: number[]): string {
 }
 /** The hand-over reason when a reply keeps naming amounts nothing supports. */
 export const UNVERIFIED_PRICE = 'The assistant named a price it could not confirm'
+/** The reply when the model showed an order summary but wrote nothing: the summary itself follows it. */
+export const SUMMARY_LINE = 'Please check your order below.'
 const NAME_CHARS = 60
 
 /** A reply made only from the product cards, for a model that showed products but wrote nothing. */
@@ -127,6 +129,9 @@ export async function converse(
   const seen = new Map<string, Card>()
   let cards: Card[] = []
   let quickReplies: string[] = []
+  // Chat ordering: the summary show_order_summary made this run, written by the shop system. It goes
+  // under the reply as it is, after the checks on the model's own words.
+  let summary: { code: string; text: string } | null = null
   let lastText = ''
   // Everything the run has seen: the prompt (shop facts, the customer's details), the chat and every
   // tool result. Amounts, phones and emails in the reply must come from here.
@@ -155,8 +160,8 @@ export async function converse(
           messages.splice(0, messages.length, ...withNote(messages, NUDGE_EMPTY))
           continue
         }
-        if (cards.length === 0) throw new BotFailed('empty reply', usage)
-        text = cardsReply(cards)
+        if (cards.length === 0 && !summary) throw new BotFailed('empty reply', usage)
+        text = summary ? SUMMARY_LINE : cardsReply(cards)
       }
       const all = corpus.join('\n')
       const unverified = unverifiedAmounts(text, numbersIn(all))
@@ -179,7 +184,11 @@ export async function converse(
       const meta: MessageMeta = {}
       if (cards.length) meta.products = cards
       if (quickReplies.length) meta.quickReplies = quickReplies
-      return { text, meta: cards.length || quickReplies.length ? meta : null, handOver: null, usage }
+      if (summary) {
+        text = `${text}\n\n${summary.text}`
+        meta.orderSummary = { code: summary.code }
+      }
+      return { text, meta: cards.length || quickReplies.length || summary ? meta : null, handOver: null, usage }
     }
     if (res.stop_reason !== 'tool_use') throw new BotFailed(`stopped: ${res.stop_reason}`, usage)
 
@@ -230,6 +239,15 @@ export async function converse(
             .map((o) => o.trim())
             .filter((o) => o.length <= QUICK_REPLY_MAX)
             .slice(0, MAX_QUICK_REPLIES)
+        } else if (call.name === 'show_order_summary') {
+          const code = field(out, 'code')
+          const shownText = field(out, 'summaryText')
+          summary = field(out, 'ok') === true && typeof code === 'string' && /^\d{4}$/.test(code) && typeof shownText === 'string' && shownText
+            ? { code, text: shownText }
+            : null
+        } else if (call.name === 'set_order_items' || call.name === 'set_delivery') {
+          // The draft changed: a summary made earlier in this run no longer describes it.
+          summary = null
         }
         results.push({ type: 'tool_result', tool_use_id: call.id, content: json })
       } catch {

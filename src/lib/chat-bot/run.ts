@@ -172,7 +172,8 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
       const system = systemPrompt({ ...s, facts: await storeFacts().catch(() => '') }, { signedIn: app, name: conv.customerName, platform: conv.platform,
         phone: conv.customerPhone, address: conv.customerAddress })
       try {
-        const result = await converse(ask, botTools(), system, turns, ctx, { deadline, now: () => clock().getTime() })
+        const tools = botTools({ orders: s.orders ? { maxTotal: s.orderMaxTotal, maxPerDay: s.orderMaxPerDay } : null })
+        const result = await converse(ask, tools, system, turns, ctx, { deadline, now: () => clock().getTime() })
         spend.usage = result.usage
         ended = result
       } catch (e) {

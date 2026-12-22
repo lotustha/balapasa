@@ -5,13 +5,16 @@ import { prisma } from '@/lib/prisma'
 import { pushToStaff, type PushPayload } from '@/lib/push'
 import { getSetting } from '@/lib/appSettings'
 import { botMayAnswer, HANDOVER_LINE } from './rules'
-import { parseBotSettings } from './settings'
+import { parseBotSettings, type BotSettings } from './settings'
 import { spentToday } from './client'
 import { runBot, loadBotSettings, WHY } from './run'
 import { planIncoming } from './incoming-plan'
 import { deliver } from './senders'
 import { alertStaff } from './handover'
 import { isUniqueConflict } from '@/lib/app-chat'
+import { confirmCode } from './order-draft'
+import { confirmDraft } from './order-draft-server'
+import { siteUrl } from './senders'
 
 /**
  * The message already stored in this conversation under the sender's client id, or null. A POST
@@ -82,6 +85,9 @@ export async function recordIncomingResult(
     settings = parseBotSettings({})
   }
 
+  // Chat ordering: the customer's own CONFIRM <code> is the only thing that places an order.
+  const confirming = settings.orders ? confirmCode(m.text) : null
+
   let stored
   try {
     stored = await prisma.$transaction(async (tx) => {
@@ -89,7 +95,8 @@ export async function recordIncomingResult(
         where: { id: conv.id },
         data: { staffUnread: { increment: 1 }, lastMessageAt: new Date() },
       })
-      const noBot = opts.noBot || (fresh.platform === 'WHATSAPP' && fresh.waOptOutAt !== null)
+      // "CONFIRM 4821" with chat ordering on is for the shop system, not the bot: it is answered below.
+      const noBot = opts.noBot || confirming !== null || (fresh.platform === 'WHATSAPP' && fresh.waOptOutAt !== null)
       const plan = planIncoming(fresh, settings, spent, new Date(), noBot ? botStaysOut : botMayAnswer, keySet)
       if (plan.pendingAt) {
         await tx.conversation.update({ where: { id: conv.id }, data: { botPendingAt: plan.pendingAt } })
@@ -127,7 +134,43 @@ export async function recordIncomingResult(
   }
   if (plan.handover) await handOverNow(fresh, WHY[plan.handover], staffPush)
   if (plan.pushStaff) pushToStaff(staffPush).catch(() => {})
+  if (confirming !== null) await answerConfirm(fresh, confirming, settings)
   return { message, created: true }
+}
+
+/**
+ * Places the order the customer confirmed (or says why not) and writes the answer into the thread as
+ * the assistant. It runs inside the request that brought the CONFIRM, so on the website the order
+ * belongs to the signed-in account; from WhatsApp it is a guest order under the draft's phone. On
+ * WhatsApp the answer is sent after the response: paced sends take seconds and the helper is waiting.
+ * Never throws: the customer's message is already stored.
+ */
+async function answerConfirm(conv: Conversation, code: string, settings: BotSettings): Promise<void> {
+  let answer: Awaited<ReturnType<typeof confirmDraft>>
+  try {
+    answer = await confirmDraft(conv.id, code, settings, await siteUrl())
+  } catch (e) {
+    console.error('[chat-order] confirm not answered', conv.id, e)
+    await alertStaff(conv.id, 'A customer confirmed a chat order and it could not be handled. Please check Orders and reply.')
+    return
+  }
+  const send = async () => {
+    try {
+      await deliver(conv, { sender: 'BOT', text: answer.text, meta: answer.meta })
+    } catch (e) {
+      console.error('[chat-order] confirm answer not sent', conv.id, e)
+    }
+    if (answer.alert) await alertStaff(conv.id, answer.alert)
+  }
+  if (conv.platform === 'WHATSAPP') {
+    try {
+      after(send)
+      return
+    } catch {
+      // No request scope to defer in: send now.
+    }
+  }
+  await send()
 }
 
 /** For a message the bot must not answer: as if its switch were off, so staff are pushed. */

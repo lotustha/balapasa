@@ -208,6 +208,9 @@ a.bp-chat-card:hover { border-color: var(--clr-primary); }
   transition: background-color 200ms ease;
 }
 .bp-chat-chip:hover { background: var(--clr-primary-bg); }
+.bp-chat-chip.is-primary { background: var(--clr-primary); color: #fff; }
+.bp-chat-chip.is-primary:hover { background: var(--clr-primary-dark, var(--clr-primary)); }
+.bp-chat-track { align-self: flex-start; margin-top: 0.375rem; font-size: 0.875rem; font-weight: 700; color: var(--th-accent-text); text-decoration: underline; }
 
 .bp-chat-notice { padding: 0.5rem 1rem 0; font-size: 0.875rem; font-weight: 600; color: var(--th-ink); }
 .bp-chat-reset { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.25rem 0.5rem; padding: 0.25rem 1rem 0; font-size: 0.8125rem; }

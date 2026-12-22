@@ -15,6 +15,7 @@ import { getEnabledPaymentMethods } from '@/lib/payment-methods-server'
 import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { DEFAULT_FREE_THRESHOLD } from '@/lib/delivery/rules'
 import { orderScope, mayView, recognisedQuote } from './tool-rules'
+import { setItems, setDelivery, showSummary } from './order-draft-server'
 import type { BotTool, ToolCtx } from './loop'
 
 type StrictTool = BotTool & { strict: true }
@@ -261,8 +262,53 @@ function schema(properties: Record<string, object>): object {
   return { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }
 }
 const text = (description: string) => ({ type: 'string', description })
+const optional = (description: string) => ({ type: ['string', 'null'], description })
 
-export function botTools(): BotTool[] {
+/** Chat ordering: on by its own switch, with the shop's limits. */
+export interface OrderTools { maxTotal: number; maxPerDay: number }
+
+/**
+ * The three tools that fill an order draft. None of them places an order, and none takes a price:
+ * the shop system prices the draft, and only the customer's own CONFIRM message orders it.
+ */
+function orderTools(limits: OrderTools): StrictTool[] {
+  return [
+    {
+      name: 'set_order_items', strict: true,
+      description: 'Set what the customer wants to order in this chat, replacing anything set before. Pass every item each time. Only the shop\'s own products, at most 5 different products and 5 of each. It does not place an order.',
+      input_schema: schema({
+        items: {
+          type: 'array', description: 'The items to order.',
+          items: schema({
+            slug: text('The product slug from search_products or get_product.'),
+            variant: optional('The exact variant name from get_product (a size or colour), or null when the product has no variants.'),
+            quantity: { type: 'integer', description: 'How many, 1 to 5.' },
+          }),
+        },
+      }),
+      run: (input, ctx) => setItems(ctx.conversationId, input),
+    },
+    {
+      name: 'set_delivery', strict: true,
+      description: 'Set who the order is delivered to. Pass null for anything the customer has not told you in this chat: the shop system keeps what it already knows and tells you what is still missing. It does not place an order.',
+      input_schema: schema({
+        name: optional('The name of the person receiving the order, or null.'),
+        phone: optional('Their Nepal mobile number, 10 digits starting 98 or 97, or null.'),
+        address: optional('The delivery address with area and city, for example "Kalanki, Kathmandu, near Bafal chowk", or null.'),
+        area: optional('The id of the area the customer chose, only after show_order_summary listed areas to choose from; otherwise null.'),
+      }),
+      run: (input, ctx) => setDelivery(ctx.conversationId, input, ctx.phone),
+    },
+    {
+      name: 'show_order_summary', strict: true,
+      description: 'Work out the order with prices, delivery charge and total, and show the customer the summary with a confirm code under your reply. Call it after set_order_items and set_delivery, and again after any change. The order is placed only when the customer confirms; you cannot place it.',
+      input_schema: schema({}),
+      run: (_input, ctx) => showSummary(ctx.conversationId, limits),
+    },
+  ]
+}
+
+export function botTools(opts: { orders?: OrderTools | null } = {}): BotTool[] {
   const ok = async () => ({ ok: true })
   // Said back after a display-only call: the model has sometimes taken the call itself as its answer.
   const shown = async () => ({ ok: true, note: 'Shown under your reply. The customer has not seen any answer from you yet: your thinking is never shown. Now write your full answer to their question as text.' })
@@ -322,5 +368,5 @@ export function botTools(): BotTool[] {
       run: ok,
     },
   ]
-  return tools
+  return opts.orders ? [...tools, ...orderTools(opts.orders)] : tools
 }
