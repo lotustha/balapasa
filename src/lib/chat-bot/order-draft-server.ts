@@ -40,13 +40,20 @@ async function loadDraft(conversationId: string): Promise<Draft> {
 
 /**
  * Stores the draft unless a CONFIRM holds it: while an order is being placed from it (a claim under
- * 15 minutes old with no order yet) the tools must not change what is being ordered. False when held.
+ * 15 minutes old with no order yet) the tools must not change what is being ordered. False when held,
+ * or when the stored draft is no longer the one `read`.
  */
-async function saveDraft(conversationId: string, d: Draft): Promise<boolean> {
+async function saveDraft(conversationId: string, d: Draft, read: Draft): Promise<boolean> {
   const json = JSON.stringify(d)
+  // Only over the draft that was read: a CONFIRM that placed the order meanwhile (or a newer summary)
+  // must not be overwritten by work that started from the older draft.
+  const readPlaced = read.placedOrderId ?? ''
+  const readCode = read.shown?.code ?? ''
   const n = await prisma.$executeRaw`
     UPDATE conversations SET draft_order = ${json}::jsonb
     WHERE id = ${conversationId}
+      AND coalesce(draft_order->>'placedOrderId', '') = ${readPlaced}
+      AND coalesce(draft_order->'shown'->>'code', '') = ${readCode}
       AND (draft_order IS NULL
         OR draft_order->>'claimedAt' IS NULL
         OR draft_order->>'placedOrderId' IS NOT NULL
@@ -54,7 +61,7 @@ async function saveDraft(conversationId: string, d: Draft): Promise<boolean> {
   return n > 0
 }
 
-const HELD = { error: 'An order from this chat is being placed right now. Wait for it to finish.' }
+const HELD = { error: 'The order in this chat changed or is being placed right now, so nothing was saved. Tell the customer to wait a moment; if they still want to order, start again with set_order_items.' }
 
 // ── set_order_items ──────────────────────────────────────────────────────────
 
@@ -115,7 +122,7 @@ export async function setItems(conversationId: string, input: unknown): Promise<
   const d = await loadDraft(conversationId)
   // New lines start a new order: the last summary, its claim and any earlier placed order are over.
   const next: Draft = { ...d, lines, shown: null, claimedAt: null, placedOrderId: null }
-  if (!(await saveDraft(conversationId, next))) return HELD
+  if (!(await saveDraft(conversationId, next, d))) return HELD
   return {
     ok: true,
     items: lines.map(l => ({ name: l.name, quantity: l.quantity })),
@@ -165,7 +172,7 @@ export async function setDelivery(conversationId: string, input: unknown, proven
   const pick = area || (givenAddress && givenAddress !== d.address ? null : d.pick)
 
   const next: Draft = { ...d, name, phone, address, pick, shown: null, claimedAt: d.placedOrderId ? d.claimedAt : null }
-  if (!(await saveDraft(conversationId, next))) return HELD
+  if (!(await saveDraft(conversationId, next, d))) return HELD
   const missing = missingOf(next)
   return missing.length
     ? { ok: true, missing, next: 'Ask the customer for what is missing, then call set_delivery again.' }
@@ -253,7 +260,7 @@ async function storeSummary(conversationId: string, d: Draft, s: Extract<Summary
     ...d, claimedAt: null, placedOrderId: null,
     shown: { code: view.code, total: view.total, subtotal: view.subtotal, delivery: view.delivery, discount: view.discount, deliveryLabel: view.deliveryLabel, at: now.toISOString() },
   }
-  if (!(await saveDraft(conversationId, next))) return null
+  if (!(await saveDraft(conversationId, next, d))) return null
   return { view, text: summaryText(view) }
 }
 
@@ -280,6 +287,7 @@ export async function showSummary(conversationId: string, limits: OrderLimits): 
 export interface Confirmed { text: string; meta: MessageMeta | null; alert?: string }
 
 const say = (text: string): Confirmed => ({ text, meta: null })
+const STALE_CLAIM_MS = 2 * 60_000
 const UNSURE = 'We could not finish placing your order just now. A person from Bala Pasa will check it and reply here. Please do not confirm again.'
 
 async function claim(conversationId: string, code: string, now: Date): Promise<boolean> {
@@ -329,10 +337,13 @@ export async function confirmDraft(
   const limits: OrderLimits = { maxTotal: s.orderMaxTotal, maxPerDay: s.orderMaxPerDay }
   const conv = await prisma.conversation.findUnique({
     where: { id: conversationId },
-    select: { platform: true, customerPhone: true, draftOrder: true },
+    select: { platform: true, customerPhone: true, customerName: true, draftOrder: true },
   })
   if (!conv) return say(refusalText('none', limits))
   const d = parseDraft(conv.draftOrder)
+  const own = normaliseNepalMobile(conv.customerPhone ?? '')
+  const buyer = own && own !== d.phone ? own : null
+  const buyerName = conv.customerName && conv.customerName !== WEBSITE_VISITOR_NAME ? conv.customerName.slice(0, 120) : ''
 
   const check = canConfirm(d, code, now, limits, await ordersToday([d.phone, conv.customerPhone], now))
   if (!check.ok) {
@@ -341,6 +352,11 @@ export async function confirmDraft(
       const fresh = await buildSummary(d)
       const stored = fresh.ok ? await storeSummary(conversationId, d, fresh, now) : null
       if (stored) return { text: `That summary was more than 15 minutes old, so here it is again.\n\n${stored.text}`, meta: { orderSummary: { code: stored.view.code } } }
+    }
+    // A claim this old with no order means the confirm that took it never finished (a restart):
+    // nobody knows whether an order exists, so a person checks instead of the customer waiting.
+    if (check.why === 'claimed' && now.getTime() - new Date(d.claimedAt ?? '').getTime() > STALE_CLAIM_MS) {
+      return { text: UNSURE, meta: null, alert: 'A chat order was confirmed but never finished. Please check Orders and reply to the customer.' }
     }
     return say(refusalText(check.why, limits))
   }
@@ -371,6 +387,9 @@ export async function confirmDraft(
         quoteToken: fresh.token,
         paymentMethod: 'COD',
         name: d.name, phone: d.phone, address: d.address,
+        // Ordered from another number than the one it is delivered to: the chat's own number is the
+        // buyer's, so the daily limit counts every order a chat places, whoever receives it.
+        ...(buyer ? { buyerPhone: buyer, ...(buyerName ? { buyerName } : {}) } : {}),
         deliveryNote: `${CHAT_ORDER_NOTE} (${conv.platform === 'WHATSAPP' ? 'WhatsApp' : conv.platform === 'APP' ? 'app or website' : 'website'})`,
       }),
     }))
@@ -396,7 +415,8 @@ export async function confirmDraft(
           : {}),
       }
     }
-    if (res.status >= 500) {
+    // 503 is the store closed or orders paused: refused before anything is written.
+    if (res.status >= 500 && res.status !== 503) {
       // The route answered an error after it may have written: nobody knows, so the claim stays.
       return { text: UNSURE, meta: null, alert: 'A chat order may or may not have been placed (the order step failed). Please check Orders and reply to the customer.' }
     }

@@ -12,7 +12,7 @@ import { planIncoming } from './incoming-plan'
 import { deliver } from './senders'
 import { alertStaff } from './handover'
 import { isUniqueConflict } from '@/lib/app-chat'
-import { confirmCode } from './order-draft'
+import { confirmCode, parseDraft } from './order-draft'
 import { confirmDraft } from './order-draft-server'
 import { siteUrl } from './senders'
 
@@ -86,7 +86,7 @@ export async function recordIncomingResult(
   }
 
   // Chat ordering: the customer's own CONFIRM <code> is the only thing that places an order.
-  const confirming = settings.orders ? confirmCode(m.text) : null
+  const confirmSent = settings.orders ? confirmCode(m.text) : null
 
   let stored
   try {
@@ -96,6 +96,10 @@ export async function recordIncomingResult(
         data: { staffUnread: { increment: 1 }, lastMessageAt: new Date() },
       })
       // "CONFIRM 4821" with chat ordering on is for the shop system, not the bot: it is answered below.
+      // Only where this chat has an order waiting or placed and has not sent STOP; any other "confirm 1234" is
+      // an ordinary message.
+      const draft = confirmSent !== null && fresh.waOptOutAt === null ? parseDraft(fresh.draftOrder) : null
+      const confirming = draft && (draft.shown || draft.placedOrderId || draft.claimedAt) ? confirmSent : null
       const noBot = opts.noBot || confirming !== null || (fresh.platform === 'WHATSAPP' && fresh.waOptOutAt !== null)
       const plan = planIncoming(fresh, settings, spent, new Date(), noBot ? botStaysOut : botMayAnswer, keySet)
       if (plan.pendingAt) {
@@ -114,7 +118,7 @@ export async function recordIncomingResult(
           createdAt: new Date(),
         },
       })
-      return { message, plan, fresh }
+      return { message, plan, fresh, confirming }
     })
   } catch (e) {
     // The same client id was stored at the same moment by another request: that one is the message.
@@ -122,7 +126,7 @@ export async function recordIncomingResult(
     if (winner) return { message: winner, created: false }
     throw e
   }
-  const { message, plan, fresh } = stored
+  const { message, plan, fresh, confirming } = stored
 
   if (plan.trigger) {
     try {
