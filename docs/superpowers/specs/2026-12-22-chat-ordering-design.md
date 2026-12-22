@@ -174,3 +174,17 @@ max order value, max orders per phone per day.
   matches phone plus the "Ordered in chat" delivery note (orders have no source column).
 - In-process calls work on every path (the WhatsApp message arrives inside a request), so the
   localhost fallback is not needed.
+
+## Changed while planning (2026-12-22)
+
+- **No `/api/chat/confirm-order` endpoint.** The Confirm button sends the chat message
+  `CONFIRM <code>` through the existing send route, so website, app and WhatsApp share one confirm
+  path (`recordIncomingResult`). The customer sees their own "CONFIRM 4821" bubble, then the order card.
+- **The summary is text in the message itself** (server-written, added after the reply checks), so
+  an unreleased app shows it too. `meta.orderSummary = { code }` only adds the Confirm and Change
+  buttons on the website; `meta.order = { code, url }` adds a Track order link.
+- **A confirm that fails without a clear refusal** (a crash or timeout after the claim) keeps the
+  claim: the customer is told a person will check, staff are alerted, and no second order can be
+  placed from that summary.
+- **Delivery option**: the cheapest quoted option that is not Express and not store pickup. An
+  address that matches several areas returns the choices; `set_delivery` takes the chosen `area` id.
