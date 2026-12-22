@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { converse, toolTimeout, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX } from './loop.ts'
+import { converse, toolTimeout, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX, NUDGE_EMPTY, UNVERIFIED_PRICE } from './loop.ts'
 
 const U = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }
 const ctx = { conversationId: 'c1', platform: 'APP', userId: 'u1', phone: null }
@@ -210,15 +210,19 @@ test('text blocks of the last response are concatenated', async () => {
   assert.equal(r.text, 'Hello')
 })
 
-test('empty end_turn text throws, also with cards or replies recorded', async () => {
-  await assert.rejects(converse(script([end('   ')]).ask, [], 'S', turns, ctx), (e) => {
+test('empty end_turn text is asked for once, then throws (also with replies recorded)', async () => {
+  const first = script([end('   '), end('')])
+  await assert.rejects(converse(first.ask, [], 'S', turns, ctx), (e) => {
     assert.ok(e instanceof BotFailed)
     assert.equal(e.message, 'empty reply')
-    assert.equal(e.usage.length, 1)
+    assert.equal(e.usage.length, 2)
     return true
   })
+  // The nudge is a text block added to the customer's side, the original turn kept.
+  assert.deepEqual(first.requests[1].messages, [{ role: 'user', content: [{ type: 'text', text: 'hi' }, { type: 'text', text: NUDGE_EMPTY }] }])
   const { ask } = script([
     tools_([use('r', 'suggest_replies', { options: ['yes'] })]),
+    end(''),
     end(''),
   ])
   await assert.rejects(converse(ask, [repliesTool], 'S', turns, ctx), BotFailed)
@@ -337,7 +341,7 @@ test('final text wins over earlier text and turns are not joined', async () => {
 
 test('no text in any turn still fails', async () => {
   const t = tool('lookup', ok)
-  const { ask } = script([tools_([use('a', 'lookup', {})]), { content: [], stop_reason: 'end_turn', usage: U }])
+  const { ask } = script([tools_([use('a', 'lookup', {})]), { content: [], stop_reason: 'end_turn', usage: U }, { content: [], stop_reason: 'end_turn', usage: U }])
   await assert.rejects(converse(ask, [t], 'S', turns, ctx), (e) => e instanceof BotFailed && e.message === 'empty reply')
 })
 
@@ -362,7 +366,7 @@ const isEmpty = (e) => e instanceof BotFailed && e.message === 'empty reply'
 
 test('text sent with a data tool is not the answer: an empty last turn after it hands over', async () => {
   const t = tool('lookup', ok)
-  const { ask } = script([tools_([text('Let me check your order.'), use('a', 'lookup', {})]), emptyEnd])
+  const { ask } = script([tools_([text('Let me check your order.'), use('a', 'lookup', {})]), emptyEnd, emptyEnd])
   await assert.rejects(converse(ask, [t], 'S', turns, ctx), isEmpty)
 })
 
@@ -370,6 +374,7 @@ test('a turn mixing a data tool with show_products does not keep its text', asyn
   const t = tool('lookup', ok)
   const { ask } = script([
     tools_([text('Looking now.'), use('p', 'show_products', { slugs: [] }), use('a', 'lookup', {})]),
+    emptyEnd,
     emptyEnd,
   ])
   await assert.rejects(converse(ask, [t, showTool], 'S', turns, ctx), isEmpty)
@@ -380,6 +385,7 @@ test('display text, then a data tool, then nothing: hands over', async () => {
   const { ask } = script([
     tools_([text('Here are some bottles.'), use('r', 'suggest_replies', { options: ['More'] })]),
     tools_([use('a', 'lookup', {})]),
+    emptyEnd,
     emptyEnd,
   ])
   await assert.rejects(converse(ask, [t, repliesTool], 'S', turns, ctx), isEmpty)
@@ -469,4 +475,79 @@ test('deadline passing during the tools fails the run rather than sending on', a
     (e) => e instanceof BotFailed && /run deadline reached/.test(e.message),
   )
   assert.equal(requests.length, 1)
+})
+
+// ── Live failure of 2026-12-22 and the reply checks ──────────────────────────
+
+const belt = product('belt', { name: 'Period Belt', price: 719 })
+const pad = product('pad', { name: 'Heating Pad', price: 675 })
+const searchBelts = tool('search_products', async () => [pad, belt])
+const liveStart = () => [
+  tools_([use('s', 'search_products', { query: 'period belt' })]),
+  tools_([use('p', 'show_products', { slugs: ['pad', 'belt'] })]),
+  tools_([{ type: 'thinking', thinking: '', signature: 'x' }, use('r', 'suggest_replies', { options: ['Delivery charge'] })]),
+  emptyEnd,
+]
+
+test('live sequence: search, show, suggest, empty end -> one nudge gets the reply', async () => {
+  const { ask, requests } = script([...liveStart(), end('Sabbhanda sasto Heating Pad ho, Rs 675.')])
+  const r = await converse(ask, [searchBelts, showTool, repliesTool], 'S', turns, ctx)
+  assert.equal(r.text, 'Sabbhanda sasto Heating Pad ho, Rs 675.')
+  assert.equal(r.meta.products.length, 2)
+  const lastMsg = requests[4].messages.at(-1)
+  assert.equal(lastMsg.role, 'user')
+  assert.equal(lastMsg.content.at(-1).text, NUDGE_EMPTY)
+  assert.equal(lastMsg.content[0].type, 'tool_result')
+})
+
+test('live sequence: still empty after the nudge -> a reply built from the cards', async () => {
+  const { ask } = script([...liveStart(), emptyEnd])
+  const r = await converse(ask, [searchBelts, showTool, repliesTool], 'S', turns, ctx)
+  assert.match(r.text, /1\. Heating Pad: Rs 675/)
+  assert.match(r.text, /2\. Period Belt: Rs 719/)
+  assert.equal(r.handOver, null)
+})
+
+test('a made-up price is sent back once, then a looked-up one goes through', async () => {
+  const { ask, requests } = script([
+    tools_([use('s', 'search_products', { query: 'belt' })]),
+    end('The belt is Rs 499 today.'),
+    end('The belt is Rs 719.'),
+  ])
+  const r = await converse(ask, [searchBelts], 'S', turns, ctx)
+  assert.equal(r.text, 'The belt is Rs 719.')
+  assert.match(requests[2].messages.at(-1).content[0].text, /Rs 499/)
+})
+
+test('a made-up price twice hands over', async () => {
+  const { ask } = script([end('Special price Rs 399 for you!'), end('OK, Rs 399 then.')])
+  const r = await converse(ask, [], 'S', turns, ctx)
+  assert.equal(r.text, '')
+  assert.equal(r.handOver, UNVERIFIED_PRICE)
+})
+
+test('sums of looked-up figures pass: price plus delivery', async () => {
+  const charge = tool('delivery_charge', async () => ({ city: 'Pokhara', charge: 150 }))
+  const { ask } = script([
+    tools_([use('s', 'search_products', {}), use('d', 'delivery_charge', {})]),
+    end('Rs 719 plus around Rs 150 delivery, so about Rs 869.'),
+  ])
+  const r = await converse(ask, [searchBelts, charge], 'S', turns, ctx)
+  assert.equal(r.text, 'Rs 719 plus around Rs 150 delivery, so about Rs 869.')
+})
+
+test('an unknown phone number and email are removed; the shop phone stays', async () => {
+  const info = tool('shop_info', async () => ({ phone: '9801234567', email: 'hello@balapasa.com.np' }))
+  const { ask } = script([
+    tools_([use('i', 'shop_info', {})]),
+    end('Call 9801234567 or 9812345678, or mail hello@balapasa.com.np or boss@gmail.com.'),
+  ])
+  const r = await converse(ask, [info], 'S', turns, ctx)
+  assert.equal(r.text, 'Call 9801234567 or [removed], or mail hello@balapasa.com.np or [removed].')
+})
+
+test('a secret never leaves', async () => {
+  const r = await converse(script([end('My key is sk-ant-api03-abcdefghijkl and db postgres://u:p@h/db')]).ask, [], 'S', turns, ctx)
+  assert.ok(!r.text.includes('sk-ant'))
+  assert.ok(!r.text.includes('postgres://'))
 })

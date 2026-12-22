@@ -59,6 +59,32 @@ async function inTime<T>(work: Promise<T>, ms: number): Promise<T> {
     clearTimeout(timer)
   }
 }
+/** Asked once when the model ends its turn without writing anything. */
+export const NUDGE_EMPTY = '[Note from the shop system: you have not written a reply yet, and the customer never sees your thinking. Write your full answer to the customer now, as text.]'
+/** Asked once when a reply names an amount the run never saw. */
+export function nudgePrice(amounts: number[]): string {
+  return `[Note from the shop system: your reply names ${amounts.map((a) => `Rs ${a}`).join(', ')}, which no tool result or shop fact gives. Never guess an amount. Look it up with a tool, or write the reply again without it.]`
+}
+/** The hand-over reason when a reply keeps naming amounts nothing supports. */
+export const UNVERIFIED_PRICE = 'The assistant named a price it could not confirm'
+const NAME_CHARS = 60
+
+/** A reply made only from the product cards, for a model that showed products but wrote nothing. */
+export function cardsReply(cards: readonly Card[]): string {
+  const lines = cards.map((c, i) => {
+    const name = c.name.length > NAME_CHARS ? c.name.slice(0, NAME_CHARS).replace(/\s+\S*$/, '') + '...' : c.name
+    return `${i + 1}. ${name}: Rs ${c.price}`
+  })
+  return ['Here is what I found:', ...lines, 'Tap a product to see it and order.'].join('\n')
+}
+
+/** The last message with a note added as its own text block (the last message is always the customer's side). */
+function withNote(messages: ModelMessage[], note: string): ModelMessage[] {
+  const last = messages[messages.length - 1]
+  const blocks = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : [...last.content]
+  return [...messages.slice(0, -1), { role: 'user', content: [...blocks, { type: 'text', text: note }] }]
+}
+
 const TOOL_FAILED = 'That lookup failed. Tell the customer you could not check this and offer to hand over.'
 
 type Card = NonNullable<MessageMeta['products']>[number]
@@ -102,6 +128,11 @@ export async function converse(
   let cards: Card[] = []
   let quickReplies: string[] = []
   let lastText = ''
+  // Everything the run has seen: the prompt (shop facts, the customer's details), the chat and every
+  // tool result. Amounts, phones and emails in the reply must come from here.
+  const corpus: string[] = [system, ...turns.map((t) => t.content)]
+  let nudgedEmpty = false
+  let nudgedPrice = false
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     let res: AskResult
@@ -115,8 +146,36 @@ export async function converse(
     const responseText = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
 
     if (res.stop_reason === 'end_turn') {
-      const text = cutReply(responseText.trim() ? responseText : lastText)
-      if (!text.trim()) throw new BotFailed('empty reply', usage)
+      let text = cutReply(responseText.trim() ? responseText : lastText)
+      if (!text.trim()) {
+        // Seen live: after show_products and suggest_replies the model sometimes ends with nothing.
+        // Ask once more for the words; failing that, cards alone make a reply from shop data.
+        if (!nudgedEmpty && turn < MAX_TURNS) {
+          nudgedEmpty = true
+          messages.splice(0, messages.length, ...withNote(messages, NUDGE_EMPTY))
+          continue
+        }
+        if (cards.length === 0) throw new BotFailed('empty reply', usage)
+        text = cardsReply(cards)
+      }
+      const all = corpus.join('\n')
+      const unverified = unverifiedAmounts(text, numbersIn(all))
+      if (unverified.length > 0) {
+        if (!nudgedPrice && turn < MAX_TURNS) {
+          nudgedPrice = true
+          console.warn('[chat-bot] reply named unverified amounts', unverified)
+          messages.push(
+            { role: 'assistant', content: res.content.length ? res.content : [{ type: 'text', text }] },
+            { role: 'user', content: [{ type: 'text', text: nudgePrice(unverified) }] },
+          )
+          lastText = ''
+          continue
+        }
+        return { text: '', meta: null, handOver: UNVERIFIED_PRICE, usage }
+      }
+      const clean = scrub(text, all)
+      if (clean.removed.length > 0) console.warn('[chat-bot] reply scrubbed', clean.removed)
+      text = clean.text
       const meta: MessageMeta = {}
       if (cards.length) meta.products = cards
       if (quickReplies.length) meta.quickReplies = quickReplies
@@ -154,6 +213,7 @@ export async function converse(
         if (!tool) throw new Error(`unknown tool ${call.name}`)
         const out = await inTime(Promise.resolve().then(() => tool.run(call.input, ctx)), limit)
         const json = JSON.stringify(out ?? null)
+        corpus.push(json)
         if (call.name === 'search_products' && Array.isArray(out)) {
           for (const p of out) { const c = toCard(p); if (c) seen.set(c.slug, c) }
         } else if (call.name === 'get_product') {
@@ -182,4 +242,126 @@ export async function converse(
     messages.push({ role: 'assistant', content: res.content }, { role: 'user', content: results })
   }
   throw new BotFailed('too many tool turns', usage)
+}
+
+// ── Checks on the bot's reply before a customer sees it ──────────────────────
+//
+// The model is told to answer only from its tools; these checks hold it to that in code:
+// - every money amount in the reply must be a figure the run actually saw (a tool result, the shop
+//   facts in the prompt, or the customer's own words), or a simple sum, difference or small multiple
+//   of such figures (a price plus delivery, a saving, two of an item);
+// - secrets (API keys, database URLs, tokens) never leave, whatever produced them;
+// - a phone number or an email address is shown only if the run saw it, so the bot cannot make up a
+//   contact or repeat one from nowhere.
+
+const DEVANAGARI_DIGITS = '०१२३४५६७८९'
+
+/** Devanagari digits to ASCII, so "रु १५०" and "Rs 150" read the same. */
+export function asciiDigits(s: string): string {
+  return s.replace(/[०-९]/g, (d) => String(DEVANAGARI_DIGITS.indexOf(d)))
+}
+
+function toNumber(raw: string): number | null {
+  const n = Number(asciiDigits(raw).replace(/,/g, ''))
+  return Number.isFinite(n) ? n : null
+}
+
+// "Rs 1,250", "Rs.150", "NPR 99", "रु १५०", "रू. 150", "1250 rupees", "१५० रुपैयाँ".
+const D = '[0-9०-९]'
+const AMOUNT = `${D}[0-9०-९,]*(?:\\.${D}+)?`
+const BEFORE = new RegExp(`(?:\\bRs\\.?|\\bNPR\\.?|\\bNRs\\.?|रु\\.?|रू\\.?)\\s*(${AMOUNT})`, 'giu')
+const AFTER = new RegExp(`(${AMOUNT})\\s*(?:/-\\s*)?(?:rupees?|rupaiya[an]?|rupiya|रुपैयाँ|रुपैया|रूपैयाँ)`, 'giu')
+
+/** The money amounts a text names, as numbers. */
+export function moneyAmounts(text: string): number[] {
+  const out: number[] = []
+  for (const re of [BEFORE, AFTER]) {
+    for (const m of text.matchAll(re)) {
+      const n = toNumber(m[1])
+      if (n !== null && n > 0) out.push(n)
+    }
+  }
+  return out
+}
+
+/** Every number a text contains (JSON included), commas and Devanagari digits read. */
+export function numbersIn(text: string): number[] {
+  const out: number[] = []
+  for (const m of asciiDigits(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+    const n = Number(m[0].replace(/,/g, ''))
+    if (Number.isFinite(n) && n > 0) out.push(n)
+  }
+  return out
+}
+
+const close = (a: number, b: number) => Math.abs(a - b) < 0.5
+const MAX_KNOWN = 400
+
+/** Is `amount` one of the known figures, or a sum, difference or 2-5x multiple of them? */
+export function grounded(amount: number, known: readonly number[]): boolean {
+  const k = [...new Set(known)].slice(0, MAX_KNOWN)
+  for (const a of k) {
+    if (close(amount, a)) return true
+    for (let m = 2; m <= 5; m++) if (close(amount, a * m)) return true
+  }
+  for (let i = 0; i < k.length; i++) {
+    for (let j = i; j < k.length; j++) {
+      if (close(amount, k[i] + k[j]) || close(amount, Math.abs(k[i] - k[j]))) return true
+    }
+  }
+  return false
+}
+
+/** Money amounts in the reply that no known figure accounts for. */
+export function unverifiedAmounts(reply: string, known: readonly number[]): number[] {
+  return [...new Set(moneyAmounts(reply))].filter((a) => !grounded(a, known))
+}
+
+// ── Secrets and contact details ──────────────────────────────────────────────
+
+const SECRETS: RegExp[] = [
+  /sk-ant-[A-Za-z0-9_-]{6,}/g,
+  /\bsk-[A-Za-z0-9_-]{20,}/g,
+  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/\S+/gi,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,
+  /\b(?:AKIA|ghp_|gho_|xox[bap]-)[A-Za-z0-9_-]{10,}/g,
+  /\b(?:CRON_SECRET|ANTHROPIC_API_KEY|DATABASE_URL|JWT_SECRET|NEXTAUTH_SECRET)\b\s*[:=]?\s*\S*/g,
+]
+
+// Nepal numbers: mobiles 9[678]x xxxxxxx, landlines 0x-xxxxxxx, either with +977 / 977 in front.
+const PHONE = /(?:\+?977[\s-]?)?(?:9[678]\d[\s-]?\d{3}[\s-]?\d{4}|0\d{1,2}[\s-]?\d{6,7})\b/g
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+
+/** The last 10 digits (or fewer) of a phone, to compare numbers written in different ways. */
+function phoneKey(s: string): string {
+  const d = asciiDigits(s).replace(/\D/g, '').replace(/^977/, '')
+  return d.replace(/^0+/, '').slice(-10)
+}
+
+export interface Scrubbed { text: string; removed: string[] }
+
+/**
+ * The reply with secrets taken out, and with phone numbers and email addresses taken out unless the
+ * run saw them (`seen`: tool results, the prompt and the customer's own messages).
+ */
+export function scrub(reply: string, seen: string): Scrubbed {
+  const removed: string[] = []
+  let text = reply
+  for (const re of SECRETS) {
+    text = text.replace(re, () => { removed.push('secret'); return '[removed]' })
+  }
+  const seenLower = seen.toLowerCase()
+  const seenPhones = new Set([...asciiDigits(seen).matchAll(PHONE)].map((m) => phoneKey(m[0])))
+  text = text.replace(PHONE, (m) => {
+    if (seenPhones.has(phoneKey(m))) return m
+    removed.push('phone')
+    return '[removed]'
+  })
+  text = text.replace(EMAIL, (m) => {
+    if (seenLower.includes(m.toLowerCase())) return m
+    removed.push('email')
+    return '[removed]'
+  })
+  return { text, removed }
 }

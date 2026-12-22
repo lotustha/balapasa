@@ -211,10 +211,12 @@ async function shopInfo() {
   return {
     name: site.siteName,
     phone: site.storePhone,
+    email: site.storeEmail,
     address: site.storeAddress,
     hours: site.content.contact.hours,
     returnPolicy: cut(site.content.legal.refund),
     deliveryPolicy: cut(site.content.legal.shipping),
+    cancellationPolicy: cut(site.content.legal.cancellation),
     facts: bot.facts,
   }
 }
@@ -228,6 +230,8 @@ const text = (description: string) => ({ type: 'string', description })
 
 export function botTools(): BotTool[] {
   const ok = async () => ({ ok: true })
+  // Said back after a display-only call: the model has sometimes taken the call itself as its answer.
+  const shown = async () => ({ ok: true, note: 'Shown under your reply. The customer has not seen any answer from you yet: your thinking is never shown. Now write your full answer to their question as text.' })
   const tools: StrictTool[] = [
     {
       name: 'search_products', strict: true,
@@ -243,7 +247,7 @@ export function botTools(): BotTool[] {
     },
     {
       name: 'delivery_charge', strict: true,
-      description: 'Look up the delivery charge and the usual number of days to deliver to a city, to a city. The charge is approximate, for a small parcel: say "around Rs X" and that the exact charge is shown at checkout. If the result is unknown, say you cannot check that place and offer to hand over to a person; never guess a figure.',
+      description: 'Look up the delivery charge and the usual number of days to deliver to a city. The charge is approximate, for a small parcel: say "around Rs X" and that the exact charge is shown at checkout. If the result is unknown, say you cannot check that place and offer to hand over to a person; never guess a figure.',
       input_schema: schema({ city: text('The city or district to deliver to, for example Kathmandu or Pokhara.') }),
       run: input => deliveryCharge(arg(input, 'city', 60)),
     },
@@ -261,7 +265,7 @@ export function botTools(): BotTool[] {
     },
     {
       name: 'shop_info', strict: true,
-      description: 'Get the shop name, phone, address, opening hours, return policy, delivery policy and other facts the owner wants customers told.',
+      description: 'Get the shop name, phone, email, address, opening hours, return and refund policy, delivery policy, cancellation policy and other facts the owner wants customers told. Call it before answering any question about returns, refunds, exchanges, warranty, cancellation, payment or delivery times, and answer only from what it says.',
       input_schema: schema({}),
       run: () => shopInfo(),
     },
@@ -269,13 +273,13 @@ export function botTools(): BotTool[] {
       name: 'show_products', strict: true,
       description: 'Show product cards to the customer under your reply. Pass the slugs of up to 4 products you found with search_products or get_product.',
       input_schema: schema({ slugs: { type: 'array', items: { type: 'string' }, description: 'Slugs of the products to show.' } }),
-      run: ok,
+      run: shown,
     },
     {
       name: 'suggest_replies', strict: true,
       description: 'Offer the customer up to 3 short quick-reply buttons, at most 24 characters each; longer ones are discarded, for the likely next thing they would say.',
       input_schema: schema({ options: { type: 'array', items: { type: 'string' }, description: 'Short replies the customer can tap.' } }),
-      run: ok,
+      run: shown,
     },
     {
       name: 'hand_over', strict: true,
