@@ -1,5 +1,6 @@
 'use client'
 
+import ReturnPolicyNote from '@/components/checkout/ReturnPolicyNote'
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import {
@@ -26,6 +27,8 @@ import SummaryCard, { type SummaryRow } from '@/components/market/SummaryCard'
 export const MK_CHECKOUT_FORM = 'mk-checkout-form'
 
 export interface MarketCheckoutProps {
+  /** RETURN_WINDOW_DAYS, for the return terms shown before the order is placed. */
+  returnDays: number
   user: { sub: string; email: string; name: string | null } | null
   isEmpty: boolean
   items: CartItem[]
@@ -353,6 +356,7 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
 
           {/* Below 1024px the button is in the bar at the bottom, so the line ends the form. */}
           {p.dispatchNote && <div className="lg:hidden"><DispatchNote text={p.dispatchNote} /></div>}
+          <div className="lg:hidden"><ReturnPolicyNote returnDays={p.returnDays} /></div>
         </form>
 
         {/* From 1024px: the summary as a pinned column, with the button. */}
@@ -362,6 +366,7 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
             {stop && <p className="mk-abar-why mk-co-why"><CircleAlert size={18} aria-hidden="true" /><span>{stop.reason}</span></p>}
             {p.dispatchNote && <DispatchNote text={p.dispatchNote} />}
             <PlaceButton p={p} block size="lg" />
+            <ReturnPolicyNote returnDays={p.returnDays} />
           </SummaryCard>
         </div>
       </div>

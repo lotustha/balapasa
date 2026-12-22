@@ -701,6 +701,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
     })
     return (
       <MarketCheckout
+        returnDays={returnDays}
         user={user}
         isEmpty={isEmpty}
         items={items}
