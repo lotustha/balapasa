@@ -66,6 +66,13 @@ export function nudgePrice(amounts: number[]): string {
   return `[Note from the shop system: your reply names ${amounts.map((a) => `Rs ${a}`).join(', ')}, which no tool result or shop fact gives. Never guess an amount. Look it up with a tool, or write the reply again without it.]`
 }
 /** The hand-over reason when a reply keeps naming amounts nothing supports. */
+export const NUDGE_CODE = '[Note from the shop system: your reply gave a CONFIRM code. Only show_order_summary makes one, and the shop system shows it to the customer itself. Write the reply again without any confirm code. If the customer wants to order, call show_order_summary.]'
+export const FAKE_CODE = 'The assistant gave an order confirm code it did not have'
+/** True when the reply holds "CONFIRM 1234" with a code other than the one this run's summary carries. */
+export function fakeConfirmCode(reply: string, real: string | null): boolean {
+  for (const m of asciiDigits(reply).matchAll(/confirm\s*#?\s*(\d{4})(?!\d)/gi)) if (m[1] !== real) return true
+  return false
+}
 export const UNVERIFIED_PRICE = 'The assistant named a price it could not confirm'
 /** The reply when the model showed an order summary but wrote nothing: the summary itself follows it. */
 export const SUMMARY_LINE = 'Please check your order below.'
@@ -138,6 +145,7 @@ export async function converse(
   const corpus: string[] = [system, ...turns.map((t) => t.content)]
   let nudgedEmpty = false
   let nudgedPrice = false
+  let nudgedCode = false
 
   for (let turn = 1; turn <= MAX_TURNS; turn++) {
     let res: AskResult
@@ -177,6 +185,22 @@ export async function converse(
           continue
         }
         return { text: '', meta: null, handOver: UNVERIFIED_PRICE, usage }
+      }
+      // Only the shop system hands out a confirm code. One in the model's own words that is not this
+      // run's summary code is made up (or planted by text it read), and the customer could act on it.
+      const fake = fakeConfirmCode(text, summary?.code ?? null)
+      if (fake) {
+        if (!nudgedCode && turn < MAX_TURNS) {
+          nudgedCode = true
+          console.warn('[chat-bot] reply named a confirm code it was not given')
+          messages.push(
+            { role: 'assistant', content: res.content.length ? res.content : [{ type: 'text', text }] },
+            { role: 'user', content: [{ type: 'text', text: NUDGE_CODE }] },
+          )
+          lastText = ''
+          continue
+        }
+        return { text: '', meta: null, handOver: FAKE_CODE, usage }
       }
       const clean = scrub(text, all)
       if (clean.removed.length > 0) console.warn('[chat-bot] reply scrubbed', clean.removed)

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { converse, toolTimeout, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX, NUDGE_EMPTY, UNVERIFIED_PRICE } from './loop.ts'
+import { converse, toolTimeout, BotFailed, MAX_TURNS, MAX_REPLY_CHARS, QUICK_REPLY_MAX, NUDGE_EMPTY, UNVERIFIED_PRICE, NUDGE_CODE, FAKE_CODE, fakeConfirmCode } from './loop.ts'
 
 const U = { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }
 const ctx = { conversationId: 'c1', platform: 'APP', userId: 'u1', phone: null }
@@ -596,8 +596,26 @@ test('the model wrote nothing after a summary: a plain line stands in, the summa
 })
 
 test('the model cannot fake a summary: amounts in its own words are still checked', async () => {
-  const { ask } = script([end('Your order total is Rs 5. Reply CONFIRM 1234.'), end('Your order total is Rs 5. Reply CONFIRM 1234.')])
+  const { ask } = script([end('Your order total is Rs 5.'), end('Your order total is Rs 5.')])
   const r = await converse(ask, [], 'S', turns, ctx)
   assert.equal(r.handOver, UNVERIFIED_PRICE)
   assert.equal(r.meta, null)
+})
+
+test('a confirm code in the model\'s own words: asked once to rewrite, then handed to a person', async () => {
+  const a = script([end('Reply CONFIRM 1234 to order.'), end('Shall I show your order?')])
+  const r = await converse(a.ask, [], 'S', turns, ctx)
+  assert.equal(r.text, 'Shall I show your order?')
+  assert.equal(a.requests[1].messages.at(-1).content[0].text, NUDGE_CODE)
+  const b = script([end('Reply CONFIRM 1234 to order.'), end('Type confirm #1234 now.')])
+  assert.equal((await converse(b.ask, [], 'S', turns, ctx)).handOver, FAKE_CODE)
+})
+
+test('repeating the code of this run\'s own summary is not a fake', async () => {
+  const { ask } = script([tools_([use('s', 'show_order_summary', {})]), end('Reply CONFIRM 4821 if it is right.')])
+  const r = await converse(ask, [summaryTool()], 'S', turns, ctx)
+  assert.deepEqual(r.meta, { orderSummary: { code: '4821' } })
+  assert.equal(fakeConfirmCode('Please confirm 2 items, order 12345', null), false)
+  assert.equal(fakeConfirmCode('CONFIRM 4821', '4821'), false)
+  assert.equal(fakeConfirmCode('confirm 4822', '4821'), true)
 })
