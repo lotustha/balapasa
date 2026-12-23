@@ -70,7 +70,8 @@ async function siteChecks() {
   }
   const pages = await Promise.all([
     fetchCheck('Homepage', `${SITE}/`, html('</html>')),
-    fetchCheck('Products page', `${SITE}/products`, html('Product categories')),
+    // A link to one product page: the list rendered with products in it, whatever the layout's wording.
+    fetchCheck('Products page', `${SITE}/products`, html('href="/products/')),
     slug ? fetchCheck('Product page', `${SITE}/products/${slug}`, html('</html>')) : null,
   ])
   return [api, ...pages.filter(Boolean)]
