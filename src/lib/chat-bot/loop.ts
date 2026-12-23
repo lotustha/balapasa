@@ -16,6 +16,7 @@ export interface ContentBlock { type: string; text?: string; id?: string; name?:
 export interface ModelMessage { role: 'user' | 'assistant'; content: string | readonly object[] }
 export interface AskResult { content: ContentBlock[]; stop_reason: string | null; usage: Usage }
 export type Ask = (req: { system: string; tools: BotTool[]; messages: ModelMessage[] }) => Promise<AskResult>
+/** With `handOver` set, `text` is what the customer is told before the hand-over line, or empty. */
 export interface LoopResult { text: string; meta: MessageMeta | null; handOver: string | null; usage: Usage[] }
 
 export class BotFailed extends Error {
@@ -87,6 +88,22 @@ export function cardsReply(cards: readonly Card[]): string {
   return ['Here is what I found:', ...lines, 'Tap a product to see it and order.'].join('\n')
 }
 
+/**
+ * The model's words for the customer before a hand-over, or '' when they may not be sent. They are
+ * held to the same checks as a reply, but never asked for again: the person taking over matters more.
+ */
+function beforeHandOver(raw: unknown, seen: string): string {
+  if (typeof raw !== 'string' || !raw.trim()) return ''
+  const text = cutReply(raw.trim())
+  if (unverifiedAmounts(text, numbersIn(seen)).length > 0 || fakeConfirmCode(text, null)) {
+    console.warn('[chat-bot] hand-over message dropped')
+    return ''
+  }
+  const clean = scrub(text, seen)
+  // A message with a hole in it reads as broken; the hand-over line alone is better.
+  return clean.removed.length > 0 ? '' : clean.text
+}
+
 /** The last message with a note added as its own text block (the last message is always the customer's side). */
 function withNote(messages: ModelMessage[], note: string): ModelMessage[] {
   const last = messages[messages.length - 1]
@@ -143,6 +160,8 @@ export async function converse(
   // Everything the run has seen: the prompt (shop facts, the customer's details), the chat and every
   // tool result. Amounts, phones and emails in the reply must come from here.
   const corpus: string[] = [system, ...turns.map((t) => t.content)]
+  // A hand-over message may state the shop's policy, so it is only used once shop_info has answered.
+  let sawShopInfo = false
   let nudgedEmpty = false
   let nudgedPrice = false
   let nudgedCode = false
@@ -227,7 +246,8 @@ export async function converse(
     const handOver = calls.find((c) => c.name === 'hand_over')
     if (handOver) {
       const reason = String(field(handOver.input, 'reason') ?? '').trim().slice(0, MAX_REASON_CHARS)
-      return { text: '', meta: null, handOver: reason || 'handover requested', usage }
+      const said = sawShopInfo ? beforeHandOver(field(handOver.input, 'message'), corpus.join('\n')) : ''
+      return { text: said, meta: null, handOver: reason || 'handover requested', usage }
     }
     if (turn === MAX_TURNS) throw new BotFailed('too many tool turns', usage)
     if (calls.length === 0) throw new BotFailed('tool_use without tool calls', usage)
@@ -247,6 +267,7 @@ export async function converse(
         const out = await inTime(Promise.resolve().then(() => tool.run(call.input, ctx)), limit)
         const json = JSON.stringify(out ?? null)
         corpus.push(json)
+        if (call.name === 'shop_info') sawShopInfo = true
         if (call.name === 'search_products' && Array.isArray(out)) {
           for (const p of out) { const c = toCard(p); if (c) seen.set(c.slug, c) }
         } else if (call.name === 'get_product') {

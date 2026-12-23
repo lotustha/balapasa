@@ -52,3 +52,10 @@ test('an empty reply without a handover is handed over', () => {
 test('pending cleared by someone else (not later) still sends', () => {
   assert.deepEqual(planAfterRun(before, { botState: 'BOT', botPendingAt: null }, result()), { do: 'send', text: 'We have it for Rs 500.', meta })
 })
+
+test('the words before a hand-over travel with it, but not past staff or a newer message', () => {
+  const ended = result({ text: ' Sorry. Please send photos. ', meta: null, handOver: 'damaged item' })
+  assert.deepEqual(planAfterRun(before, same, ended), { do: 'handover', say: true, first: 'Sorry. Please send photos.' })
+  assert.deepEqual(planAfterRun(before, { botState: 'HUMAN', botPendingAt: null }, ended), { do: 'drop' })
+  assert.deepEqual(planAfterRun(before, { botState: 'BOT', botPendingAt: T1 }, ended), { do: 'drop' })
+})

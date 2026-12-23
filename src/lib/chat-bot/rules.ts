@@ -2,6 +2,10 @@
 import type { BotSettings } from './settings.ts'
 
 export const HANDOVER_LINE = 'Thanks for your message. A person from Bala Pasa will reply here soon.'
+/** One message: what the customer is told first (if anything), then the hand-over line. */
+export function handoverText(first?: string): string {
+  return first ? `${first}\n\n${HANDOVER_LINE}` : HANDOVER_LINE
+}
 export const RUN_STALE_MS = 90_000
 // A run must finish inside its claim, or the cron would start a second, paying run beside it.
 export const RUN_BUDGET_MS = 75_000

@@ -6,7 +6,7 @@ import type { LoopResult } from './loop.ts'
 export type Ended = LoopResult | 'failed' | 'cap' | 'nokey' | 'asked'
 export type Plan =
   | { do: 'send'; text: string; meta: MessageMeta | null }
-  | { do: 'handover'; say: boolean }
+  | { do: 'handover'; say: boolean; first?: string }
   | { do: 'drop' }
 
 export function planAfterRun(
@@ -19,6 +19,9 @@ export function planAfterRun(
   // A newer customer message arrived during the run: the next run answers both.
   if (after.botPendingAt && after.botPendingAt.getTime() > before.botPendingAt.getTime()) return { do: 'drop' }
   if (typeof ended === 'string') return { do: 'handover', say: true }
-  if (ended.handOver || !ended.text.trim()) return { do: 'handover', say: true }
+  const text = ended.text.trim()
+  // `first`: the policy the customer is told before the hand-over line.
+  if (ended.handOver && text) return { do: 'handover', say: true, first: text }
+  if (ended.handOver || !text) return { do: 'handover', say: true }
   return { do: 'send', text: ended.text, meta: ended.meta }
 }

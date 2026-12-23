@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { toTurns as toTurnsWith, systemPrompt, HISTORY_ROWS } from './turns.ts'
-import { HANDOVER_LINE } from './rules.ts'
+import { HANDOVER_LINE, handoverText } from './rules.ts'
 
 // OUT rows are the bot's unless a test says otherwise.
 const row = (direction, content, mediaUrl = null, sender = direction === 'IN' ? 'CUSTOMER' : 'BOT') =>
@@ -339,4 +339,15 @@ test('ordering rules appear only with chat ordering on, and replace the "cannot 
   assert.ok(!on.includes('You cannot place or change orders.'))
   for (const t of ['set_order_items', 'set_delivery', 'show_order_summary', 'cash on delivery only', 'never say an order is placed']) assert.ok(on.includes(t), t)
   assert.ok(on.replace(settings.facts, '').split(/\s+/).length < 950)
+})
+
+test('a hand-over with the policy before it keeps the policy and still ends as finished', () => {
+  const said = handoverText('Sorry. Please send photos.')
+  assert.equal(said, `Sorry. Please send photos.\n\n${HANDOVER_LINE}`)
+  assert.equal(handoverText(), HANDOVER_LINE)
+  assert.deepEqual(toTurns([row('IN', 'q'), row('OUT', said), row('IN', 'c1'), row('IN', 'new')]), [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: `Sorry. Please send photos.\n${PAST_HANDOVER}` },
+    { role: 'user', content: `c1\n${SEEN}\nnew` },
+  ])
 })

@@ -3,7 +3,7 @@ import type { Conversation, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getSetting, getSettings } from '@/lib/appSettings'
 import { CHAT_PLATFORM } from '@/lib/app-chat'
-import { botMayAnswer, wantsPerson, claimable, requestTimeout, HANDOVER_LINE, RUN_STALE_MS, RUN_BUDGET_MS } from './rules'
+import { botMayAnswer, wantsPerson, claimable, requestTimeout, HANDOVER_LINE, handoverText, RUN_STALE_MS, RUN_BUDGET_MS } from './rules'
 import { parseBotSettings, BOT_KEYS, type BotSettings } from './settings'
 import { toTurns, systemPrompt, HISTORY_ROWS } from './turns'
 import { converse, BotFailed, type Ask, type ToolCtx, type Usage } from './loop'
@@ -222,7 +222,7 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
       return handOverOnce(after, before, WHY.failed, true)
     }
   }
-  return handOverOnce(after, before, why(ended), false, plan.say)
+  return handOverOnce(after, before, why(ended), false, plan.say, plan.first)
 }
 
 /**
@@ -231,7 +231,7 @@ async function answer(id: string, deps: Deps, claimedAt: Date, spend: Spend): Pr
  * state again. On any error nothing changes, botPendingAt stays set and a later run retries.
  * `afterSend`: a half-done send may already have cleared botPendingAt.
  */
-async function handOverOnce(conv: Conversation, before: Date, reason: string, afterSend: boolean, say = true): Promise<Outcome> {
+async function handOverOnce(conv: Conversation, before: Date, reason: string, afterSend: boolean, say = true, first?: string): Promise<Outcome> {
   const pending: Prisma.ConversationWhereInput = afterSend
     ? { OR: [{ botPendingAt: before }, { botPendingAt: null }] }
     : { botPendingAt: before }
@@ -242,7 +242,7 @@ async function handOverOnce(conv: Conversation, before: Date, reason: string, af
     })).count > 0
     // The line is said only to a chat that has not sent STOP, checked under the row lock (a STOP can
     // land while a failing send is still being paced). Otherwise the chat is taken silently.
-    let won = say && (await deliver(conv, { sender: 'BOT', text: HANDOVER_LINE }, { guard: take({ waOptOutAt: null }) })) !== null
+    let won = say && (await deliver(conv, { sender: 'BOT', text: handoverText(first) }, { guard: take({ waOptOutAt: null }) })) !== null
     if (!won) won = await take({})(prisma)
     if (!won) return 'dropped'
   } catch (e) {

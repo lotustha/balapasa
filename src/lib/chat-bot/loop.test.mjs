@@ -619,3 +619,31 @@ test('repeating the code of this run\'s own summary is not a fake', async () => 
   assert.equal(fakeConfirmCode('CONFIRM 4821', '4821'), false)
   assert.equal(fakeConfirmCode('confirm 4822', '4821'), true)
 })
+
+// ── What the customer is told before a hand-over ─────────────────────────────
+
+const infoTool = tool('shop_info', async () => ({ phone: '9765346535', returnPolicy: 'Damaged items: send photos within 7 days. Return delivery costs Rs 100.' }))
+const handing = (message, first = [use('i', 'shop_info', {})]) => converse(
+  script([...(first ? [tools_(first)] : []), tools_([use('h', 'hand_over', { reason: 'damaged item', message })])]).ask,
+  [infoTool, handOverTool], 'S', turns, ctx)
+
+test('a hand-over message is kept once shop_info has answered', async () => {
+  const r = await handing('  Sorry about that. Please send photos here within 7 days. Return delivery is Rs 100.  ')
+  assert.deepEqual([r.text, r.handOver, r.meta], ['Sorry about that. Please send photos here within 7 days. Return delivery is Rs 100.', 'damaged item', null])
+})
+
+test('without a shop_info answer the message is dropped and the hand-over stands', async () => {
+  const none = await handing('You have 90 days to return it.', null)
+  assert.deepEqual([none.text, none.handOver], ['', 'damaged item'])
+  const failing = tool('shop_info', async () => { throw new Error('db down') })
+  const { ask } = script([tools_([use('i', 'shop_info', {})]), tools_([use('h', 'hand_over', { reason: 'r', message: 'You have 90 days.' })])])
+  const r = await converse(ask, [failing, handOverTool], 'S', turns, ctx)
+  assert.deepEqual([r.text, r.handOver], ['', 'r'])
+})
+
+test('a hand-over message with an unknown amount, code, phone or secret is dropped, never retried', async () => {
+  for (const bad of ['We will refund Rs 5432.', 'Reply CONFIRM 1234.', 'Call 9811111111.', 'Key sk-ant-abcdef123456', '   ', null, 42, undefined]) {
+    const r = await handing(bad)
+    assert.deepEqual([r.text, r.handOver], ['', 'damaged item'], String(bad))
+  }
+})

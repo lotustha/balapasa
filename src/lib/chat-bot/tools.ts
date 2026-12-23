@@ -364,7 +364,10 @@ export function botTools(opts: { orders?: OrderTools | null } = {}): BotTool[] {
     {
       name: 'hand_over', strict: true,
       description: 'Pass the conversation to a person from the shop. Use it when the customer asks for a person, is upset, or you cannot help.',
-      input_schema: schema({ reason: text('One short sentence on why a person is needed.') }),
+      input_schema: schema({
+        reason: text('One short sentence for staff on why a person is needed. The customer never sees it.'),
+        message: optional('What to tell the customer first, in their language and script, 1 to 3 short sentences. Use it for a refund request or a damaged, faulty, wrong or not-as-described item, after calling shop_info: what the policy says for their case and what to send. Do not say a person will reply; the shop system adds that. Pass null otherwise.'),
+      }),
       run: ok,
     },
   ]
