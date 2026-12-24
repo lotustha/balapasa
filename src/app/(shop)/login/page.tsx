@@ -5,6 +5,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Mail, Lock, Eye, EyeOff, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import WhatsAppSignIn from '@/components/auth/WhatsAppSignIn'
 import BrandText from '@/components/ui/BrandText'
 import { STORE_NAME } from '@/lib/config'
 import { safeReturnTo, afterLoginPath } from '@/lib/catalog/pending-action'
@@ -65,7 +66,13 @@ function LoginInner() {
     })
     const data = await res.json()
     if (!res.ok) { setError(data.error ?? 'Login failed'); setLoading(false); return }
-    router.push(afterLoginPath(data.role, returnTo))
+    // A number just proven on WhatsApp in this browser is confirmed on this account, for next time.
+    await fetch('/api/auth/whatsapp/confirm', { method: 'POST' }).catch(() => {})
+    signedIn(data.role)
+  }
+
+  function signedIn(role: string) {
+    router.push(afterLoginPath(role, returnTo))
     router.refresh()
   }
 
@@ -88,7 +95,7 @@ function LoginInner() {
       <MarketLogin view={view} setView={setView} email={email} setEmail={setEmail} password={password}
         setPassword={setPassword} showPass={showPass} setShowPass={setShowPass} loading={loading} error={error}
         forgotEmail={forgotEmail} setForgotEmail={setForgotEmail} forgotLoading={forgotLoading}
-        onSubmit={handleSubmit} onForgot={handleForgot} returnTo={returnTo} />
+        onSubmit={handleSubmit} onForgot={handleForgot} returnTo={returnTo} onSignedIn={() => signedIn('CUSTOMER')} />
     )
   }
 
@@ -157,6 +164,7 @@ function LoginInner() {
                 {loading ? <><Loader2 size={18} className="animate-spin" /> Signing in…</> : 'Sign In'}
               </button>
             </form>
+            <WhatsAppSignIn onSignedIn={() => signedIn('CUSTOMER')} />
             <p className="text-center text-sm text-gray-500 mt-6">
               Don&apos;t have an account?{' '}
               <Link href={returnTo ? `/register?returnTo=${encodeURIComponent(returnTo)}` : '/register'}

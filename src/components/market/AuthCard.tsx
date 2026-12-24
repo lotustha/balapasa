@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Info, MailCheck } from 'lucide-react'
 import { Btn, Field } from './ui'
+import WhatsAppSignIn from '@/components/auth/WhatsAppSignIn'
 import { useSiteBrand } from './SiteBrand'
 import { pendingFor } from '@/lib/catalog/pending-action'
 import { authError, sentHereNote, type ErrorRule } from '@/lib/market/auth-form'
@@ -145,6 +146,7 @@ export interface MarketLoginProps {
   onSubmit: Submit
   onForgot: Submit
   returnTo: string | null
+  onSignedIn: () => void
 }
 
 export function MarketLogin(p: MarketLoginProps) {
@@ -202,6 +204,7 @@ export function MarketLogin(p: MarketLoginProps) {
           {p.loading ? 'Signing in' : 'Sign in'}
         </Btn>
       </form>
+      <WhatsAppSignIn onSignedIn={p.onSignedIn} />
     </AuthCard>
   )
 }

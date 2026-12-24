@@ -360,7 +360,7 @@ async function handleIncoming(s, m) {
     await resolveLids({ force: true }).catch(err => log(`privacy id lookup failed: ${err.message}`))
     commander = isCommander(candidates)
   }
-  // A Verify message links a website chat, also when a staff number sends it: it is never a command.
+  // A Verify message links a website chat and a Sign in message signs in on the website, also when a staff number sends it: neither is a command.
   if (!commander || isVerifyText(text)) {
     await forwardCustomer(m, candidates, jid)
     return

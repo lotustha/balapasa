@@ -1,3 +1,4 @@
+import { publicEmail } from '@/lib/phone-auth'
 import { getCurrentUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import CheckoutClient from './CheckoutClient'
@@ -74,7 +75,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const prefill = readPrefill((await searchParams).prefill)
   return (
     <CheckoutClient
-      user={user ? { sub: user.sub, email: user.email, name: user.name ?? null, phone } : null}
+      user={user ? { sub: user.sub, email: publicEmail(user.email), name: user.name ?? null, phone } : null}
       initialAddresses={addresses}
       prefill={prefill}
       // During a holiday that takes orders: "orders placed now are sent from <day>".

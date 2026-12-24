@@ -54,7 +54,7 @@ const MarketCheckout = dynamic(() => import('@/components/market/MarketCheckout'
 // PaymentMethod union lives in @/lib/features now; we import it as KnownPaymentMethod.
 
 interface CheckoutClientProps {
-  user: { sub: string; email: string; name: string | null; phone?: string | null } | null
+  user: { sub: string; email: string | null; name: string | null; phone?: string | null } | null
   initialAddresses: SavedAddress[]
   /** A verified ?prefill= link's values (the page drops a bad one). */
   prefill?: PrefillValues | null
@@ -910,7 +910,7 @@ export default function CheckoutClient({ user, initialAddresses, prefill = null,
           <h1 className="font-heading font-extrabold text-3xl text-slate-900">Checkout</h1>
           {user && (
             <p className="text-sm text-slate-500 mt-1">
-              Signed in as <span className="font-semibold text-slate-700">{user.email}</span>
+              Signed in as <span className="font-semibold text-slate-700">{user.email ?? user.phone ?? user.name}</span>
             </p>
           )}
         </div>

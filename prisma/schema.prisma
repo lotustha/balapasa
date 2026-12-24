@@ -40,6 +40,26 @@ model PhoneCode {
   @@map("phone_codes")
 }
 
+// One "Continue with WhatsApp" on the website (src/lib/wa-signin-server.ts). Only hashes are kept.
+model WaLogin {
+  id          String    @id @default(cuid())
+  code        String    @unique // BP-XXXXXX, sent by the customer from WhatsApp
+  browserHash String    @map("browser_hash")
+  phone       String? // 10 digits, once the message arrived
+  name        String?
+  pinHash     String?   @map("pin_hash")
+  linkHash    String?   @unique @map("link_hash")
+  attempts    Int       @default(0)
+  sentAt      DateTime? @map("sent_at")
+  usedAt      DateTime? @map("used_at")
+  expiresAt   DateTime  @map("expires_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([browserHash])
+  @@index([expiresAt])
+  @@map("wa_logins")
+}
+
 model MediaAsset {
   id         String   @id @default(cuid())
   url        String   @unique

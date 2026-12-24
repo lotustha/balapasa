@@ -87,7 +87,7 @@ export interface DeliveryQuickFormProps {
   items: QuoteLine[]
   initial: { phone: string; name: string; address: string; lat?: number; lng?: number }
   /** The signed-in customer, for "Myself" and the email; null for a guest. */
-  account: { name: string | null; phone: string | null; email: string } | null
+  account: { name: string | null; phone: string | null; email: string | null } | null
   needsDistrict: boolean
   /** False for a cart with only seller items: no delivery partner is chosen here. */
   houseDelivery?: boolean
@@ -550,7 +550,7 @@ export default function DeliveryQuickForm({
     : houseDelivery && (loading || stale) ? 'Checking delivery for this address…'
     : houseDelivery && quoteError ? quoteError
     // A guest's mistyped email would lose the confirmation and the promised account (an account's own email is not editable here).
-    : !account && !emailValid ? 'Check the email address.'
+    : !account?.email && !emailValid ? 'Check the email address.'
     : houseDelivery && !option ? (unresolved ? (needsArea.length > 0 ? 'Choose your city, or choose a delivery option.' : 'Choose your city or add it to the address, or choose a delivery option.') : 'Choose a delivery option.')
     : null
 
@@ -956,7 +956,7 @@ export default function DeliveryQuickForm({
                 hint="So the shop can reach you about the order" error={buyerPhoneError} />
             </>
           )}
-          <Field id="mk-qf-email" label="Email (optional)" type="email" autoComplete="email" value={email} readOnly={!!account}
+          <Field id="mk-qf-email" label="Email (optional)" type="email" autoComplete="email" value={email} readOnly={!!account?.email}
             onChange={e => setEmail(e.target.value)} className="mk-co-wide"
             hint={<>For order updates{!account && email.trim() && <><br />{guestAccountLine}</>}</>}
             error={!emailValid ? 'Check the email address' : null} />
@@ -1121,9 +1121,9 @@ export default function DeliveryQuickForm({
             <label htmlFor="qf-email" className={labelCls}>Email <span className="text-[10px] text-slate-500 font-normal normal-case tracking-normal">(optional)</span></label>
             <div className="relative">
               <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-              <input id="qf-email" type="email" autoComplete="email" value={email} readOnly={!!account}
+              <input id="qf-email" type="email" autoComplete="email" value={email} readOnly={!!account?.email}
                 onChange={e => setEmail(e.target.value)} placeholder="you@example.com" aria-describedby="qf-email-hint"
-                className={`${inputCls} ${account ? 'cursor-not-allowed opacity-80' : ''}`} style={inputStyle} />
+                className={`${inputCls} ${account?.email ? 'cursor-not-allowed opacity-80' : ''}`} style={inputStyle} />
             </div>
             <p id="qf-email-hint" className={!emailValid ? errCls : 'mt-1 text-[11px] text-slate-500'}>
               {!emailValid ? 'Check the email address' : 'For order updates'}

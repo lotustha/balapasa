@@ -1,3 +1,4 @@
+import { publicEmail } from '@/lib/phone-auth'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
@@ -91,8 +92,8 @@ export default async function AccountPage() {
     : [null, 0, 0, 0, [], null, null, null]
 
   const signedIn    = !!auth
-  const displayName = profile?.name?.trim() || auth?.name || (auth?.email ? auth.email.split('@')[0] : 'Guest User')
-  const displayMail = auth?.email ?? null
+  const displayName = profile?.name?.trim() || auth?.name || (auth ? publicEmail(auth.email)?.split('@')[0] ?? 'Customer' : 'Guest User')
+  const displayMail = auth ? publicEmail(auth.email) : null
 
   const stats = [
     { label: 'Total Orders',   value: signedIn ? String(orderCount)    : '0', icon: Package, color: '#6366F1' },

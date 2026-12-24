@@ -1,3 +1,4 @@
+import { publicEmail } from '@/lib/phone-auth'
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       orderName:     sub.plan.name,
       amount:        invoice.amount,
       customerName:  profile?.name ?? user.name ?? 'Customer',
-      customerEmail: user.email ?? profile?.email ?? '',
+      customerEmail: publicEmail(user.email ?? profile?.email ?? '') ?? '',
       customerPhone: profile?.phone ?? '',
       kind:          'subscription',
     })

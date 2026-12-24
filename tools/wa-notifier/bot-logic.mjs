@@ -173,5 +173,5 @@ export function staffJid(number, lids = {}) {
  * Same shape the site checks (src/lib/chat-link.ts parseVerify).
  */
 export function isVerifyText(text) {
-  return /^verify\s+bp-[a-z0-9]{6}$/i.test(String(text ?? '').trim())
+  return /^(?:verify|sign\s*in)\s+bp-[a-z0-9]{6}$/i.test(String(text ?? '').trim())
 }

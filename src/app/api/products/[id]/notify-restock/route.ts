@@ -1,3 +1,4 @@
+import { publicEmail } from '@/lib/phone-auth'
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   // A typed email wins (lets a signed-in user alert a different address); fall
   // back to the account email so signed-in users can subscribe with one tap.
-  const email = (body.email || user?.email || '').trim()
+  const email = (body.email || (user && publicEmail(user.email)) || '').trim()
   if (!email) return Response.json({ error: 'Email required' }, { status: 400 })
 
   const product = await prisma.product.findUnique({ where: { id }, select: { id: true, shopId: true, isActive: true, blockedAt: true, reviewState: true } })

@@ -1,4 +1,5 @@
 import { getCurrentUser } from '@/lib/auth'
+import { isPlaceholderEmail } from '@/lib/phone-auth'
 import { submitApplication, resendApplicationVerification } from '@/lib/vendor/apply'
 import { body } from '@/lib/vendor/http'
 
@@ -6,6 +7,10 @@ import { body } from '@/lib/vendor/http'
 export async function POST(req: Request) {
   const user = await getCurrentUser()
   if (!user) return Response.json({ error: 'Not authenticated' }, { status: 401 })
+  // The application is confirmed by a link sent to the account's email; a WhatsApp-only account has none.
+  if (isPlaceholderEmail(user.email)) {
+    return Response.json({ error: 'Selling needs an account with an email address. Sign out, create an account with your email, then apply.' }, { status: 400 })
+  }
   const result = await submitApplication(user.sub, await body(req))
   if (!result.ok) return Response.json({ error: result.error }, { status: result.status })
   return Response.json({ vendorId: result.vendorId, submitted: result.submitted }, { status: 201 })

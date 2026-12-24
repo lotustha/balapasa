@@ -207,6 +207,7 @@ test('isVerifyText: only a whole Verify BP- message', async () => {
   const { isVerifyText } = await import('./bot-logic.mjs')
   assert.equal(isVerifyText('Verify BP-55AMYE'), true)
   assert.equal(isVerifyText('  verify   bp-55amye '), true)
+  assert.equal(isVerifyText('Sign in BP-55AMYE'), true)
   assert.equal(isVerifyText('verify BP-55AMYE please'), false)
   assert.equal(isVerifyText('status'), false)
   assert.equal(isVerifyText(undefined), false)

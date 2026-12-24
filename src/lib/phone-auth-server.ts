@@ -40,7 +40,7 @@ export function phoneOf(x: unknown): string | null {
 
 // Codes are hashed with the session secret. Like auth.ts: required in production, a fixed
 // development value otherwise.
-function codeSecret(): string {
+export function codeSecret(): string {
   const value = process.env.JWT_SECRET
   if (!value) {
     if (process.env.NODE_ENV === 'production') throw new Error('JWT_SECRET is not set')
@@ -64,14 +64,17 @@ export { findProfile }
 
 /**
  * Every account whose stored phone is this number, however it was typed (+977, spaces, dashes):
- * narrowed in the database by the last 8 digits, then compared normalised.
+ * narrowed in the database by the last 8 digits (separators dropped), then compared normalised.
  */
 export async function profilesWithPhone(phone: string): Promise<PhoneProfile[]> {
+  const ids = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM profiles WHERE regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${`%${phone.slice(-8)}`}
+    ORDER BY created_at DESC LIMIT 50`
+  if (ids.length === 0) return []
   const rows = await prisma.profile.findMany({
-    where: { phone: { contains: phone.slice(-8) } },
+    where: { id: { in: ids.map(r => r.id) } },
     select: PROFILE_SELECT,
     orderBy: { createdAt: 'desc' },
-    take: 50,
   })
   return rows.filter(r => r.phone !== null && normaliseNepalMobile(r.phone) === phone)
 }

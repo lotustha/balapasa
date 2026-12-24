@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 // The Sell with us form's state and requests, shared by its Classic form (ApplyForm) and its
 // Marketplace form (MarketApplyForm), so the two send exactly the same requests.
 
-export interface ApplyUser { name: string | null; email: string }
+export interface ApplyUser { name: string | null; email: string | null }
 
 async function post(path: string, body: unknown): Promise<{ ok: boolean; status: number; error?: string }> {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

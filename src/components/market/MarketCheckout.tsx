@@ -29,7 +29,7 @@ export const MK_CHECKOUT_FORM = 'mk-checkout-form'
 export interface MarketCheckoutProps {
   /** RETURN_WINDOW_DAYS, for the return terms shown before the order is placed. */
   returnDays: number
-  user: { sub: string; email: string; name: string | null } | null
+  user: { sub: string; email: string | null; name: string | null; phone?: string | null } | null
   isEmpty: boolean
   items: CartItem[]
   stale: { key: string; name: string; reason: string }[]
@@ -283,7 +283,7 @@ export default function MarketCheckout(p: MarketCheckoutProps) {
       )}
 
       <h1 className="mk-res-title">Checkout</h1>
-      {p.user && <p className="mk-cart-count">Signed in as {p.user.email}</p>}
+      {p.user && <p className="mk-cart-count">Signed in as {p.user.email ?? p.user.phone ?? p.user.name}</p>}
 
       {p.quick && (
         <fieldset className="mk-co-quick">

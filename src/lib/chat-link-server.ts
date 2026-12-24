@@ -32,7 +32,7 @@ const DIGITS_MISS_KEEP_MS = 15_000
 let digitsCache: { value: string | null; until: number } | null = null
 
 /** The linked bot account's own number (digits), or null when the helper is not connected or not reachable. */
-async function botDigits(): Promise<string | null> {
+export async function botDigits(): Promise<string | null> {
   const now = Date.now()
   if (digitsCache && digitsCache.until > now) return digitsCache.value
   const r = await bounded(waBot<WaBotStatus>('/status'))

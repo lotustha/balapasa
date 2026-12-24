@@ -1,3 +1,4 @@
+import { publicEmail } from '@/lib/phone-auth'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import ApplyForm from '@/components/vendor/ApplyForm'
@@ -66,7 +67,7 @@ export default async function SellPage() {
               <>
                 <h2 id="mk-sellp-apply" className="mk-sellp-card-h">Apply to sell</h2>
                 <p className="mk-sellp-card-p">Takes two minutes. We reply by email.</p>
-                <ApplyForm user={user ? { name: user.name ?? null, email: user.email } : null} />
+                <ApplyForm user={user ? { name: user.name ?? null, email: publicEmail(user.email) } : null} />
               </>
             )}
           </section>
@@ -119,7 +120,7 @@ export default async function SellPage() {
               <>
                 <h2 className="font-heading font-extrabold text-xl text-slate-900">Apply to sell</h2>
                 <p className="mt-1 mb-5 text-sm text-slate-600">Takes two minutes. We reply by email.</p>
-                <ApplyForm user={user ? { name: user.name ?? null, email: user.email } : null} />
+                <ApplyForm user={user ? { name: user.name ?? null, email: publicEmail(user.email) } : null} />
               </>
             )}
           </div>

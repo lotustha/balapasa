@@ -10,6 +10,8 @@ import { findByClientId, recordIncomingResult } from './incoming'
 import { loadBotSettings, runBot } from './run'
 import { linkReplyAllowed, parseVerify } from '@/lib/chat-link'
 import { linkFromWhatsApp } from '@/lib/chat-link-server'
+import { parseSignIn } from '@/lib/wa-signin-rules'
+import { signInFromWhatsApp } from '@/lib/wa-signin-server'
 
 /**
  * Stores the message once (the helper's message id is the client id, so a repeat is a no-op) and
@@ -22,6 +24,13 @@ import { linkFromWhatsApp } from '@/lib/chat-link-server'
 export async function handleWaIncoming(body: ChatInBody): Promise<{ forwarded: boolean; reason?: string }> {
   const mode = waChatInMode(await loadBotSettings())
   if (mode === 'off') return { forwarded: false, reason: 'off' }
+
+  // "Sign in BP-XXXXXX" is for the website's sign-in, never for the bot or staff, and is not stored.
+  const signIn = parseSignIn(body.text)
+  if (signIn) {
+    await signInFromWhatsApp(body, signIn)
+    return { forwarded: true }
+  }
 
   await moveLidThread(body.phone, body.jid)
   const customerId = customerKey(body.phone, body.jid)
