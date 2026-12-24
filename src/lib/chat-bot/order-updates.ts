@@ -6,6 +6,7 @@ import { waBotConfigured, waSendLinked } from '@/lib/wa-bot'
 import { normaliseNepalMobile } from '@/lib/delivery/phone'
 import { BOT_KEYS, parseBotSettings } from './settings'
 import { siteUrl } from './senders'
+import { sendInvoices, type InvoiceCounts } from './invoices'
 import { ORDER_UPDATE_BATCH, ORDER_UPDATE_SETTLE_MS, orderUpdateAction, sendFailureAction, waNumber, lastDigits, type OrderUpdateRow } from './wa-rules'
 
 /** Only orders whose status changed this recently are looked at. */
@@ -32,11 +33,17 @@ const ZERO: OrderUpdateCounts = { sent: 0, recorded: 0, waiting: 0, failed: 0 }
 // still sending returns at once instead of sending the same orders again. One Node process assumed.
 let running = false
 
-export async function sendOrderUpdates(now: Date = new Date()): Promise<OrderUpdateCounts> {
+export async function sendOrderUpdates(now: Date = new Date()): Promise<OrderUpdateCounts & Partial<InvoiceCounts>> {
   if (running) return { ...ZERO }
   running = true
+  const until = Date.now() + START_BUDGET_MS
   try {
-    return await sweep(now)
+    const counts = await sweep(now)
+    // After the status messages, so "your order is confirmed" arrives before its invoice.
+    if (!waBotConfigured()) return counts
+    const s = parseBotSettings(await getSettings(BOT_KEYS))
+    if (!s.invoices || !s.invoicesSince) return counts
+    return { ...counts, ...(await sendInvoices(now, s.invoicesSince, until, optedOutNumbers)) }
   } finally {
     running = false
   }

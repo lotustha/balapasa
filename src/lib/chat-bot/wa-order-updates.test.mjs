@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderUpdateAction, sendFailureAction, waNumber, lastDigits, orderCode, ORDER_UPDATE_BATCH, ORDER_UPDATE_SETTLE_MS, waChatInMode } from './wa-rules.ts'
+import { orderUpdateAction, sendFailureAction, waNumber, lastDigits, orderCode, ORDER_UPDATE_BATCH, ORDER_UPDATE_SETTLE_MS, waChatInMode, invoiceFailure, invoiceCaption } from './wa-rules.ts'
 
 const SITE = 'https://balapasa.com.np'
 const since = new Date('2026-12-15T00:00:00Z')
@@ -87,4 +87,16 @@ test('lastDigits shows only the last 3', () => {
 test('orderCode', () => {
   assert.equal(orderCode({ id: 'cmabcdefgh', orderCode: 'DZ-1' }), 'DZ-1')
   assert.equal(orderCode({ id: 'cmabcdefgh', orderCode: null }), 'CMABCDEF')
+})
+
+test('invoiceFailure: an unclear send is never repeated, a sure miss is', () => {
+  for (const s of [400, 500, 504]) assert.equal(invoiceFailure(s, 0), 'keep')
+  assert.equal(invoiceFailure(429, 0), 'retry')
+  assert.equal(invoiceFailure(429, 1), 'stop')
+  for (const s of [404, 502, 503]) assert.equal(invoiceFailure(s, 0), 'stop')
+})
+
+test('invoiceCaption: names the order and how to stop; STOP works with only invoices on', () => {
+  assert.equal(invoiceCaption('DZ-7', 1200), 'Bala Pasa: here is the invoice for your order DZ-7 (Rs 1,200).\nReply STOP to stop these messages.')
+  assert.equal(waChatInMode({ wa: false, orderUpdates: false, invoices: true }), 'inbox')
 })

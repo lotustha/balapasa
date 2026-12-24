@@ -12,6 +12,7 @@ const CURRENT = {
   app: true, web: false, name: 'Asha', greeting: 'Hello', facts: '',
   dailyCapUsd: 2, idleHours: 8, model: 'claude-sonnet-5-5',
   wa: true, orderUpdates: false, orderUpdatesSince: new Date('2026-12-15T00:00:00.000Z'),
+  invoices: false, invoicesSince: null,
   orders: false, orderMaxTotal: 10000, orderMaxPerDay: 2,
 }
 

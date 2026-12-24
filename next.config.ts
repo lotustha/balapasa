@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   // the normal .next everywhere else (dev, local build, runtime `next start`).
   distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: process.cwd(),
+  // Reads its own font data from disk, so it must not be bundled.
+  serverExternalPackages: ['pdfkit'],
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },

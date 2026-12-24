@@ -69,6 +69,11 @@ Order updates on WhatsApp (does nothing while the switch is off):
 
 More detail on both in `src/lib/billing-cron.md`.
 
+The same call sends the PDF invoice of confirmed orders when "Invoice on WhatsApp" is on in Admin ->
+Chat bot (`WA_INVOICES`, off by default). `orders.wa_invoice_at` marks an order whose invoice was sent
+or passed over; it is set before the send, so no invoice goes out twice. An order marked but not
+sent (the log says `[wa-invoices] not sent ... keep`) is not tried again.
+
 ## Caps and pacing
 
 - Messages to customers: at most 30 per customer number and 120 in total per hour. Over the cap

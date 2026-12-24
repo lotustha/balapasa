@@ -2,6 +2,11 @@ import { prisma } from '@/lib/prisma'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import QRCode from 'qrcode'
 import bwipjs from 'bwip-js/node'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import sharp from 'sharp'
+import { invoiceFileName, invoiceView } from './invoice-view'
+import { renderInvoicePdf } from './invoice-pdf'
 
 // Env-based defaults. DB-backed shop info (from app_settings) is overlaid per
 // request in buildStore(); `url` always stays on env — it backs functional QR
@@ -1068,6 +1073,38 @@ ${body}
 </html>`
 
     return html
+}
+
+// ── PDF invoice (sent on WhatsApp) ────────────────────────────────────────────
+
+/** The shop's logo as a PNG a PDF can hold, or null: an invoice never fails over its logo. */
+async function logoPng(url: string): Promise<Buffer | null> {
+  if (!url) return null
+  try {
+    let raw: Buffer
+    if (/^https?:\/\//i.test(url)) {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      if (!res.ok) return null
+      raw = Buffer.from(await res.arrayBuffer())
+    } else {
+      const root = path.join(process.cwd(), 'public')
+      const file = path.join(root, url.split('?')[0])
+      if (!file.startsWith(root + path.sep)) return null
+      raw = await readFile(file)
+    }
+    return await sharp(raw).resize({ width: 520, height: 176, fit: 'inside', withoutEnlargement: true }).png().toBuffer()
+  } catch {
+    return null
+  }
+}
+
+/** One house order's invoice as a PDF file, with the printed invoice's figures. Null for a seller's order. */
+export async function orderInvoicePdf(id: string): Promise<{ number: string; total: number; fileName: string; pdf: Buffer } | null> {
+  const [[order], storeDB] = await Promise.all([fetchOrders([id]), fetchStoreSettings()])
+  if (!order) return null
+  const view = invoiceView(order, buildStore(storeDB))
+  const pdf = await renderInvoicePdf(view, await logoPng(storeDB.STORE_LOGO_URL ?? ''))
+  return { number: view.number, total: order.total, fileName: invoiceFileName(view.number), pdf }
 }
 
 // ── Standalone invoice (billing) ──────────────────────────────────────────────

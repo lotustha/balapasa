@@ -28,7 +28,9 @@ export async function waBot<T>(path: string, init: { method?: string; body?: unk
     const data = await res.json().catch(() => ({}))
     if (!res.ok) return { ok: false, status: res.status, error: (data as { error?: string }).error ?? `Bot service answered ${res.status}` }
     return { ok: true, data: data as T }
-  } catch {
+  } catch (e) {
+    // Timed out: the helper has the request and may still finish it, unlike a helper that is not there.
+    if (e instanceof Error && e.name === 'TimeoutError') return { ok: false, status: 504, error: 'The WhatsApp bot service took too long to answer.' }
     return { ok: false, status: 502, error: 'The WhatsApp bot service is not running.' }
   }
 }
@@ -63,6 +65,15 @@ export async function waSendLinked(jid: string, text: string): Promise<{ ok: tru
   }
   const id = Array.isArray(r.data.ids) && typeof r.data.ids[0] === 'string' ? r.data.ids[0] : null
   return { ok: true, id }
+}
+
+/**
+ * Sends a PDF with a caption to a customer's WhatsApp chat, paced and capped like `waSendLinked`.
+ * 404 means the helper still runs code from before this existed; nothing was sent.
+ */
+export async function waSendDocument(jid: string, doc: { caption: string; fileName: string; data: Buffer }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const r = await waBot('/send-document', { method: 'POST', body: { jid, caption: doc.caption, fileName: doc.fileName, data: doc.data.toString('base64') } })
+  return r.ok ? { ok: true } : r
 }
 
 /**

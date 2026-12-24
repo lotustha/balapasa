@@ -324,7 +324,7 @@ async function ordersToday(phones: (string | null)[], now: Date): Promise<number
 }
 
 /**
- * Did an order status message go to this WhatsApp customer after the summary? Those are not stored in
+ * Did an order status message or an invoice go to this WhatsApp customer after the summary? Those are not stored in
  * the thread, so an "ok" to one would otherwise look like the answer to the summary.
  */
 export async function toldSince(tx: Prisma.TransactionClient, conv: { platform: string; customerPhone: string | null }, draftPhone: string, since: Date): Promise<boolean> {
@@ -332,7 +332,11 @@ export async function toldSince(tx: Prisma.TransactionClient, conv: { platform: 
   const digits = [...new Set([conv.customerPhone, draftPhone].map((p) => phoneDigits(p)).filter((p): p is string => !!p))]
   if (digits.length === 0) return false
   return (await tx.order.count({
-    where: { ...HOUSE_ORDER, waToldAt: { gt: since }, OR: digits.flatMap((d) => [{ phone: { contains: d } }, { buyerPhone: { contains: d } }]) },
+    where: {
+      ...HOUSE_ORDER,
+      AND: [{ OR: [{ waToldAt: { gt: since } }, { waInvoiceAt: { gt: since } }] }],
+      OR: digits.flatMap((d) => [{ phone: { contains: d } }, { buyerPhone: { contains: d } }]),
+    },
   })) > 0
 }
 

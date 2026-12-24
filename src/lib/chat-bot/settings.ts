@@ -13,6 +13,10 @@ export interface BotSettings {
   wa: boolean
   orderUpdates: boolean
   orderUpdatesSince: Date | null
+  /** The PDF invoice goes to the customer on WhatsApp once their order is confirmed. */
+  invoices: boolean
+  /** When that was switched on: older orders get none. */
+  invoicesSince: Date | null
   /** Chat ordering: the bot may fill an order draft and a CONFIRM places a cash-on-delivery order. */
   orders: boolean
   /** The largest total (rupees) an order placed in chat may have. */
@@ -32,6 +36,8 @@ export const BOT_KEYS: readonly string[] = [
   'CHATBOT_WA',
   'WA_ORDER_UPDATES',
   'WA_ORDER_UPDATES_SINCE',
+  'WA_INVOICES',
+  'WA_INVOICES_SINCE',
   'CHATBOT_ORDERS',
   'CHAT_ORDER_MAX_TOTAL',
   'CHAT_ORDER_MAX_PER_DAY',
@@ -80,6 +86,8 @@ export function parseBotSettings(raw: Record<string, string | null | undefined>)
     wa: on(raw.CHATBOT_WA),
     orderUpdates: on(raw.WA_ORDER_UPDATES),
     orderUpdatesSince: date(raw.WA_ORDER_UPDATES_SINCE),
+    invoices: on(raw.WA_INVOICES),
+    invoicesSince: date(raw.WA_INVOICES_SINCE),
     orders: on(raw.CHATBOT_ORDERS),
     orderMaxTotal: Math.round(num(raw.CHAT_ORDER_MAX_TOTAL, 10000, 100, 100000)),
     orderMaxPerDay: Math.round(num(raw.CHAT_ORDER_MAX_PER_DAY, 2, 1, 10)),

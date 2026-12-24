@@ -151,6 +151,13 @@ export default function ChatBotPage() {
               'Customer replies to that number come to Messaging, even with Answer on WhatsApp off. START turns messages back on.',
             ]}
             checked={form.orderUpdates} onChange={v => set({ orderUpdates: v })} />
+          <Switch id="bot-wa-invoices" label="Invoice on WhatsApp"
+            help="Sends the customer a PDF invoice once, about a minute after their order is confirmed."
+            note={[
+              'Bala Pasa orders only, not sellers\' orders or counter sales.',
+              'Turning this on does not send invoices for older orders. Customers who replied STOP get none.',
+            ]}
+            checked={form.invoices} onChange={v => set({ invoices: v })} />
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6 space-y-5">

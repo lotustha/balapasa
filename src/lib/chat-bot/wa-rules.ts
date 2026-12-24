@@ -166,13 +166,31 @@ export function sendFailureAction(status: number, earlier429s: number): 'stop' |
 }
 
 /**
- * What a customer message from the linked number does: `off` (not stored) when both the WhatsApp bot
- * and order updates are off; `bot` when CHATBOT_WA is on; `inbox` when only order updates are on, so
+ * What a customer message from the linked number does: `off` (not stored) when the WhatsApp bot
+ * (CHATBOT_WA), order updates and invoices are all off; `bot` when CHATBOT_WA is on; `inbox` when only order updates are on, so
  * STOP and START work and staff see the chat, but the bot never answers.
  */
-export function waChatInMode(s: { wa: boolean; orderUpdates: boolean }): 'off' | 'bot' | 'inbox' {
+export function waChatInMode(s: { wa: boolean; orderUpdates: boolean; invoices?: boolean }): 'off' | 'bot' | 'inbox' {
   if (s.wa) return 'bot'
-  return s.orderUpdates ? 'inbox' : 'off'
+  return s.orderUpdates || s.invoices ? 'inbox' : 'off'
+}
+
+/** The words under the PDF invoice. */
+export function invoiceCaption(code: string, total: number): string {
+  return `Bala Pasa: here is the invoice for your order ${code} (${rupees(total)}).${STOP_FOOTER}`
+}
+
+/**
+ * After an invoice was not sent. The order was marked before the send:
+ * - `keep` the mark (never sent again): a bad chat id (400), or an answer that leaves it unknown
+ *   whether WhatsApp got it (500, 504), because a second copy is worse than a missing one;
+ * - `retry` next run and go on: the first 429 of a run;
+ * - `stop` the run and retry next time: a second 429, or a helper that is down, not linked or too old.
+ */
+export function invoiceFailure(status: number, earlier429s: number): 'keep' | 'retry' | 'stop' {
+  if (status === 400 || status === 500 || status === 504) return 'keep'
+  if (status === 429 && earlier429s === 0) return 'retry'
+  return 'stop'
 }
 
 /** A customer message as the WhatsApp helper forwards it to /api/internal/chat-in. */

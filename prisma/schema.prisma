@@ -386,6 +386,8 @@ model Order {
   // The last status the customer was told about on WhatsApp, and when.
   waToldStatus     String?       @map("wa_told_status")
   waToldAt         DateTime?     @map("wa_told_at")
+  // When the PDF invoice was sent on WhatsApp (or passed over). Null: not yet.
+  waInvoiceAt      DateTime?     @map("wa_invoice_at")
   createdAt        DateTime      @default(now()) @map("created_at")
   updatedAt        DateTime      @updatedAt @map("updated_at")
 

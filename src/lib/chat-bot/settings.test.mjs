@@ -7,13 +7,13 @@ test('defaults when nothing is set', () => {
     app: false, web: false, name: 'Bala Pasa Assistant',
     greeting: 'Hi! Ask me about products, delivery or your order.',
     facts: '', dailyCapUsd: 1, idleHours: 6, model: 'claude-haiku-5-5',
-    wa: false, orderUpdates: false, orderUpdatesSince: null,
+    wa: false, orderUpdates: false, orderUpdatesSince: null, invoices: false, invoicesSince: null,
     orders: false, orderMaxTotal: 10000, orderMaxPerDay: 2,
   })
 })
 
 test('keys list', () => {
-  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_ORDERS', 'CHATBOT_WA', 'CHATBOT_WEB', 'CHAT_ORDER_MAX_PER_DAY', 'CHAT_ORDER_MAX_TOTAL', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
+  assert.deepEqual([...BOT_KEYS].sort(), ['CHATBOT_APP', 'CHATBOT_DAILY_CAP_USD', 'CHATBOT_GREETING', 'CHATBOT_IDLE_HOURS', 'CHATBOT_MODEL', 'CHATBOT_NAME', 'CHATBOT_ORDERS', 'CHATBOT_WA', 'CHATBOT_WEB', 'CHAT_ORDER_MAX_PER_DAY', 'CHAT_ORDER_MAX_TOTAL', 'WA_INVOICES', 'WA_INVOICES_SINCE', 'WA_ORDER_UPDATES', 'WA_ORDER_UPDATES_SINCE'])
 })
 
 test('on/off values', () => {

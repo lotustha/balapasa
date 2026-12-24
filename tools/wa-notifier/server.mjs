@@ -11,6 +11,8 @@
  *   POST /send        { text, to?, jid?, paced? }  send to `jid` (full address) or `to`, or to every commanding number.
  *                                      Customer sends are capped per hour (429); `paced` shows typing first. Answers { sent, ids }
  *
+ *   POST /send-document { jid, caption, fileName, data }  send a PDF (base64) to a customer, paced and capped like /send
+ *
  * Environment:
  *   WA_NOTIFY_TOKEN  required
  *   WA_DATA_DIR      session + config (default /root/.balapasa-wa)
@@ -39,6 +41,7 @@ const APP_DIR = process.env.WA_APP_DIR ?? '/www/wwwroot/balapasa'
 // The store itself answers the order, sales, stock and maintenance commands (/api/internal/bot).
 const SITE_URL = (process.env.WA_SITE_URL ?? 'http://127.0.0.1:3002').replace(/\/$/, '')
 const MAX_TEXT = 3500
+const MAX_DOCUMENT_BODY = 4_000_000 // a PDF of about 3 MB, as base64
 const MAX_COMMANDERS = 10
 const COMMAND_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -378,10 +381,10 @@ async function handleIncoming(s, m) {
 
 // ── HTTP API ────────────────────────────────────────────────────────────────
 
-function readBody(req) {
+function readBody(req, max = 100_000) {
   return new Promise((resolve, reject) => {
     let data = ''
-    req.on('data', chunk => { data += chunk; if (data.length > 100_000) { reject(new Error('body too large')); req.destroy() } })
+    req.on('data', chunk => { data += chunk; if (data.length > max) { reject(new Error('body too large')); req.destroy() } })
     req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}) } catch { reject(new Error('invalid JSON')) } })
     req.on('error', reject)
   })
@@ -493,6 +496,26 @@ async function route(req, res) {
       if (result.key?.id) ids.push(result.key.id)
     }
     return reply(res, 200, { sent: targets.length, ids })
+  }
+
+  if (key === 'POST /send-document') {
+    const { jid, caption, fileName, data } = await readBody(req, MAX_DOCUMENT_BODY)
+    if (typeof jid !== 'string' || !/^\d+(:\d+)?@(s\.whatsapp\.net|lid)$/.test(jid)) return reply(res, 400, { error: 'invalid jid' })
+    if (typeof fileName !== 'string' || !/^[A-Za-z0-9-]{1,80}\.pdf$/.test(fileName)) return reply(res, 400, { error: 'invalid file name' })
+    const file = Buffer.from(typeof data === 'string' ? data : '', 'base64')
+    if (file.subarray(0, 5).toString('latin1') !== '%PDF-') return reply(res, 400, { error: 'data must be a PDF' })
+    // Checked before the caps, so a disconnected helper does not use them up.
+    if (!connected || !sock) return reply(res, 503, { error: 'WhatsApp is not connected' })
+    const number = jid.split('@')[0].split(':')[0]
+    if (!isCommander([number]) && !limits.take(number)) return reply(res, 429, { error: 'hourly limit reached', retryAfterSec: limits.retryAfterSec(number) })
+    const text = String(caption ?? '').slice(0, 1000)
+    const result = await serialised(jid, async () => {
+      await new Promise(r => setTimeout(r, typingDelayMs(text)))
+      if (!connected || !sock) return null
+      return sent.remember(await sock.sendMessage(jid, { document: file, mimetype: 'application/pdf', fileName, caption: text }))
+    })
+    if (!result) return reply(res, 503, { error: 'WhatsApp is not connected' })
+    return reply(res, 200, { sent: 1, ids: result.key?.id ? [result.key.id] : [] })
   }
 
   return reply(res, 404, { error: 'not found' })

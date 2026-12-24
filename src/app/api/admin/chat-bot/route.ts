@@ -56,7 +56,7 @@ export async function GET() {
 
 // PUT: the BotSettings fields in the body, laid over what is saved, cleaned by parseBotSettings;
 // exactly the bot's keys are stored, as the parser returned them. Nothing else is ever written.
-// WA_ORDER_UPDATES_SINCE is never taken from the body: it is set to now whenever order updates are
+// WA_ORDER_UPDATES_SINCE (and WA_INVOICES_SINCE, the same way) is never taken from the body: it is set to now whenever order updates are
 // turned on (first time, or off -> on), and kept while they stay on or are turned off.
 export async function PUT(req: NextRequest) {
   const auth = await requireRole('MANAGER')
@@ -67,7 +67,12 @@ export async function PUT(req: NextRequest) {
     const raw = bodyToRaw(body, current)
     if (!raw) return Response.json({ error: 'Nothing to save.' }, { status: 400 })
     const next = parseBotSettings(raw)
-    const stored = rawFromSettings({ ...next, orderUpdatesSince: sinceOnSave(current.orderUpdatesSince, current.orderUpdates, next.orderUpdates, new Date()) })
+    const now = new Date()
+    const stored = rawFromSettings({
+      ...next,
+      orderUpdatesSince: sinceOnSave(current.orderUpdatesSince, current.orderUpdates, next.orderUpdates, now),
+      invoicesSince: sinceOnSave(current.invoicesSince, current.invoices, next.invoices, now),
+    })
     await setSettings(BOT_KEYS.map(key => [key, stored[key]]))
     return Response.json({ ...(await state()), canSaveKey: auth.user.role === 'ADMIN' })
   } catch {
