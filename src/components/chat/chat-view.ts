@@ -165,10 +165,12 @@ export function newestQuickReplies(messages: ChatMessage[], pendingCount = 0): {
 
 /** What the "Change" button under an order summary sends. */
 export const CHANGE_ORDER_TEXT = 'Change my order'
+/** What "Confirm order" sends: a plain yes, which the server reads as the answer to the summary (plainYes). */
+export const CONFIRM_ORDER_TEXT = 'Yes, confirm my order'
 
 /**
  * The confirm code of the order summary in the newest message, when that is a shop message and
- * nothing is waiting to send: the bubble then shows "Confirm order" (sends CONFIRM <code>) and "Change".
+ * nothing is waiting to send: the bubble then shows "Confirm order" (sends CONFIRM_ORDER_TEXT) and "Change".
  */
 export function newestOrderSummary(messages: ChatMessage[], pendingCount = 0): { id: string; code: string } | null {
   if (pendingCount > 0) return null

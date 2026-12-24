@@ -71,7 +71,7 @@ export async function POST(req: Request) {
       title: `App · ${name}`,
       body: text || '📷 Photo',
       data: { type: 'chat', conversationId: conv.id, platform: conv.platform },
-    })
+    }, { onSite: true })
     return Response.json({ message: chatMessageJson(message) }, noStore)
   } catch {
     return Response.json({ error: 'Could not send your message' }, { status: 500 })

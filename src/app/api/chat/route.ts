@@ -148,7 +148,7 @@ export async function POST(req: Request) {
         title: `Website · ${name}`,
         body: text || '📷 Photo',
         data: { type: 'chat', conversationId: conv.id, platform: conv.platform },
-      })
+      }, { onSite: true })
       return json({ message: chatMessageJson(message) })
     }
 
@@ -173,7 +173,7 @@ export async function POST(req: Request) {
       title: `Website · ${own.customerName || own.customerPhone || 'Visitor'}`,
       body: text,
       data: { type: 'chat', conversationId: conv.id, platform: conv.platform },
-    })
+    }, { onSite: true })
     return json({ message: chatMessageJson(message) })
   } catch {
     return json({ error: 'Could not send your message' }, 500)

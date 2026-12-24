@@ -12,8 +12,8 @@ import { planIncoming } from './incoming-plan'
 import { deliver } from './senders'
 import { alertStaff } from './handover'
 import { isUniqueConflict } from '@/lib/app-chat'
-import { confirmCode, parseDraft } from './order-draft'
-import { confirmDraft } from './order-draft-server'
+import { agreedCode, confirmCode, justPlaced, parseDraft, plainYes } from './order-draft'
+import { confirmDraft, toldSince } from './order-draft-server'
 import { siteUrl } from './senders'
 
 /**
@@ -45,12 +45,14 @@ export async function findByClientId(conversationId: string, clientId: string | 
  * `opts.noBot` (optional): the bot stays out of this message whatever its switches say, and staff
  * are pushed as before the bot (a WhatsApp STOP or START, or a chat that has opted out). A WhatsApp
  * chat found opted out under the row lock is treated the same way.
+ *
+ * `opts.onSite` (optional): sent from the website or the app, not from WhatsApp itself.
  */
 export async function recordIncoming(
   conv: { id: string; platform: string; botState: string },
   m: { text: string; mediaUrl: string | null; clientId?: string | null },
   staffPush: PushPayload,
-  opts: { noBot?: boolean } = {},
+  opts: { noBot?: boolean; onSite?: boolean } = {},
 ): Promise<Message> {
   return (await recordIncomingResult(conv, m, staffPush, opts)).message
 }
@@ -63,7 +65,7 @@ export async function recordIncomingResult(
   conv: { id: string; platform: string; botState: string },
   m: { text: string; mediaUrl: string | null; clientId?: string | null },
   staffPush: PushPayload,
-  opts: { noBot?: boolean } = {},
+  opts: { noBot?: boolean; onSite?: boolean } = {},
 ): Promise<{ message: Message; created: boolean }> {
   const clientId = m.clientId || null
   const already = await findByClientId(conv.id, clientId)
@@ -85,8 +87,9 @@ export async function recordIncomingResult(
     settings = parseBotSettings({})
   }
 
-  // Chat ordering: the customer's own CONFIRM <code> is the only thing that places an order.
+  // Chat ordering: only the customer's own yes to the summary (or CONFIRM <code>) places an order.
   const confirmSent = settings.orders ? confirmCode(m.text) : null
+  const yesSent = settings.orders && !m.mediaUrl && plainYes(m.text)
 
   let stored
   try {
@@ -99,7 +102,25 @@ export async function recordIncomingResult(
       // Only where this chat has an order waiting or placed and has not sent STOP; any other "confirm 1234" is
       // an ordinary message.
       const draft = confirmSent !== null && fresh.waOptOutAt === null ? parseDraft(fresh.draftOrder) : null
-      const confirming = draft && (draft.shown || draft.placedOrderId || draft.claimedAt) ? confirmSent : null
+      let confirming = draft && (draft.shown || draft.placedOrderId || draft.claimedAt) ? confirmSent : null
+      // A plain yes ("hunxa") counts only while the bot has the chat and its summary is the last thing
+      // said. Read under the row lock, so no other message can slip in between.
+      if (yesSent && fresh.waOptOutAt === null && fresh.botState === 'BOT') {
+        const asked = parseDraft(fresh.draftOrder)
+        const now = new Date()
+        if (justPlaced(asked, now)) {
+          // "hunxa", "confirm gardinus": the first placed the order, so the second is told that. The bot
+          // stays out, or it could start the same order again before the answer is in the thread.
+          confirming = PLACED_ALREADY
+        } else if (asked.shown && (opts.onSite || !(await toldSince(tx, fresh, asked.phone, new Date(asked.shown.at))))) {
+          confirming = agreedCode(m.text, asked, await tx.message.findMany({
+            where: { conversationId: conv.id },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 6,
+            select: { direction: true, sender: true, content: true, status: true, meta: true, createdAt: true },
+          }), now, opts.onSite === true)
+        }
+      }
       const noBot = opts.noBot || confirming !== null || (fresh.platform === 'WHATSAPP' && fresh.waOptOutAt !== null)
       const plan = planIncoming(fresh, settings, spent, new Date(), noBot ? botStaysOut : botMayAnswer, keySet)
       if (plan.pendingAt) {
@@ -176,6 +197,9 @@ async function answerConfirm(conv: Conversation, code: string, settings: BotSett
   }
   await send()
 }
+
+/** Matches no summary: confirmDraft answers it from the draft's state, which is "already placed". */
+const PLACED_ALREADY = '0000'
 
 /** For a message the bot must not answer: as if its switch were off, so staff are pushed. */
 const botStaysOut: typeof botMayAnswer = () => ({ answer: false, why: 'off' })

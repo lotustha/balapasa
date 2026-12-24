@@ -16,6 +16,7 @@ import { getReturnWindowDays } from '@/lib/return-eligibility'
 import { DEFAULT_FREE_THRESHOLD } from '@/lib/delivery/rules'
 import { orderScope, mayView, recognisedQuote } from './tool-rules'
 import { setItems, setDelivery, showSummary } from './order-draft-server'
+import { LANGS } from './order-draft'
 import type { BotTool, ToolCtx } from './loop'
 
 type StrictTool = BotTool & { strict: true }
@@ -269,7 +270,7 @@ export interface OrderTools { maxTotal: number; maxPerDay: number }
 
 /**
  * The three tools that fill an order draft. None of them places an order, and none takes a price:
- * the shop system prices the draft, and only the customer's own CONFIRM message orders it.
+ * the shop system prices the draft, and only the customer's own yes to the summary orders it.
  */
 function orderTools(limits: OrderTools): StrictTool[] {
   return [
@@ -301,9 +302,9 @@ function orderTools(limits: OrderTools): StrictTool[] {
     },
     {
       name: 'show_order_summary', strict: true,
-      description: 'Work out the order with prices, delivery charge and total, and show the customer the summary with a confirm code under your reply. Call it after set_order_items and set_delivery, and again after any change. The order is placed only when the customer confirms; you cannot place it.',
-      input_schema: schema({}),
-      run: (_input, ctx) => showSummary(ctx.conversationId, limits),
+      description: 'Work out the order with prices, delivery charge and total, and show the customer the summary under your reply, ending with the question whether to place it. Call it after set_order_items and set_delivery, and again after any change. The order is placed only when the customer says yes to it; you cannot place it.',
+      input_schema: schema({ language: { type: 'string', enum: [...LANGS], description: 'The language and script of the customer\'s newest message.' } }),
+      run: (input, ctx) => showSummary(ctx.conversationId, input, limits),
     },
   ]
 }

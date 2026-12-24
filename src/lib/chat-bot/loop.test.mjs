@@ -554,7 +554,7 @@ test('a secret never leaves', async () => {
 
 // ── Chat ordering: the summary under the reply ───────────────────────────────
 
-const SUMMARY = 'Your order:\n1 x Belt: Rs 675\nTotal: Rs 775\n\nReply CONFIRM 4821 to place this order.'
+const SUMMARY = 'Your order:\n1 x Belt: Rs 675\nTotal: Rs 775\n\nShall I place the order?'
 const summaryTool = (out = { ok: true, code: '4821', summaryText: SUMMARY }) => tool('show_order_summary', async () => out)
 
 test('an order summary is added under the reply as the shop system wrote it, with its code', async () => {
@@ -591,7 +591,7 @@ test('the model wrote nothing after a summary: a plain line stands in, the summa
   const empty = { content: [], stop_reason: 'end_turn', usage: U }
   const { ask } = script([tools_([use('s', 'show_order_summary', {})]), empty, empty])
   const r = await converse(ask, [summaryTool()], 'S', turns, ctx)
-  assert.equal(r.text, `Please check your order below.\n\n${SUMMARY}`)
+  assert.equal(r.text, `Here is your order:\n\n${SUMMARY}`)
   assert.deepEqual(r.meta, { orderSummary: { code: '4821' } })
 })
 
@@ -611,9 +611,10 @@ test('a confirm code in the model\'s own words: asked once to rewrite, then hand
   assert.equal((await converse(b.ask, [], 'S', turns, ctx)).handOver, FAKE_CODE)
 })
 
-test('repeating the code of this run\'s own summary is not a fake', async () => {
-  const { ask } = script([tools_([use('s', 'show_order_summary', {})]), end('Reply CONFIRM 4821 if it is right.')])
+test('even this run\'s own code stays out of the reply: the customer only says yes', async () => {
+  const { ask } = script([tools_([use('s', 'show_order_summary', {})]), end('Reply CONFIRM 4821 if it is right.'), end('Here is your order:')])
   const r = await converse(ask, [summaryTool()], 'S', turns, ctx)
+  assert.equal(r.text, `Here is your order:\n\n${SUMMARY}`)
   assert.deepEqual(r.meta, { orderSummary: { code: '4821' } })
   assert.equal(fakeConfirmCode('Please confirm 2 items, order 12345', null), false)
   assert.equal(fakeConfirmCode('CONFIRM 4821', '4821'), false)

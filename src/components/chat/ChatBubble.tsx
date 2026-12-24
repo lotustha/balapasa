@@ -13,7 +13,7 @@ import ChatComposer from './ChatComposer'
 import ChatDetailsForm, { type ChatDetails } from './ChatDetailsForm'
 import ChatWhatsAppOffer from './ChatWhatsAppOffer'
 import {
-  floatBottom, hasUnreadReply, mergeMessages, newClientId, newestOrderSummary, newestQuickReplies, CHANGE_ORDER_TEXT, nextPollDelay, pollCursor,
+  floatBottom, hasUnreadReply, mergeMessages, newClientId, newestOrderSummary, newestQuickReplies, CHANGE_ORDER_TEXT, CONFIRM_ORDER_TEXT, nextPollDelay, pollCursor,
   settleArrived, settleSent, showChat, timeoutSignal, type Pending,
 } from './chat-view'
 
@@ -533,7 +533,7 @@ export default function ChatBubble() {
 
           {enabled && orderSummary && (
             <div className="bp-chat-chips" role="group" aria-label="Your order">
-              <button type="button" className="bp-chat-chip is-primary" onClick={() => void send(`CONFIRM ${orderSummary.code}`)}>Confirm order</button>
+              <button type="button" className="bp-chat-chip is-primary" onClick={() => void send(CONFIRM_ORDER_TEXT)}>Confirm order</button>
               <button type="button" className="bp-chat-chip" onClick={() => void send(CHANGE_ORDER_TEXT)}>Change</button>
             </div>
           )}

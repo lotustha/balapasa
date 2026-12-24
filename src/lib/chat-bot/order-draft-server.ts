@@ -6,6 +6,7 @@
 // page would send. Nothing here creates an order row itself, so a chat order passes every check a
 // website order passes (site mode, stock, blocked products, sale caps, the signed quote).
 import { NextRequest } from 'next/server'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getShopScope, listWhere } from '@/lib/catalog/scope'
 import { priceOrderLines } from '@/lib/order-pricing'
@@ -21,7 +22,7 @@ import { phoneDigits } from './tool-rules'
 import { HOUSE_ORDER } from '@/lib/vendor-orders/house'
 import type { BotSettings } from './settings'
 import {
-  parseDraft, newCode, canConfirm, totalMoved, pickOption, summaryText, refusalText, nepalDayStart,
+  parseDraft, newCode, canConfirm, totalMoved, pickOption, summaryText, refusalText, nepalDayStart, placedText, againText, asLang, justPlaced,
   MAX_LINES, MAX_QTY, CHAT_ORDER_NOTE, type Draft, type DraftLine, type SummaryView, type OrderLimits,
 } from './order-draft'
 
@@ -120,6 +121,7 @@ export async function setItems(conversationId: string, input: unknown): Promise<
   }
 
   const d = await loadDraft(conversationId)
+  if (justPlaced(d, new Date())) return { error: 'An order from this chat was placed a moment ago, so nothing was changed. Tell the customer their order is placed. If they clearly want another order as well, ask them to say so again in two minutes.' }
   // New lines start a new order: the last summary, its claim and any earlier placed order are over.
   const next: Draft = { ...d, lines, shown: null, claimedAt: null, placedOrderId: null }
   if (!(await saveDraft(conversationId, next, d))) return HELD
@@ -183,7 +185,7 @@ export async function setDelivery(conversationId: string, input: unknown, proven
 
 type OrderItem = { id: string; variantId: string | null; quantity: number }
 type Summary =
-  | { ok: true; view: Omit<SummaryView, 'code'>; token: string; items: OrderItem[] }
+  | { ok: true; view: Omit<SummaryView, 'code' | 'lang'>; token: string; items: OrderItem[] }
   | { ok: false; result: { error: string; [k: string]: unknown } }
 
 const refuse = (error: string, extra: Record<string, unknown> = {}): Summary => ({ ok: false, result: { error, ...extra } })
@@ -255,7 +257,7 @@ async function buildSummary(d: Draft): Promise<Summary> {
 
 /** Stores a fresh summary on the draft and returns it with its text. Null when a CONFIRM holds the draft. */
 async function storeSummary(conversationId: string, d: Draft, s: Extract<Summary, { ok: true }>, now: Date): Promise<{ view: SummaryView; text: string } | null> {
-  const view: SummaryView = { ...s.view, code: newCode() }
+  const view: SummaryView = { ...s.view, code: newCode(), lang: d.lang }
   const next: Draft = {
     ...d, claimedAt: null, placedOrderId: null,
     shown: { code: view.code, total: view.total, subtotal: view.subtotal, delivery: view.delivery, discount: view.discount, deliveryLabel: view.deliveryLabel, at: now.toISOString() },
@@ -265,8 +267,9 @@ async function storeSummary(conversationId: string, d: Draft, s: Extract<Summary
 }
 
 /** show_order_summary: the result carries the server-written text the loop puts under the bot's reply. */
-export async function showSummary(conversationId: string, limits: OrderLimits): Promise<object> {
-  const d = await loadDraft(conversationId)
+export async function showSummary(conversationId: string, input: unknown, limits: OrderLimits): Promise<object> {
+  const read = await loadDraft(conversationId)
+  const d: Draft = { ...read, lang: asLang(field(input, 'language')) }
   const s = await buildSummary(d)
   if (!s.ok) return s.result
   if (s.view.total > limits.maxTotal) {
@@ -278,7 +281,7 @@ export async function showSummary(conversationId: string, limits: OrderLimits): 
     ok: true,
     code: stored.view.code,
     summaryText: stored.text,
-    note: 'The shop system shows this summary, with the confirm code, under your reply. Write one short line asking the customer to check it and confirm. Do not repeat the items or amounts, and do not say the order is placed.',
+    note: 'The shop system puts this summary under your reply, and it already ends by asking whether to place the order. Write only a short friendly line to go above it, in the same language (for example "Hajur, tapaiko order yasto xa:" or "Here is your order:"). Do not ask again, do not repeat the items or amounts, never mention a code, and do not say the order is placed. If you are showing it again because their yes was not clear, say they can just reply yes (or hunxa) to order.',
   }
 }
 
@@ -321,7 +324,20 @@ async function ordersToday(phones: (string | null)[], now: Date): Promise<number
 }
 
 /**
- * The customer sent CONFIRM <code>. Places the draft's order, once, at the total they were shown.
+ * Did an order status message go to this WhatsApp customer after the summary? Those are not stored in
+ * the thread, so an "ok" to one would otherwise look like the answer to the summary.
+ */
+export async function toldSince(tx: Prisma.TransactionClient, conv: { platform: string; customerPhone: string | null }, draftPhone: string, since: Date): Promise<boolean> {
+  if (conv.platform !== 'WHATSAPP') return false
+  const digits = [...new Set([conv.customerPhone, draftPhone].map((p) => phoneDigits(p)).filter((p): p is string => !!p))]
+  if (digits.length === 0) return false
+  return (await tx.order.count({
+    where: { ...HOUSE_ORDER, waToldAt: { gt: since }, OR: digits.flatMap((d) => [{ phone: { contains: d } }, { buyerPhone: { contains: d } }]) },
+  })) > 0
+}
+
+/**
+ * The customer agreed to the summary with this code (a plain yes, or CONFIRM <code>). Places the draft's order, once, at the total they were shown.
  *
  * One conditional update claims the draft, so two CONFIRMs (a double tap, a WhatsApp redelivery)
  * place one order. The order is priced again; a total that moved is refused with a new summary. The
@@ -351,16 +367,16 @@ export async function confirmDraft(
       // The same order, priced again: nothing was agreed at the old figures any more.
       const fresh = await buildSummary(d)
       const stored = fresh.ok ? await storeSummary(conversationId, d, fresh, now) : null
-      if (stored) return { text: `That summary was more than 15 minutes old, so here it is again.\n\n${stored.text}`, meta: { orderSummary: { code: stored.view.code } } }
+      if (stored) return { text: `${againText(d.lang, 'old')}\n\n${stored.text}`, meta: { orderSummary: { code: stored.view.code } } }
     }
     // A claim this old with no order means the confirm that took it never finished (a restart):
     // nobody knows whether an order exists, so a person checks instead of the customer waiting.
     if (check.why === 'claimed' && now.getTime() - new Date(d.claimedAt ?? '').getTime() > STALE_CLAIM_MS) {
       return { text: UNSURE, meta: null, alert: 'A chat order was confirmed but never finished. Please check Orders and reply to the customer.' }
     }
-    return say(refusalText(check.why, limits))
+    return say(refusalText(check.why, limits, d.lang))
   }
-  if (!(await claim(conversationId, code, now))) return say(refusalText('claimed', limits))
+  if (!(await claim(conversationId, code, now))) return say(refusalText('claimed', limits, d.lang))
 
   let placed = false
   try {
@@ -370,12 +386,12 @@ export async function confirmDraft(
       return say(`This order cannot be placed now: ${fresh.result.error}`)
     }
     if (totalMoved(d.shown!.total, fresh.view.total)) {
-      const view: SummaryView = { ...fresh.view, code: newCode() }
+      const view: SummaryView = { ...fresh.view, code: newCode(), lang: d.lang }
       await writeClaimed(conversationId, {
         ...d, claimedAt: null,
         shown: { code: view.code, total: view.total, subtotal: view.subtotal, delivery: view.delivery, discount: view.discount, deliveryLabel: view.deliveryLabel, at: now.toISOString() },
       })
-      return { text: `The price or delivery charge changed since that summary, so nothing was ordered. Here is the order now.\n\n${summaryText(view)}`, meta: { orderSummary: { code: view.code } } }
+      return { text: `${againText(d.lang, 'price')}\n\n${summaryText(view)}`, meta: { orderSummary: { code: view.code } } }
     }
 
     const res = await ordersPost(new NextRequest(`${INTERNAL}/api/orders`, {
@@ -401,14 +417,8 @@ export async function confirmDraft(
       const orderCode = order?.orderCode ?? body.orderCode ?? ''
       const total = order?.total ?? d.shown!.total
       const url = `/track-order?code=${encodeURIComponent(orderCode)}`
-      const lines = [
-        'Your order is placed. Thank you!',
-        orderCode ? `Order code: ${orderCode}` : '',
-        `Total: Rs ${Math.round(total).toLocaleString('en-IN')}, cash on delivery`,
-        orderCode ? `Track it: ${siteUrl}${url}` : '',
-      ].filter(Boolean)
       return {
-        text: lines.join('\n'),
+        text: placedText(d.lang, { code: orderCode, total, link: `${siteUrl}${url}` }),
         meta: orderCode ? { order: { code: orderCode, url } } : null,
         ...(order && totalMoved(d.shown!.total, order.total)
           ? { alert: `Chat order ${orderCode} was placed at Rs ${order.total}, but the customer was shown Rs ${d.shown!.total}. Please check it.` }

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseDraft, confirmCode, newCode, canConfirm, totalMoved, pickOption, summaryText, refusalText, nepalDayStart,
-  emptyDraft, MAX_LINES, SUMMARY_TTL_MS,
+  emptyDraft, MAX_LINES, SUMMARY_TTL_MS, plainYes, agreedCode, placedText, againText, LANGS, justPlaced, READ_MS, JUST_PLACED_MS,
 } from './order-draft.ts'
 
 const NOW = new Date('2026-12-22T10:00:00Z')
@@ -77,23 +77,88 @@ test('parseDraft: malformed input is dropped, never thrown on', () => {
   assert.equal(d.phone, '')
   const ok = parseDraft(JSON.parse(JSON.stringify(draft())))
   assert.deepEqual(ok, draft())
+  assert.equal(parseDraft({ lang: 'nepali' }).lang, 'nepali')
+  assert.equal(parseDraft({ lang: 'klingon' }).lang, 'english')
 })
 
-test('summaryText: server-written lines and the confirm line', () => {
-  const t = summaryText({
-    lines: [{ name: 'Period Belt', quantity: 1, lineTotal: 675 }], subtotal: 675, delivery: 100, deliveryLabel: 'Pick & Drop',
-    discount: 0, total: 775, name: 'Ram', phone: '9800000000', address: 'Sitapaila, Kathmandu', code: '4821',
-  })
-  assert.ok(t.includes('1 x Period Belt: Rs 675'))
-  assert.ok(t.includes('Delivery (Pick & Drop): Rs 100'))
-  assert.ok(t.includes('Total: Rs 775'))
-  assert.ok(t.includes('Payment: Cash on delivery'))
-  assert.ok(t.includes('Deliver to: Ram, 9800000000'))
-  assert.ok(t.endsWith('Reply CONFIRM 4821 to place this order.'))
-  assert.ok(!t.includes('Discount'))
-  const free = summaryText({ lines: [], subtotal: 6000, delivery: 0, deliveryLabel: '', discount: 200, total: 5800, name: 'A', phone: '1', address: 'x', code: '1000' })
-  assert.ok(free.includes('Delivery: Free'))
-  assert.ok(free.includes('Discount: - Rs 200'))
+test('summaryText: server-written, reads like a person, ends with the question, never a code', () => {
+  const view = {
+    lines: [{ name: 'Period Belt | Menstrual Cramp Relief Heating Belt for Women | Electric Warming Pad', quantity: 1, lineTotal: 675 }],
+    subtotal: 675, delivery: 100, deliveryLabel: 'Pick & Drop', discount: 0, total: 775,
+    name: 'Ram', phone: '9800000000', address: 'Sitapaila, Kathmandu', code: '4821', lang: 'romanised_nepali',
+  }
+  assert.equal(summaryText(view), [
+    '1 x Period Belt: Rs 675', 'Delivery: Rs 100', 'Jamma: Rs 775 (cash on delivery)',
+    'Pathaune thau: Ram, 9800000000, Sitapaila, Kathmandu', '', 'Order garnu hunxa?',
+  ].join('\n'))
+  for (const lang of LANGS) {
+    const t = summaryText({ ...view, lang })
+    assert.ok(!/confirm/i.test(t) && !t.includes('4821') && t.endsWith('?') && t.includes('Rs 775'), lang)
+  }
+  const free = summaryText({ ...view, lang: 'english', delivery: 0, discount: 200, total: 5800 })
+  assert.ok(free.includes('Delivery: free') && free.includes('Discount: - Rs 200') && free.endsWith('Shall I place the order?'))
+  const variant = summaryText({ ...view, lines: [{ name: 'Desk Lamp | LED | USB (White)', quantity: 2, lineTotal: 10 }] })
+  assert.ok(variant.startsWith('2 x Desk Lamp (White): Rs 10'))
+  const named = (name) => summaryText({ ...view, lines: [{ name, quantity: 1, lineTotal: 10 }] }).split('\n')[0]
+  assert.equal(named('Shoes | Running (Black (42))'), '1 x Shoes (Black (42)): Rs 10')
+  assert.ok(named(`${'Long words here '.repeat(6)}(Black / XL)`).endsWith('... (Black / XL): Rs 10'))
+  assert.equal(named('Belt (odd'), '1 x Belt (odd: Rs 10')
+})
+
+test('placedText and againText: every language, with the amount and the link', () => {
+  for (const lang of LANGS) {
+    const t = placedText(lang, { code: 'DZ-1', total: 1775, link: 'https://x/track' })
+    assert.ok(t.includes('DZ-1') && t.includes('Rs 1,775') && t.includes('https://x/track'), lang)
+    assert.ok(!placedText(lang, { code: '', total: 5, link: 'L' }).includes('L'), lang)
+    assert.ok(againText(lang, 'old') !== againText(lang, 'price'))
+  }
+})
+
+const YESES = [
+  'hunxa', 'Huncha', 'hunxa confirm gardunus'.replace('gardunus', 'gardinus'), 'yes hunxa confirm gardinus', 'yes', 'Yes!', 'ok', 'OK confirm', 'yes, confirm my order',
+  'hajur ho', 'ho', 'hajur, pathaidinus', 'correct', 'sahi xa', 'go ahead', 'place order', 'Place the order please'.slice(0, 15), 'yes i confirm', 'ok thanks', 'hunxa dhanyabad', 'hunxa ji', 'okk', 'garxu', 'गर्छु', 'गर्दिनुहोस्', 'hunxa 🙏', 'la hunxa', 'thik xa', 'order gardinus na', 'gardinu na', 'pathaidinu hai', '👍', 'ok 👍🏽', 'हुन्छ', 'हुन्छ, पठाइदिनुस्', 'अर्डर गर्नुहोस्', 'yes please', 'garnus',
+  'hunxa confirm gardunus',
+]
+const NOT_YES = [
+  '', '   ', 'no', 'hudaina', 'hunna', 'xaina', 'na gardinus', 'nagarnus', 'order na garnus', 'cancel', 'hunxa?', 'confirm huncha?', 'yes but change address', 'ok 2 ota pathaidinus',
+  'hunxa tara address Kalanki ho', 'not ok', 'do not order', 'wait', 'pachi garxu', 'bholi pathaidinus', 'la', 'order', 'please', 'na', '👎', 'yes 👎', '🙏', 'yes or no', 'correct my order', 'please correct the order', 'correct it', 'correct the place', 'confirm ho', 'yo sahi ho', 'order confirmed', 'hajur', 'thanks', 'ok ⛔', '🛑 ok', 'yes 🙅', 'yes and', '😡 ok',
+  'price ali ghataunu', 'पठाउनु पर्दैन', 'हुँदैन', 'confirm 4821', 'yes '.repeat(30), undefined, null, 5,
+]
+test('plainYes: a clear yes in any script, nothing more', () => {
+  for (const t of YESES) assert.equal(plainYes(t), true, t)
+  for (const t of NOT_YES) assert.equal(plainYes(t), false, String(t))
+})
+
+test('agreedCode: a yes counts only as the answer to the live summary', () => {
+  const ago = (ms) => new Date(NOW.getTime() - ms)
+  const agreed = (t, d, rows, onSite = false) => agreedCode(t, d, rows, NOW, onSite)
+  const sum = { direction: 'OUT', sender: 'BOT', content: 's', status: 'SENT', meta: { orderSummary: { code: '4821' } }, createdAt: ago(20_000) }
+  const inn = (content) => ({ direction: 'IN', sender: 'CUSTOMER', content, status: 'SENT', meta: null, createdAt: ago(10_000) })
+  const bot = { ...sum, meta: null }
+  assert.equal(agreed('hunxa', draft(), [sum]), '4821')
+  assert.equal(agreed('confirm gardinus', draft(), [inn('hunxa'), sum]), '4821', 'two quick yeses')
+  assert.equal(agreed('hunxa', draft(), [inn('2 ota pathaunu'), sum]), null, 'an unanswered change in between')
+  assert.equal(agreed('yes', draft(), [bot, inn('warranty xa?'), sum]), null, 'the bot said something else since')
+  assert.equal(agreed('yes', draft(), [{ ...sum, sender: 'STAFF' }]), null)
+  assert.equal(agreed('yes', draft(), [{ ...sum, status: 'FAILED' }]), null, 'the customer never got it')
+  assert.equal(agreed('yes', draft(), [{ ...sum, meta: { orderSummary: { code: '1111' } } }]), null, 'an older summary')
+  assert.equal(agreed('yes', draft({ shown: null }), [sum]), null)
+  assert.equal(agreed('yes', draft({ placedOrderId: 'o1' }), [sum]), null)
+  assert.equal(agreed('yes but red', draft(), [sum]), null)
+  assert.equal(agreed('yes', draft(), []), null)
+  assert.equal(agreed('yes', draft(), [{ ...sum, status: 'FAILED' }], true), '4821', 'on the website it is on screen')
+  const fresh = { ...sum, createdAt: ago(READ_MS - 1000) }
+  assert.equal(agreed('yes', draft(), [fresh, inn('hunxa')]), null, 'a changed summary the second yes has not read')
+  assert.equal(agreed('yes', draft(), [{ ...sum, createdAt: ago(READ_MS + 1000) }, inn('hunxa')]), '4821')
+  assert.equal(agreed('yes', draft(), [fresh, inn('Sitapaila')]), '4821', 'a quick yes to a first summary')
+})
+
+test('justPlaced: only for a short while after the order', () => {
+  const at = (ms) => new Date(NOW.getTime() - ms).toISOString()
+  assert.equal(justPlaced(draft({ placedOrderId: 'o', claimedAt: at(1000) }), NOW), true)
+  assert.equal(justPlaced(draft({ placedOrderId: 'o', claimedAt: at(JUST_PLACED_MS + 1) }), NOW), false)
+  assert.equal(justPlaced(draft({ claimedAt: at(1000) }), NOW), false)
+  assert.equal(justPlaced(draft({ placedOrderId: 'o' }), NOW), false)
 })
 
 test('refusalText: every reason has plain words, limits named', () => {

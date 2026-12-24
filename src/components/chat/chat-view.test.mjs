@@ -301,7 +301,8 @@ test('while a WhatsApp code waits, a closed chat looks every 5 seconds', () => {
 })
 
 test('the order buttons show only under a newest shop message that is an order summary', async () => {
-  const { newestOrderSummary, CHANGE_ORDER_TEXT } = await import('./chat-view.ts')
+  const { newestOrderSummary, CHANGE_ORDER_TEXT, CONFIRM_ORDER_TEXT } = await import('./chat-view.ts')
+  const { plainYes } = await import('../../lib/chat-bot/order-draft.ts')
   const m = (id, meta, sender = 'bot') => ({ id, fromMe: sender === 'me', text: 't', mediaUrl: null, mediaType: null, createdAt: '2026-12-22T10:00:00Z', sender, meta })
   const sum = { orderSummary: { code: '4821' } }
   assert.deepEqual(newestOrderSummary([m('a', sum)]), { id: 'a', code: '4821' })
@@ -311,4 +312,6 @@ test('the order buttons show only under a newest shop message that is an order s
   assert.equal(newestOrderSummary([m('a', sum)], 1), null)
   assert.equal(newestOrderSummary([]), null)
   assert.ok(CHANGE_ORDER_TEXT.length <= 24)
+  assert.equal(plainYes(CONFIRM_ORDER_TEXT), true, 'the button must read as a yes, or it orders nothing')
+  assert.equal(plainYes(CHANGE_ORDER_TEXT), false)
 })

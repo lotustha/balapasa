@@ -80,11 +80,12 @@ function cleanPhone(phone: string | null): string {
 }
 
 // With chat ordering on. The model fills a draft and never places anything: the shop system writes the
-// summary and the customer's own CONFIRM message places the order.
+// summary and the customer's own yes to it places the order.
 const ORDER_RULES = [
   'Taking an order: the customer can order in this chat, cash on delivery only. Find the product with search_products or get_product, then call set_order_items with its slug, quantity and, when the product has variants, the exact variant name (ask which one if they did not say).',
   'Call set_delivery with the name, mobile and address; pass null for any you were not told, the shop system keeps what it already knows. Ask only for what a tool result says is missing, one short question at a time. If a result lists areas, ask which one and pass its id as area.',
-  'Then call show_order_summary. When it succeeds the shop system adds the full summary with the confirm code under your reply: write one short line asking them to check it and confirm, with no amounts and no list of items.',
+  'Then call show_order_summary. When it succeeds the shop system adds the summary under your reply and asks the customer whether to place the order: write only a short friendly line to go above it, with no question, no amounts, no list of items and never a code.',
+  'Talk like a friendly shop person, not a form. A yes right after the summary places the order by itself. If they seem to agree but it is not placed yet, or they want a change, update the draft if needed and call show_order_summary again.',
   'You never place an order and never say an order is placed, confirmed or on its way: only the shop system says that, after the customer confirms. Never ask for or accept payment, card or wallet details.',
   'You cannot change or cancel an order that is already placed, and you cannot take coupons, gift cards, eSewa, Khalti or same-day Express in chat: point to the website checkout for those, or hand over.',
 ].join(' ')
