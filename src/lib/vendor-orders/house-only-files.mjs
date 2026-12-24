@@ -45,6 +45,7 @@ export const HOUSE = [
   'src/lib/pickndrop-webhook.ts',
   'src/lib/delivery/read-carrier-cod.ts',    // raw SQL on shop_id IS NULL
   'src/lib/chat-bot/order-updates.ts',       // WhatsApp status messages: raw SQL on shop_id IS NULL
+  'src/lib/chat-bot/invoices.ts',            // WhatsApp invoices: raw SQL on shop_id IS NULL
   'src/lib/chat-bot/order-draft-server.ts',  // chat ordering: counts today's chat orders and reads the one it placed, house only
   'src/lib/delivery/unbook-order.ts',        // Cancel delivery's write, shared with a re-book
   'src/lib/delivery/apply-status.ts',
